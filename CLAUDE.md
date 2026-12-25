@@ -19,7 +19,10 @@ src/vat.c       vat creation, bootstrap, public API
 src/main.c      command-line host: REPL and file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 tools/embed.c   build tool that puts the prelude inside the binary
-tests/          *.skep with *.expected, and run.sh
+tools/skep-driver.py  answers the `model` port from a chat endpoint
+tests/          *.skep with *.expected, and run.sh; NAME.replies answers
+                the `model` port for test NAME
+tests/driver/   a test that runs a driver process on a pipe
 ```
 
 ## Commands
@@ -30,12 +33,14 @@ make test       run every test three ways
 make san        the same under ASan and UBSan
 build/skep      REPL
 build/skep -e "3 + 4"
+build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
 ```
 
 ## Invariants to protect
 
 1. **The core is C99 with no dependencies.** Only `src/main.c` may talk to
-   the operating system. The core gets everything else through `SkepHost`.
+   the operating system, and it alone may use POSIX. The core gets
+   everything else through `SkepHost` and ports.
 2. **Objects move.** Never hold a `Value` or an `Obj *` in a C local across a
    call that can allocate. Keep it on the root stack (`PUSH`, `ST`, `POPN`)
    or re-read it. In primitives use `P_RECV` and `P_ARG`, which re-read.
@@ -48,9 +53,12 @@ build/skep -e "3 + 4"
    whether it is sliced by fuel or not, and whenever the collector runs.
 6. **No ambient authority.** Methods do not see the lobby. Do not add global
    lookups, and do not add primitives that reach the outside world except
-   through a capability object.
+   through a port. Code compiled at run time must never be able to name a
+   primitive.
 7. **Behaviour belongs in the prelude.** Add a primitive only for what Skep
    code cannot express.
+8. **The VM knows nothing about models.** Requests, prompts and checks on
+   replies live in the prelude and in the driver.
 
 ## Before every commit
 

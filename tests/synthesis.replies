@@ -1,0 +1,30 @@
+reply
+greet: name = ( greeting , ', ' , name , '!' )
+.
+reply
+describe = ( 'plain' )
+.
+reply
+double: n = ( n * )
+.
+reply
+triple: n = ( n * 3 )
+.
+reply
+double: n = ( n + n )
+.
+reply
+hop = ( _GC )
+.
+reply
+hop = 3
+.
+reply
+hop = ( 1 ). skip = ( 2 )
+.
+reply
+peek = ( model ask: 'secret' )
+.
+error
+model unavailable
+.

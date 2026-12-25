@@ -74,7 +74,8 @@ enum {
     T_FLOAT,     /* raw: f[0] = the bits of a double                      */
     T_METHOD,    /* see M_* below                                         */
     T_BLOCK,     /* see B_* below                                         */
-    T_CONTEXT    /* see C_* below                                         */
+    T_CONTEXT,   /* see C_* below                                         */
+    T_PORT       /* see PORT_* below                                      */
 };
 
 static inline int obj_type(const Obj *o) { return (int)((o->hdr >> 8) & 0xFF); }
@@ -107,9 +108,19 @@ enum {
     M_SOURCE,
     M_PRIM,   /* primitive number if the method only wraps a primitive */
     M_CACHES, /* inline caches: IC_WORDS words per send site */
+    M_INTENT, /* what the method is meant to do, as a string, or nil */
+    M_ORIGIN, /* nil for code written by hand, else a symbol */
+    M_STATUS, /* nil, or a symbol such as #probation */
     M_SIZE
 };
-enum { METHOD_BLOCK = 1 };
+/* METHOD_UNWRITTEN: declared with `?`; it has a description and no body. */
+enum { METHOD_BLOCK = 1, METHOD_UNWRITTEN = 2 };
+
+/*
+ * Ports: handles on services the host provides. Skep code cannot make one,
+ * so holding a port is what gives code the right to use it.
+ */
+enum { PORT_NAME, PORT_ID, PORT_SIZE };
 
 /* Block closures. */
 enum { B_METHOD, B_OUTER, B_HOME, B_SELF, B_SIZE };
@@ -117,7 +128,7 @@ enum { B_METHOD, B_OUTER, B_HOME, B_SELF, B_SIZE };
 /*
  * Contexts: one per activation, allocated in the vat's heap. Because the whole
  * execution state lives in ordinary heap objects, a vat can be suspended,
- * snapshotted or moved at any instruction boundary.
+ * snapshotted or moved at any safepoint.
  *
  * C_SP is the index of the next free word of f[]. C_PC is -1 once the
  * activation has returned.
@@ -195,6 +206,7 @@ typedef struct PrimDef {
 extern const PrimDef skep_prims[];
 extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
+int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
 
 /* --------------------------------------------------------------------- vat */
 
@@ -211,9 +223,12 @@ enum {
     WK_BOOLEAN,
     WK_TRUE,
     WK_FALSE,
+    WK_PORT,
     WK_TRAITS,
     WK_EMPTY_MAP,
     WK_SYM_PRINTSTRING,
+    WK_SYM_NOT_UNDERSTOOD, /* notUnderstood:with: */
+    WK_SYM_UNWRITTEN,      /* unwritten:with:     */
     WK_COUNT
 };
 
@@ -234,8 +249,14 @@ struct SkepVat {
     Value stack[ROOT_STACK]; /* values C code needs kept alive */
     int nstack;
     Value prim_method; /* wrapper method whose primitive is running, or nil */
+    Value wait_request; /* what a waiting vat asked its port, or nil */
     Value *symtab;
     size_t symcap, symcount;
+
+    /* A waiting vat is an ordinary suspended vat plus its unanswered
+     * request. The reply becomes the value of the send that asked. */
+    int waiting, pending_error, trapping;
+    int64_t wait_port, nports;
 
     /* primitive call window: receiver at pbase, arguments after it */
     int64_t pbase;
@@ -292,7 +313,13 @@ int vat_start(Vat *v, Value method);
 Obj *vat_new_context(Vat *v);
 
 /* compile.c */
-int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out);
+enum {
+    COMPILE_STATEMENT, /* one top-level statement; self is the lobby */
+    COMPILE_METHODS    /* slot definitions that are all methods, compiled
+                          at run time: no primitives, nothing evaluated */
+};
+int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
+                 int mode);
 
 /* prelude_data.c (generated) */
 extern const char skep_prelude[];

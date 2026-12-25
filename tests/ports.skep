@@ -1,0 +1,30 @@
+"Ports are the only way out of a vat. The test host answers `model` from
+ ports.replies and prints each request before answering it."
+model printLine.
+model name printLine.
+(model ask: 'one') printLine.
+
+"A method reaches a port only if it is handed one."
+relay := (| pass: text to: aPort = ( (aPort ask: text) , '!' ).
+            reach: text = ( model ask: text ) |).
+(relay pass: 'two' to: model) printLine.
+relay reach: 'three'.
+
+"Lines that start with a dot survive the trip both ways."
+(model ask: 'a\n.b\n..c') printLine.
+
+"The host can refuse. The turn ends there, like any other error."
+(model ask: 'four') printLine.
+'next statement' printLine.
+
+"The reply is the value of the send, wherever the send is."
+total := 0.
+1 to: 3 do: [ :i | total := total + (model ask: 'n') size ].
+total printLine.
+
+"Only a port can be asked, and only with a string."
+3 ask: 'x'.
+model ask: 42.
+
+"When the recording runs out, that is an error too."
+model ask: 'five'.

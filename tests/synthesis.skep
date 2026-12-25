@@ -1,0 +1,61 @@
+"Declared methods are written the first time they are called. The replies
+ come from synthesis.replies. Each request is printed, so this test also
+ pins down what the model is shown: structure and kinds, never contents."
+synth := traits synthesiser on: model.
+synth printLine.
+bot := (| parent* = traits agent. synthesiser = synth. greeting := 'Hello'.
+          greet: name = ? 'Greet the person by name, using greeting' |).
+(bot greet: 'Ada') printLine.
+(bot greet: 'Grace') printLine.
+bot greeting: 'Howdy'.
+(bot greet: 'Lin') printLine.
+
+"What was written is on record, and on probation until someone approves it."
+m := traits mirror on: bot.
+(m kindOf: #greet:) printLine.
+(m sourceOf: #greet:) printLine.
+(m intentOf: #greet:) printLine.
+(m originOf: #greet:) printLine.
+(m statusOf: #greet:) printLine.
+m approve: #greet:.
+(m statusOf: #greet:) printLine.
+
+"The same request is never sent twice: a second agent of the same shape is
+ served from the synthesiser's memory, and gets a method of its own."
+twin := (| parent* = traits agent. synthesiser = synth. greeting := 'Hola'.
+           greet: name = ? 'Greet the person by name, using greeting' |).
+(twin greet: 'Eva') printLine.
+((traits mirror on: twin) statusOf: #greet:) printLine.
+
+"A method declared in a shared parent is written onto the object that
+ called it. The parent is left as it was."
+kind := (| parent* = traits agent. describe = ? 'A one-word description' |).
+a := (| parent* = kind. synthesiser = synth |).
+b := (| parent* = kind. synthesiser = synth |).
+a describe printLine.
+((traits mirror on: a) kindOf: #describe) printLine.
+((traits mirror on: kind) kindOf: #describe) printLine.
+b describe printLine.
+
+"A reply that will not do is sent back with the reason."
+calc := (| parent* = traits agent. synthesiser = synth. double: n = ? 'Twice n' |).
+(calc double: 21) printLine.
+
+"After three such replies the call fails and the method stays unwritten."
+sad := (| parent* = traits agent. synthesiser = synth. hop = ? 'Hop' |).
+sad hop.
+'still running' printLine.
+((traits mirror on: sad) kindOf: #hop) printLine.
+
+"What is written has the reach of the object it is on and no more."
+nosy := (| parent* = traits agent. synthesiser = synth. peek = ? 'Look around' |).
+nosy peek.
+nosy peek.
+
+"Without a synthesiser nothing is written."
+bare := (| parent* = traits agent. hum = ? 'Hum' |).
+bare hum.
+
+"The other side can fail."
+late := (| parent* = traits agent. synthesiser = synth. wake = ? 'Wake up' |).
+late wake.

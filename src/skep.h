@@ -29,7 +29,8 @@ typedef struct SkepConfig {
 typedef enum {
     SKEP_DONE,  /* the turn ran to completion; a result is available */
     SKEP_YIELD, /* fuel ran out; call skep_run again to continue */
-    SKEP_ERROR  /* the turn was aborted; see skep_error and skep_trace */
+    SKEP_ERROR, /* the turn was aborted; see skep_error and skep_trace */
+    SKEP_WAIT   /* the vat asked a port for something; see skep_request */
 } SkepStatus;
 
 typedef struct SkepStats {
@@ -64,6 +65,22 @@ SkepStatus skep_begin_print(SkepVat *vat);
 /* The last result as text, or NULL if it is not a string. The pointer is
  * valid only until the vat runs again. */
 const char *skep_result_text(SkepVat *vat, size_t *len);
+
+/*
+ * Ports. A port is the only way code inside a vat can reach anything outside
+ * it. The host creates one and puts it in the lobby under `name`; from there
+ * it has to be handed on explicitly, since methods cannot see the lobby.
+ * Returns the port's number, or -1 if the name is not usable.
+ *
+ * When code asks a port, skep_run returns SKEP_WAIT. The host reads the
+ * request, answers with skep_reply or skep_reply_error, and calls skep_run
+ * again; the turn continues at the send that asked. The request text is
+ * valid only until the vat is replied to.
+ */
+int skep_port_add(SkepVat *vat, const char *name);
+int skep_request(SkepVat *vat, int *port, const char **text, size_t *len);
+void skep_reply(SkepVat *vat, const char *text, size_t len);
+void skep_reply_error(SkepVat *vat, const char *message);
 
 const char *skep_error(SkepVat *vat);
 const char *skep_trace(SkepVat *vat);

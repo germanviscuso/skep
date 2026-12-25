@@ -1,0 +1,156 @@
+a synthesiser
+--- request
+skep synthesise 1
+kind: declared
+selector: greet:
+intent: Greet the person by name, using greeting
+arguments: string
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  greeting := <string>
+  greet: name = ? 'Greet the person by name, using greeting'
+---
+Hello, Ada!
+Hello, Grace!
+Howdy, Lin!
+method
+greet: name = ( greeting , ', ' , name , '!' )
+Greet the person by name, using greeting
+synthesised
+probation
+approved
+Hola, Eva!
+probation
+--- request
+skep synthesise 1
+kind: declared
+selector: describe
+intent: A one-word description
+arguments:
+receiver:
+  parent* = <object> understanding parent describe
+  synthesiser = <object>
+---
+plain
+method
+unwritten
+plain
+--- request
+skep synthesise 1
+kind: declared
+selector: double:
+intent: Twice n
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  double: n = ? 'Twice n'
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: double:
+intent: Twice n
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  double: n = ? 'Twice n'
+rejected: line 1: expected an expression
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: double:
+intent: Twice n
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  double: n = ? 'Twice n'
+rejected: the method must be named double:, not triple:
+---
+42
+--- request
+skep synthesise 1
+kind: declared
+selector: hop
+intent: Hop
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop'
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: hop
+intent: Hop
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop'
+rejected: line 1: '_GC': primitives cannot be used in code compiled at run time
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: hop
+intent: Hop
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop'
+rejected: line 1: 'hop': code compiled at run time can only define methods
+---
+error: no usable method for #hop after 3 attempts: define exactly one method, hop
+  in error:
+  in fulfil:as:on:intent:
+  in write:for:with:
+  in unwritten:with:
+  in <top>
+still running
+unwritten
+--- request
+skep synthesise 1
+kind: declared
+selector: peek
+intent: Look around
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  peek = ? 'Look around'
+---
+error: 'model' is not understood by an object
+  in peek
+  in write:for:with:
+  in unwritten:with:
+  in <top>
+error: 'model' is not understood by an object
+  in peek
+  in <top>
+error: #hum is declared but not written, and this agent has no synthesiser
+  in error:
+  in unwritten:with:
+  in <top>
+--- request
+skep synthesise 1
+kind: declared
+selector: wake
+intent: Wake up
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  wake = ? 'Wake up'
+---
+error: model unavailable
+  in fulfil:as:on:intent:
+  in write:for:with:
+  in unwritten:with:
+  in <top>

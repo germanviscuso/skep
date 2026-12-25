@@ -16,6 +16,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define P_RECV (OBJ(v->ctx)->f[v->pbase])
 #define P_ARG(i) (OBJ(v->ctx)->f[v->pbase + 1 + (i)])
@@ -488,6 +489,185 @@ static int prim_restart(Vat *v, Value *res)
     return PRIM_RESTART;
 }
 
+/* ------------------------------------------------------------ reflection */
+
+/*
+ * These let the prelude's mirrors look at an object's structure without
+ * sending it messages. _SlotAt: hands back whatever is in a slot, a method
+ * included, without running it.
+ */
+
+static Value intern(Vat *v, const char *s) { return sym_intern(v, s, strlen(s)); }
+
+static int prim_kind(Vat *v, Value *res)
+{
+    Value x = P_RECV;
+    const char *k = "internal";
+    if (IS_INT(x))
+        k = "integer";
+    else if (x == V_NIL)
+        k = "nil";
+    else if (x == V_TRUE || x == V_FALSE)
+        k = "boolean";
+    else
+        switch (obj_type(OBJ(x))) {
+        case T_SLOTS: k = "object"; break;
+        case T_FLOAT: k = "float"; break;
+        case T_STRING: k = "string"; break;
+        case T_SYMBOL: k = "symbol"; break;
+        case T_ARRAY: k = "array"; break;
+        case T_BLOCK: k = "block"; break;
+        case T_METHOD: k = "method"; break;
+        case T_PORT: k = "port"; break;
+        default: break;
+        }
+    *res = intern(v, k);
+    return PRIM_OK;
+}
+
+/* Index of slot `name` in a slot object, or -1. */
+static int64_t slot_index(Value obj, Value name)
+{
+    if (!is_type(obj, T_SLOTS))
+        return -1;
+    Obj *m = OBJ(OBJ(obj)->f[0]);
+    for (int64_t i = 0; i < MAP_N(m); i++)
+        if (MAP_NAME(m, i) == name)
+            return i;
+    return -1;
+}
+
+static int prim_slot_kind(Vat *v, Value *res)
+{
+    int64_t i = slot_index(P_RECV, P_ARG(0));
+    if (i < 0) {
+        *res = V_NIL;
+        return PRIM_OK;
+    }
+    Obj *o = OBJ(P_RECV);
+    int flags = (int)INT_VAL(MAP_FLAGS(OBJ(o->f[0]), i));
+    Value x = o->f[1 + i];
+    const char *k = "constant";
+    if (is_type(x, T_METHOD))
+        k = INT_VAL(OBJ(x)->f[M_FLAGS]) & METHOD_UNWRITTEN ? "unwritten"
+                                                           : "method";
+    else if (flags & SLOT_PARENT)
+        k = "parent";
+    else if (flags & SLOT_ASSIGNABLE)
+        k = "assignable";
+    *res = intern(v, k);
+    return PRIM_OK;
+}
+
+static int prim_understands(Vat *v, Value *res)
+{
+    Lookup lk;
+    *res = MK_BOOL(vat_lookup(v, P_RECV, P_ARG(0), &lk));
+    return PRIM_OK;
+}
+
+static int prim_slot_at(Vat *v, Value *res)
+{
+    int64_t i = slot_index(P_RECV, P_ARG(0));
+    *res = i < 0 ? V_NIL : OBJ(P_RECV)->f[1 + i];
+    return PRIM_OK;
+}
+
+static int method_get(Vat *v, Value *res, int field)
+{
+    if (!is_type(P_RECV, T_METHOD))
+        return fail(v, "not a method");
+    *res = OBJ(P_RECV)->f[field];
+    return PRIM_OK;
+}
+
+static int method_set(Vat *v, Value *res, int field)
+{
+    if (!is_type(P_RECV, T_METHOD))
+        return fail(v, "not a method");
+    OBJ(P_RECV)->f[field] = P_ARG(0);
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+static int prim_method_name(Vat *v, Value *res) { return method_get(v, res, M_NAME); }
+static int prim_method_source(Vat *v, Value *res) { return method_get(v, res, M_SOURCE); }
+static int prim_method_intent(Vat *v, Value *res) { return method_get(v, res, M_INTENT); }
+static int prim_method_origin(Vat *v, Value *res) { return method_get(v, res, M_ORIGIN); }
+static int prim_method_status(Vat *v, Value *res) { return method_get(v, res, M_STATUS); }
+static int prim_method_set_intent(Vat *v, Value *res) { return method_set(v, res, M_INTENT); }
+static int prim_method_set_origin(Vat *v, Value *res) { return method_set(v, res, M_ORIGIN); }
+static int prim_method_set_status(Vat *v, Value *res) { return method_set(v, res, M_STATUS); }
+
+/*
+ * `_ParseMethods: source` compiles slot definitions that must all be
+ * methods and answers an object holding them, ready for _AddSlots:. If the
+ * source does not compile it answers the compiler's message as a string
+ * instead. Code compiled this way cannot name a primitive and is given no
+ * object to start from: what it can do depends entirely on the object its
+ * methods are later added to.
+ */
+static int prim_parse_methods(Vat *v, Value *res)
+{
+    if (!is_type(P_ARG(0), T_STRING))
+        return fail(v, "source code must be a string");
+    size_t n = bytes_len(OBJ(P_ARG(0)));
+    char *buf = malloc(n + 5);
+    if (!buf)
+        vat_fatal("out of memory");
+    memcpy(buf, "(|", 2);
+    memcpy(buf + 2, bytes_ptr(OBJ(P_ARG(0))), n);
+    memcpy(buf + 2 + n, "|)", 3);
+    size_t pos = 0;
+    Value method = V_NIL;
+    int r = skep_compile(v, buf, n + 4, &pos, &method, COMPILE_METHODS);
+    free(buf);
+    if (r <= 0) {
+        char msg[sizeof v->err];
+        memcpy(msg, v->err, sizeof msg);
+        v->err[0] = 0;
+        *res = str_new(v, msg, strlen(msg));
+        return PRIM_OK;
+    }
+    /* Run the compiled literal, which only builds the object. */
+    PUSH(V_NIL);
+    PUSH(method);
+    Obj *c = vat_new_context(v);
+    POPN(2);
+    if (!c)
+        return PRIM_FAIL;
+    OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase);
+    v->ctx = VAL(c);
+    return PRIM_ACTIVATED;
+}
+
+/* ------------------------------------------------------------------ ports */
+
+/*
+ * Asking a port suspends the vat. The primitive leaves nil as its result;
+ * the host's reply replaces it before the vat runs again.
+ */
+static int prim_port_call(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PORT))
+        return fail(v, "only a port can be asked");
+    if (!is_type(P_ARG(0), T_STRING))
+        return fail(v, "a port is asked with a string");
+    v->wait_request = P_ARG(0);
+    v->wait_port = INT_VAL(OBJ(P_RECV)->f[PORT_ID]);
+    v->waiting = 1;
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+static int prim_port_name(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PORT))
+        return fail(v, "not a port");
+    *res = OBJ(P_RECV)->f[PORT_NAME];
+    return PRIM_OK;
+}
+
 /* ----------------------------------------------------------------- blocks */
 
 static int prim_block_value(Vat *v, Value *res)
@@ -581,6 +761,22 @@ const PrimDef skep_prims[] = {
     {"_Value:With:", 2, prim_block_value},
     {"_Value:With:With:", 3, prim_block_value},
     {"_Value:With:With:With:", 4, prim_block_value},
+    {"_Perform:With:", 2, vat_perform},
+    {"_Kind", 0, prim_kind},
+    {"_SlotKind:", 1, prim_slot_kind},
+    {"_SlotAt:", 1, prim_slot_at},
+    {"_Understands:", 1, prim_understands},
+    {"_MethodName", 0, prim_method_name},
+    {"_MethodSource", 0, prim_method_source},
+    {"_MethodIntent", 0, prim_method_intent},
+    {"_MethodOrigin", 0, prim_method_origin},
+    {"_MethodStatus", 0, prim_method_status},
+    {"_MethodIntent:", 1, prim_method_set_intent},
+    {"_MethodOrigin:", 1, prim_method_set_origin},
+    {"_MethodStatus:", 1, prim_method_set_status},
+    {"_ParseMethods:", 1, prim_parse_methods},
+    {"_PortCall:", 1, prim_port_call},
+    {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},
     {"_GCCount", 0, prim_gc_count},
     {"_HeapUsed", 0, prim_heap_used},

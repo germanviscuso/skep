@@ -1,0 +1,9 @@
+reply
+introduce = ( 'I am ' , name )
+.
+reply
+add: a to: b = ( a + b )
+.
+reply
+sum = ( self ad: 1 to: 2 )
+.

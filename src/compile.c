@@ -101,6 +101,9 @@ typedef struct Lit {
 struct Proto {
     Proto *parent; /* enclosing function, for blocks only */
     int is_block, is_toplevel;
+    int is_unwritten; /* declared with `?`: a description and no body */
+    char *intent;
+    size_t intentlen;
     char *names[MAX_LOCALS];
     size_t name_lens[MAX_LOCALS];
     uint8_t inl[MAX_LOCALS]; /* nonzero: a local of an inlined block */
@@ -127,6 +130,7 @@ typedef struct Comp {
     Tok tok;
     Proto *fn;
     int nesting; /* how deep the parser's own recursion is */
+    int runtime; /* compiling at run time: methods only, no primitives */
     int inline_depth;             /* inlining attempts in progress */
     uint8_t viol[MAX_INLINE + 1]; /* attempt must be abandoned */
     ArenaBlock *arena;
@@ -486,6 +490,9 @@ static int sym_lit(Comp *c, const char *s, size_t n)
 static void emit_send(Comp *c, const char *sel, size_t n, int argc)
 {
     if (sel[0] == '_') {
+        if (c->runtime)
+            cerror(c, "'%.*s': primitives cannot be used in code compiled "
+                      "at run time", (int)n, sel);
         int p = prim_find(sel, n, argc);
         if (p < 0)
             cerror(c, "unknown primitive '%.*s'", (int)n, sel);
@@ -685,6 +692,45 @@ static void parse_method(Comp *c, const char *sel, size_t n, char **args,
     adjust(c, 1);
 }
 
+/*
+ * `selector = ? 'what it should do'` declares a method without writing it.
+ * The slot holds a method with no body; sending to it asks the receiver's
+ * `unwritten:with:` to supply one (see trap in interp.c).
+ */
+static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
+                            size_t *arglens, int nargs, size_t slot_start)
+{
+    if (c->runtime)
+        cerror(c, "code compiled at run time must define its methods in full");
+    next(c); /* ? */
+    if (c->tok.type != TK_STRING)
+        cerror(c, "expected a description in quotes after '?'");
+    Proto *outer = c->fn;
+    Proto *m = new_proto(c, NULL, 0);
+    m->name = adup(c, sel, n);
+    m->is_unwritten = 1;
+    m->intent = c->tok.sval;
+    m->intentlen = c->tok.slen;
+    c->fn = m;
+    for (int i = 0; i < nargs; i++)
+        add_local(c, args[i], arglens[i], 1);
+    op(c, OP_RETURN_SELF, 0);
+    size_t end = c->tok.start + c->tok.len;
+    m->src = adup(c, c->src + slot_start, end - slot_start);
+    m->srclen = end - slot_start;
+    c->fn = outer;
+    next(c);
+
+    Lit lit;
+    memset(&lit, 0, sizeof lit);
+    lit.kind = L_PROTO;
+    lit.proto = m;
+    int k = add_lit(c, lit);
+    emit(c, OP_PUSH_LIT);
+    emit(c, k);
+    adjust(c, 1);
+}
+
 static void add_slot(Comp *c, MapTmpl *m, const char *s, size_t n, int flags)
 {
     for (int i = 0; i < m->n; i++)
@@ -713,21 +759,30 @@ static void parse_slot(Comp *c, MapTmpl *m)
             flags |= SLOT_PARENT;
             next(c);
         }
+        int is_method = 0;
         if (c->tok.type == TK_ASSIGN) {
             next(c);
             parse_expr(c);
             flags |= SLOT_ASSIGNABLE;
         } else if (tok_is_binop(c, "=")) {
             next(c);
-            if (c->tok.type == TK_LPAREN &&
-                (peek_type(c) != TK_BAR || paren_bar_is_method(c)))
+            if (tok_is_binop(c, "?")) {
+                parse_unwritten(c, s, t.len, NULL, NULL, 0, t.start);
+                is_method = 1;
+            } else if (c->tok.type == TK_LPAREN &&
+                       (peek_type(c) != TK_BAR || paren_bar_is_method(c))) {
                 parse_method(c, s, t.len, NULL, NULL, 0, t.start);
-            else
+                is_method = 1;
+            } else {
                 parse_expr(c);
+            }
         } else {
             op(c, OP_PUSH_NIL, 1);
             flags |= SLOT_ASSIGNABLE;
         }
+        if (c->runtime && (!is_method || flags))
+            cerror(c, "'%.*s': code compiled at run time can only define "
+                      "methods", (int)t.len, s);
         add_slot(c, m, s, t.len, flags);
         return;
     }
@@ -762,8 +817,14 @@ static void parse_slot(Comp *c, MapTmpl *m)
     if (!tok_is_binop(c, "="))
         cerror(c, "expected '=' and a method body after '%.*s'", (int)n, sel);
     next(c);
+    if (tok_is_binop(c, "?")) {
+        parse_unwritten(c, sel, n, args, arglens, nargs, t.start);
+        add_slot(c, m, sel, n, 0);
+        return;
+    }
     if (c->tok.type != TK_LPAREN)
-        cerror(c, "expected '(' to start the method body");
+        cerror(c, "expected '(' to start the method body, or '?' and a "
+                  "description");
     parse_method(c, sel, n, args, arglens, nargs, t.start);
     add_slot(c, m, sel, n, 0);
 }
@@ -1519,20 +1580,26 @@ static Value materialise(Vat *v, Proto *p)
     PUSH(sym_intern(v, p->name, strlen(p->name)));
     PUSH(p->src ? str_new(v, p->src, p->srclen) : V_NIL);
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)(p->nsites * IC_WORDS))));
-    /* ST(0) caches, ST(1) source, ST(2) name, ST(3) code, ST(4) literals */
-    int prim = wrapped_primitive(p);
+    PUSH(p->is_unwritten ? str_new(v, p->intent, p->intentlen) : V_NIL);
+    /* ST(0) intent, ST(1) caches, ST(2) source, ST(3) name, ST(4) code,
+     * ST(5) literals */
+    int prim = p->is_unwritten ? -1 : wrapped_primitive(p);
     Obj *m = vat_alloc_values(v, T_METHOD, M_SIZE);
-    m->f[M_CODE] = ST(3);
-    m->f[M_LITS] = ST(4);
+    m->f[M_CODE] = ST(4);
+    m->f[M_LITS] = ST(5);
     m->f[M_NARGS] = MK_INT(p->nargs);
     m->f[M_NTEMPS] = MK_INT(p->maxtemps);
-    m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 1);
-    m->f[M_NAME] = ST(2);
-    m->f[M_FLAGS] = MK_INT(p->is_block ? METHOD_BLOCK : 0);
-    m->f[M_SOURCE] = ST(1);
+    /* One word of slack, and two so that a send can be turned into a
+     * call of notUnderstood:with: or unwritten:with: in place. */
+    m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 3);
+    m->f[M_NAME] = ST(3);
+    m->f[M_FLAGS] = MK_INT((p->is_block ? METHOD_BLOCK : 0) |
+                           (p->is_unwritten ? METHOD_UNWRITTEN : 0));
+    m->f[M_SOURCE] = ST(2);
     m->f[M_PRIM] = prim < 0 ? V_NIL : MK_INT(prim);
-    m->f[M_CACHES] = ST(0);
-    POPN(5);
+    m->f[M_CACHES] = ST(1);
+    m->f[M_INTENT] = ST(0);
+    POPN(6);
     return VAL(m);
 }
 
@@ -1541,8 +1608,11 @@ static Value materialise(Vat *v, Proto *p)
 /*
  * Compile the next top-level statement of `src` starting at *pos. Returns 1
  * with the method in *out, 0 at end of input, or -1 with the vat's error set.
+ * In COMPILE_METHODS mode `src` must be one object literal whose slots are
+ * all methods; the result is a method that builds that object.
  */
-int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out)
+int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
+                 int mode)
 {
     Comp *c = calloc(1, sizeof *c);
     if (!c)
@@ -1568,9 +1638,22 @@ int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out)
     }
 
     Proto *top = new_proto(c, NULL, 0);
+    c->fn = top;
+    if (mode == COMPILE_METHODS) {
+        c->runtime = 1;
+        top->name = adup(c, "<compiled>", 10);
+        parse_object(c);
+        op(c, OP_RETURN, 0);
+        if (c->tok.type != TK_EOF)
+            cerror(c, "unexpected text after the method");
+        *pos = len;
+        *out = materialise(v, top);
+        arena_free(c);
+        free(c);
+        return 1;
+    }
     top->is_toplevel = 1;
     top->name = adup(c, "<top>", 5);
-    c->fn = top;
     if (c->tok.type == TK_CARET)
         next(c);
     parse_expr(c);

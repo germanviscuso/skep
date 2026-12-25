@@ -3,6 +3,8 @@
 #   normal, collecting on every allocation, and with 7 units of fuel per
 #   slice. All three must print exactly the same thing.
 # Files named slow_* run in normal mode only.
+# A test with a NAME.replies file is given the port `model`, answered from
+# that file, and prints each request it makes.
 #
 #   tests/run.sh path/to/skep [--update]
 
@@ -15,8 +17,11 @@ count=0
 for t in "$dir"/*.skep; do
     name=$(basename "$t" .skep)
     exp="$dir/$name.expected"
+    port=""
+    [ -f "$dir/$name.replies" ] &&
+        port="--replay $dir/$name.replies --show-requests"
     if [ "$update" = "--update" ]; then
-        "$bin" --keep-going "$t" > "$exp" 2>&1
+        "$bin" --keep-going $port "$t" > "$exp" 2>&1
         echo "updated $name"
         continue
     fi
@@ -31,7 +36,7 @@ for t in "$dir"/*.skep; do
             fuel) flags="--fuel 7" ;;
         esac
         count=$((count + 1))
-        out=$("$bin" --keep-going $flags "$t" 2>&1)
+        out=$("$bin" --keep-going $flags $port "$t" 2>&1)
         if [ "$out" != "$(cat "$exp")" ]; then
             echo "FAIL $name ($mode)"
             echo "$out" | diff "$exp" - | head -20
@@ -65,6 +70,20 @@ if [ -z "$a" ] || [ "$a" != "$b" ] || [ "$a" != "$c" ]; then
     echo "FAIL bytecode counts differ between modes: $a / $b / $c"
     fail=1
 fi
+
+# A driver process on a pipe, and a recording of it played back, must give
+# the same run.
+rec=${TMPDIR:-/tmp}/skep-test-$$.replies
+for how in "--driver sh\ $dir/driver/echo.sh --record $rec" "--replay $rec"; do
+    count=$((count + 1))
+    out=$(eval "\"\$bin\" --keep-going $how \"\$dir/driver/echo.skep\"" 2>&1)
+    if [ "$out" != "$(cat "$dir/driver/echo.expected")" ]; then
+        echo "FAIL driver (${how%% *})"
+        echo "$out" | diff "$dir/driver/echo.expected" - | head -20
+        fail=1
+    fi
+done
+rm -f "$rec"
 
 if [ $fail -eq 0 ]; then
     echo "ok: $count runs passed"

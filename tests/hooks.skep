@@ -1,0 +1,100 @@
+"What happens when a send cannot go ahead."
+
+"Nothing changes for an object that defines no handler."
+plain := (| a = 1 |).
+plain b.
+
+"notUnderstood:with: is found by ordinary lookup. What it answers is the
+ answer of the send."
+echo := (| notUnderstood: selector with: arguments = (
+               selector asString , '/' , arguments size printString ) |).
+echo hello printLine.
+(echo at: 1 put: 2) printLine.
+(echo + 3) printLine.
+
+"A proxy passes on what it does not understand."
+target := (| name = 'target'. twice: n = ( n * 2 ) |).
+proxy := (| inner = target.
+            notUnderstood: selector with: arguments = (
+                inner perform: selector with: arguments ) |).
+proxy name printLine.
+(proxy twice: 21) printLine.
+proxy missing.
+
+"The handler can be inherited."
+base := (| notUnderstood: selector with: arguments = ( 'base saw ' , selector asString ) |).
+child := (| parent* = base. own = 'mine' |).
+child own printLine.
+child other printLine.
+
+"A method can be declared and left unwritten."
+draft := (| area: w by: h = ? 'The area of a w by h rectangle'.
+            unit = ? 'The unit of length' |).
+draft area: 2 by: 3.
+draft unit.
+(draft understands: #unit) printLine.
+(draft understands: #area:) printLine.
+
+"unwritten:with: decides what a call to one does."
+stub := (| unwritten: method with: arguments = (
+               'todo with ' , arguments size printString , ' argument(s)' ).
+           area: w by: h = ? 'The area'.
+           unit = ? 'The unit' |).
+(stub area: 2 by: 3) printLine.
+stub unit printLine.
+stub area: 1.
+stub perform: #unit with: {1}.
+
+"A handler that is itself unwritten is not asked to write itself."
+knot := (| unwritten: method with: arguments = ? 'Write the method'. go = ? 'Go' |).
+knot go.
+
+"perform:with: sends a message chosen at run time."
+(3 perform: #+ with: {4}) printLine.
+(3 perform: #between:and: with: {1. 5}) printLine.
+('abc' perform: #size with: {}) printLine.
+box := (| v := 1. bump = ( v := v + 1. v ) |).
+(box perform: #v with: {}) printLine.
+box perform: #v: with: {10}.
+(box perform: #bump with: {}) printLine.
+(echo perform: #anything with: {1. 2. 3}) printLine.
+(stub perform: #unit with: {}) printLine.
+3 perform: #+ with: {4. 5}.
+3 perform: '+' with: {4}.
+3 perform: #zork with: {}.
+box perform: #v with: {1}.
+
+"Mirrors show structure, never contents."
+thing := (| parent* = base. size := 3. label = 'x'. area = ( size * size ).
+            later: n = ? 'Later' |).
+m := traits mirror on: thing.
+m printLine.
+m names printLine.
+(m kindOf: #parent) printLine.
+(m kindOf: #size) printLine.
+(m kindOf: #label) printLine.
+(m kindOf: #area) printLine.
+(m kindOf: #later:) printLine.
+(m kindOf: #nothing) printLine.
+(m sourceOf: #area) printLine.
+(m intentOf: #later:) printLine.
+(m originOf: #area) printLine.
+(m statusOf: #area) printLine.
+m sourceOf: #label.
+m describe print.
+(traits mirror on: 42) names printLine.
+(traits mirror on: 42) kind printLine.
+
+"Code compiled at run time: methods only, no primitives, no lobby."
+made := _ParseMethods: 'twice: n = ( n * 2 ). thrice: n = ( n * 3 )'.
+made slotNames printLine.
+(made twice: 4) printLine.
+(_ParseMethods: 'x = 3') printLine.
+(_ParseMethods: 'x := 3') printLine.
+(_ParseMethods: 'p* = ( 1 )') printLine.
+(_ParseMethods: 'x = ( _GC )') printLine.
+(_ParseMethods: 'x = ? ''later''') printLine.
+(_ParseMethods: 'x = ( 1 ) |) foo') printLine.
+_ParseMethods: 42.
+spy := _ParseMethods: 'peek = ( traits )'.
+spy peek.

@@ -229,6 +229,8 @@ Value vat_behavior(Vat *v, Value x)
         return v->wk[WK_ARRAY];
     case T_BLOCK:
         return v->wk[WK_BLOCK];
+    case T_PORT:
+        return v->wk[WK_PORT];
     default:
         return v->wk[WK_OBJECT];
     }
@@ -306,6 +308,12 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         break;
     case T_SLOTS:
         snprintf(buf, n, "an object");
+        break;
+    case T_PORT:
+        snprintf(buf, n, "a port");
+        break;
+    case T_METHOD:
+        snprintf(buf, n, "a method");
         break;
     default:
         snprintf(buf, n, "an internal object");

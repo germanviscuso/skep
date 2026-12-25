@@ -57,6 +57,7 @@ static void collect(Vat *v, size_t newsize)
     v->result = forward(v, v->result);
     v->prim_method = forward(v, v->prim_method);
     v->lobby = forward(v, v->lobby);
+    v->wait_request = forward(v, v->wait_request);
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = forward(v, v->wk[i]);
     for (int i = 0; i < v->nstack; i++)

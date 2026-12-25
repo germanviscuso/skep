@@ -9,6 +9,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define DEFAULT_HEAP (1u << 20)
 #define MIN_HEAP (64u << 10)
@@ -35,6 +36,7 @@ static void bootstrap(Vat *v)
         {"float", WK_FLOAT},     {"string", WK_STRING}, {"symbol", WK_SYMBOL},
         {"array", WK_ARRAY},     {"block", WK_BLOCK},   {"nil", WK_NIL},
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
+        {"port", WK_PORT},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -57,6 +59,8 @@ static void bootstrap(Vat *v)
     name = sym_intern(v, "lobby", 5);
     v->lobby = obj_set_slot(v, v->lobby, name, 0, v->lobby);
     v->wk[WK_SYM_PRINTSTRING] = sym_intern(v, "printString", 11);
+    v->wk[WK_SYM_NOT_UNDERSTOOD] = sym_intern(v, "notUnderstood:with:", 19);
+    v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
 }
 
 SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen)
@@ -81,6 +85,7 @@ SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen)
         v->host = cfg->host;
     }
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
+    v->wait_request = V_NIL;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
 
@@ -116,7 +121,7 @@ int skep_compile_next(SkepVat *v, const char *src, size_t len, size_t *pos)
     Value method;
     v->err[0] = 0;
     v->trace[0] = 0;
-    int r = skep_compile(v, src, len, pos, &method);
+    int r = skep_compile(v, src, len, pos, &method, COMPILE_STATEMENT);
     if (r <= 0)
         return r;
     return vat_start(v, method) < 0 ? -1 : 1;
@@ -130,6 +135,64 @@ const char *skep_result_text(SkepVat *v, size_t *len)
     if (len)
         *len = bytes_len(s);
     return bytes_ptr(s);
+}
+
+/* ------------------------------------------------------------------ ports */
+
+int skep_port_add(SkepVat *v, const char *name)
+{
+    size_t n = strlen(name);
+    if (n == 0 || n > 64)
+        return -1;
+    for (size_t i = 0; i < n; i++) {
+        char ch = name[i];
+        int letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        if (!letter && !(i > 0 && ch >= '0' && ch <= '9'))
+            return -1;
+    }
+    PUSH(sym_intern(v, name, n));
+    Obj *p = vat_alloc_values(v, T_PORT, PORT_SIZE);
+    p->f[PORT_NAME] = ST(0);
+    p->f[PORT_ID] = MK_INT(++v->nports);
+    v->lobby = obj_set_slot(v, v->lobby, ST(0), 0, VAL(p));
+    POPN(1);
+    return (int)v->nports;
+}
+
+int skep_request(SkepVat *v, int *port, const char **text, size_t *len)
+{
+    if (!v->waiting)
+        return 0;
+    Obj *s = OBJ(v->wait_request);
+    if (port)
+        *port = (int)v->wait_port;
+    if (text)
+        *text = bytes_ptr(s);
+    if (len)
+        *len = bytes_len(s);
+    return 1;
+}
+
+/* The send that asked left nil on the stack where its answer belongs. */
+void skep_reply(SkepVat *v, const char *text, size_t len)
+{
+    if (!v->waiting)
+        return;
+    Value s = str_new(v, text, len);
+    Obj *ctx = OBJ(v->ctx);
+    ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = s;
+    v->waiting = 0;
+    v->wait_request = V_NIL;
+}
+
+void skep_reply_error(SkepVat *v, const char *message)
+{
+    if (!v->waiting)
+        return;
+    vat_error(v, "%.400s", message);
+    v->waiting = 0;
+    v->wait_request = V_NIL;
+    v->pending_error = 1;
 }
 
 const char *skep_error(SkepVat *v) { return v->err; }

@@ -26,21 +26,24 @@ The design behind each item is in `SPEC.md`.
 - [x] Benchmarks in `bench/`, with Python and Lua versions of each
 - [x] Survey of current VM research in `RESEARCH.md`
 
-## M1: synthesised methods
+## M1: synthesised methods — done
 
-- [ ] Host ports: a vat asks the host for something and is suspended until
-      the answer arrives
-- [ ] Turn suspension at a send, resumed with the result
-- [ ] `doesNotUnderstand` hook in `do_send` (marked in `src/interp.c`)
-- [ ] The compiler as a primitive, so that source can become a method at
-      run time
-- [ ] Mirrors: slot names, kinds, method source, argument shapes
-- [ ] Method metadata: source is stored already; add provenance and status
-- [ ] Declared-intent methods (selector and description, no body)
-- [ ] Open-world mode with a near-miss selector check
-- [ ] Synthesiser capability, and a driver process speaking to a model over
-      a pipe
-- [ ] Cache of synthesised methods keyed by a hash of the request
+- [x] Host ports: an unforgeable handle; asking one suspends the vat until
+      the host replies (`SKEP_WAIT`)
+- [x] `notUnderstood:with:` and `unwritten:with:` hooks at the send
+- [x] `perform:with:`
+- [x] The compiler callable at run time, restricted to method definitions
+      with no primitives
+- [x] Mirrors: slot names and kinds, method source, intent, origin, status
+- [x] Declared methods: `selector = ? 'description'`
+- [x] Open agents, with a misspelling check before anything is written
+- [x] Synthesiser in the prelude: request, check, retry, install on
+      probation, memory of accepted replies
+- [x] Command-line host: `--driver`, `--record`, `--replay`,
+      `--show-requests`; `tools/skep-driver.py` for OpenAI-compatible
+      servers
+- [ ] Try it against real models and tune the primer in the driver
+- [ ] Decide what probation restricts (open decision 10)
 
 ## M2: many vats
 
@@ -83,6 +86,7 @@ The design behind each item is in `SPEC.md`.
 
 ## Known gaps
 
-- Errors cannot be caught in Skep code.
+- Errors cannot be caught in Skep code. A failed synthesis ends the turn.
+- The driver has been run against a stand-in server only, not a model.
 - No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

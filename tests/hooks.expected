@@ -1,0 +1,84 @@
+error: 'b' is not understood by an object
+  in <top>
+hello/0
+at:put:/2
++/1
+target
+42
+error: 'missing' is not understood by an object
+  in perform:with:
+  in notUnderstood:with:
+  in <top>
+mine
+base saw other
+error: 'area:by:' is declared but not written, and an object has no way to write it
+  in <top>
+error: 'unit' is declared but not written, and an object has no way to write it
+  in <top>
+true
+false
+todo with 2 argument(s)
+todo with 0 argument(s)
+error: 'area:' is not understood by an object
+  in <top>
+error: 'unit' takes 0 argument(s), not 1
+  in perform:with:
+  in <top>
+error: 'unwritten:with:' is declared but not written, and an object has no way to write it
+  in <top>
+7
+true
+3
+1
+11
+anything/3
+todo with 0 argument(s)
+error: '+' takes 1 argument(s), not 2
+  in perform:with:
+  in <top>
+error: perform needs a symbol and an array of arguments
+  in perform:with:
+  in <top>
+error: 'zork' is not understood by the integer 3
+  in perform:with:
+  in <top>
+error: 'v' is a data slot and takes no arguments
+  in perform:with:
+  in <top>
+a mirror on object
+{#parent. #size. #label. #area. #later:}
+parent
+assignable
+constant
+method
+unwritten
+nil
+area = ( size * size )
+Later
+nil
+nil
+error: there is no method named label
+  in error:
+  in method:
+  in sourceOf:
+  in <top>
+  parent* = <object> understanding notUnderstood:with:
+  size := <integer>
+  label = <string>
+  area = ( size * size )
+  later: n = ? 'Later'
+{}
+integer
+{#twice:. #thrice:}
+8
+line 1: 'x': code compiled at run time can only define methods
+line 1: 'x': code compiled at run time can only define methods
+line 1: 'p': code compiled at run time can only define methods
+line 1: '_GC': primitives cannot be used in code compiled at run time
+line 1: code compiled at run time must define its methods in full
+line 1: unexpected text after the method
+error: source code must be a string
+  in <top>
+error: 'traits' is not understood by an object
+  in peek
+  in <top>

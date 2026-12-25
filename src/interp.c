@@ -83,6 +83,55 @@ Obj *vat_new_context(Vat *v)
     return c;
 }
 
+static int do_send(Vat *v, Value sel, int argc, int site);
+
+/*
+ * A send that cannot go ahead, because nothing answers the selector or
+ * because the method found is declared but not written, is handed to the
+ * receiver itself: the send in progress becomes
+ *
+ *     receiver notUnderstood: selector with: {arguments}
+ *     receiver unwritten: method with: {arguments}
+ *
+ * and whatever that answers is the value of the original send. The handler
+ * is found by ordinary lookup, so an object opts in by defining it; nothing
+ * defines it by default. Returns 1, having changed nothing, when the
+ * receiver has no handler.
+ */
+static int trap(Vat *v, int handler, Value what, int argc)
+{
+    Obj *ctx = OBJ(v->ctx);
+    int64_t sp = INT_VAL(ctx->f[C_SP]);
+    Lookup lk;
+    if (v->trapping ||
+        !vat_lookup(v, ctx->f[sp - argc - 1], v->wk[handler], &lk))
+        return 1;
+    PUSH(what);
+    Obj *args = vat_alloc_values(v, T_ARRAY, (size_t)argc);
+    ctx = OBJ(v->ctx);
+    for (int i = 0; i < argc; i++)
+        args->f[i] = ctx->f[sp - argc + i];
+    /* Every context has room for two words more than its code needs. */
+    ctx->f[sp - argc] = ST(0);
+    ctx->f[sp - argc + 1] = VAL(args);
+    ctx->f[C_SP] = MK_INT(sp - argc + 2);
+    POPN(1);
+    v->trapping = 1; /* a handler that is itself unwritten is not asked */
+    int r = do_send(v, v->wk[handler], 2, IC_NO_SITE);
+    v->trapping = 0;
+    return r < 0 ? -1 : 0;
+}
+
+static int unwritten_error(Vat *v, Value method, Value recv)
+{
+    char what[96];
+    vat_describe(v, recv, what, sizeof what);
+    return vat_error(v,
+                     "'%s' is declared but not written, and %s has no way "
+                     "to write it",
+                     sym_text(OBJ(method)->f[M_NAME]), what);
+}
+
 /* Run `method` with the receiver and arguments on the caller's stack. */
 static int activate(Vat *v, Value method, int argc)
 {
@@ -93,6 +142,13 @@ static int activate(Vat *v, Value method, int argc)
                          argc);
     Obj *caller = OBJ(v->ctx);
     int64_t sp = INT_VAL(caller->f[C_SP]);
+
+    if (INT_VAL(m->f[M_FLAGS]) & METHOD_UNWRITTEN) {
+        int t = trap(v, WK_SYM_UNWRITTEN, method, argc);
+        if (t <= 0)
+            return t;
+        return unwritten_error(v, method, caller->f[sp - argc - 1]);
+    }
 
     /*
      * A method that does nothing but pass its receiver and arguments to a
@@ -195,7 +251,9 @@ static int do_send(Vat *v, Value sel, int argc, int site)
 
     Lookup lk;
     if (!vat_lookup(v, recv, sel, &lk)) {
-        /* M1 hooks method synthesis in here. */
+        int t = trap(v, WK_SYM_NOT_UNDERSTOOD, sel, argc);
+        if (t <= 0)
+            return t;
         char what[96];
         vat_describe(v, recv, what, sizeof what);
         return vat_error(v, "'%s' is not understood by %s", sym_text(sel),
@@ -263,8 +321,97 @@ SkepStatus skep_begin_print(SkepVat *v)
     return SKEP_YIELD;
 }
 
+/*
+ * `receiver _Perform: selector With: arguments`: a send whose selector is
+ * chosen at run time. It always runs the method in a context of its own.
+ */
+int vat_perform(Vat *v, Value *res)
+{
+#define P_RECV (OBJ(v->ctx)->f[v->pbase])
+#define P_ARG(i) (OBJ(v->ctx)->f[v->pbase + 1 + (i)])
+    if (!is_type(P_ARG(0), T_SYMBOL) || !is_type(P_ARG(1), T_ARRAY)) {
+        vat_error(v, "perform needs a symbol and an array of arguments");
+        return PRIM_FAIL;
+    }
+    int64_t n = (int64_t)obj_size(OBJ(P_ARG(1)));
+    int handler = -1;
+    Lookup lk;
+    if (!vat_lookup(v, P_RECV, P_ARG(0), &lk)) {
+        handler = WK_SYM_NOT_UNDERSTOOD;
+    } else if (lk.kind == LK_WRITE) {
+        if (n != 1) {
+            vat_error(v, "'%s' takes 1 argument(s), not %d",
+                      sym_text(P_ARG(0)), (int)n);
+            return PRIM_FAIL;
+        }
+        if (lk.flags & SLOT_PARENT)
+            v->epoch++;
+        OBJ(lk.holder)->f[1 + lk.index] = OBJ(P_ARG(1))->f[0];
+        *res = P_RECV;
+        return PRIM_OK;
+    } else if (!is_type(lk.value, T_METHOD)) {
+        if (n != 0) {
+            vat_error(v, "'%s' is a data slot and takes no arguments",
+                      sym_text(P_ARG(0)));
+            return PRIM_FAIL;
+        }
+        *res = lk.value;
+        return PRIM_OK;
+    } else if (INT_VAL(OBJ(lk.value)->f[M_NARGS]) != n) {
+        vat_error(v, "'%s' takes %d argument(s), not %d", sym_text(P_ARG(0)),
+                  (int)INT_VAL(OBJ(lk.value)->f[M_NARGS]), (int)n);
+        return PRIM_FAIL;
+    } else if (INT_VAL(OBJ(lk.value)->f[M_FLAGS]) & METHOD_UNWRITTEN) {
+        handler = WK_SYM_UNWRITTEN;
+    }
+
+    if (handler >= 0) {
+        /* The stack already reads: receiver, selector, arguments. */
+        Lookup h;
+        if (v->trapping || !vat_lookup(v, P_RECV, v->wk[handler], &h)) {
+            if (handler == WK_SYM_UNWRITTEN) {
+                unwritten_error(v, lk.value, P_RECV);
+            } else {
+                char what[96];
+                vat_describe(v, P_RECV, what, sizeof what);
+                vat_error(v, "'%s' is not understood by %s",
+                          sym_text(P_ARG(0)), what);
+            }
+            return PRIM_FAIL;
+        }
+        if (handler == WK_SYM_UNWRITTEN)
+            P_ARG(0) = lk.value;
+        v->trapping = 1;
+        int r = do_send(v, v->wk[handler], 2, IC_NO_SITE);
+        v->trapping = 0;
+        return r < 0 ? PRIM_FAIL : PRIM_ACTIVATED;
+    }
+
+    PUSH(P_RECV);
+    PUSH(lk.value);
+    Obj *c = vat_new_context(v);
+    POPN(2);
+    if (!c)
+        return PRIM_FAIL;
+    Obj *args = OBJ(P_ARG(1));
+    for (int64_t i = 0; i < n; i++)
+        c->f[C_FIXED + i] = args->f[i];
+    OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase); /* pop receiver and arguments */
+    v->ctx = VAL(c);
+    return PRIM_ACTIVATED;
+#undef P_RECV
+#undef P_ARG
+}
+
 SkepStatus skep_run(SkepVat *v, int64_t fuel)
 {
+    if (v->pending_error) {
+        /* The host answered a request with an error. */
+        v->pending_error = 0;
+        goto error;
+    }
+    if (v->waiting)
+        return SKEP_WAIT;
     if (v->ctx == V_NIL)
         return SKEP_DONE;
 
@@ -362,6 +509,8 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
             if (do_send(v, sel, argc, site) < 0)
                 goto error;
             LOAD();
+            if (v->waiting)
+                return SKEP_WAIT;
             break;
         }
         case OP_JUMP:
@@ -409,6 +558,10 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
                     YIELD();
             }
             /* PRIM_ACTIVATED: the primitive installed a new context. */
+            if (v->waiting) {
+                SAVE();
+                return SKEP_WAIT;
+            }
             break;
         }
         case OP_ASSIGN_SELF: {
@@ -430,6 +583,8 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
                 if (do_send(v, setter, 1, IC_NO_SITE) < 0)
                     goto error;
                 LOAD();
+                if (v->waiting)
+                    return SKEP_WAIT;
             } else if (define && is_type(self, T_SLOTS)) {
                 SAVE();
                 obj_set_slot(v, self, name, SLOT_ASSIGNABLE, f[sp - 1]);

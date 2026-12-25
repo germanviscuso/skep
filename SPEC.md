@@ -110,6 +110,8 @@ Rules worth knowing:
 - Names starting with `_` are primitives and are for the prelude.
 - Strings accept `''` for a quote and the escapes `\n`, `\t`, `\r`, `\\`.
 - Indexing is 1-based.
+- `selector = ? 'what it should do'` declares a method without writing it
+  (section 7). Write a space between `=` and `?`.
 
 The grammar is at the top of `src/compile.c`.
 
@@ -201,6 +203,26 @@ In every other case the prelude's definitions are used. They loop with
 `_Restart`, which runs the current method again from its first instruction,
 so they do not recurse either.
 
+### When a send cannot go ahead
+
+A send can fail to proceed for two reasons: nothing answers the selector, or
+the method found is declared and not written. In both cases the VM hands
+the question to the receiver. The send in progress becomes one of
+
+```
+receiver notUnderstood: selector with: {arguments}
+receiver unwritten: method with: {arguments}
+```
+
+and whatever that answers is the value of the original send. The handler is
+found by ordinary lookup, and nothing defines one by default: an object opts
+in by defining it or by inheriting from one that does. Without a handler the
+send is an error, as before. A handler that is itself unwritten is not asked
+to write itself.
+
+`receiver perform: selector with: {arguments}` is a send whose selector is
+chosen at run time. It goes through the same two hooks.
+
 A runtime error aborts the current top-level statement and reports the chain
 of methods that were running. There is no way yet to catch an error in Skep.
 
@@ -222,30 +244,173 @@ one, and every reference is redirected in one collection.
 
 ## 6. The host interface (implemented)
 
-`src/skep.h` is the whole embedding API. The VM asks the host for nothing but
-a text output function. `src/main.c` is one host: a REPL and a file runner.
+`src/skep.h` is the whole embedding API. The VM asks the host for a text
+output function and nothing else. `src/main.c` is one host: a REPL and a
+file runner.
 
-## 7. Planned, not built
+### Ports
+
+A **port** is the only way code inside a vat reaches anything outside it.
+Only the host can create one (`skep_port_add`), which puts it in the lobby
+under a name. Skep code has no way to make a port, so holding one is what
+gives code the right to use it; and since methods do not see the lobby, a
+port reaches a method only by being handed to it.
+
+`aPort ask: 'text'` suspends the vat. `skep_run` returns `SKEP_WAIT`; the
+host reads the request with `skep_request`, answers with `skep_reply` or
+`skep_reply_error`, and calls `skep_run` again. The reply is the value of
+the `ask:`. A waiting vat is an ordinary suspended vat plus its unanswered
+request, so it can wait for a second or for a week, and nothing about it
+depends on the C stack.
+
+Requests and replies are strings. A port's replies are the only input a vat
+gets that its own code did not compute, so a record of them is enough to
+run the vat again and get the same result.
+
+### The command-line host's port
+
+`build/skep` offers one port, `model`, and only when asked to:
+
+```
+--driver CMD      run CMD and send it each request
+--replay FILE     answer from a recording instead
+--record FILE     write each reply received to FILE
+--show-requests   print each request
+```
+
+The driver is any program that reads requests on standard input and writes
+replies on standard output, as frames of text lines:
+
+```
+ask                 reply               error
+<lines>             <lines>             <lines>
+.                   .                   .
+```
+
+A body line starting with a dot is sent with one more dot in front.
+`tools/skep-driver.py` is a driver for any server with an OpenAI-compatible
+chat route. The VM itself contains no network code and no knowledge of
+models.
+
+## 7. Synthesised methods (implemented)
+
+An agent can have methods that a model writes. The VM's part in this is
+small: the two hooks of section 4, ports, a compiler that can be called at
+run time, and mirrors. Everything else is Skep code in the prelude, and can
+be read and changed from inside the image.
+
+### Declared methods
+
+```
+bot := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    greeting := 'Hello'.
+    greet: name = ? 'Greet the person by name, using greeting'.
+|).
+bot greet: 'Ada'
+```
+
+`greet:` has a description and no body. The first call finds no body and
+asks the receiver's `unwritten:with:`, which `traits agent` defines: it asks
+the agent's synthesiser to write the method, installs the result on the
+agent, and performs the original send again. Later calls find an ordinary
+method.
+
+This is the default mode: only what was declared is ever written.
+
+### Open agents
+
+An object that inherits from `traits openAgent` also has methods written for
+messages it does not understand at all. Before asking, the synthesiser
+compares the selector with every name the object and its parents define. A
+selector one edit away from an existing one (two when both have eight
+letters or more; swapped neighbours count as one edit) is reported as a
+misspelling and nothing is written. Names under four letters are too short
+to judge and are never treated as misspellings.
+
+### The capability
+
+Nothing is written for an object that was not given the means. The means is
+a **synthesiser**, made from a port at the top level and placed in a slot:
+
+```
+synth := traits synthesiser on: model.
+```
+
+An agent without a `synthesiser` slot gets an error instead of a method.
+
+### What the model is shown
+
+The request is text:
+
+```
+skep synthesise 1
+kind: declared
+selector: greet:
+intent: Greet the person by name, using greeting
+arguments: string
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  greeting := <string>
+  greet: name = ? 'Greet the person by name, using greeting'
+```
+
+It carries the selector, the description, the **kind** of each argument,
+and the receiver as a mirror describes it: slot names, the kind of value in
+each data slot, the source of each method, and the names a parent adds.
+Argument values and slot contents are never sent. A reply that was not
+accepted is sent back once more with a `rejected:` line giving the reason.
+
+### What comes back
+
+The reply must be the source of exactly one method with the selector asked
+for. It is compiled by `_ParseMethods:`, the run-time entry to the
+compiler, which is stricter than the compiler the host uses:
+
+- it accepts method definitions only, so compiling runs no code;
+- names starting with an underscore are refused, so the code cannot reach a
+  primitive;
+- the code is given no object to start from. It sees the lobby no more than
+  any other method does.
+
+A written method can therefore do what the object it is installed on can
+do, and nothing else. After three unusable replies the call fails and the
+method stays unwritten.
+
+### Provenance
+
+The method is installed on the object that was sent the message, even when
+the declaration sits in a parent shared with other objects. It is marked
+`synthesised` and `probation`, and keeps its description. Mirrors read
+these and can approve a method:
+
+```
+m := traits mirror on: bot.
+m sourceOf: #greet:     m originOf: #greet:     m statusOf: #greet:
+m approve: #greet:
+```
+
+Probation is a record, not yet a restriction. Publishing an approved method
+into shared behaviour belongs to lineages (M4).
+
+### Not asking twice
+
+A synthesiser remembers each request and the source that was accepted for
+it. A second object with the same structure and declaration is served from
+that memory and gets a method object of its own.
+
+Running with `--record` writes every reply to a file, and `--replay` runs
+the same program against that file with no model present. This is the
+journal of M3 in miniature: the model's answers are input, and input is
+recorded.
+
+## 8. Planned, not built
 
 **Vats (M2).** Many vats in one image. Far references, eventual sends,
 promises with pipelining, a scheduler that runs each vat on at most one
 thread at a time. `freeze` and the shared space for frozen objects.
-
-**Synthesised methods (M1).** Two modes:
-
-- *Declared intent*, the default: a method written as a selector and a
-  description with no body is written by a model on first call.
-- *Open world*, opt-in per agent: any message that is not understood is
-  synthesised, after first checking for near-miss selectors.
-
-Synthesis happens only if the vat holds a synthesiser capability. The vat's
-turn is suspended while the model works and resumes at the same send. The
-model is shown shapes, slot names and source through mirrors, not argument
-contents. The result is installed as a slot on that one agent with its
-provenance, in `probation` status, and never changes shared behaviour until
-it is published into a lineage. The returned source is journaled, so replay
-does not call the model again. The model is reached through a host port to
-an external driver process; the VM contains no network code.
 
 **Persistence (M3).** Snapshot and journal per vat, deterministic replay.
 
@@ -256,7 +421,7 @@ content-addressed frozen objects, references that break visibly on partition.
 **Environment.** A headless image with a wire protocol for inspect, evaluate
 and send, exposed over MCP as well, with a web or terminal front end.
 
-## 8. Open decisions
+## 9. Open decisions
 
 1. The final syntax and message names.
 2. Whether indexing stays 1-based.
@@ -264,8 +429,9 @@ and send, exposed over MCP as well, with a web or terminal front end.
    the alternatives.
 4. How errors are handled inside the language: exceptions, or failure as a
    broken promise only.
-5. How much authority synthesised code gets. Today's plan gives it the full
-   authority of the object it is installed on.
+5. How much authority synthesised code gets. Today it has the full
+   authority of the object it is installed on. That includes the object's
+   synthesiser, and through it the port.
 6. Garbage cycles that span vats. Current plan: vats have explicit lifetimes
    under supervisors, as in Erlang.
 7. The name. No programming language is called Skep, but a small tool for
@@ -275,8 +441,13 @@ and send, exposed over MCP as well, with a web or terminal front end.
    (section 4). The alternative is to fall back to a real send for any
    other receiver, which costs a little speed and keeps every object free
    to answer `ifTrue:`.
+9. The notation for a declared method, `= ? 'description'`, and the names
+   `notUnderstood:with:`, `unwritten:with:`, `traits agent` and
+   `traits openAgent`. All are placeholders like the rest of the syntax.
+10. What probation should restrict. Candidates: a fuel allowance per call,
+    no access to ports, or review before a second call.
 
-## 9. Known simplifications
+## 10. Known simplifications
 
 - Inline caches hold one entry. A send site that sees several kinds of
   receiver keeps refilling it.
@@ -285,6 +456,13 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A method owns its caches. That is correct while a method belongs to one
   vat. Frozen methods shared between vats (M2) must not be written by any
   of them, so the caches will move to a per-vat table keyed by send site.
+- `addSlots:` is still an ordinary message that any holder of an object
+  can send. Changing an object's structure should need a mirror, as reading
+  it already does.
+- The synthesiser's memory is a list searched by comparing whole requests.
+- The misspelling check does not see the names every object inherits from
+  `traits object`.
+- A failed synthesis ends the turn, because errors cannot yet be caught.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.

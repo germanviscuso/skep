@@ -1,0 +1,47 @@
+a port
+model
+--- request
+one
+---
+uno
+--- request
+two
+---
+dos!
+error: 'model' is not understood by an object
+  in reach:
+  in <top>
+--- request
+a
+.b
+..c
+---
+x
+.y
+..z
+--- request
+four
+---
+error: not today
+  in <top>
+next statement
+--- request
+n
+---
+--- request
+n
+---
+--- request
+n
+---
+5
+error: 'ask:' is not understood by the integer 3
+  in <top>
+error: a port is asked with a string
+  in ask:
+  in <top>
+--- request
+five
+---
+error: the recording has no reply left for this request
+  in <top>

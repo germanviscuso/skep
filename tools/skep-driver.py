@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""A driver that answers Skep's `model` port from a chat-completion endpoint.
+
+    SKEP_MODEL_URL=https://host/v1 SKEP_MODEL_NAME=some-model \\
+        build/skep --driver "python3 tools/skep-driver.py" program.skep
+
+It speaks to any server with an OpenAI-compatible /chat/completions route,
+which covers hosted gateways and the local servers used on edge boards.
+SKEP_MODEL_KEY, if set, is sent as a bearer token.
+
+The VM knows nothing about models. It sends a request describing the method
+it needs (see lib/prelude.skep, `traits synthesiser`); this program turns
+that into a prompt and sends the model's answer back. Frames on standard
+input and output are described in src/main.c.
+
+Only the Python standard library is used.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+PRIMER = """\
+You write one method for an object in the Skep programming language and
+reply with that method's source and nothing else: no explanation, no code
+fence.
+
+The request names the selector, says what the method should do when that is
+known, gives the kind of each argument, and shows the receiver: its slots,
+and the source of the methods it already has. A line starting `rejected:`
+says why your previous answer was not accepted.
+
+Skep is close to Smalltalk and Self.
+
+A method is written as a slot definition:
+
+    name = ( statements )
+    + other = ( statements )
+    at: index put: value = ( | temp1 temp2 | statements )
+
+Statements are separated by full stops. The value of the last statement is
+returned; `^ expression` returns early. Temporaries are declared between
+bars at the start of the body. `name := expression` assigns to a temporary
+or to one of the receiver's assignable slots.
+
+A bare name is a temporary, an argument, or a message to the receiver, so
+the receiver's slots are read by name. `self` is the receiver.
+
+Messages: `x foo` (unary), `x + y` (binary), `x at: 1 put: 2` (keyword).
+Unary binds tightest, then binary, then keyword. Binary messages run left
+to right with no arithmetic precedence: write `a + (b * c)`. Use
+parentheses freely.
+
+Literals: 42, 3.14, 'text' (write '' for a quote inside), #symbol,
+{1. 2. 3} for an array, [ :x | x + 1 ] for a block, nil, true, false.
+
+Numbers: + - * / // % < <= > >= = abs negated min: max: between:and: sqrt
+isEven asFloat printString.
+Strings: , (concatenation) size isEmpty at: copyFrom:to: = asSymbol
+printString. Indexing starts at 1.
+Arrays: size isEmpty at: at:put: first last do: collect: select:
+inject:into:.
+Blocks: value, value:, value:value:.
+Control: cond ifTrue: [ ... ] ifFalse: [ ... ]. [ cond ] whileTrue: [ ... ].
+1 to: n do: [ :i | ... ]. n timesRepeat: [ ... ]. a and: [ b ]. a or: [ b ].
+Conditions must be true or false.
+Every object: printString, asString, = , ==, isNil, notNil.
+
+There are no global names. The method can use only its arguments, the
+receiver and literals. Names that begin with an underscore are not allowed.
+Define exactly the selector asked for, with a full body.
+"""
+
+
+def read_frame(stream):
+    """Return the body of the next `ask` frame, or None at end of input."""
+    for line in stream:
+        if line.rstrip("\r\n") == "ask":
+            break
+    else:
+        return None
+    body = []
+    for line in stream:
+        line = line.rstrip("\r\n")
+        if line == ".":
+            return "\n".join(body)
+        body.append(line[1:] if line.startswith(".") else line)
+    return None
+
+
+def write_frame(kind, body):
+    out = [kind]
+    for line in body.split("\n") if body else []:
+        out.append("." + line if line.startswith(".") else line)
+    out.append(".")
+    sys.stdout.write("\n".join(out) + "\n")
+    sys.stdout.flush()
+
+
+def strip_fence(text):
+    """Models often wrap code in a fence however firmly they are told not to."""
+    lines = text.strip().split("\n")
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+        if lines and lines[-1].startswith("```"):
+            lines = lines[:-1]
+    return "\n".join(lines).strip()
+
+
+def complete(url, name, key, request):
+    payload = {
+        "model": name,
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": PRIMER},
+            {"role": "user", "content": request},
+        ],
+    }
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    req = urllib.request.Request(
+        url.rstrip("/") + "/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+    )
+    with urllib.request.urlopen(req, timeout=120) as response:
+        answer = json.load(response)
+    return answer["choices"][0]["message"]["content"]
+
+
+def main():
+    url = os.environ.get("SKEP_MODEL_URL")
+    name = os.environ.get("SKEP_MODEL_NAME")
+    key = os.environ.get("SKEP_MODEL_KEY")
+    while True:
+        request = read_frame(sys.stdin)
+        if request is None:
+            return
+        if not url or not name:
+            write_frame("error", "set SKEP_MODEL_URL and SKEP_MODEL_NAME")
+            continue
+        try:
+            write_frame("reply", strip_fence(complete(url, name, key, request)))
+        except (urllib.error.URLError, OSError, KeyError, ValueError) as problem:
+            write_frame("error", "the model could not be reached: %s" % problem)
+
+
+if __name__ == "__main__":
+    main()

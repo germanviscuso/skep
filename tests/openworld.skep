@@ -1,0 +1,35 @@
+"An open agent has methods written for messages it does not understand at
+ all, unless the message looks like a misspelling of one it does."
+synth := traits synthesiser on: model.
+shared := (| parent* = traits openAgent. shout: text = ( text , '!' ) |).
+pal := (| parent* = shared. synthesiser = synth. name := 'Pal' |).
+(pal shout: 'hey') printLine.
+pal shuot: 'hey'.
+pal nmae.
+pal introduce printLine.
+pal introduce printLine.
+(pal add: 2 to: 3) printLine.
+((traits mirror on: pal) originOf: #add:to:) printLine.
+((traits mirror on: pal) intentOf: #add:to:) printLine.
+(traits mirror on: shared) names printLine.
+
+"A slip inside written code is caught the same way."
+pal sum printLine.
+
+"Without a synthesiser nothing is written."
+loner := (| parent* = traits openAgent |).
+loner dance.
+
+"An agent that is not open keeps the ordinary error."
+quiet := (| parent* = traits agent. synthesiser = synth |).
+quiet dance.
+
+"How near is near."
+(synth is: 'gret:' near: 'greet:') printLine.
+(synth is: 'run' near: 'fun') printLine.
+(synth is: 'colour' near: 'colors') printLine.
+(synth is: 'describe' near: 'descirbes') printLine.
+(synth distanceFrom: 'kitten' to: 'sitting') printLine.
+(synth distanceFrom: 'nmae' to: 'name') printLine.
+(synth distanceFrom: '' to: 'abc') printLine.
+(synth distanceFrom: 'same' to: 'same') printLine.

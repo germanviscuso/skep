@@ -1,0 +1,8 @@
+"Run with --driver 'sh tests/driver/echo.sh'. See tests/run.sh."
+synth := traits synthesiser on: model.
+bot := (| parent* = traits agent. synthesiser = synth.
+          alpha = ? 'First'. beta = ? 'Second' |).
+bot alpha printLine.
+bot beta printLine.
+bot alpha printLine.
+((traits mirror on: bot) sourceOf: #beta) printLine.
