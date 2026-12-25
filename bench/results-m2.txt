@@ -1,0 +1,45 @@
+benchmark      skep   python      lua
+arrays        0.324    0.142    0.084
+asks          0.082    0.643    0.025
+blocks        0.099    0.045    0.036
+fib           0.243    0.130    0.095
+loop          0.259    0.140    0.044
+objects       0.115    0.127    0.153
+ring          0.246    1.036    0.091
+sends         0.226    0.109    0.144
+
+Best of 7 runs, in seconds: gcc -O2, Python 3.13, Lua 5.3 (luatex
+--luaonly). Each time includes starting the interpreter.
+
+The six benchmarks from M0.5 come out within a few percent of
+results-m0.5.txt: the work on vats did not slow down code that runs
+inside one.
+
+ring and asks are new and measure messages between vats.
+
+  ring   a token makes 300,000 hops round 64 vats; one message a hop
+  asks   100,000 questions put to another vat, each asked when the answer
+         to the one before arrives; a message, a turn, a reply and a turn
+         for the waiting block each time
+
+What the three versions do is not the same, and the numbers should be read
+with that in mind.
+
+  Skep    64 vats with a heap each. A message is written out as bytes, put
+          in a mailbox, read in on the other side and run as a turn. An
+          answer comes back as a promise.
+  Python  asyncio tasks in one heap. A message is a reference put on an
+          asyncio.Queue; an answer is an asyncio future. This is how
+          Python expresses independent activities that send to each other.
+  Lua     coroutines in one heap. In ring a send appends to a run queue and
+          a loop resumes the receiver. In asks, asking is a resume and
+          answering is a yield, with no queue and no object for the answer.
+
+So Lua's figures are close to the cost of a bare coroutine switch, and
+Skep pays in addition for isolation between the parties. It comes to about
+0.8 microseconds a message in ring, and about 0.8 microseconds for a
+question and its answer together in asks.
+
+Starting a vat takes about 37 microseconds (4,000 vats in 0.15 s) and
+87 KB of memory in use, because each vat still holds its own copy of the
+prelude.

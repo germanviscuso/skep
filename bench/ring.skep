@@ -1,0 +1,15 @@
+"A token goes round a ring of 64 vats until it has made 300,000 hops. Each
+ hop is one message from one vat to the next: written out, put in a mailbox,
+ read in, and run as a turn."
+node := (|
+    next. count := 0.
+    next: other = ( next := other. self ).
+    pass: k = (
+        count := count + 1.
+        k = 0 ifTrue: [ ^ 'done' printLine ].
+        next <- pass: k - 1.
+        self ) |).
+ring := traits array new: 64.
+1 to: 64 do: [ :i | ring at: i put: (traits vat spawn: node) ].
+1 to: 64 do: [ :i | (ring at: i) <- next: (ring at: i % 64 + 1) ].
+(ring at: 1) <- pass: 300000.
