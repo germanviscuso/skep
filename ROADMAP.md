@@ -50,9 +50,12 @@ The design behind each item is in `SPEC.md`.
       to the model and the method is taken out again
 - [x] REPL: `exit`, history with the arrow keys, editing within the line
 - [ ] Run `make live` against more models and tune the primer in the driver
-      (passing so far: `xai.grok-4.3`, `google.gemini-2.5-flash`,
-      `google.gemini-2.5-flash-lite`; the Gemini models need replies sent
-      back for a missing method header and for temporaries declared late)
+      (passing: `xai.grok-4.3`, `xai.grok-4.6`, `xai.grok-4.7`,
+      `xai.grok-4.20-non-reasoning` and `google.gemini-2.5-pro` with
+      nothing sent back; `google.gemini-2.5-flash` and `-flash-lite` after
+      replies were sent back for a missing method header and for
+      temporaries declared late, not yet rerun with the primer that
+      states both rules)
 - [x] Examples in a declaration (`example: (double: 3) = 6`), shown to the
       model and run on a copy of the agent before a reply is kept
 - [ ] Decide what probation restricts (open decision 10)
