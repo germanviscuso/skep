@@ -91,8 +91,7 @@ The design behind each item is in `SPEC.md`.
 
 - Errors cannot be caught in Skep code. A failed synthesis ends the turn.
 - The driver has been run against a stand-in server only, not a model.
-- `'text' at: i` answers a character code. There is no way to get a
-  one-character string except `copyFrom: i to: i`, and the string library
-  is thin (no reverse, no search, no comparison with `<`).
+- The string library is thin: no reverse, no search, no comparison with
+  `<`. Strings are bytes, so `at:` splits characters outside ASCII.
 - No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

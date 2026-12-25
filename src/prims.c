@@ -247,15 +247,37 @@ static int prim_str_eq(Vat *v, Value *res)
     return PRIM_OK;
 }
 
-static int prim_str_at(Vat *v, Value *res)
+/*
+ * There is no character type. `at:` answers the one-character string at a
+ * position and `codeAt:` the byte there as an integer.
+ */
+static int str_index(Vat *v, int64_t *i)
 {
     if (!is_type(P_RECV, T_STRING) || !IS_INT(P_ARG(0)))
-        return fail(v, "at: needs a string and an integer index");
-    int64_t i = INT_VAL(P_ARG(0));
-    Obj *s = OBJ(P_RECV);
-    if (i < 1 || (uint64_t)i > bytes_len(s))
+        return fail(v, "a string is indexed with an integer");
+    *i = INT_VAL(P_ARG(0));
+    if (*i < 1 || (uint64_t)*i > bytes_len(OBJ(P_RECV)))
         return fail(v, "string index out of bounds");
-    *res = MK_INT((unsigned char)bytes_ptr(s)[i - 1]);
+    return PRIM_OK;
+}
+
+static int prim_str_at(Vat *v, Value *res)
+{
+    int64_t i;
+    if (str_index(v, &i) != PRIM_OK)
+        return PRIM_FAIL;
+    Obj *o = bytes_alloc(v, T_STRING, 1);
+    bytes_ptr(o)[0] = bytes_ptr(OBJ(P_RECV))[i - 1];
+    *res = VAL(o);
+    return PRIM_OK;
+}
+
+static int prim_str_code_at(Vat *v, Value *res)
+{
+    int64_t i;
+    if (str_index(v, &i) != PRIM_OK)
+        return PRIM_FAIL;
+    *res = MK_INT((unsigned char)bytes_ptr(OBJ(P_RECV))[i - 1]);
     return PRIM_OK;
 }
 
@@ -721,6 +743,7 @@ const PrimDef skep_prims[] = {
     {"_StrConcat:", 1, prim_str_concat},
     {"_StrEQ:", 1, prim_str_eq},
     {"_StrAt:", 1, prim_str_at},
+    {"_StrCodeAt:", 1, prim_str_code_at},
     {"_StrFrom:To:", 2, prim_str_from_to},
     {"_StrAsSymbol", 0, prim_str_as_symbol},
     {"_StrPrintString", 0, prim_str_print_string},

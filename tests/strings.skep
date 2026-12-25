@@ -29,3 +29,10 @@ nil isNil printLine.
 (7 ifNil: [ 'was nil' ]) printLine.
 (7 ifNotNil: [ :x | x + 1 ]) printLine.
 ('hello' at: 9) printLine.
+('hello' at: 5) printLine.
+('hello' at: 1) size printLine.
+(('hello' at: 1) = 'h') printLine.
+('hello' codeAt: 1) printLine.
+('hello' codeAt: 9) printLine.
+('hello' at: 0) printLine.
+'hello' at: 'x'.

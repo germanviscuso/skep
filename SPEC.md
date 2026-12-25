@@ -110,6 +110,9 @@ Rules worth knowing:
 - Names starting with `_` are primitives and are for the prelude.
 - Strings accept `''` for a quote and the escapes `\n`, `\t`, `\r`, `\\`.
 - Indexing is 1-based.
+- There is no character type. `'hello' at: 1` is the string `'h'`;
+  `codeAt:` answers the byte as an integer. Strings are bytes, so a
+  character outside ASCII takes more than one position.
 - `selector = ? 'what it should do'` declares a method without writing it
   (section 7). Write a space between `=` and `?`.
 

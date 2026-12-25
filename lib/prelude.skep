@@ -122,7 +122,9 @@ traits string _AddSlots: (|
     isEmpty = ( self size = 0 ).
     , other = ( _StrConcat: other asString ).
     = other = ( _StrEQ: other ).
+    "There is no character type: at: answers a string of one character."
     at: index = ( _StrAt: index ).
+    codeAt: index = ( _StrCodeAt: index ).
     copyFrom: start to: end = ( _StrFrom: start To: end ).
     asString = ( self ).
     asSymbol = ( _StrAsSymbol ).
@@ -367,11 +369,12 @@ traits synthesiser _AddSlots: (|
         1 to: n do: [ :i |
             current at: 1 put: i.
             1 to: m do: [ :j |
-                cost := (a at: i) = (b at: j) ifTrue: [ 0 ] ifFalse: [ 1 ].
+                cost := (a codeAt: i) = (b codeAt: j) ifTrue: [ 0 ] ifFalse: [ 1 ].
                 best := ((previous at: j) + cost)
                             min: (((previous at: j + 1) + 1) min: ((current at: j) + 1)).
                 (i > 1 and: [ j > 1 and: [
-                    (a at: i) = (b at: j - 1) and: [ (a at: i - 1) = (b at: j) ] ] ])
+                    (a codeAt: i) = (b codeAt: j - 1) and: [
+                        (a codeAt: i - 1) = (b codeAt: j) ] ] ])
                     ifTrue: [ best := best min: (before at: j - 1) + 1 ].
                 current at: j + 1 put: best ].
             spare := before.

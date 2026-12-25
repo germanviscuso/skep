@@ -6,7 +6,7 @@ tab	here
 abc42
 5
 true
-104
+h
 ell
 true
 false
@@ -28,5 +28,18 @@ was nil
 7
 8
 error: string index out of bounds
+  in at:
+  in <top>
+o
+1
+true
+104
+error: string index out of bounds
+  in codeAt:
+  in <top>
+error: string index out of bounds
+  in at:
+  in <top>
+error: a string is indexed with an integer
   in at:
   in <top>

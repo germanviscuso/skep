@@ -4,18 +4,18 @@ greet: name = ( greeting , ', ' , name , '!' )
 reply
 reverse: text = ( | result |
     result := ''.
-    1 to: text size do: [ :i | result := (text copyFrom: i to: i) , result ].
+    1 to: text size do: [ :i | result := (text at: i) , result ].
     result )
 .
 reply
 count: letter in: text = ( | total |
     total := 0.
     1 to: text size do: [ :i |
-        (text copyFrom: i to: i) = letter ifTrue: [ total := total + 1 ] ].
+        (text at: i) = letter ifTrue: [ total := total + 1 ] ].
     total )
 .
 reply
-initials: names = ( names inject: '' into: [ :text :name | text , (name copyFrom: 1 to: 1) ] )
+initials: names = ( names inject: '' into: [ :text :name | text , (name at: 1) ] )
 .
 reply
 isPalindrome: text = ( (self reverse: text) = text )

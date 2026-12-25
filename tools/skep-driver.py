@@ -65,11 +65,11 @@ Numbers: + - * / // % < <= > >= abs negated min: max: between:and: sqrt.
   `//` is integer division and `%` the remainder. Integers also understand
   isEven and asFloat; floats understand truncated.
 Booleans: not, & other.
-Strings: , (joins two strings) size isEmpty copyFrom:to: asSymbol.
-  Positions start at 1. There is no character type: the one-character
-  string at position i is `text copyFrom: i to: i`. `text at: i` answers a
-  character code, an integer, which is rarely what you want. Strings are
-  compared with = and ~= only. A number becomes a string with printString.
+Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
+  asSymbol. Positions start at 1. There is no character type: `text at: i`
+  answers the one-character string at position i, and `text codeAt: i` its
+  code as an integer. Strings are compared with = and ~= only. A number
+  becomes a string with printString.
 Arrays: size isEmpty at: at:put: first last do: collect: select:
   inject:into:. Positions start at 1. `{} new: n` answers a new array of n
   nils. Arrays cannot be joined or grown.
