@@ -347,7 +347,7 @@ The request is text:
 ```
 skep synthesise 1
 kind: declared
-selector: greet:
+selector: #greet:
 intent: Greet the person by name, using greeting
 arguments: string
 receiver:
@@ -357,7 +357,8 @@ receiver:
   greet: name = ? 'Greet the person by name, using greeting'
 ```
 
-It carries the selector, the description, the **kind** of each argument,
+It carries the selector, written as a symbol the way Skep code would name
+it, the description, the **kind** of each argument,
 and the receiver as a mirror describes it: slot names, the kind of value in
 each data slot, the source of each method, and the names a parent adds.
 Argument values and slot contents are never sent. A reply that was not

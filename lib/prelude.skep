@@ -264,7 +264,7 @@ traits synthesiser _AddSlots: (|
         selector := method _MethodName.
         request := 'skep synthesise 1\n' ,
                    'kind: declared\n' ,
-                   'selector: ' , selector asString , '\n' ,
+                   'selector: ' , selector printString , '\n' ,
                    'intent: ' , method _MethodIntent , '\n' ,
                    (self describe: agent with: arguments).
         self fulfil: request as: selector on: agent intent: method _MethodIntent.
@@ -277,7 +277,7 @@ traits synthesiser _AddSlots: (|
                           near printString , '?' ].
         request := 'skep synthesise 1\n' ,
                    'kind: open\n' ,
-                   'selector: ' , selector asString , '\n' ,
+                   'selector: ' , selector printString , '\n' ,
                    (self describe: agent with: arguments).
         self fulfil: request as: selector on: agent intent: nil.
         agent _Perform: selector With: arguments ).

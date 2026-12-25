@@ -7,7 +7,7 @@ while IFS= read -r line; do
     sel=""
     while IFS= read -r line && [ "$line" != "." ]; do
         case $line in
-            "selector: "*) sel=${line#selector: } ;;
+            "selector: #"*) sel=${line#"selector: #"} ;;
         esac
     done
     printf "reply\n%s = ( '%s' )\n.\n" "$sel" "$sel"

@@ -12,7 +12,7 @@ error: #nmae is not understood; did you mean #name?
 --- request
 skep synthesise 1
 kind: open
-selector: introduce
+selector: #introduce
 arguments:
 receiver:
   parent* = <object> understanding parent shout:
@@ -24,7 +24,7 @@ I am Pal
 --- request
 skep synthesise 1
 kind: open
-selector: add:to:
+selector: #add:to:
 arguments: integer integer
 receiver:
   parent* = <object> understanding parent shout:
@@ -39,7 +39,7 @@ nil
 --- request
 skep synthesise 1
 kind: open
-selector: sum
+selector: #sum
 arguments:
 receiver:
   parent* = <object> understanding parent shout:

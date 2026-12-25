@@ -26,8 +26,8 @@ You write one method for an object in the Skep programming language and
 reply with that method's source and nothing else: no explanation, no code
 fence.
 
-The request names the selector, says what the method should do when that is
-known, gives the kind of each argument, and shows the receiver: its slots,
+The request names the selector as a symbol (`#at:put:` means the method
+`at:put:`), says what the method should do when that is known, gives the kind of each argument, and shows the receiver: its slots,
 and the source of the methods it already has. A line starting `rejected:`
 says why your previous answer was not accepted.
 
