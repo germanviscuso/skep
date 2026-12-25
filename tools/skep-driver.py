@@ -81,6 +81,8 @@ Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
   answers the one-character string at position i, and `text codeAt: i` its
   code as an integer. Strings are compared with = and ~= only. A number
   becomes a string with printString.
+An array is written `{ a. b + 1 }`, with full stops between expressions, or
+`#(1 2 3)` when every element is a literal.
 Arrays: = size isEmpty at: at:put: first last do: collect: select:
   inject:into:. Two arrays are = when their elements are. Positions start at 1. `{} new: n` answers a new array of n
   nils. Arrays cannot be joined or grown.

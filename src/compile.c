@@ -23,6 +23,7 @@
  *   binary     = unary { BINOP unary }
  *   unary      = primary { IDENT }
  *   primary    = IDENT | literal | "(" expr ")" | object | block | array
+ *              | literals
  *   object     = "(" "|" { slot "." } "|" ")"
  *   slot       = IDENT ["*"] [ "=" value | ":=" expr ]
  *              | BINOP IDENT "=" method
@@ -30,6 +31,9 @@
  *   value      = method | declared | expr
  *   declared   = "?" STRING { "example:" binary }
  *   method     = "(" [ "|" { IDENT } "|" ] { statement "." } ")"
+ *   literals   = "#(" { element } ")"
+ *   element    = INT | FLOAT | STRING | SYMBOL | IDENT | KEYWORD | BINOP
+ *              | "#(" { element } ")" | "(" { element } ")"
  *   block      = "[" { ":" IDENT } ["|"] [ "|" { IDENT } "|" ] statements "]"
  *   array      = "{" { expr "." } "}"
  */
@@ -61,7 +65,8 @@ enum {
     TK_DOT,
     TK_CARET,
     TK_BAR,
-    TK_COLON
+    TK_COLON,
+    TK_LITARRAY /* #( */
 };
 
 typedef struct Tok {
@@ -320,6 +325,12 @@ static void next(Comp *c)
     }
     if (ch == '\'') {
         lex_string(c, t);
+        return;
+    }
+    if (ch == '#' && peekch(c, 1) == '(') {
+        c->pos += 2;
+        t->type = TK_LITARRAY;
+        t->len = 2;
         return;
     }
     if (ch == '#') {
@@ -905,6 +916,103 @@ static void push_lit(Comp *c, Lit lit)
     adjust(c, 1);
 }
 
+static void parse_primary(Comp *c);
+
+/*
+ * A literal array, as in Smalltalk: `#(1 2.5 'three' #four five (6 7))`.
+ * Elements are written without separators and are not expressions. A bare
+ * name or operator is a symbol, except true, false and nil; parentheses
+ * nest, with or without the #. Unlike the brace form, nothing here is
+ * evaluated.
+ *
+ * It compiles to the same code as `{1. 2.5. 'three'}`, so each evaluation
+ * answers a new array. In Smalltalk the array is made once and shared by
+ * every evaluation, which lets one caller's change show up in another's;
+ * that sharing can come back when arrays can be frozen.
+ */
+static void parse_literal_array(Comp *c)
+{
+    int n = 0;
+    next(c); /* #( or ( */
+    while (c->tok.type != TK_RPAREN) {
+        Tok t = c->tok;
+        Lit lit;
+        memset(&lit, 0, sizeof lit);
+        if (n == 255)
+            cerror(c, "too many elements in one array literal");
+        switch (t.type) {
+        case TK_EOF:
+            cerror(c, "expected ')' to close the array that starts with '#('");
+            break;
+        case TK_INT:
+        case TK_FLOAT:
+        case TK_STRING:
+        case TK_SYMBOL:
+            parse_primary(c);
+            break;
+        case TK_LITARRAY:
+        case TK_LPAREN:
+            parse_literal_array(c);
+            break;
+        case TK_IDENT:
+            next(c);
+            if (word_is(c->src + t.start, t.len, "nil")) {
+                op(c, OP_PUSH_NIL, 1);
+            } else if (word_is(c->src + t.start, t.len, "true")) {
+                op(c, OP_PUSH_TRUE, 1);
+            } else if (word_is(c->src + t.start, t.len, "false")) {
+                op(c, OP_PUSH_FALSE, 1);
+            } else {
+                lit.kind = L_SYMBOL;
+                lit.s = adup(c, c->src + t.start, t.len);
+                lit.slen = t.len;
+                push_lit(c, lit);
+            }
+            break;
+        case TK_KEYWORD: {
+            /* at:put: is one symbol when written without a gap. */
+            size_t end = t.start + t.len;
+            next(c);
+            while (c->tok.type == TK_KEYWORD && c->tok.start == end) {
+                end += c->tok.len;
+                next(c);
+            }
+            lit.kind = L_SYMBOL;
+            lit.s = adup(c, c->src + t.start, end - t.start);
+            lit.slen = end - t.start;
+            push_lit(c, lit);
+            break;
+        }
+        case TK_BINOP:
+            /* A minus sign right before a number makes it negative here,
+             * where there is no subtraction it could mean instead. */
+            if (t.len == 1 && c->src[t.start] == '-' &&
+                isdigit((unsigned char)peekch(c, 0)) &&
+                c->pos == t.start + 1) {
+                c->pos = t.start;
+                c->tok.type = TK_EOF; /* read the sign as part of the number */
+                next(c);
+                parse_primary(c);
+                break;
+            }
+            next(c);
+            lit.kind = L_SYMBOL;
+            lit.s = adup(c, c->src + t.start, t.len);
+            lit.slen = t.len;
+            push_lit(c, lit);
+            break;
+        default:
+            cerror(c, "only numbers, strings, symbols, true, false, nil and "
+                      "nested arrays can appear in '#( )'");
+        }
+        n++;
+    }
+    next(c); /* ) */
+    emit(c, OP_MAKE_ARRAY);
+    emit(c, n);
+    adjust(c, 1 - n);
+}
+
 static void parse_primary(Comp *c)
 {
     Tok t = c->tok;
@@ -983,6 +1091,9 @@ static void parse_primary(Comp *c)
         return;
     case TK_LBRACK:
         parse_block(c);
+        return;
+    case TK_LITARRAY:
+        parse_literal_array(c);
         return;
     case TK_LBRACE: {
         int n = 0;

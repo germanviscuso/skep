@@ -60,6 +60,26 @@ The design behind each item is in `SPEC.md`.
       model and run on a copy of the agent before a reply is kept
 - [ ] Decide what probation restricts (open decision 10)
 
+## Reflection
+
+What Skep code can see of the running system, and what it cannot yet.
+
+- [x] Objects: slots, kinds, parents (`traits mirror`)
+- [x] Methods: source, description, examples, origin, status
+- [x] Compiling at run time; `perform:with:`; the hooks for messages that
+      are not understood or not yet written
+- [x] Errors as objects: message, summary, trace as text
+- [ ] Defining and removing methods through a mirror, from source
+- [ ] The trace of an error as the contexts themselves, so that a failed
+      turn can be looked into, repaired and continued
+- [ ] `thisContext`: the running method as an object
+- [ ] Vats as objects: what one is doing, its queue, its memory, its
+      exports; stopping and ending one
+- [ ] Promises as objects for inspection: who is waiting on one
+- [ ] The image: the vats it holds, the scheduler's order
+- [ ] Finding things: who implements a selector, who sends it
+- [ ] The compiler written in Skep
+
 ## M2: many vats
 
 - [x] Several vats in one image, each with its own heap

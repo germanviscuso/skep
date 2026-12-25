@@ -77,6 +77,15 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
    every helper allocates: keep operands on the root stack, as its
    comments say.
 
+## Reflection
+
+The system is meant to be reflective: what the VM knows about a running
+image should be reachable from Skep code as objects, through mirrors. When
+adding something to the VM (a kind of object, a queue, a table, a piece of
+state), decide how Skep code will see it, and say so in `SPEC.md` or put it
+on the reflection list in `ROADMAP.md`. Do not add state that only C can
+see without recording that it is a gap.
+
 ## Before every commit
 
 `make test` and `make san` must both pass. A new feature needs a test in

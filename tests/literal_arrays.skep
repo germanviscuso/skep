@@ -1,0 +1,24 @@
+"A literal array is written as in Smalltalk: #( ), elements side by side,
+ none of them evaluated."
+#(1 2 3) printLine.
+#(1 -2 3.5 -4.5) printLine.
+#('five' #six seven at:put: + -) printLine.
+#(true false nil) printLine.
+#(1 (2 3) #(4)) printLine.
+#() size printLine.
+
+"A minus sign touching a number is its sign. Standing alone it is a symbol."
+#(3 - 1) size printLine.
+#(3 -1) size printLine.
+
+"It is an ordinary array, equal to the same one written with braces."
+(#(1 2 3) = {1. 2. 3}) printLine.
+(#(1 2 3) inject: 0 into: [ :sum :n | sum + n ]) printLine.
+
+"Each evaluation answers a new array, so a change to one is not seen in
+ the next."
+maker := (| make = ( #(1 2 3) ) |).
+first := maker make.
+first at: 1 put: 99.
+first printLine.
+maker make printLine.

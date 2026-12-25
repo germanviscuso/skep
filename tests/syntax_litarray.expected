@@ -1,0 +1,2 @@
+before
+error: line 2: only numbers, strings, symbols, true, false, nil and nested arrays can appear in '#( )'

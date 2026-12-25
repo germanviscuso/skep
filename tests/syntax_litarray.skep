@@ -1,0 +1,3 @@
+'before' printLine.
+#(1 {2}).
+'after' printLine.

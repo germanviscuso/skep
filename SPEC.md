@@ -19,6 +19,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Sends | Synchronous inside a vat. Between vats, only eventual sends that return a promise. | A network call can never look like a local one. |
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
+| Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
 | Synthesis | A message that is not understood can be answered by having a model write the method. Supported from M1. | See section 7. |
@@ -78,7 +79,8 @@ items at: 1 put: 'x'           keyword message
 x := 10.                       assignment; statements end with a period
 (| x := 0. y := 0 |)           object with two assignable slots
 [ :a :b | a + b ]              block with two parameters
-{ 1. 2. 3 }                    array
+{ 1. 2. 3 }                    array of expressions
+#(1 2 3)                       array of literals
 #name   'text'   42   3.14     symbol, string, integer, float
 ^ value                        return
 far <- add: 3                  eventual send: answers a promise (section 8)
@@ -99,6 +101,11 @@ Rules worth knowing:
 
 - Precedence is unary, then binary, then keyword. Binary messages run left
   to right with no arithmetic precedence: `2 + 3 * 4` is 20.
+- `#( )` holds literals written side by side: numbers, strings, symbols,
+  `true`, `false`, `nil` and nested arrays, with or without the `#`. A
+  bare name or operator in it is a symbol. Nothing in it is evaluated.
+  Each evaluation answers a new array, where Smalltalk shares one; that
+  sharing can come back when arrays can be frozen.
 - `<-` binds loosest of all. Everything to its left is the receiver, and one
   message follows it: `a foo: b <- bar: c` sends `bar:` to what `a foo: b`
   answers. Several in a row chain: `a <- b <- c` is `(a <- b) <- c`.
