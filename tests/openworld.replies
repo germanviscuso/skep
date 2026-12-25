@@ -7,3 +7,6 @@ add: a to: b = ( a + b )
 reply
 sum = ( self ad: 1 to: 2 )
 .
+reply
+sum = ( self add: 1 to: 2 )
+.

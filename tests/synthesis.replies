@@ -25,6 +25,18 @@ hop = ( 1 ). skip = ( 2 )
 reply
 peek = ( model ask: 'secret' )
 .
+reply
+peek = ( traits )
+.
+reply
+peek = ( lobby )
+.
+reply
+half: n = ( n halve )
+.
+reply
+half: n = ( n // 2 )
+.
 error
 model unavailable
 .

@@ -113,8 +113,10 @@ enum {
     M_STATUS, /* nil, or a symbol such as #probation */
     M_SIZE
 };
-/* METHOD_UNWRITTEN: declared with `?`; it has a description and no body. */
-enum { METHOD_BLOCK = 1, METHOD_UNWRITTEN = 2 };
+/* METHOD_UNWRITTEN: declared with `?`; it has a description and no body.
+ * METHOD_PROTECTS: an error raised beneath a context running this method
+ * ends there, and the method's first argument handles it (catch_error). */
+enum { METHOD_BLOCK = 1, METHOD_UNWRITTEN = 2, METHOD_PROTECTS = 4 };
 
 /*
  * Ports: handles on services the host provides. Skep code cannot make one,
@@ -208,6 +210,7 @@ extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
 int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
 Value vat_plain_string(Vat *v, Value x);
+int obj_remove_slot(Vat *v, Value obj, Value name);
 
 /* --------------------------------------------------------------------- vat */
 
@@ -225,6 +228,8 @@ enum {
     WK_TRUE,
     WK_FALSE,
     WK_PORT,
+    WK_ERROR,
+    WK_ERROR_PROTO, /* (| parent* = traits error. message. trace. summary |) */
     WK_TRAITS,
     WK_EMPTY_MAP,
     WK_SYM_PRINTSTRING,
@@ -268,6 +273,7 @@ struct SkepVat {
     uint64_t send_count, ic_hits;
     int64_t epoch; /* bumped whenever a cached lookup could go stale */
     char err[512];
+    char err_plain[512]; /* the same message with every value left out */
     char trace[2048];
 };
 

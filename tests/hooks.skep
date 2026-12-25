@@ -98,3 +98,17 @@ made slotNames printLine.
 _ParseMethods: 42.
 spy := _ParseMethods: 'peek = ( traits )'.
 spy peek.
+
+"Slots can be replaced and taken out."
+obj := (| a = 1. b := 2. c = ( 3 ) |).
+(obj _RemoveSlot: #b) printLine.
+obj slotNames printLine.
+obj c printLine.
+(obj _RemoveSlot: #zzz) printLine.
+obj b.
+obj b: 5.
+obj _SlotAt: #a Put: 10.
+obj a printLine.
+obj _SlotAt: #d Put: 4.
+obj d printLine.
+obj slotNames printLine.

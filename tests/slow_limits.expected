@@ -20,3 +20,5 @@ error: call depth exceeded 100000 (runaway recursion?)
   in forever
   ...
 still running
+call depth exceeded 100000 (runaway recursion?)
+7

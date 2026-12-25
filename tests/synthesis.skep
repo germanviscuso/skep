@@ -47,10 +47,18 @@ sad hop.
 'still running' printLine.
 ((traits mirror on: sad) kindOf: #hop) printLine.
 
-"What is written has the reach of the object it is on and no more."
+"What is written has the reach of the object it is on and no more. The
+ first call is a trial: a method that raises an error is taken out again
+ and the error is sent back like any other reason."
 nosy := (| parent* = traits agent. synthesiser = synth. peek = ? 'Look around' |).
 nosy peek.
-nosy peek.
+((traits mirror on: nosy) kindOf: #peek) printLine.
+
+"The next reply may do better. What goes back is the error's summary, which
+ says an integer was involved and not which one."
+frail := (| parent* = traits agent. synthesiser = synth. half: n = ? 'Half of n' |).
+(frail half: 10) printLine.
+((traits mirror on: frail) sourceOf: #half:) printLine.
 
 "Without a synthesiser nothing is written."
 bare := (| parent* = traits agent. hum = ? 'Hum' |).

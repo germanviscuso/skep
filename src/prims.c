@@ -475,14 +475,44 @@ static int prim_obj_print_string(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/*
+ * `error:` raises an error with a message of the program's own making. The
+ * message may be built from the values the program holds, so the error's
+ * summary, which can be sent to a model, does not include it.
+ * `_ErrorShown:` is for the prelude's own messages, which name only
+ * selectors and source code, and are kept in the summary.
+ */
+static int raise(Vat *v, int shown)
+{
+    char text[401];
+    size_t n = 0;
+    if (is_type(P_ARG(0), T_STRING)) {
+        const char *s = bytes_ptr(OBJ(P_ARG(0)));
+        size_t len = bytes_len(OBJ(P_ARG(0)));
+        for (; n < len && n < sizeof text - 1; n++)
+            text[n] = s[n] >= 1 && s[n] <= 3 ? '?' : s[n];
+    }
+    text[n] = 0;
+    if (!is_type(P_ARG(0), T_STRING))
+        vat_error(v, "error");
+    else if (shown)
+        vat_error(v, "%s", text);
+    else
+        vat_error(v, "\001an error raised with error:, whose message is "
+                     "not shown\002%s\003", text);
+    return PRIM_FAIL;
+}
+
 static int prim_error(Vat *v, Value *res)
 {
     (void)res;
-    if (is_type(P_ARG(0), T_STRING))
-        vat_error(v, "%.400s", bytes_ptr(OBJ(P_ARG(0))));
-    else
-        vat_error(v, "error");
-    return PRIM_FAIL;
+    return raise(v, 0);
+}
+
+static int prim_error_shown(Vat *v, Value *res)
+{
+    (void)res;
+    return raise(v, 1);
 }
 
 static int prim_restart(Vat *v, Value *res)
@@ -559,6 +589,39 @@ static int prim_slot_kind(Vat *v, Value *res)
     else if (flags & SLOT_ASSIGNABLE)
         k = "assignable";
     *res = intern(v, k);
+    return PRIM_OK;
+}
+
+/* Put a value, which may be a method, straight into a slot, keeping the
+ * slot's kind if it exists and making a constant slot if it does not. */
+static int prim_slot_at_put(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_SLOTS) || !is_type(P_ARG(0), T_SYMBOL))
+        return fail(v, "a slot of an object is named by a symbol");
+    int64_t i = slot_index(P_RECV, P_ARG(0));
+    int flags = i < 0 ? 0 : (int)INT_VAL(MAP_FLAGS(OBJ(OBJ(P_RECV)->f[0]), i));
+    obj_set_slot(v, P_RECV, P_ARG(0), flags, P_ARG(1));
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+static int prim_remove_slot(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_SLOTS))
+        return fail(v, "only an object has slots to remove");
+    *res = MK_BOOL(obj_remove_slot(v, P_RECV, P_ARG(0)));
+    return PRIM_OK;
+}
+
+/*
+ * `_Protect` marks the method that calls it as one that catches errors.
+ * See catch_error in interp.c.
+ */
+static int prim_protect(Vat *v, Value *res)
+{
+    Obj *m = OBJ(OBJ(v->ctx)->f[C_METHOD]);
+    m->f[M_FLAGS] = MK_INT(INT_VAL(m->f[M_FLAGS]) | METHOD_PROTECTS);
+    *res = P_RECV;
     return PRIM_OK;
 }
 
@@ -759,6 +822,7 @@ const PrimDef skep_prims[] = {
     {"_SlotNames", 0, prim_slot_names},
     {"_ObjPrintString", 0, prim_obj_print_string},
     {"_Error:", 1, prim_error},
+    {"_ErrorShown:", 1, prim_error_shown},
     {"_Restart", 0, prim_restart},
     {"_Value", 0, prim_block_value},
     {"_Value:", 1, prim_block_value},
@@ -770,6 +834,9 @@ const PrimDef skep_prims[] = {
     {"_SlotKind:", 1, prim_slot_kind},
     {"_SlotAt:", 1, prim_slot_at},
     {"_Understands:", 1, prim_understands},
+    {"_SlotAt:Put:", 2, prim_slot_at_put},
+    {"_RemoveSlot:", 1, prim_remove_slot},
+    {"_Protect", 0, prim_protect},
     {"_MethodName", 0, prim_method_name},
     {"_MethodSource", 0, prim_method_source},
     {"_MethodIntent", 0, prim_method_intent},

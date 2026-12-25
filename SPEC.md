@@ -226,8 +226,40 @@ to write itself.
 `receiver perform: selector with: {arguments}` is a send whose selector is
 chosen at run time. It goes through the same two hooks.
 
-A runtime error aborts the current top-level statement and reports the chain
-of methods that were running. There is no way yet to catch an error in Skep.
+### Errors
+
+A runtime error that nothing catches aborts the current top-level statement
+and reports the chain of methods that were running.
+
+```
+[ risky thing ] onError: [ :error | error message ]
+```
+
+`onError:` runs the block. If an error is raised before the block finishes,
+everything the block had started is abandoned, the handler is given the
+error, and the handler's value is the value of the `onError:` send. The
+nearest handler takes the error; an error raised inside a handler goes to
+the next one out. A handler may take the error or no argument.
+
+Catching is a walk up the context chain, so it needs no C stack and a vat
+can be suspended in the middle of a protected block like anywhere else.
+Contexts that an error cuts short are marked finished, as a return marks
+them.
+
+An error answers `message`, `trace`, and `summary`. The summary is the
+message with every value the program was working with left out:
+
+```
+message   'halve' is not understood by the integer 10
+summary   'halve' is not understood by an integer
+```
+
+A message passed to `error:` is the program's own text and may be built
+from anything, so the summary of such an error does not include it. The
+summary is the only form of an error that is ever sent to a model.
+
+There is no way yet to run code on the way out of an abandoned block, and
+no way to resume where the error was raised.
 
 The bytecode set is listed in `src/vm.h`.
 
@@ -365,7 +397,10 @@ it, the description, the **kind** of each argument,
 and the receiver as a mirror describes it: slot names, the kind of value in
 each data slot, the source of each method, and the names a parent adds.
 Argument values and slot contents are never sent. A reply that was not
-accepted is sent back once more with a `rejected:` line giving the reason.
+accepted is sent back with a `rejected:` line giving the reason and the
+rejected source under `previous attempt:`. When the reason is an error
+raised by the method, it is the error's summary (section 4), which names
+kinds and selectors and no values.
 
 ### What comes back
 
@@ -380,7 +415,12 @@ compiler, which is stricter than the compiler the host uses:
   any other method does.
 
 A written method can therefore do what the object it is installed on can
-do, and nothing else. After three unusable replies the call fails and the
+do, and nothing else.
+
+The first call of a written method is a trial. If it raises an error, the
+method is taken out again, the object is put back as it was, and the
+error's summary goes back to the model as the reason, the way a compile
+error does. After three unusable replies in all, the call fails and the
 method stays unwritten.
 
 ### Provenance
@@ -431,8 +471,9 @@ and send, exposed over MCP as well, with a web or terminal front end.
 2. Whether indexing stays 1-based.
 3. Integer overflow: an error today. Big integers or promotion to float are
    the alternatives.
-4. How errors are handled inside the language: exceptions, or failure as a
-   broken promise only.
+4. Errors. Decided in part: `onError:` catches them (section 4). Still
+   open: cleanup on the way out of an abandoned block, raising an object of
+   one's own, and how an error crosses vats as a broken promise.
 5. How much authority synthesised code gets. Today it has the full
    authority of the object it is installed on. That includes the object's
    synthesiser, and through it the port.
@@ -448,8 +489,9 @@ and send, exposed over MCP as well, with a web or terminal front end.
 9. The notation for a declared method, `= ? 'description'`, and the names
    `notUnderstood:with:`, `unwritten:with:`, `traits agent` and
    `traits openAgent`. All are placeholders like the rest of the syntax.
-10. What probation should restrict. Candidates: a fuel allowance per call,
-    no access to ports, or review before a second call.
+10. What probation should restrict. Today only the first call is a trial.
+    Candidates: keep trying until approved, a fuel allowance per call, no
+    access to ports.
 
 ## 10. Known simplifications
 
@@ -466,7 +508,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - The synthesiser's memory is a list searched by comparing whole requests.
 - The misspelling check does not see the names every object inherits from
   `traits object`.
-- A failed synthesis ends the turn, because errors cannot yet be caught.
+- A trial call that fails may already have changed the object or asked a
+  port. Those effects are not undone before the next attempt.
+- A written method that returns a wrong answer without raising an error is
+  accepted. Declarations carry no examples to check against yet.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.

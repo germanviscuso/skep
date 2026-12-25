@@ -14,17 +14,44 @@
  */
 #include "vm.h"
 
+#include <string.h>
+
 #include <stdarg.h>
 #include <stdio.h>
 
 #define MAX_CONTEXT_DEPTH 100000
 
+/*
+ * An error message exists in two forms. `err` is for people. `err_plain`
+ * leaves out every value the program was working with, and is the form that
+ * may be shown to a model (see the synthesiser in the prelude).
+ *
+ * Text that differs between the two is written as
+ *     \001 plain \002 full \003
+ * by vat_describe and by the error: primitive. Everything else is the same
+ * in both.
+ */
 int vat_error(Vat *v, const char *fmt, ...)
 {
+    char both[1100];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(v->err, sizeof v->err, fmt, ap);
+    vsnprintf(both, sizeof both, fmt, ap);
     va_end(ap);
+    size_t f = 0, p = 0;
+    int part = 0; /* 0 shared, 1 plain only, 2 full only */
+    for (const char *s = both; *s; s++) {
+        if (*s >= 1 && *s <= 3) {
+            part = *s == 3 ? 0 : *s;
+            continue;
+        }
+        if (part != 1 && f + 1 < sizeof v->err)
+            v->err[f++] = *s;
+        if (part != 2 && p + 1 < sizeof v->err_plain)
+            v->err_plain[p++] = *s;
+    }
+    v->err[f] = 0;
+    v->err_plain[p] = 0;
     return -1;
 }
 
@@ -322,6 +349,85 @@ SkepStatus skep_begin_print(SkepVat *v)
 }
 
 /*
+ * Errors can be caught. `aBlock onError: handler` runs aBlock; if an error
+ * is raised before it finishes, everything it had started is abandoned and
+ * the value of `handler value: anError` becomes the value of the onError:
+ * send. Otherwise the error ends the turn, as it always did.
+ *
+ * onError: is an ordinary method in the prelude whose body starts with
+ * _Protect. Catching is a walk up the context chain to the nearest context
+ * running such a method. The contexts below it are marked finished, the way
+ * a return marks them, so a block that outlives them cannot return into
+ * them. The handler then runs as if the context that sent onError: had
+ * called it. Returns 0, having changed nothing, if no one is catching.
+ */
+static int catch_error(Vat *v)
+{
+    for (;;) {
+        Value c = v->ctx;
+        while (c != V_NIL &&
+               !(INT_VAL(OBJ(OBJ(c)->f[C_METHOD])->f[M_FLAGS]) &
+                 METHOD_PROTECTS))
+            c = OBJ(c)->f[C_SENDER];
+        if (c == V_NIL || OBJ(c)->f[C_SENDER] == V_NIL)
+            return 0;
+        build_trace(v);
+        v->nstack = 0; /* roots left behind by whatever failed */
+
+        Value handler = OBJ(c)->f[C_FIXED];
+        Value target = OBJ(c)->f[C_SENDER];
+        for (Value x = v->ctx;;) {
+            Obj *o = OBJ(x);
+            Value next = o->f[C_SENDER];
+            o->f[C_PC] = MK_INT(-1);
+            o->f[C_SENDER] = V_NIL;
+            if (x == c)
+                break;
+            x = next;
+        }
+        v->ctx = target;
+        if (!is_type(handler, T_BLOCK) ||
+            INT_VAL(OBJ(OBJ(handler)->f[B_METHOD])->f[M_NARGS]) > 1) {
+            /* This is an error too, raised where onError: was sent. */
+            vat_error(v, "onError: needs a block that takes the error, or "
+                         "nothing");
+            continue;
+        }
+
+        PUSH(handler);
+        PUSH(str_new(v, v->err, strlen(v->err)));
+        PUSH(str_new(v, v->trace, strlen(v->trace)));
+        PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
+        size_t n = obj_size(OBJ(v->wk[WK_ERROR_PROTO]));
+        Obj *e = vat_alloc_values(v, T_SLOTS, n);
+        memcpy(e->f, OBJ(v->wk[WK_ERROR_PROTO])->f, n * sizeof(Value));
+        e->f[2] = ST(2); /* message */
+        e->f[3] = ST(1); /* trace */
+        e->f[4] = ST(0); /* summary */
+        PUSH(VAL(e));    /* ST(0) the error, ST(4) the handler */
+
+        PUSH(OBJ(ST(4))->f[B_SELF]);
+        PUSH(OBJ(ST(5))->f[B_METHOD]);
+        Obj *nc = vat_new_context(v);
+        POPN(2);
+        if (!nc) {
+            v->nstack = 0;
+            continue;
+        }
+        Obj *b = OBJ(ST(4));
+        nc->f[C_OUTER] = b->f[B_OUTER];
+        nc->f[C_HOME] = b->f[B_HOME];
+        if (INT_VAL(OBJ(b->f[B_METHOD])->f[M_NARGS]) == 1)
+            nc->f[C_FIXED] = ST(0);
+        POPN(5);
+        v->ctx = VAL(nc);
+        v->err[0] = 0;
+        v->trace[0] = 0;
+        return 1;
+    }
+}
+
+/*
  * `receiver _Perform: selector With: arguments`: a send whose selector is
  * chosen at run time. It always runs the method in a context of its own.
  */
@@ -408,7 +514,12 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
     if (v->pending_error) {
         /* The host answered a request with an error. */
         v->pending_error = 0;
-        goto error;
+        if (!catch_error(v)) {
+            build_trace(v);
+            v->ctx = V_NIL;
+            v->nstack = 0;
+            return SKEP_ERROR;
+        }
     }
     if (v->waiting)
         return SKEP_WAIT;
@@ -449,6 +560,7 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
     } while (0)
 
     LOAD();
+run:
     for (;;) {
         v->instr_count++;
         switch (code[pc++]) {
@@ -698,6 +810,10 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
     }
 
 error:
+    if (catch_error(v)) {
+        LOAD();
+        goto run;
+    }
     build_trace(v);
     v->ctx = V_NIL;
     v->nstack = 0;

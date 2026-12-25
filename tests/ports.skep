@@ -28,3 +28,6 @@ model ask: 42.
 
 "When the recording runs out, that is an error too."
 model ask: 'five'.
+
+"A refusal can be caught like any other error."
+([ model ask: 'six' ] onError: [ :e | 'caught: ' , e message ]) printLine.

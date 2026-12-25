@@ -45,3 +45,7 @@ five
 ---
 error: the recording has no reply left for this request
   in <top>
+--- request
+six
+---
+caught: the recording has no reply left for this request

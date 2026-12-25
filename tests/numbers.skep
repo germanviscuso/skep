@@ -33,3 +33,5 @@
 (1 / 0) printLine.
 (1 + 'a') printLine.
 'after errors' printLine.
+(17 \\ 5) printLine.
+(17 % 5) printLine.

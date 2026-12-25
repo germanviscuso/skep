@@ -13,7 +13,8 @@ pal introduce printLine.
 ((traits mirror on: pal) intentOf: #add:to:) printLine.
 (traits mirror on: shared) names printLine.
 
-"A slip inside written code is caught the same way."
+"A slip inside written code is caught the same way, on its first call, and
+ goes back as the reason."
 pal sum printLine.
 
 "Without a synthesiser nothing is written."

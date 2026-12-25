@@ -13,3 +13,29 @@ error: custom failure
   in error:
   in <top>
 recovered
+3
+failed
+no argument
+'zork' is not understood by the integer 1
+an error: boom 42
+  in a block in <top>
+  in onError:
+  in <top>
+'zork' is not understood by an integer
+'zork' is not understood by a string
+an error raised with error:, whose message is not shown
+inner
+outer
+error: 'zork' is not understood by an object
+  in a block in <top>
+  in <top>
+104
+found
+error: a block tried to return from a method that has already returned
+  in a block in run
+  in <top>
+error: onError: needs a block that takes the error, or nothing
+  in <top>
+error: onError: needs a block that takes the error, or nothing
+  in <top>
+onError: needs a block that takes the error, or nothing

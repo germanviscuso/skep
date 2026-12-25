@@ -29,7 +29,8 @@ fence.
 The request names the selector as a symbol (`#at:put:` means the method
 `at:put:`), says what the method should do when that is known, gives the kind of each argument, and shows the receiver: its slots,
 and the source of the methods it already has. A line starting `rejected:`
-says why your previous answer was not accepted.
+says why your previous answer was not accepted, and `previous attempt:`
+shows that answer; fix what the reason names.
 
 Skep is close to Smalltalk and Self.
 
@@ -62,7 +63,7 @@ else on them.
 Every value: = ~= == isNil notNil printString asString.
 Numbers: + - * / // % < <= > >= abs negated min: max: between:and: sqrt.
   `/` answers an integer when the division is exact and a float otherwise;
-  `//` is integer division and `%` the remainder (there is no `\\\\`). Integers also understand
+  `//` is integer division and `%` the remainder. Integers also understand
   isEven and asFloat; floats understand truncated.
 Booleans: not, & other.
 Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:

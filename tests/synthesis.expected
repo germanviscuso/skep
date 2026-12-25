@@ -58,6 +58,8 @@ receiver:
   synthesiser = <object>
   double: n = ? 'Twice n'
 rejected: line 1: expected an expression
+previous attempt:
+  double: n = ( n * )
 ---
 --- request
 skep synthesise 1
@@ -70,6 +72,8 @@ receiver:
   synthesiser = <object>
   double: n = ? 'Twice n'
 rejected: the method must be named double:, not triple:
+previous attempt:
+  triple: n = ( n * 3 )
 ---
 42
 --- request
@@ -94,6 +98,8 @@ receiver:
   synthesiser = <object>
   hop = ? 'Hop'
 rejected: line 1: '_GC': primitives cannot be used in code compiled at run time
+previous attempt:
+  hop = ( _GC )
 ---
 --- request
 skep synthesise 1
@@ -106,10 +112,11 @@ receiver:
   synthesiser = <object>
   hop = ? 'Hop'
 rejected: line 1: 'hop': code compiled at run time can only define methods
+previous attempt:
+  hop = 3
 ---
 error: no usable method for #hop after 3 attempts: define exactly one method, hop
-  in error:
-  in fulfil:as:on:intent:
+  in supply:as:on:intent:with:
   in write:for:with:
   in unwritten:with:
   in <top>
@@ -126,14 +133,67 @@ receiver:
   synthesiser = <object>
   peek = ? 'Look around'
 ---
-error: 'model' is not understood by an object
-  in peek
+--- request
+skep synthesise 1
+kind: declared
+selector: #peek
+intent: Look around
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  peek = ? 'Look around'
+rejected: it raised an error when called: 'model' is not understood by an object
+previous attempt:
+  peek = ( model ask: 'secret' )
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #peek
+intent: Look around
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  peek = ? 'Look around'
+rejected: it raised an error when called: 'traits' is not understood by an object
+previous attempt:
+  peek = ( traits )
+---
+error: no usable method for #peek after 3 attempts: it raised an error when called: 'lobby' is not understood by an object
+  in supply:as:on:intent:with:
   in write:for:with:
   in unwritten:with:
   in <top>
-error: 'model' is not understood by an object
-  in peek
-  in <top>
+unwritten
+--- request
+skep synthesise 1
+kind: declared
+selector: #half:
+intent: Half of n
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  half: n = ? 'Half of n'
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #half:
+intent: Half of n
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  half: n = ? 'Half of n'
+rejected: it raised an error when called: 'halve' is not understood by an integer
+previous attempt:
+  half: n = ( n halve )
+---
+5
+half: n = ( n // 2 )
 error: #hum is declared but not written, and this agent has no synthesiser
   in error:
   in unwritten:with:
@@ -150,7 +210,7 @@ receiver:
   wake = ? 'Wake up'
 ---
 error: model unavailable
-  in fulfil:as:on:intent:
+  in supply:as:on:intent:with:
   in write:for:with:
   in unwritten:with:
   in <top>

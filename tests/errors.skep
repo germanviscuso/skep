@@ -6,3 +6,43 @@ deep := (| a = ( self b ). b = ( self c ). c = ( 1 zork ) |).
 deep a.
 (3 error: 'custom failure') printLine.
 'recovered' printLine.
+
+"Errors can be caught. The value of onError: is the block's value, or the
+ handler's if the block raised an error."
+([ 1 + 2 ] onError: [ :e | 'failed' ]) printLine.
+([ 1 zork ] onError: [ :e | 'failed' ]) printLine.
+([ 1 zork ] onError: [ 'no argument' ]) printLine.
+([ 1 zork ] onError: [ :e | e message ]) printLine.
+([ nil error: 'boom 42' ] onError: [ :e | e ]) printLine.
+([ 1 zork ] onError: [ :e | e trace ]) print.
+
+"An error's summary leaves out the values the program was working with."
+([ 1 zork ] onError: [ :e | e summary ]) printLine.
+([ 'abc' zork ] onError: [ :e | e summary ]) printLine.
+([ nil error: 'boom 42' ] onError: [ :e | e summary ]) printLine.
+
+"The nearest handler takes it. An error in a handler goes to the next."
+([ [ 1 zork ] onError: [ :e | 'inner' ] ] onError: [ :e | 'outer' ]) printLine.
+([ [ 1 zork ] onError: [ :e | e zork ] ] onError: [ :e | 'outer' ]) printLine.
+[ 1 zork ] onError: [ :e | e zork ].
+
+"The program carries on after the handler."
+count := 0.
+1 to: 3 do: [ :i |
+    [ i = 2 ifTrue: [ nil error: 'two' ]. count := count + i ]
+        onError: [ :e | count := count + 100 ] ].
+count printLine.
+
+"A return from inside the block still returns from its method."
+finder := (| find = ( [ ^ 'found' ] onError: [ :e | 'caught' ]. 'not reached' ) |).
+finder find printLine.
+
+"What the error cut short is finished for good."
+keeper := (| saved. run = ( saved := [ ^ 1 ]. nil error: 'stop' ) |).
+[ keeper run ] onError: [ :e | nil ].
+keeper saved value.
+
+"The handler must be a block taking the error or nothing."
+[ 1 zork ] onError: 3.
+[ 1 zork ] onError: [ :a :b | a ].
+([ [ 1 zork ] onError: 3 ] onError: [ :e | e message ]) printLine.

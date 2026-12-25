@@ -11,3 +11,8 @@ big := traits array new: 40000.
 spin := (| forever = ( self forever ) |).
 spin forever.
 'still running' printLine.
+
+"It can be caught too, and the vat is usable afterwards."
+deep := (| down: n = ( self down: n + 1 ) |).
+([ deep down: 1 ] onError: [ :e | e message ]) printLine.
+(3 + 4) printLine.

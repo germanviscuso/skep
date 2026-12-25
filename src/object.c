@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* ------------------------------------------------------------ raw objects */
 
@@ -274,11 +275,18 @@ int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
 }
 
 /* A short description of a value for error messages. */
+/*
+ * Describe a value for an error message. Where the description shows the
+ * value itself, a second form that shows only its kind is given as well,
+ * between marks that vat_error and vat_plain_string take apart. A string's
+ * control characters are not shown, so its content cannot pass for a mark.
+ */
 void vat_describe(Vat *v, Value x, char *buf, size_t n)
 {
     (void)v;
     if (IS_INT(x)) {
-        snprintf(buf, n, "the integer %lld", (long long)INT_VAL(x));
+        snprintf(buf, n, "\001an integer\002the integer %lld\003",
+                 (long long)INT_VAL(x));
         return;
     }
     if (x == V_NIL) {
@@ -290,18 +298,28 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         return;
     }
     Obj *o = OBJ(x);
+    char text[41];
     switch (obj_type(o)) {
     case T_STRING:
-        snprintf(buf, n, "the string '%.40s'", bytes_ptr(o));
+    case T_SYMBOL: {
+        size_t len = bytes_len(o), k = 0;
+        for (; k < len && k < sizeof text - 1; k++) {
+            unsigned char ch = (unsigned char)bytes_ptr(o)[k];
+            text[k] = ch < 32 ? '?' : (char)ch;
+        }
+        text[k] = 0;
+        if (obj_type(o) == T_STRING)
+            snprintf(buf, n, "\001a string\002the string '%s'\003", text);
+        else
+            snprintf(buf, n, "\001a symbol\002the symbol #%s\003", text);
         break;
-    case T_SYMBOL:
-        snprintf(buf, n, "the symbol #%.40s", bytes_ptr(o));
-        break;
+    }
     case T_FLOAT:
-        snprintf(buf, n, "the float %g", float_val(x));
+        snprintf(buf, n, "\001a float\002the float %g\003", float_val(x));
         break;
     case T_ARRAY:
-        snprintf(buf, n, "an array of %lu", (unsigned long)obj_size(o));
+        snprintf(buf, n, "\001an array\002an array of %lu\003",
+                 (unsigned long)obj_size(o));
         break;
     case T_BLOCK:
         snprintf(buf, n, "a block");
@@ -344,8 +362,44 @@ Value vat_plain_string(Vat *v, Value x)
         used += (size_t)snprintf(buf + used, sizeof buf - used, "%s |)",
                                  i < n ? ". ..." : "");
     } else {
-        vat_describe(v, x, buf, sizeof buf);
-        used = strlen(buf);
+        /* Keep the form that shows the value, without the marks. */
+        char both[160];
+        vat_describe(v, x, both, sizeof both);
+        const char *full = strchr(both, 2);
+        for (const char *s2 = full ? full + 1 : both; *s2 && *s2 != 3; s2++)
+            buf[used++] = *s2;
     }
     return str_new(v, buf, used);
+}
+
+/* Take slot `name` out of a slot object. Returns 0 if it has none. */
+int obj_remove_slot(Vat *v, Value obj, Value name)
+{
+    Obj *o = OBJ(obj);
+    Obj *m = OBJ(o->f[0]);
+    int64_t n = MAP_N(m), idx = -1;
+    for (int64_t i = 0; i < n; i++)
+        if (MAP_NAME(m, i) == name)
+            idx = i;
+    if (idx < 0)
+        return 0;
+    v->epoch++; /* the object's shape is about to change */
+    PUSH(obj);
+    Obj *nm = vat_alloc_values(v, T_MAP, (size_t)(1 + 3 * (n - 1)));
+    o = OBJ(ST(0));
+    m = OBJ(o->f[0]);
+    nm->f[0] = MK_INT(n - 1);
+    for (int64_t i = 0, j = 0; i < n; i++) {
+        if (i == idx)
+            continue;
+        MAP_NAME(nm, j) = MAP_NAME(m, i);
+        MAP_SETTER(nm, j) = MAP_SETTER(m, i);
+        MAP_FLAGS(nm, j) = MAP_FLAGS(m, i);
+        o->f[1 + j] = o->f[1 + i];
+        j++;
+    }
+    o->f[n] = V_NIL;
+    o->f[0] = VAL(nm);
+    POPN(1);
+    return 1;
 }

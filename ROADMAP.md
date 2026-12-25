@@ -45,7 +45,11 @@ The design behind each item is in `SPEC.md`.
 - [x] `make live`: three programs whose methods a real model writes, with
       fixed expected output, and reference replies so `make test` can
       check them offline
-- [ ] Run `make live` against real models and tune the primer in the driver
+- [x] `onError:`, with an error object whose `summary` leaves out values
+- [x] The first call of a written method is a trial; an error is sent back
+      to the model and the method is taken out again
+- [ ] Run `make live` against more models and tune the primer in the driver
+- [ ] Examples in a declaration, so that a wrong answer is caught too
 - [ ] Decide what probation restricts (open decision 10)
 
 ## M2: many vats
@@ -89,8 +93,8 @@ The design behind each item is in `SPEC.md`.
 
 ## Known gaps
 
-- Errors cannot be caught in Skep code. A failed synthesis ends the turn.
-- The driver has been run against a stand-in server only, not a model.
+- Errors can be caught but there is no cleanup on the way out of an
+  abandoned block.
 - The string library is thin: no reverse, no search, no comparison with
   `<`. Strings are bytes, so `at:` splits characters outside ASCII.
 - No licence has been chosen.

@@ -83,6 +83,7 @@ traits integer _AddSlots: (|
     parent* = traits number.
     // n = ( _IntDiv: n ).
     % n = ( _IntMod: n ).
+    \\ n = ( _IntMod: n ).
     asFloat = ( _IntAsFloat ).
     isEven = ( (self % 2) = 0 ).
     printString = ( _IntPrintString ).
@@ -114,6 +115,10 @@ traits block _AddSlots: (|
     whileFalse: body = ( self value ifTrue: [ ^ nil ]. body value. _Restart ).
     whileTrue = ( self value ifFalse: [ ^ nil ]. _Restart ).
     loop = ( self value. _Restart ).
+    "Run the block. If an error is raised before it finishes, abandon it
+     and answer what the handler answers when given the error. The handler
+     may take the error or nothing."
+    onError: handler = ( _Protect. self value ).
     printString = ( 'a block' ).
 |).
 
@@ -171,6 +176,13 @@ traits array _AddSlots: (|
             i > 1 ifTrue: [ text := text , '. ' ].
             text := text , (self at: i) printString ].
         text , '}' ).
+|).
+
+"What a handler given to onError: receives. The VM fills in three more
+ slots: `message`; `trace`, the methods that were running; and `summary`,
+ the message with every value the program was working with left out."
+traits error _AddSlots: (|
+    printString = ( 'an error: ' , message ).
 |).
 
 "A port is a handle on something outside the vat. Only the host can make
@@ -269,20 +281,19 @@ traits synthesiser _AddSlots: (|
                    'selector: ' , selector printString , '\n' ,
                    'intent: ' , method _MethodIntent , '\n' ,
                    (self describe: agent with: arguments).
-        self fulfil: request as: selector on: agent intent: method _MethodIntent.
-        agent _Perform: selector With: arguments ).
+        self supply: request as: selector on: agent intent: method _MethodIntent
+             with: arguments ).
 
     invent: selector for: agent with: arguments = ( | near request |
         near := self nearest: selector in: agent depth: 4.
         near notNil ifTrue: [
-            ^ self error: selector printString , ' is not understood; did you mean ' ,
-                          near printString , '?' ].
+            ^ _ErrorShown: selector printString , ' is not understood; did you mean ' ,
+                           near printString , '?' ].
         request := 'skep synthesise 1\n' ,
                    'kind: open\n' ,
                    'selector: ' , selector printString , '\n' ,
                    (self describe: agent with: arguments).
-        self fulfil: request as: selector on: agent intent: nil.
-        agent _Perform: selector With: arguments ).
+        self supply: request as: selector on: agent intent: nil with: arguments ).
 
     describe: agent with: arguments = ( | kinds |
         kinds := ''.
@@ -290,12 +301,20 @@ traits synthesiser _AddSlots: (|
         'arguments:' , kinds , '\n' ,
         'receiver:\n' , (mirrors on: agent) describe ).
 
-    fulfil: request as: selector on: agent intent: why = ( | source tries problem parsed question |
+    "Get a method for the request, install it, and answer the value of
+     the call that was waiting for it. The first call is a trial: a method
+     that raises an error is taken out again and the error is sent back,
+     the same way a reply that does not compile is."
+    supply: request as: selector on: agent intent: why with: arguments = (
+        | source tries problem parsed question hadSlot before failure result |
         agent _Kind == #object ifFalse: [
             ^ self error: 'a method can only be written for an object' ].
         source := self recall: request.
         source notNil ifTrue: [
-            ^ self install: (_ParseMethods: source) as: selector on: agent intent: why ].
+            self install: (_ParseMethods: source) as: selector on: agent intent: why.
+            ^ agent _Perform: selector With: arguments ].
+        hadSlot := (agent _SlotKind: selector) notNil.
+        before := agent _SlotAt: selector.
         tries := 0.
         question := request.
         [ tries < attempts ] whileTrue: [
@@ -304,11 +323,29 @@ traits synthesiser _AddSlots: (|
             parsed := _ParseMethods: source.
             problem := self check: parsed defines: selector.
             problem isNil ifTrue: [
-                self remember: source for: request.
-                ^ self install: parsed as: selector on: agent intent: why ].
-            question := request , 'rejected: ' , problem , '\n' ].
-        self error: 'no usable method for ' , selector printString , ' after ' ,
-                    attempts printString , ' attempts: ' , problem ).
+                self install: parsed as: selector on: agent intent: why.
+                failure := nil.
+                result := [ agent _Perform: selector With: arguments ]
+                              onError: [ :error | failure := error. nil ].
+                failure isNil ifTrue: [
+                    self remember: source for: request.
+                    ^ result ].
+                hadSlot
+                    ifTrue: [ agent _SlotAt: selector Put: before ]
+                    ifFalse: [ agent _RemoveSlot: selector ].
+                problem := 'it raised an error when called: ' , failure summary ].
+            question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
+        _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
+                     attempts printString , ' attempts: ' , problem ).
+
+    "A rejected reply is shown back, indented, under the reason."
+    quote: source = ( | text |
+        text := 'previous attempt:\n  '.
+        1 to: source size do: [ :i | | letter |
+            letter := source at: i.
+            text := text , letter.
+            letter = '\n' ifTrue: [ text := text , '  ' ] ].
+        text , '\n' ).
 
     check: parsed defines: selector = ( | names |
         parsed _Kind == #string ifTrue: [ ^ parsed ].

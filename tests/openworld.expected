@@ -1,11 +1,9 @@
 hey!
 error: #shuot: is not understood; did you mean #shout:?
-  in error:
   in invent:for:with:
   in notUnderstood:with:
   in <top>
 error: #nmae is not understood; did you mean #name?
-  in error:
   in invent:for:with:
   in notUnderstood:with:
   in <top>
@@ -48,14 +46,22 @@ receiver:
   introduce = ( 'I am ' , name )
   add: a to: b = ( a + b )
 ---
-error: #ad:to: is not understood; did you mean #add:to:?
-  in error:
-  in invent:for:with:
-  in notUnderstood:with:
-  in sum
-  in invent:for:with:
-  in notUnderstood:with:
-  in <top>
+--- request
+skep synthesise 1
+kind: open
+selector: #sum
+arguments:
+receiver:
+  parent* = <object> understanding parent shout:
+  synthesiser = <object>
+  name := <string>
+  introduce = ( 'I am ' , name )
+  add: a to: b = ( a + b )
+rejected: it raised an error when called: #ad:to: is not understood; did you mean #add:to:?
+previous attempt:
+  sum = ( self ad: 1 to: 2 )
+---
+3
 error: #dance is not understood, and this agent has no synthesiser
   in error:
   in notUnderstood:with:

@@ -82,3 +82,14 @@ error: source code must be a string
 error: 'traits' is not understood by an object
   in peek
   in <top>
+true
+{#a. #c}
+3
+false
+error: 'b' is not understood by an object
+  in <top>
+error: 'b:' is not understood by an object
+  in <top>
+10
+4
+{#a. #c. #d}

@@ -36,7 +36,7 @@ static void bootstrap(Vat *v)
         {"float", WK_FLOAT},     {"string", WK_STRING}, {"symbol", WK_SYMBOL},
         {"array", WK_ARRAY},     {"block", WK_BLOCK},   {"nil", WK_NIL},
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
-        {"port", WK_PORT},
+        {"port", WK_PORT},       {"error", WK_ERROR},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -58,6 +58,20 @@ static void bootstrap(Vat *v)
     v->lobby = obj_set_slot(v, v->lobby, name, 0, v->wk[WK_TRAITS]);
     name = sym_intern(v, "lobby", 5);
     v->lobby = obj_set_slot(v, v->lobby, name, 0, v->lobby);
+    /* What onError: hands its handler. The shape is made once, so that
+     * catching an error allocates one object and changes no maps. */
+    static const struct {
+        const char *name;
+        int flags;
+    } eslots[] = {{"parent", SLOT_PARENT}, {"message", 0}, {"trace", 0},
+                  {"summary", 0}};
+    v->wk[WK_ERROR_PROTO] = new_slot_object(v, 4);
+    for (size_t i = 0; i < 4; i++) {
+        name = sym_intern(v, eslots[i].name, strlen(eslots[i].name));
+        v->wk[WK_ERROR_PROTO] =
+            obj_set_slot(v, v->wk[WK_ERROR_PROTO], name, eslots[i].flags,
+                         i == 0 ? v->wk[WK_ERROR] : V_NIL);
+    }
     v->wk[WK_SYM_PRINTSTRING] = sym_intern(v, "printString", 11);
     v->wk[WK_SYM_NOT_UNDERSTOOD] = sym_intern(v, "notUnderstood:with:", 19);
     v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
