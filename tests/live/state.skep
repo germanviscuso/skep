@@ -1,0 +1,46 @@
+"State, arrays, blocks, existing methods and an open agent, written by a
+ model."
+synth := traits synthesiser on: model.
+
+counter := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    count := 0.
+    bump = ? 'Add one to count and answer the new count'.
+    reset = ? 'Set count back to zero and answer the receiver'.
+|).
+counter bump printLine.
+counter bump printLine.
+counter reset bump printLine.
+
+lists := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    total: numbers = ? 'Answer the sum of the numbers in the array numbers'.
+    squares: numbers = ? 'Answer a new array holding the square of each number in the array numbers'.
+    largest: numbers = ? 'Answer the largest number in the non-empty array numbers'.
+    evens: numbers = ? 'Answer how many of the integers in the array numbers are even'.
+    apply: aBlock twiceTo: x = ? 'Answer the result of applying the one-argument block aBlock to x and then to that result'.
+|).
+(lists total: { 1. 2. 3. 4 }) printLine.
+(lists squares: { 1. 2. 3 }) printLine.
+(lists largest: { 3. 9. 4 }) printLine.
+(lists evens: { 1. 2. 3. 4. 6 }) printLine.
+(lists apply: [ :n | n + 5 ] twiceTo: 1) printLine.
+
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    rate := 21.
+    taxOn: amount = ( amount * rate // 100 ).
+    priceWithTax: amount = ? 'Answer amount plus the tax on it, using taxOn:'.
+|).
+(shop priceWithTax: 200) printLine.
+
+"An open agent is told nothing but the selector."
+pal := (| parent* = traits openAgent. synthesiser = synth |).
+(pal square: 7) printLine.
+(pal isNegative: 0 - 3) printLine.
+
+((traits mirror on: counter) originOf: #bump) printLine.
+((traits mirror on: counter) statusOf: #bump) printLine.

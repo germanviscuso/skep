@@ -319,3 +319,33 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         snprintf(buf, n, "an internal object");
     }
 }
+
+/*
+ * How a value is shown when nothing better is known about it: a slot object
+ * as the names of its slots, anything else as vat_describe puts it. This is
+ * `traits object`'s printString, and what the host falls back on when an
+ * object's own printString fails.
+ */
+Value vat_plain_string(Vat *v, Value x)
+{
+    char buf[512];
+    size_t used = 0;
+    if (is_type(x, T_SLOTS)) {
+        Obj *m = OBJ(OBJ(x)->f[0]);
+        int64_t n = MAP_N(m), i;
+        used += (size_t)snprintf(buf, sizeof buf, "(|");
+        for (i = 0; i < n && used + 80 < sizeof buf; i++) {
+            int flags = (int)INT_VAL(MAP_FLAGS(m, i));
+            used += (size_t)snprintf(buf + used, sizeof buf - used,
+                                     "%s%.60s%s", i ? ". " : " ",
+                                     bytes_ptr(OBJ(MAP_NAME(m, i))),
+                                     flags & SLOT_PARENT ? "*" : "");
+        }
+        used += (size_t)snprintf(buf + used, sizeof buf - used, "%s |)",
+                                 i < n ? ". ..." : "");
+    } else {
+        vat_describe(v, x, buf, sizeof buf);
+        used = strlen(buf);
+    }
+    return str_new(v, buf, used);
+}

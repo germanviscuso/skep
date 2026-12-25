@@ -243,9 +243,12 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
         if (st == SKEP_YIELD)
             st = run_to_end(vat, fuel);
         if (st == SKEP_ERROR) {
-            report(vat);
-            failed = 1;
-            continue;
+            /* The result's printString failed. That is routine for an
+             * object such as `traits integer`, which defines printString
+             * for the values that inherit from it and is not one of them.
+             * Show the plain form; sending printString by hand still
+             * shows the error. */
+            skep_describe_result(vat);
         }
         size_t n;
         const char *text = skep_result_text(vat, &n);

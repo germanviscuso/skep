@@ -1,0 +1,30 @@
+reply
+bump = ( count := count + 1. count )
+.
+reply
+reset = ( count := 0. self )
+.
+reply
+total: numbers = ( numbers inject: 0 into: [ :sum :each | sum + each ] )
+.
+reply
+squares: numbers = ( numbers collect: [ :each | each * each ] )
+.
+reply
+largest: numbers = ( numbers inject: numbers first into: [ :best :each | best max: each ] )
+.
+reply
+evens: numbers = ( (numbers select: [ :each | each isEven ]) size )
+.
+reply
+apply: aBlock twiceTo: x = ( aBlock value: (aBlock value: x) )
+.
+reply
+priceWithTax: amount = ( amount + (self taxOn: amount) )
+.
+reply
+square: n = ( n * n )
+.
+reply
+isNegative: n = ( n < 0 )
+.

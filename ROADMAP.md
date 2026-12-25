@@ -42,7 +42,10 @@ The design behind each item is in `SPEC.md`.
 - [x] Command-line host: `--driver`, `--record`, `--replay`,
       `--show-requests`; `tools/skep-driver.py` for OpenAI-compatible
       servers
-- [ ] Try it against real models and tune the primer in the driver
+- [x] `make live`: three programs whose methods a real model writes, with
+      fixed expected output, and reference replies so `make test` can
+      check them offline
+- [ ] Run `make live` against real models and tune the primer in the driver
 - [ ] Decide what probation restricts (open decision 10)
 
 ## M2: many vats
@@ -88,5 +91,8 @@ The design behind each item is in `SPEC.md`.
 
 - Errors cannot be caught in Skep code. A failed synthesis ends the turn.
 - The driver has been run against a stand-in server only, not a model.
+- `'text' at: i` answers a character code. There is no way to get a
+  one-character string except `copyFrom: i to: i`, and the string library
+  is thin (no reverse, no search, no comparison with `<`).
 - No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

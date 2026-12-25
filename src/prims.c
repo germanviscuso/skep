@@ -449,26 +449,7 @@ static int prim_slot_names(Vat *v, Value *res)
 
 static int prim_obj_print_string(Vat *v, Value *res)
 {
-    char buf[512];
-    size_t used = 0;
-    Value r = P_RECV;
-    if (is_type(r, T_SLOTS)) {
-        Obj *m = OBJ(OBJ(r)->f[0]);
-        int64_t n = MAP_N(m);
-        used += (size_t)snprintf(buf, sizeof buf, "(|");
-        for (int64_t i = 0; i < n && used + 80 < sizeof buf; i++) {
-            int flags = (int)INT_VAL(MAP_FLAGS(m, i));
-            used += (size_t)snprintf(buf + used, sizeof buf - used,
-                                     "%s%.60s%s", i ? ". " : " ",
-                                     bytes_ptr(OBJ(MAP_NAME(m, i))),
-                                     flags & SLOT_PARENT ? "*" : "");
-        }
-        used += (size_t)snprintf(buf + used, sizeof buf - used, " |)");
-    } else {
-        vat_describe(v, r, buf, sizeof buf);
-        used = strlen(buf);
-    }
-    *res = str_new(v, buf, used);
+    *res = vat_plain_string(v, P_RECV);
     return PRIM_OK;
 }
 

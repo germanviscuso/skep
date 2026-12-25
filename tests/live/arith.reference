@@ -1,0 +1,28 @@
+reply
+double: n = ( n * 2 )
+.
+reply
+sumTo: n = ( | total | total := 0. 1 to: n do: [ :i | total := total + i ]. total )
+.
+reply
+larger: a with: b = ( a max: b )
+.
+reply
+factorial: n = ( | result | result := 1. 1 to: n do: [ :i | result := result * i ]. result )
+.
+reply
+isPrime: n = ( | d |
+    n < 2 ifTrue: [ ^ false ].
+    d := 2.
+    [ d * d <= n ] whileTrue: [
+        n % d = 0 ifTrue: [ ^ false ].
+        d := d + 1 ].
+    true )
+.
+reply
+fizz: n = (
+    n % 15 = 0 ifTrue: [ ^ 'FizzBuzz' ].
+    n % 3 = 0 ifTrue: [ ^ 'Fizz' ].
+    n % 5 = 0 ifTrue: [ ^ 'Buzz' ].
+    n printString )
+.

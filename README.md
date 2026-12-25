@@ -65,3 +65,6 @@ build/skep --replay run.replies hello.skep
 
 The second command runs the same program again from the recording, with no
 model present. The tests work the same way.
+
+`make live` runs three programs whose methods are all written by a model and
+checks the results; `tests/live/run.sh` says how to point it at an endpoint.

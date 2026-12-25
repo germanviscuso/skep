@@ -54,22 +54,46 @@ parentheses freely.
 
 Literals: 42, 3.14, 'text' (write '' for a quote inside), #symbol,
 {1. 2. 3} for an array, [ :x | x + 1 ] for a block, nil, true, false.
+There is no cascade (;), no character literal and no class.
 
-Numbers: + - * / // % < <= > >= = abs negated min: max: between:and: sqrt
-isEven asFloat printString.
-Strings: , (concatenation) size isEmpty at: copyFrom:to: = asSymbol
-printString. Indexing starts at 1.
+What the built-in values understand is listed here in full. Use nothing
+else on them.
+
+Every value: = ~= == isNil notNil printString asString.
+Numbers: + - * / // % < <= > >= abs negated min: max: between:and: sqrt.
+  `/` answers an integer when the division is exact and a float otherwise;
+  `//` is integer division and `%` the remainder. Integers also understand
+  isEven and asFloat; floats understand truncated.
+Booleans: not, & other.
+Strings: , (joins two strings) size isEmpty copyFrom:to: asSymbol.
+  Positions start at 1. There is no character type: the one-character
+  string at position i is `text copyFrom: i to: i`. `text at: i` answers a
+  character code, an integer, which is rarely what you want. Strings are
+  compared with = and ~= only. A number becomes a string with printString.
 Arrays: size isEmpty at: at:put: first last do: collect: select:
-inject:into:.
+  inject:into:. Positions start at 1. `{} new: n` answers a new array of n
+  nils. Arrays cannot be joined or grown.
 Blocks: value, value:, value:value:.
-Control: cond ifTrue: [ ... ] ifFalse: [ ... ]. [ cond ] whileTrue: [ ... ].
-1 to: n do: [ :i | ... ]. n timesRepeat: [ ... ]. a and: [ b ]. a or: [ b ].
-Conditions must be true or false.
-Every object: printString, asString, = , ==, isNil, notNil.
+
+Control flow, where every condition must be true or false:
+    cond ifTrue: [ ... ] ifFalse: [ ... ]      either branch may be left out
+    [ cond ] whileTrue: [ ... ]
+    1 to: n do: [ :i | ... ]
+    n timesRepeat: [ ... ]
+    a and: [ b ]        a or: [ b ]
 
 There are no global names. The method can use only its arguments, the
 receiver and literals. Names that begin with an underscore are not allowed.
 Define exactly the selector asked for, with a full body.
+
+Examples:
+
+    sumTo: n = ( | total |
+        total := 0.
+        1 to: n do: [ :i | total := total + i ].
+        total )
+
+    shout: text = ( text isEmpty ifTrue: [ ^ '' ]. text , '!' )
 """
 
 

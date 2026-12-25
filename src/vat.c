@@ -127,6 +127,12 @@ int skep_compile_next(SkepVat *v, const char *src, size_t len, size_t *pos)
     return vat_start(v, method) < 0 ? -1 : 1;
 }
 
+void skep_describe_result(SkepVat *v)
+{
+    v->ctx = V_NIL;
+    v->result = vat_plain_string(v, v->result);
+}
+
 const char *skep_result_text(SkepVat *v, size_t *len)
 {
     if (!is_type(v->result, T_STRING))

@@ -23,6 +23,8 @@ tools/skep-driver.py  answers the `model` port from a chat endpoint
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME
 tests/driver/   a test that runs a driver process on a pipe
+tests/live/     programs run against a real model by `make live`; each has
+                NAME.reference, replies that `make test` checks it with
 ```
 
 ## Commands
@@ -31,6 +33,8 @@ tests/driver/   a test that runs a driver process on a pipe
 make            build build/skep
 make test       run every test three ways
 make san        the same under ASan and UBSan
+make live       run tests/live against a real model (needs an endpoint and
+                a key; see tests/live/run.sh). Not part of `make test`.
 build/skep      REPL
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
@@ -68,6 +72,10 @@ the VM agrees; do not accept whatever the VM prints.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.
+
+`make live` talks to whatever endpoint `.env.local` or the environment
+names. Never run it against a paid endpoint without being asked to, and
+never commit `.env.local` or anything under `tests/live/out/`.
 
 ## Git
 

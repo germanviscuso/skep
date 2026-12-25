@@ -1,0 +1,22 @@
+"Strings and the receiver's own slots, written by a model."
+synth := traits synthesiser on: model.
+bot := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    greeting := 'Hello'.
+    greet: name = ? 'Answer the greeting, then a comma and a space, then name, then an exclamation mark'.
+    reverse: text = ? 'Answer the string text with its characters in reverse order'.
+    count: letter in: text = ? 'Answer how many times the one-character string letter occurs in the string text'.
+    initials: names = ? 'names is an array of strings; answer one string made of the first character of each'.
+    isPalindrome: text = ? 'Answer true if the string text reads the same backwards, using reverse:'.
+|).
+(bot greet: 'Ada') printLine.
+bot greeting: 'Hola'.
+(bot greet: 'Lin') printLine.
+(bot reverse: 'skep') printLine.
+(bot reverse: '') size printLine.
+(bot count: 'a' in: 'banana') printLine.
+(bot count: 'z' in: 'banana') printLine.
+(bot initials: { 'Grace'. 'Brewster'. 'Hopper' }) printLine.
+(bot isPalindrome: 'level') printLine.
+(bot isPalindrome: 'skep') printLine.

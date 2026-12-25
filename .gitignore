@@ -1,2 +1,5 @@
 build/
 build-san/
+.env
+.env.*
+tests/live/out/

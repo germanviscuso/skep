@@ -71,6 +71,29 @@ if [ -z "$a" ] || [ "$a" != "$b" ] || [ "$a" != "$c" ]; then
     fail=1
 fi
 
+# The programs that are run against real models (tests/live) must be
+# satisfiable: each has reference replies that produce its expected output.
+for t in "$dir"/live/*.skep; do
+    name=$(basename "$t" .skep)
+    count=$((count + 1))
+    out=$("$bin" --keep-going --replay "$dir/live/$name.reference" "$t" 2>&1)
+    if [ "$out" != "$(cat "$dir/live/$name.expected")" ]; then
+        echo "FAIL live/$name (reference replies)"
+        echo "$out" | diff "$dir/live/$name.expected" - | head -20
+        fail=1
+    fi
+done
+
+# When an object's own printString fails, the host shows its plain form.
+count=$((count + 1))
+out=$("$bin" -e 'traits integer addSlots: (| twice = ( self * 2 ) |). 3 twice' 2>&1 | sed -e 's/^(|.*|)$/PLAIN/')
+if [ "$out" != "PLAIN
+6" ]; then
+    echo "FAIL echo of an object whose printString fails"
+    echo "$out" | head -5
+    fail=1
+fi
+
 # A driver process on a pipe, and a recording of it played back, must give
 # the same run.
 rec=${TMPDIR:-/tmp}/skep-test-$$.replies

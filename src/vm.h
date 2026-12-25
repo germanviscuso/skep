@@ -207,6 +207,7 @@ extern const PrimDef skep_prims[];
 extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
 int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
+Value vat_plain_string(Vat *v, Value x);
 
 /* --------------------------------------------------------------------- vat */
 

@@ -62,6 +62,10 @@ SkepStatus skep_run(SkepVat *vat, int64_t fuel);
  * skep_run, then read the text with skep_result_text. */
 SkepStatus skep_begin_print(SkepVat *vat);
 
+/* Replace the last result by a plain description of it that runs no Skep
+ * code: slot names for an object. For when its printString has failed. */
+void skep_describe_result(SkepVat *vat);
+
 /* The last result as text, or NULL if it is not a string. The pointer is
  * valid only until the vat runs again. */
 const char *skep_result_text(SkepVat *vat, size_t *len);

@@ -1,0 +1,27 @@
+"Arithmetic and control flow, written by a model. Each description fixes
+ the answer, so the output does not depend on how the method is written."
+synth := traits synthesiser on: model.
+calc := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    double: n = ? 'Answer n multiplied by two'.
+    sumTo: n = ? 'Answer the sum of the integers from 1 to n'.
+    larger: a with: b = ? 'Answer whichever of the numbers a and b is larger'.
+    factorial: n = ? 'Answer the factorial of the integer n; the factorial of 0 is 1'.
+    isPrime: n = ? 'Answer true if the integer n is a prime number and false if it is not'.
+    fizz: n = ? 'Answer the string Fizz if n is divisible by 3, Buzz if it is divisible by 5, FizzBuzz if by both, and otherwise n printString'.
+|).
+(calc double: 21) printLine.
+(calc sumTo: 100) printLine.
+(calc larger: 4 with: 9) printLine.
+(calc larger: 9 with: 4) printLine.
+(calc factorial: 0) printLine.
+(calc factorial: 10) printLine.
+(calc isPrime: 97) printLine.
+(calc isPrime: 91) printLine.
+(calc isPrime: 2) printLine.
+(calc isPrime: 1) printLine.
+(calc fizz: 9) printLine.
+(calc fizz: 10) printLine.
+(calc fizz: 15) printLine.
+(calc fizz: 7) printLine.
