@@ -1,0 +1,7 @@
+'before' printLine.
+o := (| run = ( | a |
+    a := 1.
+    | b |
+    b := 2.
+    a + b ) |).
+'after' printLine.

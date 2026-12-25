@@ -1,0 +1,2 @@
+before
+error: line 4: temporaries must be declared at the start of the method or block, before its first statement

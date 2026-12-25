@@ -95,6 +95,9 @@ made slotNames printLine.
 (_ParseMethods: 'x = ( _GC )') printLine.
 (_ParseMethods: 'x = ? ''later''') printLine.
 (_ParseMethods: 'x = ( 1 ) |) foo') printLine.
+(_ParseMethods: '( | t | t := 1. t )') printLine.
+(_ParseMethods: 'x = ( 1. | t | t := 2. t )') printLine.
+(_ParseMethods: 'x = ') printLine.
 _ParseMethods: 42.
 spy := _ParseMethods: 'peek = ( traits )'.
 spy peek.

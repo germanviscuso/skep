@@ -49,6 +49,9 @@ The design behind each item is in `SPEC.md`.
 - [x] The first call of a written method is a trial; an error is sent back
       to the model and the method is taken out again
 - [ ] Run `make live` against more models and tune the primer in the driver
+      (passing so far: `xai.grok-4.3`, `google.gemini-2.5-flash`,
+      `google.gemini-2.5-flash-lite`; the Gemini models need replies sent
+      back for a missing method header and for temporaries declared late)
 - [ ] Examples in a declaration, so that a wrong answer is caught too
 - [ ] Decide what probation restricts (open decision 10)
 

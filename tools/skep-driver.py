@@ -40,10 +40,16 @@ A method is written as a slot definition:
     + other = ( statements )
     at: index put: value = ( | temp1 temp2 | statements )
 
+Always reply with the whole definition, starting with the method's name and
+its parameters, then `=`, then the body in parentheses. A body alone is
+rejected.
+
 Statements are separated by full stops. The value of the last statement is
-returned; `^ expression` returns early. Temporaries are declared between
-bars at the start of the body. `name := expression` assigns to a temporary
-or to one of the receiver's assignable slots.
+returned; `^ expression` returns early. Temporaries are declared once,
+between bars, as the very first thing in the body: `( | a b | ... )`. They
+cannot be declared after a statement, so list at the top every temporary
+the method needs. `name := expression` assigns to a temporary or to one of
+the receiver's assignable slots.
 
 A bare name is a temporary, an argument, or a message to the receiver, so
 the receiver's slots are read by name. `self` is the receiver.

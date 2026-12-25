@@ -812,6 +812,9 @@ static void parse_slot(Comp *c, MapTmpl *m)
             next(c);
         }
     } else {
+        if (c->runtime)
+            cerror(c, "a method must start with its name and parameters, "
+                      "as in 'name: x = ( ... )'");
         cerror(c, "expected a slot definition");
     }
     if (!tok_is_binop(c, "="))
@@ -963,6 +966,11 @@ static void parse_primary(Comp *c)
         return;
     }
     default:
+        /* "| a b |" after a statement: temporaries written too late. */
+        if (t.type == TK_BAR &&
+            (peek_type(c) == TK_IDENT || peek_type(c) == TK_BAR))
+            cerror(c, "temporaries must be declared at the start of the "
+                      "method or block, before its first statement");
         cerror(c, "expected an expression");
     }
 }
