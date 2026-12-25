@@ -606,7 +606,7 @@ doing, and stop or end it. Nobody gets it by being sent a far reference.
 v := traits vat start: proto.       the vat; spawn: answers v root instead
 v root                              a far reference to its first object
 traits vat current                  the vat this code is running in
-traits image vats                   every vat in the image
+traits image vats                   every vat in the image that has not ended
 ```
 
 | Message | Answers |
@@ -658,6 +658,15 @@ tells the host, and so does a supervisor's vat when the error is in its
 own `failed:in:`, so two vats supervising each other cannot pass an error
 back and forth. The command-line host prints these as
 `unhandled error in vat N: ...`.
+
+The supervisor hears only of errors that have nowhere else to go. A send
+that keeps its promise is a question, and an error in answering it
+belongs to the asker: it breaks the promise, and the supervisor of the vat
+that was asked is not told. A statement at the top level is such a send,
+because its value is kept as the result, so `v root <- trip.` typed at the
+prompt or on a line of a file is a question from the main vat. Inside a
+method, as a statement that is not the last, the same send has no promise
+and its errors go to the supervisor.
 
 "Nobody has asked" is judged at the moment the promise breaks. A handler
 attached later, in another turn, comes too late to stop the report, though

@@ -63,9 +63,16 @@ a supervisor that hears of errors nobody took:
 ```
 boss := (| failed: anError in: aVat = ( anError message printLine. aVat end ) |).
 v := traits vat start: (| trip = ( self fall ) |) supervisor: boss.
-v state           "idle"
-v root <- trip    "boss prints the error and ends the vat"
+v state                                  "idle"
+tell := (| go: far = ( far <- trip. 'sent' ) |).
+tell go: v root.                         "boss prints the error and ends the vat"
+v state                                  "ended"
 ```
+
+The send is inside a method so that its promise is thrown away. A send
+typed at the top level keeps its promise as the statement's value, and
+the error then belongs to whoever holds that promise, not to the
+supervisor.
 
 ## Methods written by a model
 
