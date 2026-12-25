@@ -35,6 +35,22 @@ static void report(SkepVat *vat)
     fprintf(stderr, "error: %s\n%s", skep_error(vat), skep_trace(vat));
 }
 
+/* Set while results are being printed (the REPL and -e): a broken promise
+ * that is itself the result is about to be shown, so it is not also
+ * reported. */
+static int echoing;
+
+/* An error with no one left to take it: see SkepHost in skep.h. */
+static void host_unhandled(void *ud, int vat, const char *message,
+                           const char *trace, int is_result)
+{
+    (void)ud;
+    if (is_result && echoing)
+        return;
+    fflush(stdout);
+    fprintf(stderr, "unhandled error in vat %d: %s\n%s", vat, message, trace);
+}
+
 /* ------------------------------------------------------------ the model port */
 
 /*
@@ -243,6 +259,7 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
 {
     size_t pos = 0;
     int failed = 0;
+    echoing = echo;
     for (;;) {
         int r = skep_compile_next(vat, src, len, &pos);
         if (r == 0)
@@ -736,6 +753,7 @@ int main(int argc, char **argv)
     SkepConfig cfg;
     memset(&cfg, 0, sizeof cfg);
     cfg.host.write = host_write;
+    cfg.host.unhandled = host_unhandled;
     int64_t fuel = 100000;
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;

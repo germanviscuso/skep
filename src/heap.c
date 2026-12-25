@@ -64,6 +64,8 @@ static void collect(Vat *v, size_t newsize)
     v->exports = forward(v, v->exports);
     v->pending = forward(v, v->pending);
     v->turn_promise = forward(v, v->turn_promise);
+    v->turn_what = forward(v, v->turn_what);
+    v->wait_name = forward(v, v->wait_name);
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = forward(v, v->wk[i]);
     for (int i = 0; i < v->nstack; i++)

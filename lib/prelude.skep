@@ -217,11 +217,57 @@ traits port _AddSlots: (|
  it; `counter <- add: 3` puts the message in the other vat's mailbox and
  answers a promise at once."
 traits vat _AddSlots: (|
-    spawn: anObject = ( _VatSpawn: anObject ).
+    spawn: anObject = ( (_VatStart: anObject Supervisor: nil) _VatRoot ).
+    spawn: anObject supervisor: s = ( (_VatStart: anObject Supervisor: s) _VatRoot ).
     "Every message a vat receives starts here."
     deliver: selector to: target with: arguments = (
         target _Perform: selector With: arguments ).
-    printString = ( 'the vat maker' ).
+
+    "A vat is also an object. A far reference lets its holder send messages
+     to one object in a vat; the vat itself lets its holder see what the
+     whole vat is doing and stop or end it. start: answers the vat where
+     spawn: answers a far reference to its first object, which is its root."
+    start: anObject = ( _VatStart: anObject Supervisor: nil ).
+    start: anObject supervisor: s = ( _VatStart: anObject Supervisor: s ).
+    current = ( _VatCurrent ).
+
+    root = ( _VatRoot ).
+    id = ( _VatInfo: #id ).
+    state = ( _VatInfo: #state ).
+    doing = ( _VatInfo: #doing ).
+    waitingOn = ( _VatInfo: #waitingOn ).
+    queue = ( _VatInfo: #queue ).
+    queued = ( _VatInfo: #queued ).
+    turns = ( _VatInfo: #turns ).
+    heapUsed = ( _VatInfo: #heapUsed ).
+    heapSize = ( _VatInfo: #heapSize ).
+    exports = ( _VatInfo: #exports ).
+    pending = ( _VatInfo: #pending ).
+    supervisor = ( _VatInfo: #supervisor ).
+    isEnded = ( (_VatInfo: #state) == #ended ).
+
+    "The supervisor is sent failed: anError in: aVat for every error in this
+     vat that nobody took: one that ended a turn no one was waiting on, or
+     that broke a promise no one had asked to hear about."
+    supervisor: s = ( _VatSupervisor: s ).
+    stop = ( _VatStop ).
+    resume = ( _VatResume ).
+    end = ( _VatEnd ).
+
+    "Two vat objects are equal when they stand for the same vat."
+    = other = (
+        _Kind == #vat ifFalse: [ ^ _Eq: other ].
+        other _Kind == #vat and: [ (_VatInfo: #id) = (other _VatInfo: #id) ] ).
+    == other = ( self = other ).
+    printString = (
+        _Kind == #vat ifFalse: [ ^ 'the vat maker' ].
+        'vat ' , (_VatInfo: #id) printString , ' (' , (_VatInfo: #state) asString , ')' ).
+|).
+
+"The image: every vat in it. Whoever holds this object holds them all."
+traits image _AddSlots: (|
+    vats = ( _ImageVats ).
+    printString = ( 'the image' ).
 |).
 
 traits far _AddSlots: (|

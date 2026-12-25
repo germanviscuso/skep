@@ -78,7 +78,8 @@ enum {
     T_CONTEXT,   /* see C_* below                                         */
     T_PORT,      /* see PORT_* below                                      */
     T_FAR,       /* see FAR_* below                                       */
-    T_PROMISE    /* see PR_* below                                        */
+    T_PROMISE,   /* see PR_* below                                        */
+    T_VAT        /* see VAT_* below                                       */
 };
 
 static inline int obj_type(const Obj *o) { return (int)((o->hdr >> 8) & 0xFF); }
@@ -135,6 +136,14 @@ enum { PORT_NAME, PORT_ID, PORT_SIZE };
  * vat's export table.
  */
 enum { FAR_VAT, FAR_ID, FAR_SIZE };
+
+/*
+ * A vat, as an object. Where a far reference lets its holder send messages
+ * to one object, this lets its holder look at a whole vat and stop or end
+ * it, so it is a separate thing and nobody gets one by being sent a far
+ * reference. Like a port it is a plain token and is copied when sent.
+ */
+enum { VAT_ID, VAT_SIZE };
 
 /*
  * Promises: the result of an eventual send, before and after it is known.
@@ -262,7 +271,16 @@ int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
 int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
-int vat_spawn(Vat *v, Value *res);
+int vat_start_prim(Vat *v, Value *res);
+int vat_current_prim(Vat *v, Value *res);
+int vat_all_prim(Vat *v, Value *res);
+int vat_info_prim(Vat *v, Value *res);
+int vat_stop_prim(Vat *v, Value *res);
+int vat_resume_prim(Vat *v, Value *res);
+int vat_end_prim(Vat *v, Value *res);
+int vat_supervisor_prim(Vat *v, Value *res);
+int vat_root_prim(Vat *v, Value *res);
+
 Value vat_plain_string(Vat *v, Value x);
 int obj_remove_slot(Vat *v, Value obj, Value name);
 
@@ -286,12 +304,14 @@ enum {
     WK_FAR,
     WK_PROMISE,
     WK_VAT,
+    WK_IMAGE,
     WK_ERROR_PROTO, /* (| parent* = traits error. message. trace. summary |) */
     WK_TRAITS,
     WK_EMPTY_MAP,
     WK_SYM_PRINTSTRING,
     WK_SYM_NOT_UNDERSTOOD, /* notUnderstood:with: */
     WK_SYM_UNWRITTEN,      /* unwritten:with:     */
+    WK_SYM_FAILED,         /* failed:in:          */
     WK_TURN, /* the prelude method every delivered message starts in */
     WK_COUNT
 };
@@ -314,7 +334,12 @@ typedef struct Msg {
     size_t len;
     uint8_t data[];
 } Msg;
-enum { MSG_SEND, MSG_RESOLVE, MSG_BREAK };
+enum {
+    MSG_SEND,
+    MSG_RESOLVE,
+    MSG_BREAK,
+    MSG_FAILED /* to a supervisor: an error no one took, and whose it was */
+};
 
 /*
  * A copy of a vat's memory taken just after it loaded the prelude. Every
@@ -340,53 +365,77 @@ struct SkepImage {
     int last;    /* the vat that ran most recently */
     int64_t nports;
     uint64_t messages; /* messages delivered between vats */
+    uint64_t ends;     /* how many vats have ended */
     SkepConfig cfg;
 };
 
 struct SkepVat {
+    /*
+     * What every send, primitive call and allocation touches. These come
+     * first and stay together, so that adding a field anywhere below never
+     * moves them: the interpreter's speed has turned out to depend on where
+     * they fall. Add new fields at the end of the record, not here.
+     */
+    uint8_t *top, *limit; /* allocation: the next free byte, and the end */
+    Value ctx;            /* the running context, or nil */
+    int64_t epoch;        /* bumped whenever a cached lookup could go stale */
+    int64_t pbase;        /* primitive call window: receiver at pbase, */
+    int pargc;            /* arguments after it                        */
+    int waiting;          /* the vat must leave the interpreter now */
+    Value prim_method;    /* wrapper method whose primitive is running, or nil */
+    int nstack;
+    int trapping;
+    uint64_t send_count, ic_hits, instr_count, alloc_bytes;
+
+    /* What the scheduler reads to decide whether this vat can run: kept
+     * together so that looking over many vats touches little memory. */
+    Value q_head, q_tail;   /* what this vat has still to do (Q_* entries) */
+    Msg *in_head, *in_tail; /* the mailbox */
+    int pending_error;
+    int stopped, ending, ended; /* see below */
+    uint64_t ends_seen; /* image->ends when the pending table was last checked */
+    Image *image;
 
     /* heap: one semispace; the other is allocated only while collecting */
-    uint8_t *space, *top, *limit;
+    uint8_t *space;
     uint8_t *to_top;
     size_t space_size, live_after_gc;
     int gc_stress, in_gc;
 
     /* roots */
-    Value ctx;    /* the running context, or nil */
     Value result; /* result of the last completed turn */
     Value lobby;
     Value wk[WK_COUNT];
     Value stack[ROOT_STACK]; /* values C code needs kept alive */
-    int nstack;
-    Value prim_method; /* wrapper method whose primitive is running, or nil */
     Value wait_request; /* what a waiting vat asked its port, or nil */
+    Value wait_name;    /* and that port's name */
     Value held;         /* the host's last result, while another turn runs */
-    Value q_head, q_tail; /* what this vat has still to do (Q_* entries) */
     Value exports;      /* objects other vats hold far references to */
     Value pending;      /* promises waiting for an answer from another vat */
     Value turn_promise; /* the running turn's promise, or nil */
+    Value turn_what;    /* its selector; true for a block; nil for none */
     int64_t nexports, pending_free;
     int turn_queued;    /* the running turn came from the queue */
     int turn_reply_vat;
     int64_t turn_reply_id;
-    Msg *in_head, *in_tail; /* the mailbox */
     Value *symtab;
     size_t symcap, symcount;
 
     /* A waiting vat is an ordinary suspended vat plus its unanswered
      * request. The reply becomes the value of the send that asked. */
-    int waiting, pending_error, trapping;
     int64_t wait_port;
 
-    /* primitive call window: receiver at pbase, arguments after it */
-    int64_t pbase;
-    int pargc;
+    /*
+     * Stopped: it starts no new turn until resumed. Ending: it asked to end
+     * itself; `waiting` is set with it, which is what makes the interpreter
+     * stop at once. Ended: its memory is gone; this record stays, because
+     * far references and vat objects name it by number.
+     */
+    int sup_vat;        /* who is told of errors no one took; -1 for the host */
+    int64_t sup_id;     /* that object's export id in sup_vat */
 
     SkepHost host;
-    uint64_t gc_count, instr_count, yield_count, alloc_bytes;
-    uint64_t send_count, ic_hits, turn_count;
-    int64_t epoch; /* bumped whenever a cached lookup could go stale */
-    Image *image;
+    uint64_t gc_count, yield_count, turn_count;
     int id;
     char err[512];
     char err_plain[512]; /* the same message with every value left out */
@@ -465,6 +514,7 @@ enum { WIRE_MESSAGE, WIRE_COPY };
 int wire_encode(Vat *v, Wire *w, int mode);
 void wire_array(Wire *w, uint32_t n);
 void wire_text(Wire *w, int tag, const char *s, size_t len);
+void wire_int(Wire *w, int64_t x);
 void wire_free(Wire *w);
 /* Decode into this vat. The result is not rooted. May allocate. */
 Value wire_decode(Vat *v, const uint8_t *p, size_t len, uint32_t memo);

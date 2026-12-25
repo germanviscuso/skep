@@ -125,7 +125,8 @@ maker := traits vat spawn: (|
 (counter <- total) whenResolved: [ :n | 'seen' printLine ] whenBroken: [ :e | 'not this' printLine ].
 
 "A send whose promise is thrown away makes no promise and gets no reply, but
- it is still delivered, in order. An error in it has nowhere to go."
+ it is still delivered, in order. An error in it has no one to go to, so it
+ goes to the vat's supervisor: here, with none set, the host, which prints it."
 quiet := (| run: far = (
     far <- add: 10.
     far <- nope.

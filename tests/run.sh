@@ -72,20 +72,25 @@ if [ -z "$a" ] || [ "$a" != "$b" ] || [ "$a" != "$c" ]; then
 fi
 
 # The same holds with several vats: which turn runs next must not depend
-# on the slicing, so the image as a whole executes the same bytecodes.
-count=$((count + 1))
-a=$("$bin" --keep-going --stats "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
-b=$("$bin" --keep-going --stats --fuel 7 "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
-c=$("$bin" --keep-going --stats --gc-stress "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+# on the slicing, so the image as a whole executes the same bytecodes. That
+# includes vats being stopped and ended and errors going to supervisors.
 strip() { echo "$1" | sed -e 's/, yields [0-9]*//' -e 's/allocated.*bytes, vats/vats/'; }
-if [ -z "$a" ] || [ "$(strip "$a")" != "$(strip "$b")" ] || [ "$(strip "$a")" != "$(strip "$c")" ]; then
-    echo "FAIL bytecode, vat, turn or message counts differ between modes:"
-    echo "  $a"; echo "  $b"; echo "  $c"
-    fail=1
-fi
-case $a in
-    *"vats 1,"*|*"messages 0") echo "FAIL the vats test did not use several vats: $a"; fail=1 ;;
-esac
+for name in vats vats_objects; do
+    count=$((count + 1))
+    port=""
+    [ -f "$dir/$name.replies" ] && port="--replay $dir/$name.replies"
+    a=$("$bin" --keep-going --stats $port "$dir/$name.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+    b=$("$bin" --keep-going --stats --fuel 7 $port "$dir/$name.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+    c=$("$bin" --keep-going --stats --gc-stress $port "$dir/$name.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+    if [ -z "$a" ] || [ "$(strip "$a")" != "$(strip "$b")" ] || [ "$(strip "$a")" != "$(strip "$c")" ]; then
+        echo "FAIL $name: bytecode, vat, turn or message counts differ between modes:"
+        echo "  $a"; echo "  $b"; echo "  $c"
+        fail=1
+    fi
+    case $a in
+        *"vats 1,"*|*"messages 0") echo "FAIL the $name test did not use several vats: $a"; fail=1 ;;
+    esac
+done
 
 # The programs that are run against real models (tests/live) must be
 # satisfiable: each has reference replies that produce its expected output.

@@ -56,6 +56,17 @@ error: 'add:' is not understood by a far reference; send to it with <-
 `spawn:` copies the object into a new vat, with a heap of its own. `<-`
 sends it a message and answers a promise straight away.
 
+A vat is an object too. `traits vat start:` answers the vat itself, which
+can be asked what it is doing and be stopped or ended, and it can be given
+a supervisor that hears of errors nobody took:
+
+```
+boss := (| failed: anError in: aVat = ( anError message printLine. aVat end ) |).
+v := traits vat start: (| trip = ( self fall ) |) supervisor: boss.
+v state           "idle"
+v root <- trip    "boss prints the error and ends the vat"
+```
+
 ## Methods written by a model
 
 A method can be declared with a description and no body. The first call

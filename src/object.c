@@ -236,6 +236,8 @@ Value vat_behavior(Vat *v, Value x)
         return v->wk[WK_FAR];
     case T_PROMISE:
         return v->wk[WK_PROMISE];
+    case T_VAT:
+        return v->wk[WK_VAT];
     default:
         return v->wk[WK_OBJECT];
     }
@@ -333,6 +335,9 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         break;
     case T_PROMISE:
         snprintf(buf, n, "a promise");
+        break;
+    case T_VAT:
+        snprintf(buf, n, "a vat");
         break;
     case T_SLOTS:
         snprintf(buf, n, "an object");

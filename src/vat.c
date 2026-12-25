@@ -37,7 +37,7 @@ static void bootstrap(Vat *v)
         {"array", WK_ARRAY},     {"block", WK_BLOCK},   {"nil", WK_NIL},
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
         {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
-        {"promise", WK_PROMISE}, {"vat", WK_VAT},
+        {"promise", WK_PROMISE}, {"vat", WK_VAT},       {"image", WK_IMAGE},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -76,6 +76,7 @@ static void bootstrap(Vat *v)
     v->wk[WK_SYM_PRINTSTRING] = sym_intern(v, "printString", 11);
     v->wk[WK_SYM_NOT_UNDERSTOOD] = sym_intern(v, "notUnderstood:with:", 19);
     v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
+    v->wk[WK_SYM_FAILED] = sym_intern(v, "failed:in:", 10);
 }
 
 static Vat *vat_register(Image *img, Vat *v)
@@ -126,8 +127,10 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
     v->exports = v->pending = v->turn_promise = V_NIL;
+    v->turn_what = v->wait_name = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
-    v->turn_reply_vat = -1;
+    v->turn_reply_vat = v->sup_vat = -1;
+    v->ends_seen = img->ends;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
 

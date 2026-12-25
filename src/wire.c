@@ -32,6 +32,7 @@
  *   s <len> bytes    string            y <len> bytes   symbol
  *   a <n> values     array (numbered)  b <index>       an earlier numbered thing
  *   r <vat> <id>     far reference     P <len> name <id>   port
+ *   V <vat>          a vat, as an object
  *   o <n> map values object (numbered) M <n> 3n values     map (numbered)
  *   m fields         method (numbered) B <len> bytes       bytecode
  *   c <n>            a fresh array of n nils (a method's caches)
@@ -77,6 +78,12 @@ void wire_text(Wire *w, int tag, const char *s, size_t len)
     put8(w, tag);
     put32(w, (uint32_t)len);
     put(w, s, len);
+}
+
+void wire_int(Wire *w, int64_t x)
+{
+    put8(w, 'i');
+    put64(w, (uint64_t)x);
 }
 
 void wire_array(Wire *w, uint32_t n)
@@ -273,6 +280,10 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
         put64(w, (uint64_t)INT_VAL(o->f[PORT_ID]));
         return 0;
     }
+    case T_VAT:
+        put8(w, 'V');
+        put32(w, (uint32_t)INT_VAL(o->f[VAT_ID]));
+        return 0;
     case T_FAR:
         put8(w, 'r');
         put32(w, (uint32_t)INT_VAL(o->f[FAR_VAT]));
@@ -468,6 +479,11 @@ static Value dec(Reader *r)
         o->f[PORT_NAME] = ST(0);
         o->f[PORT_ID] = MK_INT(id);
         POPN(1);
+        return VAL(o);
+    }
+    case 'V': {
+        Obj *o = vat_alloc_values(v, T_VAT, VAT_SIZE);
+        o->f[VAT_ID] = MK_INT((int64_t)get32(r));
         return VAL(o);
     }
     case 'w':

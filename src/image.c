@@ -25,6 +25,8 @@
 #define P_ARG(i) (OBJ(v->ctx)->f[v->pbase + 1 + (i)])
 
 #define SPAWN_HEAP (192u << 10)
+#define VAT_ENDED "the vat that was asked has ended"
+#define SUPERVISING (-2) /* in place of a vat to reply to: see finish_turn */
 
 /* ------------------------------------------------------------------ image */
 
@@ -58,6 +60,37 @@ void skep_image_free(SkepImage *img)
 
 SkepVat *skep_image_main(SkepImage *img) { return img->vats[0]; }
 
+/* An ended vat keeps its record and gives back everything else. */
+static void vat_finalize(Vat *t)
+{
+    while (t->in_head) {
+        Msg *m = t->in_head;
+        t->in_head = m->next;
+        free(m);
+    }
+    t->in_tail = NULL;
+    free(t->space);
+    free(t->symtab);
+    t->space = t->top = t->limit = NULL;
+    t->space_size = t->live_after_gc = 0;
+    t->symtab = NULL;
+    t->symcap = t->symcount = 0;
+    t->ctx = t->result = t->lobby = t->prim_method = V_NIL;
+    t->wait_request = t->held = t->q_head = t->q_tail = V_NIL;
+    t->exports = t->pending = t->turn_promise = V_NIL;
+    t->turn_what = t->wait_name = V_NIL;
+    for (int i = 0; i < WK_COUNT; i++)
+        t->wk[i] = V_NIL;
+    t->nstack = 0;
+    t->nexports = 0;
+    t->waiting = t->pending_error = t->ending = t->stopped = 0;
+    t->turn_queued = 0;
+    t->ended = 1;
+    /* Promises in other vats that were waiting on this one will never be
+     * answered. Each vat finds its own (break_orphans). */
+    t->image->ends++;
+}
+
 SkepVat *skep_image_waiting(SkepImage *img)
 {
     for (int i = 0; i < img->nvats; i++)
@@ -75,11 +108,13 @@ void skep_image_stats(SkepImage *img, SkepStats *out)
         out->sends += v->send_count;
         out->cache_hits += v->ic_hits;
         out->instructions += v->instr_count;
+        out->turns += v->turn_count;
         out->yields += v->yield_count;
         out->allocated_bytes += v->alloc_bytes;
+        if (v->ended)
+            continue;
         out->heap_used += (size_t)(v->top - v->space);
         out->heap_size += v->space_size;
-        out->turns += v->turn_count;
     }
     out->vats = (uint64_t)img->nvats;
     out->messages = img->messages;
@@ -104,10 +139,10 @@ static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
     return m;
 }
 
-/* Returns 0, having dropped the message, if there is no such vat. */
+/* Returns 0, having dropped the message, if the vat is not there. */
 static int post(Image *img, int to, Msg *m)
 {
-    if (to < 0 || to >= img->nvats) {
+    if (to < 0 || to >= img->nvats || img->vats[to]->ended) {
         free(m);
         return 0;
     }
@@ -174,39 +209,43 @@ static void waiter_add(Vat *v, int kind)
 
 /*
  * Promises waiting for an answer from another vat are kept in a table, and
- * the other vat is given the index. A free entry holds the index of the
- * next free one. ST(0) is the promise and stays.
+ * the other vat is given the index. An entry is two words: the promise, and
+ * the vat it is waiting on, so that the promise can be broken if that vat
+ * ends. A free entry holds the index of the next free one. ST(0) is the
+ * promise and stays.
  */
-static int64_t pending_add(Vat *v)
+static int64_t pending_add(Vat *v, int waiting_on)
 {
     if (v->pending_free < 0) {
-        size_t old = v->pending == V_NIL ? 0 : obj_size(OBJ(v->pending));
+        size_t old = v->pending == V_NIL ? 0 : obj_size(OBJ(v->pending)) / 2;
         size_t cap = old ? old * 2 : 8;
-        Obj *a = vat_alloc_values(v, T_ARRAY, cap);
+        Obj *a = vat_alloc_values(v, T_ARRAY, cap * 2);
         if (old)
-            memcpy(a->f, OBJ(v->pending)->f, old * sizeof(Value));
+            memcpy(a->f, OBJ(v->pending)->f, old * 2 * sizeof(Value));
         for (size_t i = old; i < cap; i++)
-            a->f[i] = MK_INT(i + 1 < cap ? (int64_t)(i + 1) : -1);
+            a->f[2 * i] = MK_INT(i + 1 < cap ? (int64_t)(i + 1) : -1);
         v->pending = VAL(a);
         v->pending_free = (int64_t)old;
     }
     int64_t id = v->pending_free;
     Obj *a = OBJ(v->pending);
-    v->pending_free = INT_VAL(a->f[id]);
-    a->f[id] = ST(0);
+    v->pending_free = INT_VAL(a->f[2 * id]);
+    a->f[2 * id] = ST(0);
+    a->f[2 * id + 1] = MK_INT(waiting_on);
     return id;
 }
 
 static Value pending_take(Vat *v, int64_t id)
 {
     if (v->pending == V_NIL || id < 0 ||
-        (size_t)id >= obj_size(OBJ(v->pending)))
+        (size_t)id >= obj_size(OBJ(v->pending)) / 2)
         return V_NIL;
     Obj *a = OBJ(v->pending);
-    Value p = a->f[id];
+    Value p = a->f[2 * id];
     if (!is_type(p, T_PROMISE))
         return V_NIL;
-    a->f[id] = MK_INT(v->pending_free);
+    a->f[2 * id] = MK_INT(v->pending_free);
+    a->f[2 * id + 1] = V_NIL;
     v->pending_free = id;
     return p;
 }
@@ -233,6 +272,62 @@ static Value error_object(Vat *v, const char *message, const char *trace,
     PUSH(str_new(v, trace, strlen(trace)));
     PUSH(str_new(v, summary, strlen(summary)));
     return error_from_strings(v);
+}
+
+/*
+ * An error with nowhere left to go in a vat: it ended a turn nobody was
+ * waiting on, or broke a promise nobody had asked to hear about. The vat's
+ * supervisor is sent `failed: anError in: aVat`. With no supervisor, or when
+ * the error came from a supervisor's own handling of one (`to_host`), it
+ * goes to the host. Nothing here allocates.
+ */
+typedef struct ErrText {
+    char message[512], trace[2048], summary[512];
+} ErrText;
+
+static void copy_text(char *dst, size_t cap, Value s, const char *otherwise)
+{
+    const char *p = otherwise;
+    size_t n = strlen(otherwise);
+    if (is_type(s, T_STRING)) {
+        p = bytes_ptr(OBJ(s));
+        n = bytes_len(OBJ(s));
+    }
+    if (n >= cap)
+        n = cap - 1;
+    memcpy(dst, p, n);
+    dst[n] = 0;
+}
+
+static void err_text_of(Value error, ErrText *t)
+{
+    int shaped = is_type(error, T_SLOTS) && obj_size(OBJ(error)) >= 5;
+    copy_text(t->message, sizeof t->message,
+              shaped ? OBJ(error)->f[2] : V_NIL, "an error");
+    copy_text(t->trace, sizeof t->trace, shaped ? OBJ(error)->f[3] : V_NIL, "");
+    copy_text(t->summary, sizeof t->summary,
+              shaped ? OBJ(error)->f[4] : V_NIL, "an error");
+}
+
+static void unhandled(Vat *v, const ErrText *t, int is_result, int to_host)
+{
+    Image *img = v->image;
+    if (!to_host && v->sup_vat >= 0 && !img->vats[v->sup_vat]->ended) {
+        Wire w;
+        memset(&w, 0, sizeof w);
+        wire_array(&w, 4);
+        wire_text(&w, 's', t->message, strlen(t->message));
+        wire_text(&w, 's', t->trace, strlen(t->trace));
+        wire_text(&w, 's', t->summary, strlen(t->summary));
+        wire_int(&w, v->id);
+        post(img, v->sup_vat,
+             msg_new(MSG_FAILED, v->id, v->sup_id, -1, &w));
+        wire_free(&w);
+        return;
+    }
+    if (img->cfg.host.unhandled)
+        img->cfg.host.unhandled(img->cfg.host.ud, v->id, t->message, t->trace,
+                                is_result);
 }
 
 /* Put "settle this promise" on the queue. Nothing here is rooted by the
@@ -293,7 +388,9 @@ static void post_outcome(Vat *v, int state, int to, int64_t id)
  *   a broken promise          the answer is broken in the same way
  *
  * If the message cannot be written out, the error is raised here when
- * `raise` is set (returning -1), and breaks the answer otherwise.
+ * `raise` is set (returning -1), and breaks the answer otherwise. A message
+ * for a vat that has ended is not an error in the sender: it is dropped and
+ * its answer is broken.
  */
 static int dispatch(Vat *v, int raise)
 {
@@ -328,35 +425,34 @@ static int dispatch(Vat *v, int raise)
         PUSH(ST(1));
         int r = wire_encode(v, &w, WIRE_MESSAGE);
         POPN(1);
-        const char *problem = NULL;
         if (r < 0) {
-            problem = v->err;
-        } else {
-            Obj *far = OBJ(ST(3));
-            int to = (int)INT_VAL(far->f[FAR_VAT]);
-            int64_t there = INT_VAL(far->f[FAR_ID]);
-            int64_t reply = ST(0) == V_NIL ? -1 : pending_add(v);
-            if (!post(v->image, to, msg_new(MSG_SEND, v->id, there, reply, &w))) {
-                if (reply >= 0)
-                    pending_take(v, reply);
-                vat_error(v, "the vat this reference points into is gone");
-                problem = v->err;
+            wire_free(&w);
+            if (raise || ST(0) == V_NIL) {
+                POPN(4);
+                return -1;
             }
-        }
-        wire_free(&w);
-        if (!problem) {
+            Value error = error_object(v, v->err, "", v->err_plain);
+            Value answer = ST(0);
             POPN(4);
-            return 0;
-        }
-        if (raise || ST(0) == V_NIL) {
-            POPN(4);
+            queue_settle(v, answer, PROMISE_BROKEN, error);
             return -1;
         }
-        Value error = error_object(v, v->err, "", v->err_plain);
-        Value answer = ST(0);
+        Obj *far = OBJ(ST(3));
+        int to = (int)INT_VAL(far->f[FAR_VAT]);
+        int64_t there = INT_VAL(far->f[FAR_ID]);
+        int64_t reply = ST(0) == V_NIL ? -1 : pending_add(v, to);
+        int sent = post(v->image, to, msg_new(MSG_SEND, v->id, there, reply, &w));
+        wire_free(&w);
+        if (!sent && reply >= 0) {
+            pending_take(v, reply);
+            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+            Value answer = ST(0);
+            POPN(4);
+            queue_settle(v, answer, PROMISE_BROKEN, error);
+            return 0;
+        }
         POPN(4);
-        queue_settle(v, answer, PROMISE_BROKEN, error);
-        return -1;
+        return 0;
     }
 }
 
@@ -397,6 +493,13 @@ static void settle(Vat *v, int state)
     p = OBJ(ST(1));
     p->f[PR_STATE] = MK_INT(state);
     p->f[PR_VALUE] = ST(0);
+    if (state == PROMISE_BROKEN && p->f[PR_FIRST] == V_NIL) {
+        /* Broken, and nobody has asked to hear about it. */
+        ErrText text;
+        err_text_of(ST(0), &text);
+        unhandled(v, &text,
+                  v->id == 0 && (ST(1) == v->result || ST(1) == v->held), 0);
+    }
     PUSH(p->f[PR_FIRST]); /* ST(0) waiter, ST(1) value, ST(2) the promise */
     p->f[PR_FIRST] = p->f[PR_LAST] = V_NIL;
 
@@ -456,7 +559,31 @@ static void drain(Vat *v)
         v->image->messages++;
         Value x = wire_decode(v, m->data, m->len, m->memo);
 
-        if (m->kind == MSG_SEND) {
+        if (m->kind == MSG_FAILED) {
+            /* For a supervisor here: the error, and the vat it was in. */
+            PUSH(x);
+            Obj *parts = OBJ(ST(0));
+            int64_t whose = INT_VAL(parts->f[3]);
+            PUSH(parts->f[0]);
+            PUSH(parts->f[1]);
+            PUSH(parts->f[2]);
+            Value error = error_from_strings(v); /* pops the three */
+            ST(0) = error;
+            Obj *vat = vat_alloc_values(v, T_VAT, VAT_SIZE);
+            vat->f[VAT_ID] = MK_INT(whose);
+            PUSH(VAL(vat));
+            Obj *args = vat_alloc_values(v, T_ARRAY, 2);
+            args->f[0] = ST(1);
+            args->f[1] = ST(0);
+            POPN(2);
+            PUSH(m->target >= 1 && m->target <= v->nexports
+                     ? OBJ(v->exports)->f[m->target - 1]
+                     : V_NIL);
+            PUSH(v->wk[WK_SYM_FAILED]);
+            PUSH(VAL(args));
+            PUSH(V_NIL);
+            queue_push(v, Q_SEND, SUPERVISING, -1);
+        } else if (m->kind == MSG_SEND) {
             Value target = m->target >= 1 && m->target <= v->nexports
                                ? OBJ(v->exports)->f[m->target - 1]
                                : V_NIL;
@@ -511,6 +638,31 @@ static void drain(Vat *v)
 }
 
 /*
+ * Break the promises that are waiting on a vat that has ended. Done after
+ * the mailbox is read, so an answer the vat sent before it ended still
+ * counts.
+ */
+static void break_orphans(Vat *v)
+{
+    Image *img = v->image;
+    if (v->ends_seen == img->ends)
+        return;
+    v->ends_seen = img->ends;
+    size_t n = v->pending == V_NIL ? 0 : obj_size(OBJ(v->pending)) / 2;
+    for (size_t i = 0; i < n; i++) {
+        Obj *a = OBJ(v->pending);
+        if (!is_type(a->f[2 * i], T_PROMISE) ||
+            !img->vats[INT_VAL(a->f[2 * i + 1])]->ended)
+            continue;
+        PUSH(pending_take(v, (int64_t)i));
+        Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+        Value promise = ST(0);
+        POPN(1);
+        queue_settle(v, promise, PROMISE_BROKEN, error);
+    }
+}
+
+/*
  * Take the next thing off the vat's queue and set up a context for it.
  * Returns 0 if there was nothing that needs code to run.
  *
@@ -521,6 +673,7 @@ static void drain(Vat *v)
 static int start_turn(Vat *v)
 {
     drain(v);
+    break_orphans(v);
     for (;;) {
         Value node = v->q_head;
         if (node == V_NIL)
@@ -543,6 +696,7 @@ static int start_turn(Vat *v)
         v->turn_promise = n->f[Q_PROMISE];
         v->turn_reply_vat = (int)INT_VAL(n->f[Q_REPLY_VAT]);
         v->turn_reply_id = INT_VAL(n->f[Q_REPLY_ID]);
+        v->turn_what = kind == Q_SEND ? n->f[Q_B] : V_TRUE;
         v->turn_count++;
         v->err[0] = 0;
         v->trace[0] = 0;
@@ -595,7 +749,7 @@ static void finish_turn(Vat *v, SkepStatus st)
     Value promise = v->turn_promise;
     int to = v->turn_reply_vat;
     int64_t id = v->turn_reply_id;
-    v->turn_promise = V_NIL;
+    v->turn_promise = v->turn_what = V_NIL;
     v->turn_queued = 0;
     v->turn_reply_vat = -1;
     v->turn_reply_id = -1;
@@ -607,6 +761,14 @@ static void finish_turn(Vat *v, SkepStatus st)
         PUSH(value);
         settle(v, state);
     } else if (id < 0) {
+        if (state == PROMISE_BROKEN) {
+            /* Nobody was waiting for this turn's answer. An error in a
+             * supervisor's handler goes to the host, so that two vats
+             * supervising each other cannot pass one back and forth. */
+            ErrText text;
+            err_text_of(ST(0), &text);
+            unhandled(v, &text, 0, to == SUPERVISING);
+        }
         POPN(1);
     } else if (state == PROMISE_RESOLVED && is_type(ST(0), T_PROMISE) &&
                INT_VAL(OBJ(ST(0))->f[PR_STATE]) == PROMISE_PENDING) {
@@ -627,8 +789,14 @@ static void finish_turn(Vat *v, SkepStatus st)
 
 static int runnable(const Vat *v)
 {
-    return !v->waiting && (v->ctx != V_NIL || v->pending_error ||
-                           v->q_head != V_NIL || v->in_head != NULL);
+    if (v->ended || v->waiting)
+        return 0;
+    if (v->ctx != V_NIL || v->pending_error)
+        return 1; /* a turn in progress is finished even if the vat is stopped */
+    if (v->stopped)
+        return 0;
+    return v->q_head != V_NIL || v->in_head != NULL ||
+           v->ends_seen != v->image->ends;
 }
 
 SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
@@ -664,6 +832,12 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             }
         }
         SkepStatus st = vat_run(v, &fuel);
+        if (v->ending) {
+            /* It ended itself. Nothing of the turn is kept. */
+            img->current = -1;
+            vat_finalize(v);
+            continue;
+        }
         if (st == SKEP_YIELD)
             return SKEP_YIELD;
         img->current = -1;
@@ -769,15 +943,54 @@ int vat_promise_when(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* ------------------------------------------------------- vats as objects */
+
 /*
- * `_VatSpawn: anObject` starts a vat whose first object is a copy of
- * anObject and of everything it is made of, and answers a far reference to
- * that copy. From then on the two vats share nothing.
+ * The primitives below let Skep code see and control a vat it holds as an
+ * object. They read the other vat's record and queue directly. That is
+ * sound while one thread runs every vat, since the other vat is then
+ * between turns or waiting; with several threads these become requests.
  */
-int vat_spawn(Vat *v, Value *res)
+
+static Value vat_object(Vat *v, int id)
 {
+    Obj *o = vat_alloc_values(v, T_VAT, VAT_SIZE);
+    o->f[VAT_ID] = MK_INT(id);
+    return VAL(o);
+}
+
+/* The vat a vat object stands for, or NULL with the error set. */
+static Vat *vat_of(Vat *v, Value x)
+{
+    if (!is_type(x, T_VAT)) {
+        vat_error(v, "not a vat: ask traits vat for the current one, or "
+                     "start one");
+        return NULL;
+    }
+    int64_t id = INT_VAL(OBJ(x)->f[VAT_ID]);
+    if (id < 0 || id >= v->image->nvats) {
+        vat_error(v, "there is no such vat");
+        return NULL;
+    }
+    return v->image->vats[id];
+}
+
+/*
+ * `_VatStart: anObject Supervisor: s` starts a vat whose first object is a
+ * copy of anObject and of everything it is made of, and answers the vat.
+ * From then on the two vats share nothing. `s` is nil, an object of this
+ * vat, or a far reference: whoever is to be told of errors in the new vat
+ * that no one took.
+ */
+int vat_start_prim(Vat *v, Value *res)
+{
+    Value sup = P_ARG(1);
     if (!is_type(P_ARG(0), T_SLOTS)) {
         vat_error(v, "a vat is started from an object");
+        return PRIM_FAIL;
+    }
+    if (sup != V_NIL && !is_type(sup, T_SLOTS) && !is_type(sup, T_FAR)) {
+        vat_error(v, "a supervisor is an object, or a far reference to one");
         return PRIM_FAIL;
     }
     Wire w;
@@ -800,12 +1013,299 @@ int vat_spawn(Vat *v, Value *res)
     }
     vat_push(nv, wire_decode(nv, w.p, w.n, w.memo));
     wire_free(&w);
-    int64_t id = vat_export(nv);
+    vat_export(nv); /* its first export, number 1: see vat_root_prim */
     nv->nstack--;
 
-    Obj *far = vat_alloc_values(v, T_FAR, FAR_SIZE);
-    far->f[FAR_VAT] = MK_INT(nv->id);
-    far->f[FAR_ID] = MK_INT(id);
-    *res = VAL(far);
+    sup = P_ARG(1);
+    if (is_type(sup, T_FAR)) {
+        nv->sup_vat = (int)INT_VAL(OBJ(sup)->f[FAR_VAT]);
+        nv->sup_id = INT_VAL(OBJ(sup)->f[FAR_ID]);
+    } else if (sup != V_NIL) {
+        PUSH(sup);
+        nv->sup_id = vat_export(v);
+        nv->sup_vat = v->id;
+        POPN(1);
+    }
+    *res = vat_object(v, nv->id);
+    return PRIM_OK;
+}
+
+int vat_current_prim(Vat *v, Value *res)
+{
+    *res = vat_object(v, v->id);
+    return PRIM_OK;
+}
+
+/* Every vat of the image that has not ended. */
+int vat_all_prim(Vat *v, Value *res)
+{
+    Image *img = v->image;
+    size_t n = 0;
+    for (int i = 0; i < img->nvats; i++)
+        n += !img->vats[i]->ended;
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, n)));
+    n = 0;
+    for (int i = 0; i < img->nvats; i++)
+        if (!img->vats[i]->ended) {
+            Value o = vat_object(v, i);
+            OBJ(ST(0))->f[n++] = o;
+        }
+    *res = ST(0);
+    POPN(1);
+    return PRIM_OK;
+}
+
+/* The object a vat was started from: the object itself when asked from
+ * inside that vat, a far reference from anywhere else, nil for the main
+ * vat, which was not started from one. */
+int vat_root_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (t->id == 0) {
+        *res = V_NIL;
+    } else if (t == v) {
+        *res = OBJ(v->exports)->f[0];
+    } else {
+        Obj *far = vat_alloc_values(v, T_FAR, FAR_SIZE);
+        far->f[FAR_VAT] = MK_INT(t->id);
+        far->f[FAR_ID] = MK_INT(1);
+        *res = VAL(far);
+    }
+    return PRIM_OK;
+}
+
+/* The selectors of what a vat has still to do, in the order it will do
+ * them, gathered as text so that nothing here depends on either heap
+ * staying put. A block waiting to react to a promise shows as value:. */
+typedef struct Names {
+    char *p;
+    size_t n, cap;
+    size_t count;
+} Names;
+
+static void names_add(Names *ns, const char *s, size_t len)
+{
+    if (len > 255)
+        len = 255;
+    if (ns->n + len + 1 > ns->cap) {
+        size_t cap = ns->cap ? ns->cap * 2 : 256;
+        while (cap < ns->n + len + 1)
+            cap *= 2;
+        char *q = realloc(ns->p, cap);
+        if (!q)
+            vat_fatal("out of memory");
+        ns->p = q;
+        ns->cap = cap;
+    }
+    ns->p[ns->n++] = (char)len;
+    memcpy(ns->p + ns->n, s, len);
+    ns->n += len;
+    ns->count++;
+}
+
+static void queue_names(const Vat *t, Names *ns)
+{
+    for (Value node = t->q_head; node != V_NIL; node = OBJ(node)->f[Q_NEXT]) {
+        Obj *n = OBJ(node);
+        int kind = (int)INT_VAL(n->f[Q_KIND]);
+        if (kind == Q_SEND)
+            names_add(ns, bytes_ptr(OBJ(n->f[Q_B])), bytes_len(OBJ(n->f[Q_B])));
+        else if (kind == Q_REACT)
+            names_add(ns, "value:", 6);
+    }
+    for (const Msg *m = t->in_head; m; m = m->next) {
+        if (m->kind == MSG_FAILED) {
+            names_add(ns, "failed:in:", 10);
+        } else if (m->kind == MSG_SEND && m->len >= 10 && m->data[5] == 'y') {
+            /* The bytes begin: array of 2, then the selector as a symbol. */
+            uint32_t len;
+            memcpy(&len, m->data + 6, sizeof len);
+            if (10 + (size_t)len <= m->len)
+                names_add(ns, (const char *)m->data + 10, len);
+        }
+    }
+}
+
+static Value intern_copy(Vat *v, Value sym)
+{
+    char buf[256];
+    size_t n = bytes_len(OBJ(sym));
+    if (n > sizeof buf)
+        n = sizeof buf;
+    memcpy(buf, bytes_ptr(OBJ(sym)), n);
+    return sym_intern(v, buf, n);
+}
+
+/*
+ * `aVat _VatInfo: #what` answers one fact about a vat:
+ *
+ *   id         its number in the image
+ *   state      #running (it is the one asking), #waiting (for a port),
+ *              #stopped, #busy (it has work), #idle, or #ended
+ *   doing      the selector of the message it is in the middle of, or nil
+ *   waitingOn  the name of the port it asked, or nil
+ *   queue      the selectors of the messages waiting, in order
+ *   queued     how many there are
+ *   turns      how many turns it has run
+ *   heapUsed, heapSize   bytes
+ *   exports    how many of its objects other vats can refer to
+ *   pending    how many of its promises wait on another vat
+ *   supervisor who is told of its errors, or nil for the host
+ */
+int vat_info_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (!is_type(P_ARG(0), T_SYMBOL)) {
+        vat_error(v, "a vat is asked about itself with a symbol");
+        return PRIM_FAIL;
+    }
+    const char *what = bytes_ptr(OBJ(P_ARG(0)));
+    size_t wn = bytes_len(OBJ(P_ARG(0)));
+#define IS(name) (wn == sizeof(name) - 1 && memcmp(what, name, wn) == 0)
+    if (IS("id")) {
+        *res = MK_INT(t->id);
+    } else if (IS("state")) {
+        const char *s = t->ended                               ? "ended"
+                        : t == v                               ? "running"
+                        : t->waiting                           ? "waiting"
+                        : t->stopped                           ? "stopped"
+                        : t->ctx != V_NIL || t->q_head != V_NIL ||
+                                  t->in_head != NULL
+                            ? "busy"
+                            : "idle";
+        *res = sym_intern(v, s, strlen(s));
+    } else if (IS("doing")) {
+        *res = t->turn_what == V_NIL    ? V_NIL
+               : t->turn_what == V_TRUE ? sym_intern(v, "value:", 6)
+                                        : intern_copy(v, t->turn_what);
+    } else if (IS("waitingOn")) {
+        *res = t->waiting && t->wait_name != V_NIL ? intern_copy(v, t->wait_name)
+                                                   : V_NIL;
+    } else if (IS("queue") || IS("queued")) {
+        Names ns;
+        memset(&ns, 0, sizeof ns);
+        if (!t->ended)
+            queue_names(t, &ns);
+        if (IS("queued")) {
+            *res = MK_INT((int64_t)ns.count);
+        } else {
+            PUSH(VAL(vat_alloc_values(v, T_ARRAY, ns.count)));
+            size_t at = 0;
+            for (size_t i = 0; i < ns.count; i++) {
+                size_t len = (unsigned char)ns.p[at];
+                Value s = sym_intern(v, ns.p + at + 1, len);
+                OBJ(ST(0))->f[i] = s;
+                at += 1 + len;
+            }
+            *res = ST(0);
+            POPN(1);
+        }
+        free(ns.p);
+    } else if (IS("turns")) {
+        *res = MK_INT((int64_t)t->turn_count);
+    } else if (IS("heapUsed")) {
+        *res = MK_INT((int64_t)(t->top - t->space));
+    } else if (IS("heapSize")) {
+        *res = MK_INT((int64_t)t->space_size);
+    } else if (IS("exports")) {
+        *res = MK_INT(t->nexports);
+    } else if (IS("pending")) {
+        int64_t n = 0;
+        size_t cap = t->pending == V_NIL ? 0 : obj_size(OBJ(t->pending)) / 2;
+        for (size_t i = 0; i < cap; i++)
+            n += is_type(OBJ(t->pending)->f[2 * i], T_PROMISE);
+        *res = MK_INT(n);
+    } else if (IS("supervisor")) {
+        if (t->ended || t->sup_vat < 0) {
+            *res = V_NIL;
+        } else if (t->sup_vat == v->id) {
+            *res = OBJ(v->exports)->f[t->sup_id - 1];
+        } else {
+            Obj *far = vat_alloc_values(v, T_FAR, FAR_SIZE);
+            far->f[FAR_VAT] = MK_INT(t->sup_vat);
+            far->f[FAR_ID] = MK_INT(t->sup_id);
+            *res = VAL(far);
+        }
+    } else {
+        vat_error(v, "a vat cannot be asked for '%.60s'", what);
+        return PRIM_FAIL;
+    }
+#undef IS
+    return PRIM_OK;
+}
+
+/* A stopped vat starts no new turn. Messages for it wait. A turn it is in
+ * the middle of, waiting for a port, is finished when the answer comes. */
+int vat_stop_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (!t->ended)
+        t->stopped = 1;
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+int vat_resume_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    t->stopped = 0;
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/*
+ * End a vat. Its memory is given back and whatever it was doing or had
+ * still to do is dropped. Messages sent to it from now on are dropped too,
+ * and every promise that was waiting on it is broken. A vat that ends
+ * itself stops at this point: the rest of the turn does not run.
+ */
+int vat_end_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (t->id == 0) {
+        vat_error(v, "the main vat cannot be ended");
+        return PRIM_FAIL;
+    }
+    *res = V_NIL;
+    if (t == v)
+        v->ending = v->waiting = 1; /* leave the interpreter now */
+    else if (!t->ended)
+        vat_finalize(t);
+    return PRIM_OK;
+}
+
+/* `aVat _VatSupervisor: s` changes who is told of its errors. */
+int vat_supervisor_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    Value sup = P_ARG(0);
+    if (!t)
+        return PRIM_FAIL;
+    if (sup != V_NIL && !is_type(sup, T_SLOTS) && !is_type(sup, T_FAR)) {
+        vat_error(v, "a supervisor is an object, or a far reference to one");
+        return PRIM_FAIL;
+    }
+    if (sup == V_NIL) {
+        t->sup_vat = -1;
+    } else if (is_type(sup, T_FAR)) {
+        t->sup_vat = (int)INT_VAL(OBJ(sup)->f[FAR_VAT]);
+        t->sup_id = INT_VAL(OBJ(sup)->f[FAR_ID]);
+    } else {
+        PUSH(sup);
+        t->sup_id = vat_export(v);
+        t->sup_vat = v->id;
+        POPN(1);
+    }
+    *res = P_RECV;
     return PRIM_OK;
 }

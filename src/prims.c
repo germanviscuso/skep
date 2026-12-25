@@ -554,6 +554,7 @@ static int prim_kind(Vat *v, Value *res)
         case T_PORT: k = "port"; break;
         case T_FAR: k = "far"; break;
         case T_PROMISE: k = "promise"; break;
+        case T_VAT: k = "vat"; break;
         default: break;
         }
     *res = intern(v, k);
@@ -747,6 +748,7 @@ static int prim_port_call(Vat *v, Value *res)
     if (!is_type(P_ARG(0), T_STRING))
         return fail(v, "a port is asked with a string");
     v->wait_request = P_ARG(0);
+    v->wait_name = OBJ(P_RECV)->f[PORT_NAME];
     v->wait_port = INT_VAL(OBJ(P_RECV)->f[PORT_ID]);
     v->waiting = 1;
     *res = V_NIL;
@@ -914,7 +916,15 @@ const PrimDef skep_prims[] = {
     {"_PromiseState", 0, prim_promise_state},
     {"_PromiseValue", 0, prim_promise_value},
     {"_FarEq:", 1, prim_far_eq},
-    {"_VatSpawn:", 1, vat_spawn},
+    {"_VatStart:Supervisor:", 2, vat_start_prim},
+    {"_VatCurrent", 0, vat_current_prim},
+    {"_ImageVats", 0, vat_all_prim},
+    {"_VatInfo:", 1, vat_info_prim},
+    {"_VatRoot", 0, vat_root_prim},
+    {"_VatStop", 0, vat_stop_prim},
+    {"_VatResume", 0, vat_resume_prim},
+    {"_VatEnd", 0, vat_end_prim},
+    {"_VatSupervisor:", 1, vat_supervisor_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},

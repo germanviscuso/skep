@@ -294,7 +294,8 @@ one, and every reference is redirected in one collection.
 ## 6. The host interface (implemented)
 
 `src/skep.h` is the whole embedding API. The VM asks the host for a text
-output function and nothing else. `src/main.c` is one host: a REPL and a
+output function, and optionally for a function to tell about errors that
+nobody inside the image took (section 8). `src/main.c` is one host: a REPL and a
 file runner.
 
 The host makes an image, compiles a statement into its main vat, and calls
@@ -595,6 +596,74 @@ except by reacting to it, and no way for Skep code to settle one.
 An eventual send whose promise is thrown away, such as a statement that is
 not the last in its method, makes no promise and gets no reply.
 
+### A vat as an object
+
+A far reference lets its holder send messages to one object. The vat itself
+is a different thing to hold: it lets its holder see what the whole vat is
+doing, and stop or end it. Nobody gets it by being sent a far reference.
+
+```
+v := traits vat start: proto.       the vat; spawn: answers v root instead
+v root                              a far reference to its first object
+traits vat current                  the vat this code is running in
+traits image vats                   every vat in the image
+```
+
+| Message | Answers |
+|---|---|
+| `id` | its number in the image |
+| `state` | `#running` (the one asking), `#waiting` (for a port), `#stopped`, `#busy` (it has work), `#idle`, `#ended` |
+| `doing` | the selector of the message it is in the middle of, or `nil` |
+| `waitingOn` | the name of the port it asked, or `nil` |
+| `queue`, `queued` | the selectors of the messages waiting for it, in order, and how many |
+| `turns` | how many turns it has run |
+| `heapUsed`, `heapSize` | bytes |
+| `exports`, `pending` | how many of its objects other vats can refer to; how many of its promises wait on another vat |
+| `supervisor` | who is told of its errors |
+
+So while an agent waits for a model, another vat can see that it is
+`#waiting` on `#model` in the middle of `#greet:`. A vat sees selectors,
+never arguments. A vat object sent to another vat is the same vat there,
+and two are `=` when they stand for the same vat.
+
+`stop` makes a vat start no new turn; messages for it wait in its queue,
+and a turn it is in the middle of is finished. `resume` undoes that. `end`
+gives back the vat's memory and drops whatever it was doing or had still to
+do. Every promise that was waiting on it, and the promise for any message
+sent to it afterwards, is broken with `the vat that was asked has ended`.
+A vat that ends itself stops at that point: the rest of the turn does not
+run. The main vat cannot be ended.
+
+`traits image` is the whole image: whoever holds it holds every vat. Like
+`traits vat`, it can be named only where `traits` can, which is at the top
+level, so anything else has it only if it was handed it.
+
+### Supervisors
+
+An error can run out of people to tell. That happens in two ways: it ends a
+turn nobody was waiting on (a message sent with its promise thrown away),
+or it breaks a promise nobody has asked to hear about. The vat it happens
+in then tells its **supervisor**:
+
+```
+boss := (| failed: anError in: aVat = ( ... ) |).
+v := traits vat start: proto supervisor: boss.
+v supervisor: other.
+```
+
+The supervisor is an object of the vat that named it, or a far reference.
+It is sent `failed:in:` with the error and the vat, and what it does is up
+to it: note it, `end` the vat, start another. A vat with no supervisor
+tells the host, and so does a supervisor's vat when the error is in its
+own `failed:in:`, so two vats supervising each other cannot pass an error
+back and forth. The command-line host prints these as
+`unhandled error in vat N: ...`.
+
+"Nobody has asked" is judged at the moment the promise breaks. A handler
+attached later, in another turn, comes too late to stop the report, though
+it still runs. At the prompt, a broken promise that is itself the result
+of what was typed is not reported, since it is about to be printed.
+
 ### Order
 
 The scheduler uses one thread. It lets a turn finish before another vat
@@ -619,6 +688,10 @@ same bytecodes, turns and messages in all three modes.
   of the first one's memory taken just after, with the pointers moved.
   Starting a vat takes about 37 microseconds. Its heap starts at 192 KB,
   of which the prelude fills 87 KB.
+- The messages a vat object answers read the other vat's record and queue
+  directly. That is sound while one thread runs every vat, since the other
+  vat is then between turns or waiting. With several threads they become
+  requests to that vat.
 
 ## 9. Planned, not built
 
@@ -626,8 +699,7 @@ same bytecodes, turns and messages in all three modes.
 most one of them. `freeze` and a space of frozen objects all vats can read,
 which will let the prelude be shared instead of copied and let records
 cross between vats without becoming far references. Quotas for memory and
-fuel. Supervisors: ending a vat, and somewhere for an error to go when no
-one holds the promise it broke.
+fuel. Telling a supervisor when a vat it supervises ends.
 
 **Persistence (M3).** Snapshot and journal per vat, deterministic replay.
 
@@ -672,8 +744,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
 12. Whether a plain object made only of data should cross between vats as
     a copy. Today only arrays do; an object becomes a far reference. Frozen
     objects (M2) are the planned answer.
-13. What should happen to a broken promise nobody is listening to. Today
-    nothing reports it.
+13. Errors nobody took. Decided in part: they go to the vat's supervisor
+    (section 8). Still open: whether a vat with no supervisor should
+    inherit the one of the vat that started it, and whether judging
+    "nobody has asked" when the promise breaks is too early.
 
 ## 11. Known simplifications
 
@@ -698,9 +772,12 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - An example's arguments and expected value are whatever the expression
   computes; there is no shorter notation for a table of cases.
 - One thread runs every vat.
-- Vats never end, and an object another vat has been given a reference to
-  is kept for ever. Releasing exports needs the two vats to agree that no
+- An object another vat has been given a reference to is kept for as long
+  as its vat lives. Releasing exports needs the two vats to agree that no
   reference is left.
+- An ended vat leaves a record of about 8 KB behind, because far
+  references and vat objects name vats by number.
+- A supervisor is not told when a vat it supervises ends.
 - Finding whether an object is already exported is a search of the export
   table.
 - Each vat has its own copy of the prelude, about 87 KB, until frozen

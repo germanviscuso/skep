@@ -18,6 +18,15 @@ typedef struct SkepImage SkepImage;
 /* Services the host provides to a vat. */
 typedef struct SkepHost {
     void (*write)(void *ud, const char *buf, size_t len); /* text output sink */
+    /*
+     * An error has nowhere left to go: it ended a turn nobody was waiting
+     * for, or broke a promise nobody had asked to hear about, in a vat that
+     * has no supervisor. `vat` is the vat's number. `is_result` is set when
+     * the promise is the value of the statement the host last ran, which a
+     * host that shows results will show anyway. May be NULL.
+     */
+    void (*unhandled)(void *ud, int vat, const char *message,
+                      const char *trace, int is_result);
     void *ud;
 } SkepHost;
 

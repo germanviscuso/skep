@@ -73,10 +73,11 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] The trace of an error as the contexts themselves, so that a failed
       turn can be looked into, repaired and continued
 - [ ] `thisContext`: the running method as an object
-- [ ] Vats as objects: what one is doing, its queue, its memory, its
+- [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one
 - [ ] Promises as objects for inspection: who is waiting on one
-- [ ] The image: the vats it holds, the scheduler's order
+- [x] The image: the vats it holds (`traits image vats`)
+- [ ] The scheduler's order, and the arguments of queued messages
 - [ ] Finding things: who implements a selector, who sends it
 - [ ] The compiler written in Skep
 
@@ -98,8 +99,11 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] Inline caches moved from the method to a per-vat table, so that
       shared frozen methods are never written
 - [ ] Per-vat memory and fuel quotas
-- [ ] Supervisors and vat lifetimes; somewhere for an error to go when no
-      one holds the promise it broke
+- [x] Vats as objects: `start:`, `current`, `traits image vats`; state,
+      queue and memory; `stop`, `resume`, `end`
+- [x] Supervisors: an error nobody took is sent to the vat's supervisor as
+      `failed:in:`, or to the host
+- [ ] Telling a supervisor when a vat it supervises ends
 - [ ] Releasing exported objects no vat refers to any more
 - [ ] Promises Skep code can make and settle itself
 
