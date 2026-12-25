@@ -1,0 +1,6 @@
+"A counting loop with arithmetic on an outer variable."
+bench := (| run = ( | sum |
+    sum := 0.
+    1 to: 3000000 do: [ :i | sum := sum + (i % 7) ].
+    sum ) |).
+bench run printLine.

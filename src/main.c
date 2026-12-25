@@ -150,7 +150,7 @@ static void usage(void)
     fprintf(stderr,
             "usage: skep [options] [file.skep]\n"
             "  -e CODE        run CODE and print each result\n"
-            "  --fuel N       bytecodes per run slice (default 100000)\n"
+            "  --fuel N       sends and loop turns per run slice (default 100000)\n"
             "  --heap BYTES   initial heap size (default 1048576)\n"
             "  --gc-stress    collect on every allocation\n"
             "  --keep-going   continue a file after a runtime error\n"
@@ -217,9 +217,12 @@ int main(int argc, char **argv)
         skep_stats(vat, &st);
         fflush(stdout);
         fprintf(stderr,
-                "collections %llu, bytecodes %llu, yields %llu, "
+                "collections %llu, sends %llu, cache hits %llu, "
+                "bytecodes %llu, yields %llu, "
                 "allocated %llu bytes, heap %lu of %lu bytes\n",
                 (unsigned long long)st.gc_count,
+                (unsigned long long)st.sends,
+                (unsigned long long)st.cache_hits,
                 (unsigned long long)st.instructions,
                 (unsigned long long)st.yields,
                 (unsigned long long)st.allocated_bytes,

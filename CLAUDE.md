@@ -42,7 +42,8 @@ build/skep -e "3 + 4"
 3. **The interpreter never recurses in C.** A send creates a context; it does
    not call `skep_run`. Primitives never call back into the interpreter.
 4. **All execution state lives in the vat's heap.** Anything that would stop
-   a vat being suspended, saved or moved at an instruction boundary is a bug.
+   a vat being suspended, saved or moved at a safepoint (a send or a
+   backward jump) is a bug.
 5. **Execution is deterministic.** The same program runs the same bytecodes
    whether it is sliced by fuel or not, and whenever the collector runs.
 6. **No ambient authority.** Methods do not see the lobby. Do not add global

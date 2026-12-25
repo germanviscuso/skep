@@ -1,0 +1,9 @@
+"Closures called through collection methods."
+bench := (| runWith: arrays = ( | data total |
+    data := arrays new: 1000.
+    1 to: 1000 do: [ :i | data at: i put: i ].
+    total := 0.
+    1 to: 300 do: [ :r |
+        total := total + ((data collect: [ :x | x * 2 ]) inject: 0 into: [ :a :x | a + x ]) ].
+    total ) |).
+(bench runWith: traits array) printLine.

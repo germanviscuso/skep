@@ -1,5 +1,5 @@
 1
-20000
+40000
 true
 error: call depth exceeded 100000 (runaway recursion?)
   in forever

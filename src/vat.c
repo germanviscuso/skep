@@ -80,7 +80,7 @@ SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen)
         v->gc_stress = cfg->gc_stress;
         v->host = cfg->host;
     }
-    v->ctx = v->result = v->lobby = V_NIL;
+    v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
 
@@ -138,6 +138,8 @@ const char *skep_trace(SkepVat *v) { return v->trace; }
 void skep_stats(SkepVat *v, SkepStats *out)
 {
     out->gc_count = v->gc_count;
+    out->sends = v->send_count;
+    out->cache_hits = v->ic_hits;
     out->instructions = v->instr_count;
     out->yields = v->yield_count;
     out->allocated_bytes = v->alloc_bytes;

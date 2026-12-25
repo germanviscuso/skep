@@ -1,0 +1,79 @@
+"Inlined control flow must behave exactly like the real messages."
+
+"A real block made inside a loop keeps its own copy of the loop variable."
+makers := (| build: arrays = ( | blocks |
+    blocks := arrays new: 3.
+    1 to: 3 do: [ :i | blocks at: i put: [ i * 10 ] ].
+    blocks ) |).
+made := makers build: traits array.
+(made at: 1) value printLine.
+(made at: 2) value printLine.
+(made at: 3) value printLine.
+
+"Assigning to the loop variable does not change the iteration."
+count := 0.
+1 to: 5 do: [ :i | i := 100. count := count + 1 ].
+count printLine.
+
+"Block temporaries start out nil on every pass."
+seen := 0.
+1 to: 3 do: [ :i | | t | t isNil ifTrue: [ seen := seen + 1 ]. t := i ].
+seen printLine.
+
+"Each form has the value the real message would have."
+(1 to: 3 do: [ :i | i ]) printLine.
+(5 to: 1 do: [ :i | 'never' printLine ]) printLine.
+(4 timesRepeat: [ nil ]) printLine.
+([ false ] whileTrue: [ nil ]) printLine.
+(true and: [ 7 ]) printLine.
+(false and: [ 7 ]) printLine.
+(true or: [ 7 ]) printLine.
+(false or: [ 7 ]) printLine.
+(true ifTrue: [ 1 ] ifFalse: [ 2 ]) printLine.
+(false ifFalse: [ 1 ] ifTrue: [ 2 ]) printLine.
+(false ifTrue: [ 1 ]) printLine.
+(true ifFalse: [ 1 ]) printLine.
+(true ifTrue: []) printLine.
+
+"^ inside an inlined block returns from the method."
+m := (| first: items over: limit = (
+           items do: [ :x | x > limit ifTrue: [ ^ x ] ].
+           nil ).
+        firstSquareOver: limit = (
+           1 to: 100 do: [ :i | i * i > limit ifTrue: [ ^ i ] ].
+           0 ) |).
+(m first: {1. 5. 9} over: 4) printLine.
+(m first: {1. 5. 9} over: 40) printLine.
+(m firstSquareOver: 50) printLine.
+
+"Nested loops, and a condition block with a temporary."
+total := 0.
+1 to: 3 do: [ :i | 1 to: 3 do: [ :j | total := total + (i * j) ] ].
+total printLine.
+n := 0.
+[ | t | t := n + 1. t < 4 ] whileTrue: [ n := n + 1 ].
+n printLine.
+
+"A loop inside a real block inside a loop."
+acc := 0.
+{1. 2} do: [ :p | 1 to: 2 do: [ :q | {10. 20} do: [ :r | acc := acc + (p * q * r) ] ] ].
+acc printLine.
+
+"A block held in a variable goes through a real send."
+pick := (| run: t else: f on: c = ( c ifTrue: t ifFalse: f ) |).
+(pick run: [ 'yes' ] else: [ 'no' ] on: true) printLine.
+(pick run: [ 'yes' ] else: [ 'no' ] on: false) printLine.
+
+"So an object of your own can answer ifTrue: when given a block that way."
+maybe := (| ifTrue: aBlock = ( 'maybe says ' , aBlock value ) |).
+held := [ 'ok' ].
+(maybe ifTrue: held) printLine.
+
+"With a literal block, the receiver must be true or false."
+(maybe ifTrue: [ 'ok' ]) printLine.
+(3 ifTrue: [ 1 ]) printLine.
+[ nil ] whileTrue: [ 'never' printLine ].
+
+"A block with the wrong number of parameters is still reported when it runs."
+(1 to: 2 do: [ 'no parameter' ]) printLine.
+'done' printLine.

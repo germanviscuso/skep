@@ -108,6 +108,7 @@ Value sym_intern(Vat *v, const char *s, size_t len)
  */
 Value obj_set_slot(Vat *v, Value obj, Value name, int flags, Value value)
 {
+    v->epoch++; /* the object's shape is about to change */
     PUSH(obj);
     PUSH(name);
     PUSH(value);
@@ -185,6 +186,7 @@ static int lookup_in(Value obj, Value sel, Lookup *out, int *budget)
             out->holder = obj;
             out->index = i;
             out->value = o->f[1 + i];
+            out->flags = (int)INT_VAL(MAP_FLAGS(m, i));
             return 1;
         }
         if (MAP_SETTER(m, i) == sel) {
@@ -192,6 +194,7 @@ static int lookup_in(Value obj, Value sel, Lookup *out, int *budget)
             out->holder = obj;
             out->index = i;
             out->value = V_NIL;
+            out->flags = (int)INT_VAL(MAP_FLAGS(m, i));
             return 1;
         }
     }
@@ -203,7 +206,7 @@ static int lookup_in(Value obj, Value sel, Lookup *out, int *budget)
 }
 
 /* The object where lookup starts for a given receiver. */
-static Value behavior_of(Vat *v, Value x)
+Value vat_behavior(Vat *v, Value x)
 {
     if (IS_INT(x))
         return v->wk[WK_INTEGER];
@@ -240,7 +243,25 @@ int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
 {
     int budget = LOOKUP_BUDGET;
     out->kind = LK_NONE;
-    Value start = behavior_of(v, recv);
+    Value start = vat_behavior(v, recv);
+
+    /* Say how an inline cache may key this lookup (see vm.h). */
+    out->hopidx = -1;
+    out->hopval = V_NIL;
+    if (start == recv) {
+        Obj *m = OBJ(OBJ(recv)->f[0]);
+        int64_t n = MAP_N(m), parents = 0;
+        for (int64_t i = 0; i < n; i++)
+            if (INT_VAL(MAP_FLAGS(m, i)) & SLOT_PARENT) {
+                parents++;
+                out->hopidx = i;
+                out->hopval = OBJ(recv)->f[1 + i];
+            }
+        out->key = parents <= 1 ? VAL(m) : 0;
+    } else {
+        out->key = start;
+    }
+
     if (lookup_in(start, sel, out, &budget))
         return 1;
     budget = LOOKUP_BUDGET;

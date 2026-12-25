@@ -75,6 +75,7 @@ typedef struct Tok {
 #define MAX_LITS 255
 #define MAX_DEPTH 240
 #define MAX_NESTING 200
+#define MAX_INLINE 24
 
 typedef struct Proto Proto;
 
@@ -102,7 +103,9 @@ struct Proto {
     int is_block, is_toplevel;
     char *names[MAX_LOCALS];
     size_t name_lens[MAX_LOCALS];
-    int nargs, ntemps;
+    uint8_t inl[MAX_LOCALS]; /* nonzero: a local of an inlined block */
+    int nargs, ntemps, maxtemps;
+    int nsites; /* send sites, each with an inline cache */
     uint8_t *code;
     int ncode, capcode;
     Lit *lits;
@@ -124,6 +127,8 @@ typedef struct Comp {
     Tok tok;
     Proto *fn;
     int nesting; /* how deep the parser's own recursion is */
+    int inline_depth;             /* inlining attempts in progress */
+    uint8_t viol[MAX_INLINE + 1]; /* attempt must be abandoned */
     ArenaBlock *arena;
     jmp_buf jb;
 } Comp;
@@ -487,8 +492,13 @@ static void emit_send(Comp *c, const char *sel, size_t n, int argc)
         emit(c, OP_PRIM);
         emit(c, p);
     } else {
+        Proto *p = c->fn;
         emit(c, OP_SEND);
         emit(c, sym_lit(c, sel, n));
+        emit(c, argc);
+        emit(c, p->nsites < IC_NO_SITE ? p->nsites++ : IC_NO_SITE);
+        adjust(c, -argc);
+        return;
     }
     emit(c, argc);
     adjust(c, -argc);
@@ -506,10 +516,34 @@ static void add_local(Comp *c, const char *s, size_t n, int is_arg)
             cerror(c, "'%.*s' is declared twice", (int)n, s);
     p->names[count] = adup(c, s, n);
     p->name_lens[count] = n;
+    p->inl[count] = 0;
     if (is_arg)
         p->nargs++;
     else
         p->ntemps++;
+    if (p->ntemps > p->maxtemps)
+        p->maxtemps = p->ntemps;
+}
+
+/*
+ * A temporary of the enclosing function that stands in for a parameter or
+ * temporary of an inlined block (or, with no name, for a loop's hidden
+ * counter). It may shadow an outer name. Returns its index.
+ */
+static int add_inline_local(Comp *c, const char *s, size_t n)
+{
+    Proto *p = c->fn;
+    int count = p->nargs + p->ntemps;
+    if (count == MAX_LOCALS)
+        cerror(c, "too many arguments and temporaries (the limit is %d)",
+               MAX_LOCALS);
+    p->names[count] = adup(c, s, n);
+    p->name_lens[count] = n;
+    p->inl[count] = n ? (uint8_t)c->inline_depth : 0;
+    p->ntemps++;
+    if (p->ntemps > p->maxtemps)
+        p->maxtemps = p->ntemps;
+    return count;
 }
 
 /* Find a variable in this function or, for blocks, the enclosing ones. */
@@ -519,6 +553,12 @@ static int resolve(Comp *c, const char *s, size_t n, int *depth)
     for (Proto *p = c->fn; p; p = p->parent, d++) {
         for (int i = p->nargs + p->ntemps - 1; i >= 0; i--)
             if (p->name_lens[i] == n && memcmp(p->names[i], s, n) == 0) {
+                /* A real block is capturing a variable of an inlined
+                 * block. Each activation of a real block gets fresh
+                 * variables and an inlined one does not, so that
+                 * inlining attempt has to be abandoned. */
+                if (d > 0 && p->inl[i])
+                    c->viol[p->inl[i] - 1] = 1;
                 *depth = d;
                 return i;
             }
@@ -887,27 +927,424 @@ static void parse_binary(Comp *c)
     }
 }
 
+/* ------------------------------------------------- inlined control flow */
+
+/*
+ * ifTrue:, ifFalse:, and:, or:, whileTrue:, whileFalse:, to:do: and
+ * timesRepeat: are compiled to jumps when their block arguments are written
+ * out as literals. The blocks' code goes straight into the enclosing
+ * function and no block object is created.
+ *
+ * Two things keep this invisible. A receiver that is not true or false is
+ * an error where a real send would have looked up the message. And if a
+ * real block inside an inlined one captures one of its variables, or a
+ * block has the wrong number of parameters, the attempt is undone and the
+ * message is compiled as an ordinary send.
+ */
+
+typedef struct Checkpoint {
+    size_t pos;
+    Tok tok;
+    int ncode, nlits, nsites, depth, ntemps, nesting;
+} Checkpoint;
+
+static void inline_begin(Comp *c, Checkpoint *cp)
+{
+    Proto *p = c->fn;
+    cp->pos = c->pos;
+    cp->tok = c->tok;
+    cp->ncode = p->ncode;
+    cp->nlits = p->nlits;
+    cp->nsites = p->nsites;
+    cp->depth = p->depth;
+    cp->ntemps = p->ntemps;
+    cp->nesting = c->nesting;
+    c->viol[c->inline_depth++] = 0;
+}
+
+/* Returns 1 if the inlined code stands, 0 if it was undone. */
+static int inline_end(Comp *c, Checkpoint *cp)
+{
+    Proto *p = c->fn;
+    p->ntemps = cp->ntemps;
+    if (!c->viol[--c->inline_depth])
+        return 1;
+    c->pos = cp->pos;
+    c->tok = cp->tok;
+    p->ncode = cp->ncode;
+    p->nlits = cp->nlits;
+    p->nsites = cp->nsites;
+    p->depth = cp->depth;
+    c->nesting = cp->nesting;
+    return 0;
+}
+
+static int emit_jump(Comp *c, int opcode)
+{
+    emit(c, opcode);
+    emit(c, 0);
+    emit(c, 0);
+    return c->fn->ncode;
+}
+
+static void patch_jump(Comp *c, int after)
+{
+    int offset = c->fn->ncode - after;
+    if (offset > 0xFFFF)
+        cerror(c, "block is too long to inline");
+    c->fn->code[after - 2] = (uint8_t)(offset >> 8);
+    c->fn->code[after - 1] = (uint8_t)(offset & 0xFF);
+}
+
+static void emit_jump_back(Comp *c, int target)
+{
+    int offset = c->fn->ncode + 3 - target;
+    if (offset > 0xFFFF)
+        cerror(c, "loop body is too long");
+    emit(c, OP_JUMP_BACK);
+    emit(c, offset >> 8);
+    emit(c, offset & 0xFF);
+}
+
+static void emit_local(Comp *c, int opcode, int index)
+{
+    emit(c, opcode);
+    emit(c, index);
+    if (opcode == OP_PUSH_LOCAL)
+        adjust(c, 1);
+}
+
+static int kw_is(Comp *c, const char *w)
+{
+    return c->tok.type == TK_KEYWORD && word_is(tok_text(c), c->tok.len, w);
+}
+
+/* With "[" as the current token, move past the matching "]". */
+static int skip_block(Comp *c)
+{
+    int depth = 0;
+    for (;;) {
+        int t = c->tok.type;
+        if (t == TK_EOF)
+            return 0;
+        if (t == TK_LPAREN || t == TK_LBRACK || t == TK_LBRACE)
+            depth++;
+        else if ((t == TK_RPAREN || t == TK_RBRACK || t == TK_RBRACE) &&
+                 --depth == 0) {
+            next(c);
+            return 1;
+        }
+        next(c);
+    }
+}
+
+/* Is the current token a literal block that is the whole argument? */
+static int skip_block_arg(Comp *c)
+{
+    if (c->tok.type != TK_LBRACK || !skip_block(c))
+        return 0;
+    return c->tok.type != TK_IDENT && c->tok.type != TK_BINOP;
+}
+
+enum {
+    INL_NONE,
+    INL_IF_TRUE,
+    INL_IF_FALSE,
+    INL_AND,
+    INL_OR,
+    INL_TIMES,
+    INL_IF_TRUE_FALSE,
+    INL_IF_FALSE_TRUE
+};
+
+/* The current token is a keyword: does an inlinable message start here? */
+static int inline_pattern(Comp *c)
+{
+    size_t pos = c->pos;
+    Tok save = c->tok;
+    int pat = INL_NONE;
+    int first = kw_is(c, "ifTrue:")        ? INL_IF_TRUE
+                : kw_is(c, "ifFalse:")     ? INL_IF_FALSE
+                : kw_is(c, "and:")         ? INL_AND
+                : kw_is(c, "or:")          ? INL_OR
+                : kw_is(c, "timesRepeat:") ? INL_TIMES
+                                           : INL_NONE;
+    if (first) {
+        next(c);
+        if (skip_block_arg(c)) {
+            if (c->tok.type != TK_KEYWORD) {
+                pat = first;
+            } else if (first <= INL_IF_FALSE &&
+                       kw_is(c, first == INL_IF_TRUE ? "ifFalse:" : "ifTrue:")) {
+                next(c);
+                if (skip_block_arg(c) && c->tok.type != TK_KEYWORD)
+                    pat = first == INL_IF_TRUE ? INL_IF_TRUE_FALSE
+                                               : INL_IF_FALSE_TRUE;
+            }
+        }
+    }
+    c->tok = save;
+    c->pos = pos;
+    return pat;
+}
+
+/* "[" is current: 1 for [..] whileTrue: [..], 2 for whileFalse:, else 0. */
+static int while_pattern(Comp *c)
+{
+    size_t pos = c->pos;
+    Tok save = c->tok;
+    int pat = 0;
+    if (skip_block(c)) {
+        int which = kw_is(c, "whileTrue:") ? 1 : kw_is(c, "whileFalse:") ? 2 : 0;
+        if (which) {
+            next(c);
+            if (skip_block_arg(c) && c->tok.type != TK_KEYWORD)
+                pat = which;
+        }
+    }
+    c->tok = save;
+    c->pos = pos;
+    return pat;
+}
+
+/* "do:" is current, after "to: limit": is its argument a literal block? */
+static int do_pattern(Comp *c)
+{
+    size_t pos = c->pos;
+    Tok save = c->tok;
+    next(c);
+    int ok = skip_block_arg(c) && c->tok.type != TK_KEYWORD;
+    c->tok = save;
+    c->pos = pos;
+    return ok;
+}
+
+/* Consume "[", parameters and temporaries of a block being inlined. */
+static void inline_open(Comp *c, int want_params, int *first, int *first_temp,
+                        int *ntemps)
+{
+    Proto *p = c->fn;
+    int nparams = 0;
+    next(c); /* [ */
+    *first = p->nargs + p->ntemps;
+    while (c->tok.type == TK_COLON) {
+        next(c);
+        if (c->tok.type != TK_IDENT)
+            cerror(c, "expected a parameter name after ':'");
+        add_inline_local(c, tok_text(c), c->tok.len);
+        nparams++;
+        next(c);
+    }
+    if (nparams > 0 && c->tok.type != TK_RBRACK)
+        expect(c, TK_BAR, "'|' after the block parameters");
+    if (nparams != want_params)
+        c->viol[c->inline_depth - 1] = 1; /* let the real send complain */
+    *first_temp = p->nargs + p->ntemps;
+    *ntemps = 0;
+    if (c->tok.type == TK_BAR) {
+        next(c);
+        while (c->tok.type == TK_IDENT) {
+            add_inline_local(c, tok_text(c), c->tok.len);
+            (*ntemps)++;
+            next(c);
+            if (c->tok.type == TK_DOT)
+                next(c);
+        }
+        expect(c, TK_BAR, "'|' to close the temporaries");
+    }
+}
+
+/* The statements of a block being inlined, through "]". Leaves the block's
+ * value on the stack and takes its variables out of scope. */
+static void inline_body(Comp *c, int first, int first_temp, int ntemps)
+{
+    Proto *p = c->fn;
+    int count = 0;
+    for (int i = 0; i < ntemps; i++) {
+        op(c, OP_PUSH_NIL, 1); /* temporaries start out nil every time */
+        emit_local(c, OP_STORE_LOCAL, first_temp + i);
+        op(c, OP_POP, -1);
+    }
+    while (c->tok.type != TK_RBRACK) {
+        if (count++)
+            op(c, OP_POP, -1);
+        if (c->tok.type == TK_CARET) {
+            next(c);
+            parse_expr(c);
+            op(c, p->is_block ? OP_NLR : OP_RETURN, 0);
+        } else {
+            parse_expr(c);
+        }
+        if (c->tok.type != TK_DOT)
+            break;
+        next(c);
+    }
+    if (c->tok.type != TK_RBRACK)
+        cerror(c, "expected '.' between statements or ']' to close the block");
+    if (count == 0)
+        op(c, OP_PUSH_NIL, 1);
+    next(c); /* ] */
+    p->ntemps = first - p->nargs;
+}
+
+static void inline_block(Comp *c)
+{
+    int first, first_temp, ntemps;
+    inline_open(c, 0, &first, &first_temp, &ntemps);
+    inline_body(c, first, first_temp, ntemps);
+}
+
+/* The receiver is on the stack and the current token is the keyword. */
+static int try_inline_cond(Comp *c, int pat)
+{
+    Checkpoint cp;
+    Proto *p = c->fn;
+    int depth = p->depth, a, b;
+    inline_begin(c, &cp);
+    next(c);
+    if (pat == INL_TIMES) {
+        int limit = add_inline_local(c, "", 0);
+        int count = add_inline_local(c, "", 0);
+        emit_local(c, OP_STORE_LOCAL, limit); /* the receiver stays as value */
+        emit(c, OP_PUSH_INT8);
+        emit(c, 0);
+        adjust(c, 1);
+        emit_local(c, OP_STORE_LOCAL, count);
+        op(c, OP_POP, -1);
+        int top = p->ncode;
+        emit_local(c, OP_PUSH_LOCAL, count);
+        emit_local(c, OP_PUSH_LOCAL, limit);
+        emit_send(c, "<", 1, 1);
+        a = emit_jump(c, OP_JUMP_IF_FALSE);
+        adjust(c, -1);
+        inline_block(c);
+        op(c, OP_POP, -1);
+        emit_local(c, OP_PUSH_LOCAL, count);
+        emit(c, OP_PUSH_INT8);
+        emit(c, 1);
+        adjust(c, 1);
+        emit_send(c, "+", 1, 1);
+        emit_local(c, OP_STORE_LOCAL, count);
+        op(c, OP_POP, -1);
+        emit_jump_back(c, top);
+        patch_jump(c, a);
+        return inline_end(c, &cp);
+    }
+    int jump_if_false = pat == INL_IF_TRUE || pat == INL_AND ||
+                        pat == INL_IF_TRUE_FALSE;
+    a = emit_jump(c, jump_if_false ? OP_JUMP_IF_FALSE : OP_JUMP_IF_TRUE);
+    adjust(c, -1);
+    inline_block(c);
+    b = emit_jump(c, OP_JUMP);
+    patch_jump(c, a);
+    p->depth = depth - 1;
+    if (pat == INL_IF_TRUE_FALSE || pat == INL_IF_FALSE_TRUE) {
+        next(c); /* the second keyword */
+        inline_block(c);
+    } else {
+        op(c, pat == INL_AND ? OP_PUSH_FALSE
+              : pat == INL_OR ? OP_PUSH_TRUE
+                              : OP_PUSH_NIL,
+           1);
+    }
+    patch_jump(c, b);
+    return inline_end(c, &cp);
+}
+
+/* The current token is the "[" of the condition block. */
+static int try_inline_while(Comp *c, int which)
+{
+    Checkpoint cp;
+    Proto *p = c->fn;
+    inline_begin(c, &cp);
+    int top = p->ncode;
+    inline_block(c);
+    next(c); /* whileTrue: or whileFalse: */
+    int a = emit_jump(c, which == 1 ? OP_JUMP_IF_FALSE : OP_JUMP_IF_TRUE);
+    adjust(c, -1);
+    inline_block(c);
+    op(c, OP_POP, -1);
+    emit_jump_back(c, top);
+    patch_jump(c, a);
+    op(c, OP_PUSH_NIL, 1);
+    return inline_end(c, &cp);
+}
+
+/* Start and limit are on the stack and the current token is "do:". */
+static int try_inline_to_do(Comp *c)
+{
+    Checkpoint cp;
+    Proto *p = c->fn;
+    int first, first_temp, ntemps;
+    inline_begin(c, &cp);
+    next(c);
+    int limit = add_inline_local(c, "", 0);
+    int count = add_inline_local(c, "", 0);
+    emit_local(c, OP_STORE_LOCAL, limit);
+    op(c, OP_POP, -1);
+    emit_local(c, OP_STORE_LOCAL, count); /* the start stays as the value */
+    inline_open(c, 1, &first, &first_temp, &ntemps);
+    int top = p->ncode;
+    emit_local(c, OP_PUSH_LOCAL, count);
+    emit_local(c, OP_PUSH_LOCAL, limit);
+    emit_send(c, "<=", 2, 1);
+    int a = emit_jump(c, OP_JUMP_IF_FALSE);
+    adjust(c, -1);
+    /* The block's parameter is a copy, as it would be for a real block. */
+    emit_local(c, OP_PUSH_LOCAL, count);
+    emit_local(c, OP_STORE_LOCAL, first);
+    op(c, OP_POP, -1);
+    inline_body(c, first, first_temp, ntemps);
+    op(c, OP_POP, -1);
+    emit_local(c, OP_PUSH_LOCAL, count);
+    emit(c, OP_PUSH_INT8);
+    emit(c, 1);
+    adjust(c, 1);
+    emit_send(c, "+", 1, 1);
+    emit_local(c, OP_STORE_LOCAL, count);
+    op(c, OP_POP, -1);
+    emit_jump_back(c, top);
+    patch_jump(c, a);
+    return inline_end(c, &cp);
+}
+
 static void parse_keyword(Comp *c)
 {
+    int can_inline = c->inline_depth < MAX_INLINE;
+    if (c->tok.type == TK_LBRACK && can_inline) {
+        int which = while_pattern(c);
+        if (which && try_inline_while(c, which))
+            return;
+    }
     if (c->tok.type == TK_KEYWORD)
         op(c, OP_PUSH_SELF, 1); /* a keyword message to self */
     else
         parse_binary(c);
-    if (c->tok.type == TK_KEYWORD) {
-        char sel[256];
-        size_t n = 0;
-        int argc = 0;
-        while (c->tok.type == TK_KEYWORD) {
-            if (n + c->tok.len >= sizeof sel)
-                cerror(c, "selector is too long");
-            memcpy(sel + n, tok_text(c), c->tok.len);
-            n += c->tok.len;
-            next(c);
-            parse_binary(c);
-            argc++;
-        }
-        emit_send(c, sel, n, argc);
+    if (c->tok.type != TK_KEYWORD)
+        return;
+    if (can_inline) {
+        int pat = inline_pattern(c);
+        if (pat && try_inline_cond(c, pat))
+            return;
     }
+
+    char sel[256];
+    size_t n = 0;
+    int argc = 0;
+    while (c->tok.type == TK_KEYWORD) {
+        int is_to = argc == 0 && kw_is(c, "to:");
+        if (n + c->tok.len >= sizeof sel)
+            cerror(c, "selector is too long");
+        memcpy(sel + n, tok_text(c), c->tok.len);
+        n += c->tok.len;
+        next(c);
+        parse_binary(c);
+        argc++;
+        if (is_to && can_inline && kw_is(c, "do:") && do_pattern(c) &&
+            try_inline_to_do(c))
+            return;
+    }
+    emit_send(c, sel, n, argc);
 }
 
 static void parse_expr_inner(Comp *c);
@@ -1046,6 +1483,29 @@ static Value lit_value(Vat *v, Lit *l)
     }
 }
 
+/*
+ * If the method does nothing but pass self and its arguments, in order, to
+ * one primitive, return that primitive's number; otherwise -1. The
+ * interpreter runs such a method without creating a context for it.
+ */
+static int wrapped_primitive(Proto *p)
+{
+    const uint8_t *code = p->code;
+    int n = p->nargs, i = 0;
+    if (p->is_block || p->maxtemps != 0 || p->ncode != 2 * n + 5)
+        return -1;
+    if (code[i++] != OP_PUSH_SELF)
+        return -1;
+    for (int a = 0; a < n; a++, i += 2)
+        if (code[i] != OP_PUSH_LOCAL || code[i + 1] != a)
+            return -1;
+    if (code[i] != OP_PRIM || code[i + 2] != n || code[i + 3] != OP_RETURN)
+        return -1;
+    if (strcmp(skep_prims[code[i + 1]].name, "_Restart") == 0)
+        return -1;
+    return code[i + 1];
+}
+
 static Value materialise(Vat *v, Proto *p)
 {
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)p->nlits)));
@@ -1058,17 +1518,21 @@ static Value materialise(Vat *v, Proto *p)
     PUSH(VAL(code));
     PUSH(sym_intern(v, p->name, strlen(p->name)));
     PUSH(p->src ? str_new(v, p->src, p->srclen) : V_NIL);
-    /* ST(0) source, ST(1) name, ST(2) code, ST(3) literals */
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)(p->nsites * IC_WORDS))));
+    /* ST(0) caches, ST(1) source, ST(2) name, ST(3) code, ST(4) literals */
+    int prim = wrapped_primitive(p);
     Obj *m = vat_alloc_values(v, T_METHOD, M_SIZE);
-    m->f[M_CODE] = ST(2);
-    m->f[M_LITS] = ST(3);
+    m->f[M_CODE] = ST(3);
+    m->f[M_LITS] = ST(4);
     m->f[M_NARGS] = MK_INT(p->nargs);
-    m->f[M_NTEMPS] = MK_INT(p->ntemps);
+    m->f[M_NTEMPS] = MK_INT(p->maxtemps);
     m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 1);
-    m->f[M_NAME] = ST(1);
+    m->f[M_NAME] = ST(2);
     m->f[M_FLAGS] = MK_INT(p->is_block ? METHOD_BLOCK : 0);
-    m->f[M_SOURCE] = ST(0);
-    POPN(4);
+    m->f[M_SOURCE] = ST(1);
+    m->f[M_PRIM] = prim < 0 ? V_NIL : MK_INT(prim);
+    m->f[M_CACHES] = ST(0);
+    POPN(5);
     return VAL(m);
 }
 

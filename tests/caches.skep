@@ -1,0 +1,84 @@
+"Inline caches must never return a stale answer."
+base := (| greet = ( 'hello' ) |).
+kid := (| parent* = base |).
+caller := (| ask: x = ( x greet ) |).
+(caller ask: kid) printLine.
+(caller ask: kid) printLine.
+
+"Redefining in the parent is noticed by every cached lookup."
+base addSlots: (| greet = ( 'hi again' ) |).
+(caller ask: kid) printLine.
+
+"So is shadowing in the child."
+kid addSlots: (| greet = ( 'from kid' ) |).
+(caller ask: kid) printLine.
+
+"Two receivers with the same shape but different parents."
+other := (| greet = ( 'other' ) |).
+a := (| parent* := base |).
+b := a clone.
+b parent: other.
+(caller ask: a) printLine.
+(caller ask: b) printLine.
+(caller ask: a) printLine.
+
+"Reassigning a parent slot."
+a parent: other.
+(caller ask: a) printLine.
+
+"A change two levels up."
+top := (| deep = ( 'top' ) |).
+mid := (| parent* := top |).
+leaf := (| parent* = mid |).
+probe := (| ask: x = ( x deep ) |).
+(probe ask: leaf) printLine.
+(probe ask: leaf) printLine.
+top2 := (| deep = ( 'top two' ) |).
+mid parent: top2.
+(probe ask: leaf) printLine.
+
+"Different kinds of receiver at one send site."
+show := (| it: x = ( x printString ) |).
+(show it: 3) printLine.
+(show it: 'three') printLine.
+(show it: 3.5) printLine.
+(show it: #sym) printLine.
+(show it: nil) printLine.
+(show it: 3) printLine.
+
+"Redefining arithmetic takes effect at once, and so does putting it back."
+calc := (| add: x to: y = ( x + y ) |).
+(calc add: 1 to: 2) printLine.
+traits integer addSlots: (| + n = ( 42 ) |).
+(calc add: 1 to: 2) printLine.
+traits integer addSlots: (| + n = ( _NumAdd: n ) |).
+(calc add: 1 to: 2) printLine.
+
+"Data slots are read afresh on every cached send."
+box := (| v := 1 |).
+reader := (| get: x = ( x v ) |).
+(reader get: box) printLine.
+box v: 2.
+(reader get: box) printLine.
+
+"Writes through a cached send reach the right object."
+writer := (| put: x in: target = ( target v: x ) |).
+writer put: 10 in: box.
+writer put: 11 in: box.
+(reader get: box) printLine.
+box2 := box clone.
+writer put: 99 in: box2.
+(reader get: box) printLine.
+(reader get: box2) printLine.
+
+"An object with two parents is looked up in full every time."
+p1 := (| one = ( 1 ) |).
+p2 := (| two = ( 2 ) |).
+both := (| first* = p1. second* = p2 |).
+adder := (| of: x = ( x one + x two ) |).
+(adder of: both) printLine.
+(adder of: both) printLine.
+
+"A failing primitive still names the method that wrapped it."
+(calc add: 1 to: 'x') printLine.
+'done' printLine.

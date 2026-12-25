@@ -17,6 +17,15 @@ The design behind each item is in `SPEC.md`.
 - [x] REPL and file runner
 - [x] Test suite run three ways, plus ASan and UBSan
 
+## M0.5: a faster interpreter — done
+
+- [x] Fuel counted at safepoints (sends and backward jumps) only
+- [x] Inline cache at every send site, checked by epoch, key and parent
+- [x] Methods that wrap one primitive run without a context
+- [x] Conditionals and loops with literal blocks compiled to jumps
+- [x] Benchmarks in `bench/`, with Python and Lua versions of each
+- [x] Survey of current VM research in `RESEARCH.md`
+
 ## M1: synthesised methods
 
 - [ ] Host ports: a vat asks the host for something and is suspended until
@@ -60,16 +69,18 @@ The design behind each item is in `SPEC.md`.
 
 ## Later
 
-- Inline caches; constant slots in maps
+- Polymorphic inline caches; finer invalidation than one epoch
+- Quickened bytecodes for integer arithmetic and comparisons
+- Constant slots in maps
+- A compiled tier. `RESEARCH.md` sets out the candidates
 - Contexts on a stack, made into heap objects only when captured
 - Compiler written in Skep, living in the image
 - Environment: wire protocol, MCP, web or terminal front end
 - Optional type checking
 - NPU and model drivers as capability objects
 
-## Known gaps in M0
+## Known gaps
 
 - Errors cannot be caught in Skep code.
-- No inline caches, so sends are slower than they need to be.
 - No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

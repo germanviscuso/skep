@@ -1,0 +1,3 @@
+"Recursive calls and integer arithmetic."
+fib := (| of: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self of: n - 1) + (self of: n - 2) ] ) |).
+(fib of: 30) printLine.

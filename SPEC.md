@@ -123,17 +123,83 @@ Consequences:
 
 - A send never recurses in C. Call depth is limited by a counter (100,000),
   not by the C stack.
-- `skep_run(vat, fuel)` executes at most `fuel` bytecodes and returns
+- `skep_run(vat, fuel)` runs until the fuel is spent and returns
   `SKEP_YIELD`. Calling it again continues exactly where it stopped. The
-  same program executes the same number of bytecodes however it is sliced.
-- A vat can be stopped at any instruction boundary with all of its state in
-  its heap. Snapshots, suspension during synthesis and migration rely on this.
+  same program executes the same bytecodes however it is sliced.
+- A vat stops only at a **safepoint**, with all of its state in its heap.
+  Snapshots, suspension during synthesis and migration rely on this.
 - Primitives never call back into the interpreter. A primitive that needs
   code to run (a block's `value`) installs a context and returns.
 
-Loops do not recurse. `whileTrue:` and the others are written in the prelude
-with `_Restart`, which runs the current method again from its first
-instruction.
+### Safepoints and fuel
+
+A safepoint is a send, a backward jump, or `_Restart`. Fuel is counted there
+and nowhere else: one unit per safepoint, so straight-line code costs
+nothing to meter and every loop and every recursion still passes a
+safepoint. When the fuel is gone the interpreter stops *before* the send or
+jump, which runs again on resume.
+
+A vat is therefore never observed between two safepoints. This is what will
+let a later tier keep values in registers and stack slots between them
+without changing what a snapshot can see.
+
+### Inline caches
+
+Every send site has a cache of five words in its method's cache array. A
+lookup records the receiver's key (its map, or for a built-in kind its
+traits object), where the slot was found, and what kind of slot it was. The
+next send from that site with the same key skips the lookup.
+
+A cache entry is used only if all of these hold:
+
+- the global epoch is the one the entry was filled in. Adding or replacing
+  a slot anywhere, and assigning to any parent slot, advances the epoch;
+- the receiver's key matches;
+- if the slot was found through the receiver's parent, the receiver's
+  parent slot still holds the same object. Two objects can share a map and
+  have different parents, so the map alone is not enough.
+
+Receivers with more than one parent slot are not cached. The cache remembers
+where a slot is, never its value, so data slots are read afresh.
+
+### Direct primitive calls
+
+A method whose whole body passes its arguments to one primitive, such as
+`+ n = ( _NumAdd: n )`, is marked when it is compiled. Sending to it runs the
+primitive on the caller's stack with no context. If the primitive fails, the
+error still names the method. A wrapper that succeeds leaves no frame, so it
+does not appear in the trace of an error raised later by code it started
+(a block's `value`, for instance).
+
+### Inlined control flow
+
+When the arguments are literal blocks, the compiler turns these into jumps
+instead of sends:
+
+```
+ifTrue:  ifFalse:  ifTrue:ifFalse:  ifFalse:ifTrue:
+and:  or:  whileTrue:  whileFalse:  whileTrue  whileFalse
+timesRepeat:  to:do:
+```
+
+The receiver of `whileTrue:` and `whileFalse:` must be a literal block too.
+Each form has the value the message would have had.
+
+The compiler goes back to a real send when inlining would change the
+meaning: when a block created inside an inlined block captures one of its
+variables (each pass of a `to:do:` must then have its own copy), or when a
+block has the wrong number of parameters (so that the error is reported
+when it runs).
+
+**An inlined condition must be `true` or `false`.** Anything else is an
+error, `a condition must be true or false, not ...`. An object of your own
+can still answer `ifTrue:`, but only when the argument is not a literal
+block. This is the rule Smalltalk has. It is listed among the open
+decisions.
+
+In every other case the prelude's definitions are used. They loop with
+`_Restart`, which runs the current method again from its first instruction,
+so they do not recurse either.
 
 A runtime error aborts the current top-level statement and reports the chain
 of methods that were running. There is no way yet to catch an error in Skep.
@@ -205,13 +271,21 @@ and send, exposed over MCP as well, with a web or terminal front end.
 7. The name. No programming language is called Skep, but a small tool for
    sandboxing coding agents was published on PyPI as `skep` in November 2026
    and installs a `skep` command.
+8. Conditions. Inlined control flow accepts only `true` and `false`
+   (section 4). The alternative is to fall back to a real send for any
+   other receiver, which costs a little speed and keeps every object free
+   to answer `ifTrue:`.
 
-## 9. Known simplifications in M0
+## 9. Known simplifications
 
-- No inline caches. Every send does a full lookup.
+- Inline caches hold one entry. A send site that sees several kinds of
+  receiver keeps refilling it.
+- One epoch for the whole vat: any change to any object's slots, or to any
+  parent, empties every cache.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.
 - Strings are bytes; there is no Unicode awareness.
 - No cascades (`;`), no radix literals, no character literals.
 - Constant slot values live in each object rather than in the shared map.
+  The caches above made this cheap enough to leave alone for now.

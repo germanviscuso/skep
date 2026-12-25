@@ -105,6 +105,8 @@ enum {
     M_NAME,
     M_FLAGS,
     M_SOURCE,
+    M_PRIM,   /* primitive number if the method only wraps a primitive */
+    M_CACHES, /* inline caches: IC_WORDS words per send site */
     M_SIZE
 };
 enum { METHOD_BLOCK = 1 };
@@ -146,7 +148,7 @@ enum {
     OP_PUSH_OUTER,  /* depth i                                      */
     OP_STORE_OUTER, /* depth i                                      */
     OP_POP,
-    OP_SEND,        /* k argc     selector is literal k             */
+    OP_SEND,        /* k argc site  selector is literal k           */
     OP_PRIM,        /* p argc     primitive number p                */
     OP_ASSIGN_SELF, /* ksetter kname define                         */
     OP_MAKE_OBJECT, /* k          literal k is the map              */
@@ -154,8 +156,32 @@ enum {
     OP_MAKE_BLOCK,  /* k          literal k is the block's method   */
     OP_RETURN,      /* return top of stack to the sender            */
     OP_RETURN_SELF, /* return self to the sender                    */
-    OP_NLR          /* return top of stack from the home method     */
+    OP_NLR,         /* return top of stack from the home method     */
+    OP_JUMP,          /* hi lo      forward                         */
+    OP_JUMP_BACK,     /* hi lo      backward; a safepoint           */
+    OP_JUMP_IF_TRUE,  /* hi lo      pops a boolean                  */
+    OP_JUMP_IF_FALSE  /* hi lo      pops a boolean                  */
 };
+
+/*
+ * Inline caches. Each OP_SEND has a site number; site s owns IC_WORDS words
+ * of its method's cache array. An entry remembers where a lookup ended, not
+ * what it found: the slot is read afresh on every hit.
+ *
+ * An entry is valid for a receiver when the global epoch is unchanged, the
+ * receiver's key matches (its map, or for non-slot values the object its
+ * lookups start from) and, if the lookup went past the receiver's own slots,
+ * the receiver's one parent slot still holds the same object. Receivers with
+ * more than one parent slot are not cached.
+ */
+enum { IC_KEY, IC_HOP, IC_HOLDER, IC_INFO, IC_EPOCH, IC_WORDS };
+enum { IC_READ_OWN = 1, IC_READ_HELD, IC_WRITE_OWN, IC_WRITE_HELD };
+#define IC_NO_SITE 255
+#define IC_MK_INFO(kind, index, hop) \
+    MK_INT((int64_t)(kind) | ((int64_t)(index) << 4) | ((int64_t)((hop) + 1) << 28))
+#define IC_KIND(info) ((int)(INT_VAL(info) & 15))
+#define IC_INDEX(info) ((INT_VAL(info) >> 4) & 0xFFFFFF)
+#define IC_HOPIDX(info) ((INT_VAL(info) >> 28) - 1)
 
 /* -------------------------------------------------------------- primitives */
 
@@ -207,6 +233,7 @@ struct SkepVat {
     Value wk[WK_COUNT];
     Value stack[ROOT_STACK]; /* values C code needs kept alive */
     int nstack;
+    Value prim_method; /* wrapper method whose primitive is running, or nil */
     Value *symtab;
     size_t symcap, symcount;
 
@@ -216,6 +243,8 @@ struct SkepVat {
 
     SkepHost host;
     uint64_t gc_count, instr_count, yield_count, alloc_bytes;
+    uint64_t send_count, ic_hits;
+    int64_t epoch; /* bumped whenever a cached lookup could go stale */
     char err[512];
     char trace[2048];
 };
@@ -246,9 +275,14 @@ typedef struct Lookup {
     Value holder;
     int64_t index;
     Value value;
+    int flags; /* the slot's SLOT_* flags */
+    /* How an inline cache may remember this result; key 0 means not at all. */
+    Value key, hopval;
+    int64_t hopidx;
 } Lookup;
 enum { LK_NONE, LK_READ, LK_WRITE };
 int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out);
+Value vat_behavior(Vat *v, Value x);
 void vat_describe(Vat *v, Value x, char *buf, size_t n);
 
 /* interp.c */

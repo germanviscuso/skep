@@ -11,7 +11,6 @@ found
 missing
 error: a block tried to return from a method that has already returned
   in a block in get
-  in value
   in <top>
 55
 5

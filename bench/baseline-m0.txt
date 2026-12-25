@@ -1,0 +1,7 @@
+benchmark      skep   python      lua
+arrays        2.136    0.225    0.095
+blocks        0.655    0.086    0.052
+fib           1.221    0.185    0.129
+loop          1.538    0.168    0.051
+objects       0.552    0.166    0.286
+sends         0.660    0.126    0.148

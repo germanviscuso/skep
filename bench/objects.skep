@@ -1,0 +1,10 @@
+"Allocation: many short-lived objects, a few kept."
+proto := (| x := 0. y := 0. sum = ( x + y ) |).
+bench := (| run: p = ( | total o |
+    total := 0.
+    1 to: 600000 do: [ :i |
+        o := p clone.
+        o x: i. o y: 1.
+        total := total + o sum ].
+    total ) |).
+(bench run: proto) printLine.

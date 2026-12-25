@@ -34,6 +34,8 @@ typedef enum {
 
 typedef struct SkepStats {
     uint64_t gc_count;
+    uint64_t sends;      /* message sends executed */
+    uint64_t cache_hits; /* sends answered by an inline cache */
     uint64_t instructions;
     uint64_t yields;
     uint64_t allocated_bytes;
@@ -51,7 +53,8 @@ void skep_vat_free(SkepVat *vat);
  * compile error. *pos is advanced past whatever was consumed. */
 int skep_compile_next(SkepVat *vat, const char *src, size_t len, size_t *pos);
 
-/* Run the prepared turn for at most `fuel` bytecodes. */
+/* Run the prepared turn until it finishes or `fuel` is used up. One unit of
+ * fuel is spent at each safepoint: a message send or a loop back-edge. */
 SkepStatus skep_run(SkepVat *vat, int64_t fuel);
 
 /* Prepare a turn that sends printString to the last result. Follow it with

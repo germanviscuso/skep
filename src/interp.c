@@ -38,6 +38,13 @@ static void build_trace(Vat *v)
     size_t used = 0;
     int shown = 0;
     v->trace[0] = 0;
+    if (v->prim_method != V_NIL) {
+        /* The method was run without a context; show it all the same. */
+        int w = snprintf(v->trace, sizeof v->trace, "  in %s\n",
+                         sym_text(OBJ(v->prim_method)->f[M_NAME]));
+        used = w > 0 ? (size_t)w : 0;
+        v->prim_method = V_NIL;
+    }
     for (Value c = v->ctx; c != V_NIL; c = OBJ(c)->f[C_SENDER]) {
         if (shown++ == 16) {
             snprintf(v->trace + used, sizeof v->trace - used, "  ...\n");
@@ -86,6 +93,29 @@ static int activate(Vat *v, Value method, int argc)
                          argc);
     Obj *caller = OBJ(v->ctx);
     int64_t sp = INT_VAL(caller->f[C_SP]);
+
+    /*
+     * A method that does nothing but pass its receiver and arguments to a
+     * primitive is run without a context of its own: the primitive works
+     * directly on the caller's stack. Most of the prelude is such methods.
+     */
+    if (m->f[M_PRIM] != V_NIL) {
+        v->pbase = sp - argc - 1;
+        v->pargc = argc;
+        v->prim_method = method;
+        Value res = V_NIL;
+        int r = skep_prims[INT_VAL(m->f[M_PRIM])].fn(v, &res);
+        if (r == PRIM_FAIL)
+            return -1;
+        v->prim_method = V_NIL;
+        if (r == PRIM_OK) {
+            caller = OBJ(v->ctx);
+            caller->f[sp - argc - 1] = res;
+            caller->f[C_SP] = MK_INT(sp - argc);
+        }
+        return 0; /* PRIM_ACTIVATED: a new context is already in place */
+    }
+
     PUSH(caller->f[sp - argc - 1]);
     PUSH(method);
     Obj *c = vat_new_context(v);
@@ -100,15 +130,69 @@ static int activate(Vat *v, Value method, int argc)
     return 0;
 }
 
+/* Finish a send once the slot is known: `holder` slot `index`. */
+static int finish_read(Vat *v, Value sel, Value holder, int64_t index,
+                       int argc)
+{
+    Value value = OBJ(holder)->f[1 + index];
+    if (is_type(value, T_METHOD))
+        return activate(v, value, argc);
+    if (argc != 0)
+        return vat_error(v, "'%s' is a data slot and takes no arguments",
+                         sym_text(sel));
+    Obj *ctx = OBJ(v->ctx);
+    ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = value;
+    return 0;
+}
+
+static void finish_write(Vat *v, Value holder, int64_t index)
+{
+    Obj *ctx = OBJ(v->ctx);
+    int64_t sp = INT_VAL(ctx->f[C_SP]);
+    OBJ(holder)->f[1 + index] = ctx->f[sp - 1];
+    ctx->f[C_SP] = MK_INT(sp - 1); /* the receiver stays as the result */
+}
+
 /*
  * Send `sel` to the receiver sitting below `argc` arguments on the current
  * context's stack. A data slot answers at once; a method gets a new context.
+ * `site` is the send's inline cache, or IC_NO_SITE.
  */
-static int do_send(Vat *v, Value sel, int argc)
+static int do_send(Vat *v, Value sel, int argc, int site)
 {
     Obj *ctx = OBJ(v->ctx);
     int64_t sp = INT_VAL(ctx->f[C_SP]);
     Value recv = ctx->f[sp - argc - 1];
+    Value *ic = NULL;
+    v->send_count++;
+
+    if (site != IC_NO_SITE) {
+        ic = &OBJ(OBJ(ctx->f[C_METHOD])->f[M_CACHES])->f[site * IC_WORDS];
+        if (ic[IC_EPOCH] == MK_INT(v->epoch)) {
+            int own = is_type(recv, T_SLOTS);
+            Value key = own ? OBJ(recv)->f[0] : vat_behavior(v, recv);
+            Value info = ic[IC_INFO];
+            int64_t hop = IC_HOPIDX(info);
+            if (key == ic[IC_KEY] &&
+                (hop < 0 || OBJ(recv)->f[1 + hop] == ic[IC_HOP])) {
+                int64_t index = IC_INDEX(info);
+                v->ic_hits++;
+                switch (IC_KIND(info)) {
+                case IC_READ_OWN:
+                    return finish_read(v, sel, recv, index, argc);
+                case IC_READ_HELD:
+                    return finish_read(v, sel, ic[IC_HOLDER], index, argc);
+                case IC_WRITE_OWN:
+                    finish_write(v, recv, index);
+                    return 0;
+                default:
+                    finish_write(v, ic[IC_HOLDER], index);
+                    return 0;
+                }
+            }
+        }
+    }
+
     Lookup lk;
     if (!vat_lookup(v, recv, sel, &lk)) {
         /* M1 hooks method synthesis in here. */
@@ -117,18 +201,28 @@ static int do_send(Vat *v, Value sel, int argc)
         return vat_error(v, "'%s' is not understood by %s", sym_text(sel),
                          what);
     }
+
+    /* Writes to a parent slot change what later lookups find. */
+    int reparent = lk.kind == LK_WRITE && (lk.flags & SLOT_PARENT);
+    if (reparent)
+        v->epoch++;
+
+    if (ic && lk.key && !reparent) {
+        int own = lk.holder == recv;
+        int kind = lk.kind == LK_READ ? (own ? IC_READ_OWN : IC_READ_HELD)
+                                      : (own ? IC_WRITE_OWN : IC_WRITE_HELD);
+        ic[IC_KEY] = lk.key;
+        ic[IC_HOP] = own ? V_NIL : lk.hopval;
+        ic[IC_HOLDER] = own ? V_NIL : lk.holder;
+        ic[IC_INFO] = IC_MK_INFO(kind, lk.index, own ? -1 : lk.hopidx);
+        ic[IC_EPOCH] = MK_INT(v->epoch);
+    }
+
     if (lk.kind == LK_WRITE) {
-        OBJ(lk.holder)->f[1 + lk.index] = ctx->f[sp - 1];
-        ctx->f[C_SP] = MK_INT(sp - 1); /* the receiver stays as the result */
+        finish_write(v, lk.holder, lk.index);
         return 0;
     }
-    if (is_type(lk.value, T_METHOD))
-        return activate(v, lk.value, argc);
-    if (argc != 0)
-        return vat_error(v, "'%s' is a data slot and takes no arguments",
-                         sym_text(sel));
-    ctx->f[sp - 1] = lk.value;
-    return 0;
+    return finish_read(v, sel, lk.holder, lk.index, argc);
 }
 
 int vat_start(Vat *v, Value method)
@@ -197,13 +291,18 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
 #define BASE_SP() \
     (C_FIXED + INT_VAL(meth->f[M_NARGS]) + INT_VAL(meth->f[M_NTEMPS]))
 
+/* Fuel is spent at safepoints only: sends and loop back-edges. Every tier
+ * of execution can count those the same way, which per-bytecode counting
+ * would not allow. */
+#define YIELD()               \
+    do {                      \
+        SAVE();               \
+        v->yield_count++;     \
+        return SKEP_YIELD;    \
+    } while (0)
+
     LOAD();
     for (;;) {
-        if (fuel-- <= 0) {
-            SAVE();
-            v->yield_count++;
-            return SKEP_YIELD;
-        }
         v->instr_count++;
         switch (code[pc++]) {
         case OP_PUSH_SELF:
@@ -250,12 +349,44 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
             sp--;
             break;
         case OP_SEND: {
-            Value sel = lits[code[pc++]];
-            int argc = code[pc++];
+            if (fuel <= 0) {
+                pc--; /* run this instruction again on resume */
+                v->instr_count--;
+                YIELD();
+            }
+            fuel--;
+            Value sel = lits[code[pc]];
+            int argc = code[pc + 1], site = code[pc + 2];
+            pc += 3;
             SAVE();
-            if (do_send(v, sel, argc) < 0)
+            if (do_send(v, sel, argc, site) < 0)
                 goto error;
             LOAD();
+            break;
+        }
+        case OP_JUMP:
+            pc += 2 + ((code[pc] << 8) | code[pc + 1]);
+            break;
+        case OP_JUMP_BACK:
+            pc += 2 - ((code[pc] << 8) | code[pc + 1]);
+            if (--fuel <= 0)
+                YIELD();
+            break;
+        case OP_JUMP_IF_TRUE:
+        case OP_JUMP_IF_FALSE: {
+            Value cond = f[--sp];
+            int offset = (code[pc] << 8) | code[pc + 1];
+            pc += 2;
+            if (cond != V_TRUE && cond != V_FALSE) {
+                char what[96];
+                SAVE();
+                vat_describe(v, cond, what, sizeof what);
+                vat_error(v, "a condition must be true or false, not %s",
+                          what);
+                goto error;
+            }
+            if ((cond == V_TRUE) == (code[pc - 3] == OP_JUMP_IF_TRUE))
+                pc += offset;
             break;
         }
         case OP_PRIM: {
@@ -274,6 +405,8 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
             } else if (r == PRIM_RESTART) {
                 pc = 0;
                 sp = BASE_SP();
+                if (--fuel <= 0)
+                    YIELD();
             }
             /* PRIM_ACTIVATED: the primitive installed a new context. */
             break;
@@ -286,13 +419,15 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
             Lookup lk;
             vat_lookup(v, self, setter, &lk);
             if (lk.kind == LK_WRITE) {
+                if (lk.flags & SLOT_PARENT)
+                    v->epoch++;
                 OBJ(lk.holder)->f[1 + lk.index] = f[sp - 1];
             } else if (lk.kind == LK_READ) {
                 f[sp] = f[sp - 1];
                 f[sp - 1] = self;
                 sp++;
                 SAVE();
-                if (do_send(v, setter, 1) < 0)
+                if (do_send(v, setter, 1, IC_NO_SITE) < 0)
                     goto error;
                 LOAD();
             } else if (define && is_type(self, T_SLOTS)) {

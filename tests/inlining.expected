@@ -1,0 +1,38 @@
+10
+20
+30
+5
+3
+1
+5
+4
+nil
+7
+false
+true
+7
+1
+1
+nil
+nil
+nil
+5
+nil
+8
+36
+3
+270
+yes
+no
+maybe says ok
+error: a condition must be true or false, not an object
+  in <top>
+error: a condition must be true or false, not the integer 3
+  in <top>
+error: a condition must be true or false, not nil
+  in <top>
+error: this block takes 0 argument(s), not 1
+  in value:
+  in to:do:
+  in <top>
+done
