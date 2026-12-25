@@ -7,7 +7,11 @@
 #   make clean
 
 CC      ?= cc
-CFLAGS  ?= -O2 -g
+# The alignment options pin where functions and loops fall. Without them
+# the fib benchmark moves by a tenth, either way, whenever unrelated code is
+# added elsewhere, which hides real changes. gcc and clang both take them;
+# for another compiler, set CFLAGS yourself.
+CFLAGS  ?= -O2 -g -falign-functions=64 -falign-loops=32
 WARN     = -std=c99 -pedantic -Wall -Wextra -Wshadow -Wstrict-prototypes
 LDLIBS   = -lm
 

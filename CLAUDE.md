@@ -90,8 +90,11 @@ see without recording that it is a gap.
 
 `make test` and `make san` must both pass. A new feature needs a test in
 `tests/`. After a change to the interpreter or to message passing, run
-`bench/run.sh` and compare with the latest `bench/results-*.txt`. Write the expected output by reasoning about it, then check that
-the VM agrees; do not accept whatever the VM prints.
+`bench/run.sh` and compare with the latest `bench/results-*.txt`. The
+machine's noise is a few percent, so for a close call build the commit
+before with the same options and run the two in turn, as the latest
+results file describes. Write the expected output by reasoning about it,
+then check that the VM agrees; do not accept whatever the VM prints.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.

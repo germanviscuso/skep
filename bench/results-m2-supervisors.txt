@@ -1,0 +1,37 @@
+benchmark      skep   python      lua
+arrays        0.330    0.143    0.086
+asks          0.085    0.657    0.025
+blocks        0.103    0.047    0.038
+fib           0.261    0.135    0.098
+loop          0.267    0.144    0.044
+objects       0.122    0.137    0.160
+ring          0.267    1.051    0.091
+sends         0.226    0.110    0.148
+
+Best of 9 runs, in seconds: gcc -O2 with the Makefile's alignment options,
+Python 3.13, Lua 5.3 (luatex --luaonly). Each time includes starting the
+interpreter. Taken after vats became objects and supervisors were added.
+
+The machine these run on is shared, and the same binary differs by a few
+percent from one run of this script to the next. To tell a real change from
+that, the commit before and this one were built with the same options and
+run in turn, fifteen times each:
+
+             before          after
+           best  median    best  median
+  fib      0.245  0.260    0.246  0.258
+  sends    0.225  0.247    0.226  0.236
+  loop     0.257  0.274    0.258  0.266
+  asks     0.082  0.087    0.085  0.090
+  ring     0.262  0.273    0.269  0.279
+
+Code that runs inside one vat is unchanged. Messages between vats cost
+between 2 and 5 percent more over two such comparisons: each turn now records what it is doing, and each vat
+checks between turns whether a vat it was waiting on has ended.
+
+About the alignment options. Built without them, this commit ran fib in
+0.269 against 0.246 with them, and the commit before ran it in 0.247 either
+way. Nothing in the interpreter's loop had changed between the two: the
+compiler had only placed it differently. The Makefile now pins the
+alignment of functions and loops so that a comparison between two commits
+shows the code and not where it happened to land.
