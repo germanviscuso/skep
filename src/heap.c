@@ -58,6 +58,12 @@ static void collect(Vat *v, size_t newsize)
     v->prim_method = forward(v, v->prim_method);
     v->lobby = forward(v, v->lobby);
     v->wait_request = forward(v, v->wait_request);
+    v->held = forward(v, v->held);
+    v->q_head = forward(v, v->q_head);
+    v->q_tail = forward(v, v->q_tail);
+    v->exports = forward(v, v->exports);
+    v->pending = forward(v, v->pending);
+    v->turn_promise = forward(v, v->turn_promise);
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = forward(v, v->wk[i]);
     for (int i = 0; i < v->nstack; i++)
@@ -130,6 +136,76 @@ Obj *vat_alloc_values(Vat *v, int type, size_t nwords)
     for (size_t i = 0; i < nwords; i++)
         o->f[i] = V_NIL;
     return o;
+}
+
+/* ------------------------------------------------------------- templates */
+
+Template *vat_capture(Vat *v)
+{
+    Template *t = calloc(1, sizeof *t);
+    if (!t)
+        vat_fatal("out of memory");
+    vat_gc(v, 0); /* so that the copy holds live objects and nothing else */
+    t->len = (size_t)(v->top - v->space);
+    t->bytes = malloc(t->len);
+    t->symtab = malloc(v->symcap * sizeof(Value));
+    if (!t->bytes || !t->symtab)
+        vat_fatal("out of memory");
+    memcpy(t->bytes, v->space, t->len);
+    memcpy(t->symtab, v->symtab, v->symcap * sizeof(Value));
+    t->base = (uintptr_t)v->space;
+    t->lobby = v->lobby;
+    memcpy(t->wk, v->wk, sizeof t->wk);
+    t->symcap = v->symcap;
+    t->symcount = v->symcount;
+    t->epoch = v->epoch;
+    return t;
+}
+
+void template_free(Template *t)
+{
+    if (!t)
+        return;
+    free(t->bytes);
+    free(t->symtab);
+    free(t);
+}
+
+/*
+ * Fill an empty heap from a template. The objects are copied as they are,
+ * and every pointer among them is moved by the distance between where the
+ * template was and where this heap is. The symbol table is laid out by
+ * hash, not by address, so it carries over entry for entry.
+ */
+void vat_adopt(Vat *v, const Template *t)
+{
+#define MOVED(x) (IS_PTR(x) ? (Value)((x) + delta) : (x))
+    uint64_t delta = (uint64_t)((uintptr_t)v->space - t->base);
+    memcpy(v->space, t->bytes, t->len);
+    v->top = v->space + t->len;
+    for (uint8_t *scan = v->space; scan < v->top;) {
+        Obj *o = (Obj *)scan;
+        size_t n = obj_size(o);
+        int type = obj_type(o);
+        if (type != T_STRING && type != T_SYMBOL && type != T_BYTES &&
+            type != T_FLOAT)
+            for (size_t i = 0; i < n; i++)
+                o->f[i] = MOVED(o->f[i]);
+        scan += 8 * (1 + n);
+    }
+    v->lobby = MOVED(t->lobby);
+    for (int i = 0; i < WK_COUNT; i++)
+        v->wk[i] = MOVED(t->wk[i]);
+    v->symtab = malloc(t->symcap * sizeof(Value));
+    if (!v->symtab)
+        vat_fatal("out of memory");
+    for (size_t i = 0; i < t->symcap; i++)
+        v->symtab[i] = t->symtab[i] ? MOVED(t->symtab[i]) : 0;
+    v->symcap = t->symcap;
+    v->symcount = t->symcount;
+    v->epoch = t->epoch;
+    v->live_after_gc = t->len;
+#undef MOVED
 }
 
 /*

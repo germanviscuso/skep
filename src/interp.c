@@ -4,7 +4,7 @@
  * The interpreter is stackless with respect to the C stack: a send never
  * recurses in C. Each activation is a context object in the vat's heap, and
  * the interpreter's whole state is the pointer to the current one. That is
- * what lets skep_run stop when fuel runs out and pick up again later, and it
+ * what lets vat_run stop when fuel runs out and pick up again later, and it
  * is what will let a vat be snapshotted, suspended while a method is being
  * synthesised, or moved to another machine.
  *
@@ -149,6 +149,17 @@ static int trap(Vat *v, int handler, Value what, int argc)
     return r < 0 ? -1 : 0;
 }
 
+static int not_understood(Vat *v, Value sel, Value recv)
+{
+    char what[96];
+    vat_describe(v, recv, what, sizeof what);
+    /* The object behind a far reference or a promise may well understand
+     * the message; it just cannot be asked this way. */
+    int remote = is_type(recv, T_FAR) || is_type(recv, T_PROMISE);
+    return vat_error(v, "'%s' is not understood by %s%s", sym_text(sel), what,
+                     remote ? "; send to it with <-" : "");
+}
+
 static int unwritten_error(Vat *v, Value method, Value recv)
 {
     char what[96];
@@ -281,10 +292,7 @@ static int do_send(Vat *v, Value sel, int argc, int site)
         int t = trap(v, WK_SYM_NOT_UNDERSTOOD, sel, argc);
         if (t <= 0)
             return t;
-        char what[96];
-        vat_describe(v, recv, what, sizeof what);
-        return vat_error(v, "'%s' is not understood by %s", sym_text(sel),
-                         what);
+        return not_understood(v, sel, recv);
     }
 
     /* Writes to a parent slot change what later lookups find. */
@@ -478,10 +486,7 @@ int vat_perform(Vat *v, Value *res)
             if (handler == WK_SYM_UNWRITTEN) {
                 unwritten_error(v, lk.value, P_RECV);
             } else {
-                char what[96];
-                vat_describe(v, P_RECV, what, sizeof what);
-                vat_error(v, "'%s' is not understood by %s",
-                          sym_text(P_ARG(0)), what);
+                not_understood(v, P_ARG(0), P_RECV);
             }
             return PRIM_FAIL;
         }
@@ -509,8 +514,20 @@ int vat_perform(Vat *v, Value *res)
 #undef P_ARG
 }
 
-SkepStatus skep_run(SkepVat *v, int64_t fuel)
+/*
+ * Run this vat's current turn. *fuelp is what the caller can spare; what is
+ * left of it is written back, so that a scheduler can go on to another vat
+ * within the same slice.
+ */
+SkepStatus vat_run(Vat *v, int64_t *fuelp)
 {
+    int64_t fuel = *fuelp;
+#define LEAVE(status)    \
+    do {                 \
+        *fuelp = fuel;   \
+        return (status); \
+    } while (0)
+
     if (v->pending_error) {
         /* The host answered a request with an error. */
         v->pending_error = 0;
@@ -518,13 +535,13 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
             build_trace(v);
             v->ctx = V_NIL;
             v->nstack = 0;
-            return SKEP_ERROR;
+            LEAVE(SKEP_ERROR);
         }
     }
     if (v->waiting)
-        return SKEP_WAIT;
+        LEAVE(SKEP_WAIT);
     if (v->ctx == V_NIL)
-        return SKEP_DONE;
+        LEAVE(SKEP_DONE);
 
     Obj *ctx, *meth;
     Value *f, *lits;
@@ -556,7 +573,7 @@ SkepStatus skep_run(SkepVat *v, int64_t fuel)
     do {                      \
         SAVE();               \
         v->yield_count++;     \
-        return SKEP_YIELD;    \
+        LEAVE(SKEP_YIELD);   \
     } while (0)
 
     LOAD();
@@ -622,7 +639,7 @@ run:
                 goto error;
             LOAD();
             if (v->waiting)
-                return SKEP_WAIT;
+                LEAVE(SKEP_WAIT);
             break;
         }
         case OP_JUMP:
@@ -672,7 +689,7 @@ run:
             /* PRIM_ACTIVATED: the primitive installed a new context. */
             if (v->waiting) {
                 SAVE();
-                return SKEP_WAIT;
+                LEAVE(SKEP_WAIT);
             }
             break;
         }
@@ -696,7 +713,7 @@ run:
                     goto error;
                 LOAD();
                 if (v->waiting)
-                    return SKEP_WAIT;
+                    LEAVE(SKEP_WAIT);
             } else if (define && is_type(self, T_SLOTS)) {
                 SAVE();
                 obj_set_slot(v, self, name, SLOT_ASSIGNABLE, f[sp - 1]);
@@ -759,7 +776,7 @@ run:
             if (sender == V_NIL) {
                 v->result = res;
                 v->ctx = V_NIL;
-                return SKEP_DONE;
+                LEAVE(SKEP_DONE);
             }
             v->ctx = sender;
             LOAD();
@@ -795,7 +812,7 @@ run:
             if (target == V_NIL) {
                 v->result = res;
                 v->ctx = V_NIL;
-                return SKEP_DONE;
+                LEAVE(SKEP_DONE);
             }
             v->ctx = target;
             LOAD();
@@ -817,5 +834,5 @@ error:
     build_trace(v);
     v->ctx = V_NIL;
     v->nstack = 0;
-    return SKEP_ERROR;
+    LEAVE(SKEP_ERROR);
 }

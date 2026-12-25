@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 typedef struct SkepVat SkepVat;
+typedef struct SkepImage SkepImage;
 
 /* Services the host provides to a vat. */
 typedef struct SkepHost {
@@ -27,10 +28,10 @@ typedef struct SkepConfig {
 } SkepConfig;
 
 typedef enum {
-    SKEP_DONE,  /* the turn ran to completion; a result is available */
-    SKEP_YIELD, /* fuel ran out; call skep_run again to continue */
-    SKEP_ERROR, /* the turn was aborted; see skep_error and skep_trace */
-    SKEP_WAIT   /* the vat asked a port for something; see skep_request */
+    SKEP_DONE,  /* nothing is left to do; the last result is available */
+    SKEP_YIELD, /* fuel ran out; call skep_image_run again to continue */
+    SKEP_ERROR, /* the host's turn was aborted; see skep_error, skep_trace */
+    SKEP_WAIT   /* nothing can run until a port is answered */
 } SkepStatus;
 
 typedef struct SkepStats {
@@ -42,24 +43,53 @@ typedef struct SkepStats {
     uint64_t allocated_bytes;
     size_t heap_used;
     size_t heap_size;
+    uint64_t vats;     /* vats in the image */
+    uint64_t turns;    /* turns started from a vat's queue */
+    uint64_t messages; /* messages delivered from one vat to another */
 } SkepStats;
 
-/* Create a vat and load the prelude. Returns NULL on failure with a message
- * in err (if err is not NULL). */
-SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen);
-void skep_vat_free(SkepVat *vat);
+/*
+ * An image is a set of vats. Each vat has its own heap and runs one turn at
+ * a time; vats affect each other only by sending messages. The image starts
+ * with one vat, the main vat, which is the one the host compiles code into.
+ * Skep code starts the others.
+ *
+ * Returns NULL on failure with a message in err (if err is not NULL).
+ */
+SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen);
+void skep_image_free(SkepImage *image);
+SkepVat *skep_image_main(SkepImage *image);
 
 /* Compile the next top-level statement of src, starting at *pos, and prepare
- * it to run. Returns 1 when a statement is ready, 0 at end of input, -1 on a
- * compile error. *pos is advanced past whatever was consumed. */
+ * it to run as a turn of the main vat. Returns 1 when a statement is ready,
+ * 0 at end of input, -1 on a compile error. *pos is advanced past whatever
+ * was consumed. */
 int skep_compile_next(SkepVat *vat, const char *src, size_t len, size_t *pos);
 
-/* Run the prepared turn until it finishes or `fuel` is used up. One unit of
- * fuel is spent at each safepoint: a message send or a loop back-edge. */
-SkepStatus skep_run(SkepVat *vat, int64_t fuel);
+/*
+ * Run the image: the prepared turn, then every turn it leads to in any vat,
+ * until nothing is left to do. One unit of fuel is spent at each safepoint
+ * (a message send or a loop back-edge) and at the start of each turn.
+ *
+ *   SKEP_YIELD  the fuel is spent. Call again.
+ *   SKEP_WAIT   every vat that could run has, and at least one is waiting
+ *               for a port. Answer each (skep_image_waiting, skep_request,
+ *               skep_reply) and call again.
+ *   SKEP_ERROR  the turn the host prepared ended in an error. Other vats
+ *               may still have work: call again.
+ *   SKEP_DONE   everything is idle.
+ *
+ * An error in any other turn is not reported here. It breaks the promise
+ * that stands for that turn's answer.
+ */
+SkepStatus skep_image_run(SkepImage *image, int64_t fuel);
 
-/* Prepare a turn that sends printString to the last result. Follow it with
- * skep_run, then read the text with skep_result_text. */
+/* A vat with an unanswered request, or NULL. */
+SkepVat *skep_image_waiting(SkepImage *image);
+
+/* Prepare a turn that sends printString to the main vat's last result.
+ * Returns SKEP_YIELD when there is something to run: follow it with
+ * skep_image_run, then read the text with skep_result_text. */
 SkepStatus skep_begin_print(SkepVat *vat);
 
 /* Replace the last result by a plain description of it that runs no Skep
@@ -72,22 +102,24 @@ const char *skep_result_text(SkepVat *vat, size_t *len);
 
 /*
  * Ports. A port is the only way code inside a vat can reach anything outside
- * it. The host creates one and puts it in the lobby under `name`; from there
- * it has to be handed on explicitly, since methods cannot see the lobby.
- * Returns the port's number, or -1 if the name is not usable.
+ * it. The host creates one and puts it in the lobby of the main vat under
+ * `name`; from there it has to be handed on explicitly, since methods cannot
+ * see the lobby. Returns the port's number, or -1 if the name is not usable.
+ * A port handed to another vat keeps its number.
  *
- * When code asks a port, skep_run returns SKEP_WAIT. The host reads the
- * request, answers with skep_reply or skep_reply_error, and calls skep_run
- * again; the turn continues at the send that asked. The request text is
- * valid only until the vat is replied to.
+ * When code asks a port, its vat waits. The host reads the request, answers
+ * with skep_reply or skep_reply_error, and runs the image again; the turn
+ * continues at the send that asked. The request text is valid only until the
+ * vat is replied to.
  */
 int skep_port_add(SkepVat *vat, const char *name);
 int skep_request(SkepVat *vat, int *port, const char **text, size_t *len);
 void skep_reply(SkepVat *vat, const char *text, size_t len);
 void skep_reply_error(SkepVat *vat, const char *message);
 
+/* The error that ended the main vat's last turn. */
 const char *skep_error(SkepVat *vat);
 const char *skep_trace(SkepVat *vat);
-void skep_stats(SkepVat *vat, SkepStats *out);
+void skep_image_stats(SkepImage *image, SkepStats *out);
 
 #endif

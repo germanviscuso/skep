@@ -16,13 +16,17 @@ src/interp.c    the bytecode interpreter
 src/prims.c     primitives
 src/compile.c   the bootstrap compiler
 src/vat.c       vat creation, bootstrap, public API
-src/main.c      command-line host: REPL and file runner
+src/wire.c      values as bytes, for crossing between vats
+src/image.c     many vats: mailboxes, promises, the scheduler
+src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 tools/embed.c   build tool that puts the prelude inside the binary
 tools/skep-driver.py  answers the `model` port from a chat endpoint
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME
 tests/driver/   a test that runs a driver process on a pipe
+tests/repl/     the line editor, driven through a pseudo-terminal
+bench/          benchmarks, each with a Python and a Lua version
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
 ```
@@ -35,6 +39,7 @@ make test       run every test three ways
 make san        the same under ASan and UBSan
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
+bench/run.sh    time every benchmark against Python and Lua
 build/skep      REPL
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
@@ -49,12 +54,15 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
    call that can allocate. Keep it on the root stack (`PUSH`, `ST`, `POPN`)
    or re-read it. In primitives use `P_RECV` and `P_ARG`, which re-read.
 3. **The interpreter never recurses in C.** A send creates a context; it does
-   not call `skep_run`. Primitives never call back into the interpreter.
+   not call `vat_run`. Primitives never call back into the interpreter, not
+   even to start a vat.
 4. **All execution state lives in the vat's heap.** Anything that would stop
    a vat being suspended, saved or moved at a safepoint (a send or a
    backward jump) is a bug.
 5. **Execution is deterministic.** The same program runs the same bytecodes
    whether it is sliced by fuel or not, and whenever the collector runs.
+   With several vats that includes which turn runs next: the scheduler
+   switches vats only when a turn ends or a vat waits.
 6. **No ambient authority.** Methods do not see the lobby. Do not add global
    lookups, and do not add primitives that reach the outside world except
    through a port. Code compiled at run time must never be able to name a
@@ -63,11 +71,17 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
    code cannot express.
 8. **The VM knows nothing about models.** Requests, prompts and checks on
    replies live in the prelude and in the driver.
+9. **Vats share nothing.** No pointer in one heap leads into another. A
+   value leaves a vat only as bytes written by `src/wire.c`, and the
+   mailbox is the only structure two vats both touch. In `src/image.c`
+   every helper allocates: keep operands on the root stack, as its
+   comments say.
 
 ## Before every commit
 
 `make test` and `make san` must both pass. A new feature needs a test in
-`tests/`. Write the expected output by reasoning about it, then check that
+`tests/`. After a change to the interpreter or to message passing, run
+`bench/run.sh` and compare with the latest `bench/results-*.txt`. Write the expected output by reasoning about it, then check that
 the VM agrees; do not accept whatever the VM prints.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the

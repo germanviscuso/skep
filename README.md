@@ -8,8 +8,9 @@ runs. The plan is for every agent to live in its own isolated heap, hold only
 the capabilities it was given, survive restarts, and be able to ask a model
 to write a method it is missing.
 
-This repository is at milestone M1: one agent's worth of VM, with a REPL,
-and methods that a model writes on first use. `SPEC.md` has the design,
+This repository is part way through milestone M2: agents in vats of their
+own that talk by messages and promises, methods that a model writes on
+first use, and a REPL. `SPEC.md` has the design,
 `ROADMAP.md` the plan and `RESEARCH.md` the reading behind it.
 
 ## Build
@@ -35,7 +36,25 @@ skep> { 1. 2. 3. 4 } collect: [ :n | n * n ]
 {1. 4. 9. 16}
 ```
 
-Run a file with `build/skep file.skep`.
+Run a file with `build/skep file.skep`. At the prompt, the arrow keys edit
+the line and recall earlier ones, and `exit` leaves.
+
+## Agents in vats of their own
+
+```
+skep> counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. count ) |).
+a far reference
+skep> counter <- add: 3
+a promise for 3
+skep> (counter <- add: 4) whenResolved: [ :n | n printLine ].
+7
+a promise for 7
+skep> counter add: 1
+error: 'add:' is not understood by a far reference; send to it with <-
+```
+
+`spawn:` copies the object into a new vat, with a heap of its own. `<-`
+sends it a message and answers a promise straight away.
 
 ## Methods written by a model
 
@@ -65,6 +84,12 @@ build/skep --replay run.replies hello.skep
 
 The second command runs the same program again from the recording, with no
 model present. The tests work the same way.
+
+A declaration can carry examples the written method must satisfy:
+
+```
+double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
+```
 
 `make live` runs three programs whose methods are all written by a model and
 checks the results; `tests/live/run.sh` says how to point it at an endpoint.

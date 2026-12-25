@@ -2,8 +2,8 @@
  * vat.c - creating a vat, bootstrapping its first objects, and the public API.
  *
  * A vat is one agent's world: a heap, a root object (the lobby) and at most
- * one thread of control. M0 runs a single vat. From M2 an image holds many,
- * and they share nothing mutable.
+ * one thread of control. An image holds many (image.c), and they share
+ * nothing: each one compiles its own copy of the prelude.
  */
 #include "vm.h"
 
@@ -36,7 +36,8 @@ static void bootstrap(Vat *v)
         {"float", WK_FLOAT},     {"string", WK_STRING}, {"symbol", WK_SYMBOL},
         {"array", WK_ARRAY},     {"block", WK_BLOCK},   {"nil", WK_NIL},
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
-        {"port", WK_PORT},       {"error", WK_ERROR},
+        {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
+        {"promise", WK_PROMISE}, {"vat", WK_VAT},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -46,7 +47,7 @@ static void bootstrap(Vat *v)
 
     for (size_t i = 0; i < nkinds; i++)
         v->wk[kinds[i].wk] = new_slot_object(v, 8);
-    v->wk[WK_TRAITS] = new_slot_object(v, 16);
+    v->wk[WK_TRAITS] = new_slot_object(v, 32);
     v->lobby = new_slot_object(v, 32);
 
     for (size_t i = 0; i < nkinds; i++) {
@@ -77,14 +78,39 @@ static void bootstrap(Vat *v)
     v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
 }
 
-SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen)
+static Vat *vat_register(Image *img, Vat *v)
+{
+    if (img->nvats == img->cap) {
+        int cap = img->cap ? img->cap * 2 : 8;
+        Vat **vats = realloc(img->vats, (size_t)cap * sizeof *vats);
+        if (!vats) {
+            vat_destroy(v);
+            return NULL;
+        }
+        img->vats = vats;
+        img->cap = cap;
+    }
+    v->id = img->nvats;
+    img->vats[img->nvats++] = v;
+    return v;
+}
+
+/*
+ * The first vat of an image builds its world from nothing: the bootstrap
+ * objects, then the prelude, compiled and run. A copy of the result is kept,
+ * and every later vat starts as that copy (vat_adopt), which takes a memcpy
+ * and one pass over the objects.
+ */
+Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
 {
     Vat *v = calloc(1, sizeof *v);
     if (!v)
         return NULL;
-    size_t size = cfg && cfg->heap_bytes ? cfg->heap_bytes : DEFAULT_HEAP;
+    size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
     if (size < MIN_HEAP)
         size = MIN_HEAP;
+    if (img->prelude && size < img->prelude->len * 2)
+        size = img->prelude->len * 2;
     size = (size + 7) & ~(size_t)7;
     v->space = malloc(size);
     if (!v->space) {
@@ -94,37 +120,62 @@ SkepVat *skep_vat_new(const SkepConfig *cfg, char *err, size_t errlen)
     v->top = v->space;
     v->limit = v->space + size;
     v->space_size = size;
-    if (cfg) {
-        v->gc_stress = cfg->gc_stress;
-        v->host = cfg->host;
-    }
+    v->image = img;
+    v->gc_stress = img->cfg.gc_stress;
+    v->host = img->cfg.host;
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
-    v->wait_request = V_NIL;
+    v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
+    v->exports = v->pending = v->turn_promise = V_NIL;
+    v->pending_free = v->turn_reply_id = -1;
+    v->turn_reply_vat = -1;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
+
+    if (img->prelude) {
+        vat_adopt(v, img->prelude);
+        return vat_register(img, v);
+    }
 
     bootstrap(v);
 
     size_t pos = 0;
-    for (;;) {
+    int ok = 1;
+    while (ok) {
+        int64_t fuel = INT64_MAX;
         int r = skep_compile_next(v, skep_prelude, skep_prelude_len, &pos);
         if (r == 0)
             break;
-        if (r < 0 || skep_run(v, INT64_MAX) == SKEP_ERROR) {
-            if (err)
-                snprintf(err, errlen, "prelude: %s\n%s", v->err, v->trace);
-            skep_vat_free(v);
-            return NULL;
-        }
+        ok = r > 0 && vat_run(v, &fuel) != SKEP_ERROR;
     }
+    /* Every message a vat is sent starts in this method. */
+    Lookup lk;
+    if (ok && (!vat_lookup(v, v->wk[WK_VAT],
+                           sym_intern(v, "deliver:to:with:", 16), &lk) ||
+               !is_type(lk.value, T_METHOD))) {
+        vat_error(v, "traits vat does not define deliver:to:with:");
+        ok = 0;
+    }
+    if (!ok) {
+        if (err)
+            snprintf(err, errlen, "prelude: %s\n%s", v->err, v->trace);
+        vat_destroy(v);
+        return NULL;
+    }
+    v->wk[WK_TURN] = lk.value;
     v->result = V_NIL;
-    return v;
+    img->prelude = vat_capture(v);
+    return vat_register(img, v);
 }
 
-void skep_vat_free(SkepVat *v)
+void vat_destroy(Vat *v)
 {
     if (!v)
         return;
+    while (v->in_head) {
+        Msg *m = v->in_head;
+        v->in_head = m->next;
+        free(m);
+    }
     free(v->space);
     free(v->symtab);
     free(v);
@@ -173,10 +224,10 @@ int skep_port_add(SkepVat *v, const char *name)
     PUSH(sym_intern(v, name, n));
     Obj *p = vat_alloc_values(v, T_PORT, PORT_SIZE);
     p->f[PORT_NAME] = ST(0);
-    p->f[PORT_ID] = MK_INT(++v->nports);
+    p->f[PORT_ID] = MK_INT(++v->image->nports);
     v->lobby = obj_set_slot(v, v->lobby, ST(0), 0, VAL(p));
     POPN(1);
-    return (int)v->nports;
+    return (int)v->image->nports;
 }
 
 int skep_request(SkepVat *v, int *port, const char **text, size_t *len)
@@ -217,15 +268,3 @@ void skep_reply_error(SkepVat *v, const char *message)
 
 const char *skep_error(SkepVat *v) { return v->err; }
 const char *skep_trace(SkepVat *v) { return v->trace; }
-
-void skep_stats(SkepVat *v, SkepStats *out)
-{
-    out->gc_count = v->gc_count;
-    out->sends = v->send_count;
-    out->cache_hits = v->ic_hits;
-    out->instructions = v->instr_count;
-    out->yields = v->yield_count;
-    out->allocated_bytes = v->alloc_bytes;
-    out->heap_used = (size_t)(v->top - v->space);
-    out->heap_size = v->space_size;
-}

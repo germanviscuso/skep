@@ -1,9 +1,8 @@
 /*
  * main.c - the command-line host: a REPL and a file runner.
  *
- * This file is the only place that talks to the operating system. It drives
- * the vat in slices of fuel, which is how a scheduler will interleave many
- * vats from M2 onward.
+ * This file is the only place that talks to the operating system. It runs
+ * the image in slices of fuel and answers the requests its vats make.
  *
  * It is also the only file that needs more than C99: starting a driver
  * process uses POSIX pipes, and editing a line at the prompt uses the POSIX
@@ -211,15 +210,30 @@ static void serve(SkepVat *vat)
     free(body);
 }
 
-static SkepStatus run_to_end(SkepVat *vat, int64_t fuel)
+static SkepImage *image;
+
+/*
+ * Run the image until nothing is left to do: the turn just prepared in the
+ * main vat, and every turn in any vat that follows from it. Requests are
+ * answered as they come up. Returns SKEP_ERROR if the prepared turn failed,
+ * having reported it unless `quiet`.
+ */
+static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 {
-    SkepStatus st;
+    SkepStatus result = SKEP_DONE;
     for (;;) {
-        st = skep_run(vat, fuel);
-        if (st == SKEP_WAIT)
-            serve(vat);
-        else if (st != SKEP_YIELD)
-            return st;
+        SkepStatus st = skep_image_run(image, fuel);
+        if (st == SKEP_WAIT) {
+            SkepVat *asking;
+            while ((asking = skep_image_waiting(image)) != NULL)
+                serve(asking);
+        } else if (st == SKEP_ERROR) {
+            if (!quiet)
+                report(vat);
+            result = SKEP_ERROR;
+        } else if (st == SKEP_DONE) {
+            return result;
+        }
     }
 }
 
@@ -233,8 +247,9 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
         int r = skep_compile_next(vat, src, len, &pos);
         if (r == 0)
             break;
-        if (r < 0 || run_to_end(vat, fuel) == SKEP_ERROR) {
+        if (r < 0)
             report(vat);
+        if (r < 0 || run_to_end(vat, fuel, 0) == SKEP_ERROR) {
             failed = 1;
             if (r < 0 || stop_on_error)
                 break;
@@ -244,7 +259,7 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
             continue;
         SkepStatus st = skep_begin_print(vat);
         if (st == SKEP_YIELD)
-            st = run_to_end(vat, fuel);
+            st = run_to_end(vat, fuel, 1);
         if (st == SKEP_ERROR) {
             /* The result's printString failed. That is routine for an
              * object such as `traits integer`, which defines printString
@@ -758,11 +773,12 @@ int main(int argc, char **argv)
     }
 
     char err[1024];
-    SkepVat *vat = skep_vat_new(&cfg, err, sizeof err);
-    if (!vat) {
+    image = skep_image_new(&cfg, err, sizeof err);
+    if (!image) {
         fprintf(stderr, "skep: cannot start: %s\n", err);
         return 1;
     }
+    SkepVat *vat = skep_image_main(image);
 
     if (replay && !(model.replay = fopen(replay, "r"))) {
         fprintf(stderr, "skep: cannot read %s\n", replay);
@@ -786,7 +802,7 @@ int main(int argc, char **argv)
         char *src = read_file(file, &len);
         if (!src) {
             fprintf(stderr, "skep: cannot read %s\n", file);
-            skep_vat_free(vat);
+            skep_image_free(image);
             return 1;
         }
         failed = run_source(vat, src, len, fuel, 0, !keep_going);
@@ -797,21 +813,24 @@ int main(int argc, char **argv)
 
     if (stats) {
         SkepStats st;
-        skep_stats(vat, &st);
+        skep_image_stats(image, &st);
         fflush(stdout);
         fprintf(stderr,
                 "collections %llu, sends %llu, cache hits %llu, "
                 "bytecodes %llu, yields %llu, "
-                "allocated %llu bytes, heap %lu of %lu bytes\n",
+                "allocated %llu bytes, heap %lu of %lu bytes, "
+                "vats %llu, turns %llu, messages %llu\n",
                 (unsigned long long)st.gc_count,
                 (unsigned long long)st.sends,
                 (unsigned long long)st.cache_hits,
                 (unsigned long long)st.instructions,
                 (unsigned long long)st.yields,
                 (unsigned long long)st.allocated_bytes,
-                (unsigned long)st.heap_used, (unsigned long)st.heap_size);
+                (unsigned long)st.heap_used, (unsigned long)st.heap_size,
+                (unsigned long long)st.vats, (unsigned long long)st.turns,
+                (unsigned long long)st.messages);
     }
-    skep_vat_free(vat);
+    skep_image_free(image);
     stop_driver();
     return failed;
 }

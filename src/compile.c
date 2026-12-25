@@ -16,7 +16,9 @@
  * Grammar (the syntax is a placeholder; see SPEC.md):
  *
  *   statement  = ["^"] expr
- *   expr       = IDENT ":=" expr | keyword
+ *   expr       = IDENT ":=" expr | eventual
+ *   eventual   = keyword { "<-" message }
+ *   message    = IDENT | BINOP unary | KEYWORD binary { KEYWORD binary }
  *   keyword    = [binary] { KEYWORD binary }
  *   binary     = unary { BINOP unary }
  *   unary      = primary { IDENT }
@@ -135,6 +137,8 @@ typedef struct Comp {
     Proto *fn;
     int nesting; /* how deep the parser's own recursion is */
     int runtime; /* compiling at run time: methods only, no primitives */
+    Proto *tell_fn; /* where the last eventual send was compiled, and */
+    int tell_end;   /* where its code ends (see discard) */
     int inline_depth;             /* inlining attempts in progress */
     uint8_t viol[MAX_INLINE + 1]; /* attempt must be abandoned */
     ArenaBlock *arena;
@@ -1021,7 +1025,7 @@ static void parse_unary(Comp *c)
 static void parse_binary(Comp *c)
 {
     parse_unary(c);
-    while (c->tok.type == TK_BINOP) {
+    while (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
         Tok t = c->tok;
         next(c);
         parse_unary(c);
@@ -1071,6 +1075,7 @@ static int inline_end(Comp *c, Checkpoint *cp)
     p->ntemps = cp->ntemps;
     if (!c->viol[--c->inline_depth])
         return 1;
+    c->tell_fn = NULL; /* the code it pointed into is being taken back */
     c->pos = cp->pos;
     c->tok = cp->tok;
     p->ncode = cp->ncode;
@@ -1256,6 +1261,22 @@ static void inline_open(Comp *c, int want_params, int *first, int *first_temp,
     }
 }
 
+/*
+ * Drop the value of the statement just compiled. If that statement was an
+ * eventual send, nobody can ever see its promise, so the send is changed to
+ * the form that makes none: one message instead of a message and a reply.
+ */
+static void discard(Comp *c)
+{
+    Proto *p = c->fn;
+    int send = prim_find("_EventualSend:With:", 19, 2);
+    if (c->tell_fn == p && c->tell_end == p->ncode && p->ncode >= 3 &&
+        p->code[p->ncode - 3] == OP_PRIM && p->code[p->ncode - 2] == send)
+        p->code[p->ncode - 2] =
+            (uint8_t)prim_find("_EventualTell:With:", 19, 2);
+    op(c, OP_POP, -1);
+}
+
 /* The statements of a block being inlined, through "]". Leaves the block's
  * value on the stack and takes its variables out of scope. */
 static void inline_body(Comp *c, int first, int first_temp, int ntemps)
@@ -1269,7 +1290,7 @@ static void inline_body(Comp *c, int first, int first_temp, int ntemps)
     }
     while (c->tok.type != TK_RBRACK) {
         if (count++)
-            op(c, OP_POP, -1);
+            discard(c);
         if (c->tok.type == TK_CARET) {
             next(c);
             parse_expr(c);
@@ -1320,7 +1341,7 @@ static int try_inline_cond(Comp *c, int pat)
         a = emit_jump(c, OP_JUMP_IF_FALSE);
         adjust(c, -1);
         inline_block(c);
-        op(c, OP_POP, -1);
+        discard(c);
         emit_local(c, OP_PUSH_LOCAL, count);
         emit(c, OP_PUSH_INT8);
         emit(c, 1);
@@ -1365,7 +1386,7 @@ static int try_inline_while(Comp *c, int which)
     int a = emit_jump(c, which == 1 ? OP_JUMP_IF_FALSE : OP_JUMP_IF_TRUE);
     adjust(c, -1);
     inline_block(c);
-    op(c, OP_POP, -1);
+    discard(c);
     emit_jump_back(c, top);
     patch_jump(c, a);
     op(c, OP_PUSH_NIL, 1);
@@ -1397,7 +1418,7 @@ static int try_inline_to_do(Comp *c)
     emit_local(c, OP_STORE_LOCAL, first);
     op(c, OP_POP, -1);
     inline_body(c, first, first_temp, ntemps);
-    op(c, OP_POP, -1);
+    discard(c);
     emit_local(c, OP_PUSH_LOCAL, count);
     emit(c, OP_PUSH_INT8);
     emit(c, 1);
@@ -1447,6 +1468,64 @@ static void parse_keyword(Comp *c)
             return;
     }
     emit_send(c, sel, n, argc);
+}
+
+/*
+ * An eventual send: `receiver <- message`. The receiver has been compiled.
+ * The message is put on the receiver's vat's queue and the expression's
+ * value is a promise for the answer. It compiles to the selector, an array
+ * of the arguments, and the primitive that does the queueing; it is part of
+ * the language, so code compiled at run time may use it.
+ */
+static void parse_eventual(Comp *c)
+{
+    char sel[256];
+    size_t n = 0;
+    int argc = 0;
+    next(c); /* <- */
+    emit(c, OP_PUSH_LIT);
+    int at = c->fn->ncode; /* the selector is known only after the arguments */
+    emit(c, 0);
+    adjust(c, 1);
+    if (c->tok.type == TK_IDENT) {
+        n = c->tok.len;
+        if (n >= sizeof sel)
+            cerror(c, "selector is too long");
+        memcpy(sel, tok_text(c), n);
+        next(c);
+    } else if (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
+        n = c->tok.len;
+        if (n >= sizeof sel)
+            cerror(c, "selector is too long");
+        memcpy(sel, tok_text(c), n);
+        next(c);
+        parse_unary(c);
+        argc = 1;
+    } else if (c->tok.type == TK_KEYWORD) {
+        while (c->tok.type == TK_KEYWORD) {
+            if (n + c->tok.len >= sizeof sel)
+                cerror(c, "selector is too long");
+            memcpy(sel + n, tok_text(c), c->tok.len);
+            n += c->tok.len;
+            next(c);
+            parse_binary(c);
+            argc++;
+        }
+    } else {
+        cerror(c, "expected a message after '<-'");
+    }
+    if (sel[0] == '_')
+        cerror(c, "'%.*s': a primitive cannot be sent with '<-'", (int)n, sel);
+    c->fn->code[at] = (uint8_t)sym_lit(c, sel, n);
+    emit(c, OP_MAKE_ARRAY);
+    emit(c, argc);
+    adjust(c, 1 - argc);
+    emit(c, OP_PRIM);
+    emit(c, prim_find("_EventualSend:With:", 19, 2));
+    emit(c, 2);
+    adjust(c, -2);
+    c->tell_fn = c->fn;
+    c->tell_end = c->fn->ncode;
 }
 
 static void parse_expr_inner(Comp *c);
@@ -1500,6 +1579,8 @@ static void parse_expr_inner(Comp *c)
         return;
     }
     parse_keyword(c);
+    while (tok_is_binop(c, "<-"))
+        parse_eventual(c);
 }
 
 /* Statements up to `terminator`; the value of the last one is returned. */
@@ -1509,7 +1590,7 @@ static void parse_body(Comp *c, int terminator, const char *what)
     int count = 0, returned = 0;
     while (c->tok.type != terminator) {
         if (count++)
-            op(c, OP_POP, -1);
+            discard(c);
         returned = 0;
         if (c->tok.type == TK_CARET) {
             next(c);

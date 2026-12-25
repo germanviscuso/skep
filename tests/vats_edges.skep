@@ -1,0 +1,38 @@
+"Limits and corner cases of sending between vats."
+echo := traits vat spawn: (|
+    same: x = ( x ).
+    deep: n = ( | a | a := {}. 1 to: n do: [ :i | a := { a } ]. a ) |).
+
+"A value nested too deeply cannot be written out. Sending one is an error
+ where it is sent; an answer like that breaks the promise instead."
+deep := {}.
+1 to: 5000 do: [ :i | deep := { deep } ].
+echo <- same: deep.
+(echo <- deep: 5000) whenBroken: [ :e | e message printLine ].
+chain := nil.
+1 to: 5000 do: [ :i | chain := (| next = chain |) ].
+traits vat spawn: chain.
+
+"An assignable slot can be set from afar. The answer is the object, which
+ arrives as a far reference equal to the one already held."
+box := traits vat spawn: (| value := 1 |).
+(box <- value: 42) whenResolved: [ :b | (b = box) printLine ].
+(box <- value) whenResolved: [ :v | v printLine ].
+
+"Anything can be sent to; what happens is found out in the turn."
+(nil <- foo) whenBroken: [ :e | e message printLine ].
+
+"A promise handed to another vat arrives as a far reference to it. Messages
+ sent there go on to its answer, and so does whenResolved:."
+slow := traits vat spawn: (| answer = ( 42 ) |).
+user := traits vat spawn: (|
+    double: p = ( (p <- + 0) whenResolved: [ :n | n * 2 ] ).
+    wait: p = ( p whenResolved: [ :n | n + 1 ] ) |).
+(user <- double: (slow <- answer)) whenResolved: [ :n | n printLine ].
+(user <- wait: (slow <- answer)) whenResolved: [ :n | n printLine ].
+
+"The means to start vats can be handed on like anything else."
+parent := traits vat spawn: (|
+    maker = traits vat.
+    child = ( maker spawn: (| hello = ( 'from a grandchild' ) |) ) |).
+((parent <- child) <- hello) whenResolved: [ :s | s printLine ].

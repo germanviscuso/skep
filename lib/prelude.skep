@@ -24,6 +24,13 @@ traits object _AddSlots: (|
     addSlots: anObject = ( _AddSlots: anObject ).
     perform: selector with: arguments = ( _Perform: selector With: arguments ).
     understands: selector = ( _Understands: selector ).
+    yourself = ( self ).
+    "Anything can be waited for as a promise is. A value that is already
+     here is handed to the block in a later turn."
+    whenResolved: aBlock = ( (self <- yourself) whenResolved: aBlock ).
+    whenBroken: aBlock = ( (self <- yourself) whenBroken: aBlock ).
+    whenResolved: aBlock whenBroken: other = (
+        (self <- yourself) whenResolved: aBlock whenBroken: other ).
 |).
 
 traits nil _AddSlots: (|
@@ -198,6 +205,49 @@ traits port _AddSlots: (|
     ask: text = ( _PortCall: text ).
     name = ( _PortName ).
     printString = ( 'a port' ).
+|).
+
+"Vats. Each agent lives in a vat of its own: a heap that nothing outside
+ can reach into, doing one thing at a time. A vat is started from an object,
+ which is copied into it with everything it is made of:
+
+     counter := traits vat spawn: (| count := 0. add: n = ( count := count + n ) |).
+
+ What comes back is a far reference. An ordinary message cannot be sent to
+ it; `counter <- add: 3` puts the message in the other vat's mailbox and
+ answers a promise at once."
+traits vat _AddSlots: (|
+    spawn: anObject = ( _VatSpawn: anObject ).
+    "Every message a vat receives starts here."
+    deliver: selector to: target with: arguments = (
+        target _Perform: selector With: arguments ).
+    printString = ( 'the vat maker' ).
+|).
+
+traits far _AddSlots: (|
+    = other = ( _FarEq: other ).
+    == other = ( _FarEq: other ).
+    printString = ( 'a far reference' ).
+|).
+
+"A promise stands for an answer that is not known yet. A block given to
+ whenResolved: runs in a turn of its own once the answer is known, and is
+ given it; whenBroken: is given the error if finding the answer failed.
+ Both answer a new promise, for what the block answers. A message sent to
+ a promise with <- is sent on to the answer when there is one."
+traits promise _AddSlots: (|
+    whenResolved: aBlock = ( _PromiseWhen: aBlock Broken: nil ).
+    whenBroken: aBlock = ( _PromiseWhen: nil Broken: aBlock ).
+    whenResolved: aBlock whenBroken: other = ( _PromiseWhen: aBlock Broken: other ).
+    state = ( _PromiseState ).
+    isPending = ( _PromiseState == #pending ).
+    isResolved = ( _PromiseState == #resolved ).
+    isBroken = ( _PromiseState == #broken ).
+    printString = ( | now |
+        now := _PromiseState.
+        now == #pending ifTrue: [ ^ 'a promise' ].
+        now == #resolved ifTrue: [ ^ 'a promise for ' , _PromiseValue printString ].
+        'a broken promise: ' , _PromiseValue message ).
 |).
 
 "A mirror shows the structure of another object: its slots, what kind each

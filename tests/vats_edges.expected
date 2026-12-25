@@ -1,0 +1,12 @@
+error: a value nested this deeply cannot leave its vat
+  in <top>
+a value nested this deeply cannot leave its vat
+error: a value nested this deeply cannot leave its vat
+  in spawn:
+  in <top>
+true
+42
+'foo' is not understood by nil
+84
+43
+from a grandchild

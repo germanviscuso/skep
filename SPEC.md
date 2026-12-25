@@ -7,8 +7,8 @@ can be inspected, changed and kept alive across restarts.
 
 A skep is a woven straw beehive: one container holding a colony.
 
-This document records what has been decided, what M0 implements, and what is
-still open. `ROADMAP.md` tracks progress.
+This document records what has been decided, what is implemented, and what
+is still open. `ROADMAP.md` tracks progress.
 
 ## 1. Decisions
 
@@ -81,6 +81,7 @@ x := 10.                       assignment; statements end with a period
 { 1. 2. 3 }                    array
 #name   'text'   42   3.14     symbol, string, integer, float
 ^ value                        return
+far <- add: 3                  eventual send: answers a promise (section 8)
 ```
 
 An object literal with methods:
@@ -98,6 +99,9 @@ Rules worth knowing:
 
 - Precedence is unary, then binary, then keyword. Binary messages run left
   to right with no arithmetic precedence: `2 + 3 * 4` is 20.
+- `<-` binds loosest of all. Everything to its left is the receiver, and one
+  message follows it: `a foo: b <- bar: c` sends `bar:` to what `a foo: b`
+  answers. Several in a row chain: `a <- b <- c` is `(a <- b) <- c`.
 - A method returns the value of its last statement. An empty method returns
   `self`. `^` returns early; inside a block it returns from the method the
   block was written in.
@@ -131,7 +135,7 @@ Consequences:
 
 - A send never recurses in C. Call depth is limited by a counter (100,000),
   not by the C stack.
-- `skep_run(vat, fuel)` runs until the fuel is spent and returns
+- `skep_image_run(image, fuel)` runs until the fuel is spent and returns
   `SKEP_YIELD`. Calling it again continues exactly where it stopped. The
   same program executes the same bytecodes however it is sliced.
 - A vat stops only at a **safepoint**, with all of its state in its heap.
@@ -142,9 +146,9 @@ Consequences:
 ### Safepoints and fuel
 
 A safepoint is a send, a backward jump, or `_Restart`. Fuel is counted there
-and nowhere else: one unit per safepoint, so straight-line code costs
-nothing to meter and every loop and every recursion still passes a
-safepoint. When the fuel is gone the interpreter stops *before* the send or
+and at the start of each turn taken from a vat's queue, and nowhere else:
+one unit each, so straight-line code costs nothing to meter and every loop,
+every recursion and every stream of messages still passes a safepoint. When the fuel is gone the interpreter stops *before* the send or
 jump, which runs again on resume.
 
 A vat is therefore never observed between two safepoints. This is what will
@@ -286,6 +290,16 @@ one, and every reference is redirected in one collection.
 output function and nothing else. `src/main.c` is one host: a REPL and a
 file runner.
 
+The host makes an image, compiles a statement into its main vat, and calls
+`skep_image_run` until it answers `SKEP_DONE`. That runs the statement and
+then every turn, in any vat, that follows from it. The command-line host
+does this for each statement in turn, so a file reads top to bottom: what a
+statement set going has finished before the next one starts.
+
+At a terminal the REPL edits a line in place (arrow keys, Home, End,
+Delete, the usual Ctrl keys), recalls earlier lines with up and down, and
+leaves on `exit`, `quit` or Ctrl-D.
+
 ### Ports
 
 A **port** is the only way code inside a vat reaches anything outside it.
@@ -294,12 +308,17 @@ under a name. Skep code has no way to make a port, so holding one is what
 gives code the right to use it; and since methods do not see the lobby, a
 port reaches a method only by being handed to it.
 
-`aPort ask: 'text'` suspends the vat. `skep_run` returns `SKEP_WAIT`; the
-host reads the request with `skep_request`, answers with `skep_reply` or
-`skep_reply_error`, and calls `skep_run` again. The reply is the value of
-the `ask:`. A waiting vat is an ordinary suspended vat plus its unanswered
-request, so it can wait for a second or for a week, and nothing about it
-depends on the C stack.
+`aPort ask: 'text'` suspends the vat that asked, and only that vat: the
+others go on with their turns. When nothing else can run,
+`skep_image_run` returns `SKEP_WAIT`. The host finds each waiting vat with
+`skep_image_waiting`, reads its request with `skep_request`, answers with
+`skep_reply` or `skep_reply_error`, and runs the image again. The reply is
+the value of the `ask:`. A waiting vat is an ordinary suspended vat plus
+its unanswered request, so it can wait for a second or for a week, and
+nothing about it depends on the C stack.
+
+A port sent to another vat, or copied into one when it is started, is the
+same port there: the capability goes to whoever is handed it.
 
 Requests and replies are strings. A port's replies are the only input a vat
 gets that its own code did not compute, so a record of them is enough to
@@ -474,11 +493,134 @@ the same program against that file with no model present. This is the
 journal of M3 in miniature: the model's answers are input, and input is
 recorded.
 
-## 8. Planned, not built
+## 8. Vats (implemented in part)
 
-**Vats (M2).** Many vats in one image. Far references, eventual sends,
-promises with pipelining, a scheduler that runs each vat on at most one
-thread at a time. `freeze` and the shared space for frozen objects.
+An image holds many vats. A vat is a heap, a queue of things to do, and one
+thread of control. Nothing in one vat's heap points into another's.
+
+### Starting one
+
+```
+counter := traits vat spawn: (|
+    count := 0.
+    add: n = ( count := count + n. count ) |).
+```
+
+`spawn:` starts a vat and **copies** the object into it, together with
+everything the object is made of: the objects in its slots, its parents,
+its methods. Shared parts stay shared and an object that refers to itself
+still does. Three things are not copied:
+
+- the prelude's own objects (`traits integer`, `traits agent` and so on),
+  which become the new vat's own;
+- blocks and promises, which belong to the turn that made them and arrive
+  as far references;
+- far references, which go on pointing where they pointed.
+
+After that the two vats share nothing: changing the original changes
+nothing in the copy. A new vat starts from the prelude as shipped, so slots
+added to `traits` objects in one vat are not seen by another.
+
+`spawn:` answers a **far reference** to the copy. Holding `traits vat` is
+what lets code start vats. Methods cannot name `traits`, so code a model
+wrote can start one only if it was handed the means.
+
+### Sending
+
+An ordinary message cannot be sent to a far reference; trying is an error
+that says to use `<-`.
+
+```
+p := counter <- add: 3.
+```
+
+An eventual send puts the message on the receiver's vat's queue and answers
+a **promise** at once. The receiver can be a far reference, an object of
+the same vat, or a promise. Messages from one vat to another arrive in the
+order they were sent.
+
+A vat takes one thing from its queue at a time and runs it to the end. That
+is a **turn**. While a turn runs, nothing else changes the vat's objects, so
+code inside a vat needs no locks and never sees a half-finished change.
+
+### What crosses
+
+| Sent | Arrives as |
+|---|---|
+| integer, float, string, symbol, `nil`, `true`, `false` | the same value |
+| array | a copy, elements treated the same way; shared and cyclic structure is kept |
+| port | the same port |
+| far reference | the same far reference, or the object itself when it returns to the vat it points into |
+| any other object, a block, a promise | a far reference to it |
+
+Arguments and answers both follow this table. An object with behaviour is
+never copied by a message, only by `spawn:`. So an array is a way to send
+data, and an object is a way to hand over something to talk to.
+
+### Promises
+
+```
+(counter <- add: 4) whenResolved: [ :n | n printLine ].
+(counter <- nope)   whenBroken:   [ :e | e message printLine ].
+p whenResolved: [ :n | ... ] whenBroken: [ :e | ... ].
+```
+
+The block runs in a later turn of the vat that asked, once the answer is
+known. `whenResolved:` and `whenBroken:` answer a new promise, for what the
+block answers. An outcome nobody handles passes to that promise, so an error
+travels down a chain until a `whenBroken:` takes it, and what that block
+answers mends the chain from there.
+
+A turn that ends in an error **breaks** the promise for its answer. The
+error arrives as an error object (section 4) with the message, summary and
+trace from the vat where it happened.
+
+A message sent to a promise is sent on to the answer when there is one:
+`(maker <- newCounter) <- add: 5` needs no block. If a method answers a
+promise, whoever asked gets that promise's outcome, not a promise for a
+promise.
+
+Any value answers `whenResolved:`, so code need not know whether it holds a
+promise. A promise prints as `a promise`, `a promise for 7` or
+`a broken promise: ...`. There is no way to take the value out of a promise
+except by reacting to it, and no way for Skep code to settle one.
+
+An eventual send whose promise is thrown away, such as a statement that is
+not the last in its method, makes no promise and gets no reply.
+
+### Order
+
+The scheduler uses one thread. It lets a turn finish before another vat
+starts one and takes the vats in the order they were started. A vat that
+asks a port waits while the others go on. Which turn runs next therefore
+does not depend on how the host slices fuel or on when a collector runs,
+and the test suite checks that an image with several vats executes the
+same bytecodes, turns and messages in all three modes.
+
+### How it is built
+
+- A message between vats is bytes (`src/wire.c`): the sender writes its
+  arguments out and the receiver reads them in between turns. Neither
+  touches the other's memory, and each collects on its own. The same code
+  copies the object a vat is started from.
+- A vat's queue and its promises are ordinary objects in its heap. A
+  mailbox of bytes is the only thing two vats both touch.
+- A delivered message starts in a prelude method that performs it, so it
+  goes through the same lookup and the same hooks as an ordinary send. A
+  declared method of an agent in another vat is written on first use there.
+- The first vat compiles the prelude. Every later one starts from a copy
+  of the first one's memory taken just after, with the pointers moved.
+  Starting a vat takes about 37 microseconds. Its heap starts at 192 KB,
+  of which the prelude fills 87 KB.
+
+## 9. Planned, not built
+
+**Vats, the rest of M2.** A scheduler with several threads, one vat on at
+most one of them. `freeze` and a space of frozen objects all vats can read,
+which will let the prelude be shared instead of copied and let records
+cross between vats without becoming far references. Quotas for memory and
+fuel. Supervisors: ending a vat, and somewhere for an error to go when no
+one holds the promise it broke.
 
 **Persistence (M3).** Snapshot and journal per vat, deterministic replay.
 
@@ -489,15 +631,16 @@ content-addressed frozen objects, references that break visibly on partition.
 **Environment.** A headless image with a wire protocol for inspect, evaluate
 and send, exposed over MCP as well, with a web or terminal front end.
 
-## 9. Open decisions
+## 10. Open decisions
 
 1. The final syntax and message names.
 2. Whether indexing stays 1-based.
 3. Integer overflow: an error today. Big integers or promotion to float are
    the alternatives.
-4. Errors. Decided in part: `onError:` catches them (section 4). Still
-   open: cleanup on the way out of an abandoned block, raising an object of
-   one's own, and how an error crosses vats as a broken promise.
+4. Errors. Decided in part: `onError:` catches them (section 4), and an
+   error that ends a turn breaks its promise (section 8). Still open:
+   cleanup on the way out of an abandoned block, and raising an object of
+   one's own.
 5. How much authority synthesised code gets. Today it has the full
    authority of the object it is installed on. That includes the object's
    synthesiser, and through it the port.
@@ -517,8 +660,15 @@ and send, exposed over MCP as well, with a web or terminal front end.
 10. What probation should restrict. Today only the first call is a trial.
     Candidates: keep trying until approved, a fuel allowance per call, no
     access to ports.
+11. The notation and names for vats: `<-`, `traits vat spawn:`,
+    `whenResolved:`, `whenBroken:`. Placeholders like the rest.
+12. Whether a plain object made only of data should cross between vats as
+    a copy. Today only arrays do; an object becomes a far reference. Frozen
+    objects (M2) are the planned answer.
+13. What should happen to a broken promise nobody is listening to. Today
+    nothing reports it.
 
-## 10. Known simplifications
+## 11. Known simplifications
 
 - Inline caches hold one entry. A send site that sees several kinds of
   receiver keeps refilling it.
@@ -540,6 +690,20 @@ and send, exposed over MCP as well, with a web or terminal front end.
   and so no examples.
 - An example's arguments and expected value are whatever the expression
   computes; there is no shorter notation for a table of cases.
+- One thread runs every vat.
+- Vats never end, and an object another vat has been given a reference to
+  is kept for ever. Releasing exports needs the two vats to agree that no
+  reference is left.
+- Finding whether an object is already exported is a search of the export
+  table.
+- Each vat has its own copy of the prelude, about 87 KB, until frozen
+  objects can be shared.
+- A value nested more than 4,000 levels deep (a long linked list held
+  through slots, say) cannot be copied into another vat.
+- Skep code cannot make a promise of its own and settle it later.
+- The command-line host finishes everything one statement started before
+  it reads the next, so a script cannot yet have two statements' work
+  interleave.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.

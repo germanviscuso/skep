@@ -552,6 +552,8 @@ static int prim_kind(Vat *v, Value *res)
         case T_BLOCK: k = "block"; break;
         case T_METHOD: k = "method"; break;
         case T_PORT: k = "port"; break;
+        case T_FAR: k = "far"; break;
+        case T_PROMISE: k = "promise"; break;
         default: break;
         }
     *res = intern(v, k);
@@ -759,6 +761,38 @@ static int prim_port_name(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* ----------------------------------------------- promises and far references */
+
+static int prim_promise_state(Vat *v, Value *res)
+{
+    static const char *const names[] = {"pending", "resolved", "broken"};
+    if (!is_type(P_RECV, T_PROMISE))
+        return fail(v, "not a promise");
+    *res = intern(v, names[INT_VAL(OBJ(P_RECV)->f[PR_STATE])]);
+    return PRIM_OK;
+}
+
+/* What a promise was resolved with, or the error that broke it. This is
+ * for printing; code gets at the value by reacting to the promise. */
+static int prim_promise_value(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PROMISE))
+        return fail(v, "not a promise");
+    *res = OBJ(P_RECV)->f[PR_VALUE];
+    return PRIM_OK;
+}
+
+/* Two far references are equal when they point at the same object. */
+static int prim_far_eq(Vat *v, Value *res)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    *res = MK_BOOL(a == b ||
+                   (is_type(a, T_FAR) && is_type(b, T_FAR) &&
+                    OBJ(a)->f[FAR_VAT] == OBJ(b)->f[FAR_VAT] &&
+                    OBJ(a)->f[FAR_ID] == OBJ(b)->f[FAR_ID]));
+    return PRIM_OK;
+}
+
 /* ----------------------------------------------------------------- blocks */
 
 static int prim_block_value(Vat *v, Value *res)
@@ -874,6 +908,13 @@ const PrimDef skep_prims[] = {
     {"_MethodExamples:", 1, prim_method_set_examples},
     {"_RunOn:", 1, prim_method_run_on},
     {"_ParseMethods:", 1, prim_parse_methods},
+    {"_EventualSend:With:", 2, vat_eventual_send},
+    {"_EventualTell:With:", 2, vat_eventual_tell},
+    {"_PromiseWhen:Broken:", 2, vat_promise_when},
+    {"_PromiseState", 0, prim_promise_state},
+    {"_PromiseValue", 0, prim_promise_value},
+    {"_FarEq:", 1, prim_far_eq},
+    {"_VatSpawn:", 1, vat_spawn},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},

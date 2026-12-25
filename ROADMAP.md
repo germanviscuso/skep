@@ -48,6 +48,7 @@ The design behind each item is in `SPEC.md`.
 - [x] `onError:`, with an error object whose `summary` leaves out values
 - [x] The first call of a written method is a trial; an error is sent back
       to the model and the method is taken out again
+- [x] REPL: `exit`, history with the arrow keys, editing within the line
 - [ ] Run `make live` against more models and tune the primer in the driver
       (passing so far: `xai.grok-4.3`, `google.gemini-2.5-flash`,
       `google.gemini-2.5-flash-lite`; the Gemini models need replies sent
@@ -58,15 +59,26 @@ The design behind each item is in `SPEC.md`.
 
 ## M2: many vats
 
-- [ ] Several vats in one image, each with its own heap
-- [ ] Far references and export tables
-- [ ] Eventual send syntax, promises, pipelining
+- [x] Several vats in one image, each with its own heap
+- [x] `traits vat spawn:`: a vat started from a copy of an object
+- [x] Far references and export tables
+- [x] Eventual send `<-`, promises, `whenResolved:` and `whenBroken:`,
+      messages to promises passed on to the answer
+- [x] Values cross between vats as bytes (`src/wire.c`)
+- [x] A scheduler on one thread, a turn at a time, in an order that does
+      not depend on fuel or collection
+- [x] A vat waiting for a port does not hold up the others
+- [x] Later vats start from a copy of the first one's memory
+- [x] Benchmarks `ring` and `asks`, with Python and Lua versions
 - [ ] Scheduler: a pool of threads, one vat on at most one thread
 - [ ] `freeze`, and the shared space for frozen objects
 - [ ] Inline caches moved from the method to a per-vat table, so that
       shared frozen methods are never written
 - [ ] Per-vat memory and fuel quotas
-- [ ] Supervisors and vat lifetimes
+- [ ] Supervisors and vat lifetimes; somewhere for an error to go when no
+      one holds the promise it broke
+- [ ] Releasing exported objects no vat refers to any more
+- [ ] Promises Skep code can make and settle itself
 
 ## M3: persistence
 

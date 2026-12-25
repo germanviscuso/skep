@@ -25,6 +25,7 @@
  */
 typedef uint64_t Value;
 typedef SkepVat Vat;
+typedef SkepImage Image;
 
 #define IS_INT(v) (((v)&1u) != 0)
 #define MK_INT(i) ((Value)(((uint64_t)(int64_t)(i) << 1) | 1u))
@@ -75,7 +76,9 @@ enum {
     T_METHOD,    /* see M_* below                                         */
     T_BLOCK,     /* see B_* below                                         */
     T_CONTEXT,   /* see C_* below                                         */
-    T_PORT       /* see PORT_* below                                      */
+    T_PORT,      /* see PORT_* below                                      */
+    T_FAR,       /* see FAR_* below                                       */
+    T_PROMISE    /* see PR_* below                                        */
 };
 
 static inline int obj_type(const Obj *o) { return (int)((o->hdr >> 8) & 0xFF); }
@@ -124,6 +127,52 @@ enum { METHOD_BLOCK = 1, METHOD_UNWRITTEN = 2, METHOD_PROTECTS = 4 };
  * so holding a port is what gives code the right to use it.
  */
 enum { PORT_NAME, PORT_ID, PORT_SIZE };
+
+/*
+ * Far references: an object in another vat. A far reference cannot be sent
+ * an ordinary message; an eventual send (`far <- message`) puts the message
+ * in the other vat's mailbox and answers a promise. FAR_ID indexes the other
+ * vat's export table.
+ */
+enum { FAR_VAT, FAR_ID, FAR_SIZE };
+
+/*
+ * Promises: the result of an eventual send, before and after it is known.
+ * A pending promise keeps a list of waiters, in the order they arrived:
+ * blocks to run, messages to pass on to the value, another vat to tell, a
+ * local promise that takes the same outcome. Skep code cannot settle a
+ * promise; only the turn that was started for it does.
+ */
+enum { PR_STATE, PR_VALUE, PR_FIRST, PR_LAST, PR_SIZE };
+enum { PROMISE_PENDING, PROMISE_RESOLVED, PROMISE_BROKEN };
+enum { W_NEXT, W_KIND, W_A, W_B, W_C, W_SIZE };
+enum {
+    W_REACT,   /* A block when resolved, B block when broken, C promise */
+    W_MESSAGE, /* A selector, B arguments, C promise for the answer     */
+    W_FORWARD, /* A vat, B the id that vat is waiting under             */
+    W_FOLLOW   /* A a promise here that takes the same outcome          */
+};
+
+/*
+ * What a vat has still to do, in order: a linked list in its heap. Each
+ * entry becomes one turn, except Q_SETTLE, which runs no code.
+ */
+enum {
+    Q_NEXT,
+    Q_KIND,
+    Q_A,
+    Q_B,
+    Q_C,
+    Q_PROMISE,   /* a promise in this vat for the turn's outcome, or nil */
+    Q_REPLY_VAT, /* or the vat waiting for it, and the id it waits under */
+    Q_REPLY_ID,
+    Q_SIZE
+};
+enum {
+    Q_SEND,  /* A receiver, B selector, C arguments */
+    Q_REACT, /* A block, B the value to give it     */
+    Q_SETTLE /* A promise, B state, C value         */
+};
 
 /* Block closures. */
 enum { B_METHOD, B_OUTER, B_HOME, B_SELF, B_SIZE };
@@ -210,6 +259,10 @@ extern const PrimDef skep_prims[];
 extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
 int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
+int vat_eventual_send(Vat *v, Value *res);
+int vat_eventual_tell(Vat *v, Value *res);
+int vat_promise_when(Vat *v, Value *res);
+int vat_spawn(Vat *v, Value *res);
 Value vat_plain_string(Vat *v, Value x);
 int obj_remove_slot(Vat *v, Value obj, Value name);
 
@@ -230,18 +283,68 @@ enum {
     WK_FALSE,
     WK_PORT,
     WK_ERROR,
+    WK_FAR,
+    WK_PROMISE,
+    WK_VAT,
     WK_ERROR_PROTO, /* (| parent* = traits error. message. trace. summary |) */
     WK_TRAITS,
     WK_EMPTY_MAP,
     WK_SYM_PRINTSTRING,
     WK_SYM_NOT_UNDERSTOOD, /* notUnderstood:with: */
     WK_SYM_UNWRITTEN,      /* unwritten:with:     */
+    WK_TURN, /* the prelude method every delivered message starts in */
     WK_COUNT
 };
 
 #define ROOT_STACK 512
 
+/*
+ * A message between vats. It holds no pointer into any heap: values travel
+ * as bytes (wire.c), so the sender and the receiver never touch each
+ * other's memory and each collects on its own.
+ */
+typedef struct Msg {
+    struct Msg *next;
+    int kind;       /* MSG_* */
+    int from;       /* the sending vat */
+    int64_t target; /* MSG_SEND: an export of the receiver; otherwise the
+                       id the receiver is waiting under */
+    int64_t reply;  /* MSG_SEND: the id the sender waits under, or -1 */
+    uint32_t memo;  /* how many shared objects the bytes define */
+    size_t len;
+    uint8_t data[];
+} Msg;
+enum { MSG_SEND, MSG_RESOLVE, MSG_BREAK };
+
+/*
+ * A copy of a vat's memory taken just after it loaded the prelude. Every
+ * later vat starts as this copy with its pointers moved to the new address,
+ * so starting a vat compiles nothing and runs no code.
+ */
+typedef struct Template {
+    uint8_t *bytes;
+    size_t len;
+    uintptr_t base; /* where the bytes were when they were copied */
+    Value lobby;
+    Value wk[WK_COUNT];
+    Value *symtab;
+    size_t symcap, symcount;
+    int64_t epoch;
+} Template;
+
+struct SkepImage {
+    Template *prelude;
+    Vat **vats;
+    int nvats, cap;
+    int current; /* the vat whose turn is in progress, or -1 */
+    int last;    /* the vat that ran most recently */
+    int64_t nports;
+    uint64_t messages; /* messages delivered between vats */
+    SkepConfig cfg;
+};
+
 struct SkepVat {
+
     /* heap: one semispace; the other is allocated only while collecting */
     uint8_t *space, *top, *limit;
     uint8_t *to_top;
@@ -257,13 +360,23 @@ struct SkepVat {
     int nstack;
     Value prim_method; /* wrapper method whose primitive is running, or nil */
     Value wait_request; /* what a waiting vat asked its port, or nil */
+    Value held;         /* the host's last result, while another turn runs */
+    Value q_head, q_tail; /* what this vat has still to do (Q_* entries) */
+    Value exports;      /* objects other vats hold far references to */
+    Value pending;      /* promises waiting for an answer from another vat */
+    Value turn_promise; /* the running turn's promise, or nil */
+    int64_t nexports, pending_free;
+    int turn_queued;    /* the running turn came from the queue */
+    int turn_reply_vat;
+    int64_t turn_reply_id;
+    Msg *in_head, *in_tail; /* the mailbox */
     Value *symtab;
     size_t symcap, symcount;
 
     /* A waiting vat is an ordinary suspended vat plus its unanswered
      * request. The reply becomes the value of the send that asked. */
     int waiting, pending_error, trapping;
-    int64_t wait_port, nports;
+    int64_t wait_port;
 
     /* primitive call window: receiver at pbase, arguments after it */
     int64_t pbase;
@@ -271,8 +384,10 @@ struct SkepVat {
 
     SkepHost host;
     uint64_t gc_count, instr_count, yield_count, alloc_bytes;
-    uint64_t send_count, ic_hits;
+    uint64_t send_count, ic_hits, turn_count;
     int64_t epoch; /* bumped whenever a cached lookup could go stale */
+    Image *image;
+    int id;
     char err[512];
     char err_plain[512]; /* the same message with every value left out */
     char trace[2048];
@@ -290,6 +405,9 @@ Obj *vat_alloc_values(Vat *v, int type, size_t nwords); /* payload = nil   */
 void vat_gc(Vat *v, size_t need);
 void vat_become(Vat *v, Value old, Value replacement);
 void vat_fatal(const char *msg);
+Template *vat_capture(Vat *v);                 /* collects first */
+void vat_adopt(Vat *v, const Template *t);     /* into an empty heap */
+void template_free(Template *t);
 
 /* object.c */
 Obj *bytes_alloc(Vat *v, int type, size_t len);
@@ -317,6 +435,42 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n);
 /* interp.c */
 int vat_error(Vat *v, const char *fmt, ...);
 int vat_start(Vat *v, Value method);
+/* Run this vat alone until its turn ends, it waits, or *fuel runs out. */
+SkepStatus vat_run(Vat *v, int64_t *fuel);
+
+/* vat.c */
+Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen);
+void vat_destroy(Vat *v);
+
+/*
+ * wire.c: values as bytes, for crossing between vats.
+ *
+ * WIRE_MESSAGE is how arguments and answers travel: numbers, strings,
+ * symbols, booleans, nil, ports and arrays are copied; everything else stays
+ * where it is and arrives as a far reference to it.
+ *
+ * WIRE_COPY is how a new vat gets its first object: everything reachable is
+ * copied, methods included, except that the prelude's own objects are named
+ * instead, and blocks and promises still arrive as far references.
+ */
+typedef struct Wire {
+    uint8_t *p;
+    size_t n, cap;
+    uint32_t memo;
+    void *seen; /* objects already written, while encoding */
+} Wire;
+enum { WIRE_MESSAGE, WIRE_COPY };
+/* Encode the value at ST(0), which stays there. Returns -1 with the vat's
+ * error set if it cannot be sent. May allocate. */
+int wire_encode(Vat *v, Wire *w, int mode);
+void wire_array(Wire *w, uint32_t n);
+void wire_text(Wire *w, int tag, const char *s, size_t len);
+void wire_free(Wire *w);
+/* Decode into this vat. The result is not rooted. May allocate. */
+Value wire_decode(Vat *v, const uint8_t *p, size_t len, uint32_t memo);
+/* The id other vats use for an object of this one. May allocate. Expects
+ * the object at ST(0), which stays there. */
+int64_t vat_export(Vat *v);
 /* Expects ST(0) = method and ST(1) = self; returns NULL with an error set. */
 Obj *vat_new_context(Vat *v);
 

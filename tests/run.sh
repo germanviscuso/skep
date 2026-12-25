@@ -71,6 +71,22 @@ if [ -z "$a" ] || [ "$a" != "$b" ] || [ "$a" != "$c" ]; then
     fail=1
 fi
 
+# The same holds with several vats: which turn runs next must not depend
+# on the slicing, so the image as a whole executes the same bytecodes.
+count=$((count + 1))
+a=$("$bin" --keep-going --stats "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+b=$("$bin" --keep-going --stats --fuel 7 "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+c=$("$bin" --keep-going --stats --gc-stress "$dir/vats.skep" 2>&1 | grep -o 'bytecodes [0-9]*.*')
+strip() { echo "$1" | sed -e 's/, yields [0-9]*//' -e 's/allocated.*bytes, vats/vats/'; }
+if [ -z "$a" ] || [ "$(strip "$a")" != "$(strip "$b")" ] || [ "$(strip "$a")" != "$(strip "$c")" ]; then
+    echo "FAIL bytecode, vat, turn or message counts differ between modes:"
+    echo "  $a"; echo "  $b"; echo "  $c"
+    fail=1
+fi
+case $a in
+    *"vats 1,"*|*"messages 0") echo "FAIL the vats test did not use several vats: $a"; fail=1 ;;
+esac
+
 # The programs that are run against real models (tests/live) must be
 # satisfiable: each has reference replies that produce its expected output.
 for t in "$dir"/live/*.skep; do

@@ -1,0 +1,60 @@
+a far reference
+a promise
+a promise for 7
+true
+resolved
+error: 'add:' is not understood by a far reference; send to it with <-
+  in <top>
+first
+later 7
+first
+second
+100
+1
+0
+hello from child
+true
+mine
+changed
+2
+noted
+42
+10
+20
+30
+3
+ran at home
+5
+true
+true
+a far reference
+7
+7
+5
+70
+3
+arithmetic needs two numbers
+'nope' is not understood by an object
+'nope' is not understood by an object
+  in deliver:to:with:
+7
+passed on: 'nope' is not understood by an object
+0
+'zork' is not understood by the integer 7
+'nope' is not understood by an object
+seen
+sent
+20
+10
+true
+true
+false
+error: a vat is started from an object
+  in spawn:
+  in <top>
+error: a promise is handled by a block that takes its value, or nothing
+  in whenResolved:
+  in <top>
+error: a promise is handled by a block that takes its value, or nothing
+  in whenResolved:
+  in <top>

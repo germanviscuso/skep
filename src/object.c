@@ -232,6 +232,10 @@ Value vat_behavior(Vat *v, Value x)
         return v->wk[WK_BLOCK];
     case T_PORT:
         return v->wk[WK_PORT];
+    case T_FAR:
+        return v->wk[WK_FAR];
+    case T_PROMISE:
+        return v->wk[WK_PROMISE];
     default:
         return v->wk[WK_OBJECT];
     }
@@ -323,6 +327,12 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         break;
     case T_BLOCK:
         snprintf(buf, n, "a block");
+        break;
+    case T_FAR:
+        snprintf(buf, n, "a far reference");
+        break;
+    case T_PROMISE:
+        snprintf(buf, n, "a promise");
         break;
     case T_SLOTS:
         snprintf(buf, n, "an object");

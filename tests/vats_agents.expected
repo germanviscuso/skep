@@ -1,0 +1,89 @@
+--- request
+skep synthesise 1
+kind: declared
+selector: #greet:
+intent: Greet the person by name, using greeting
+arguments: string
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  greeting := <string>
+  greet: name = ? 'Greet the person by name, using greeting'
+  farewell: name = ? 'Say goodbye to the person by name'
+---
+Hello, Ada!
+Hello, Lin!
+both asked
+--- request
+skep synthesise 1
+kind: declared
+selector: #farewell:
+intent: Say goodbye to the person by name
+arguments: string
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  greeting := <string>
+  greet: name = ( greeting , ', ' , name , '!' )
+  farewell: name = ? 'Say goodbye to the person by name'
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #shout:
+intent: The text followed by an exclamation mark
+arguments: string
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  shout: text = ? 'The text followed by an exclamation mark'
+---
+Bye, Eva.
+hey!
+--- request
+skep synthesise 1
+kind: declared
+selector: #hop
+intent: Hop
+examples:
+  hop = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop' example: hop = 1
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #hop
+intent: Hop
+examples:
+  hop = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop' example: hop = 1
+rejected: example 1 does not hold: hop = 1
+previous attempt:
+  hop = ( 2 )
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #hop
+intent: Hop
+examples:
+  hop = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  hop = ? 'Hop' example: hop = 1
+rejected: example 1 does not hold: hop = 1
+previous attempt:
+  hop = ( 2 )
+---
+no usable method for #hop after 3 attempts: example 1 does not hold: hop = 1
+still running

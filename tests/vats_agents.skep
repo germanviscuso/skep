@@ -1,0 +1,26 @@
+"An agent in a vat of its own. The synthesiser is copied with it, and the
+ port inside the synthesiser keeps its number, so the agent asks the model
+ itself, from its own vat."
+synth := traits synthesiser on: model.
+bot := traits vat spawn: (| parent* = traits agent. synthesiser = synth.
+    greeting := 'Hello'.
+    greet: name = ? 'Greet the person by name, using greeting'.
+    farewell: name = ? 'Say goodbye to the person by name' |).
+(bot <- greet: 'Ada') whenResolved: [ :s | s printLine ].
+(bot <- greet: 'Lin') whenResolved: [ :s | s printLine ].
+
+"Two agents can be waiting for the model at the same time. Each vat runs
+ until it has to wait; the requests are answered in the order of the vats."
+other := traits vat spawn: (| parent* = traits agent. synthesiser = synth.
+    shout: text = ? 'The text followed by an exclamation mark' |).
+both := (| run: a with: b = (
+    (a <- farewell: 'Eva') whenResolved: [ :s | s printLine ].
+    (b <- shout: 'hey') whenResolved: [ :s | s printLine ].
+    'both asked' printLine ) |).
+both run: bot with: other.
+
+"A reply that will not do breaks nothing but the promise."
+sad := traits vat spawn: (| parent* = traits agent. synthesiser = synth.
+    hop = ? 'Hop' example: hop = 1 |).
+(sad <- hop) whenResolved: [ :x | x printLine ] whenBroken: [ :e | e summary printLine ].
+'still running' printLine.
