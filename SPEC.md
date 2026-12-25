@@ -114,7 +114,10 @@ Rules worth knowing:
   `codeAt:` answers the byte as an integer. Strings are bytes, so a
   character outside ASCII takes more than one position.
 - `selector = ? 'what it should do'` declares a method without writing it
-  (section 7). Write a space between `=` and `?`.
+  (section 7). Write a space between `=` and `?`. Examples may follow the
+  description: `example: (double: 3) = 6`.
+- Two arrays are `=` when their elements are. Other objects are `=` only
+  to themselves.
 
 The grammar is at the top of `src/compile.c`.
 
@@ -354,6 +357,23 @@ method.
 
 This is the default mode: only what was declared is ever written.
 
+A declaration can say what must be true of the method once it exists:
+
+```
+double: n = ? 'Twice n'
+    example: (double: 3) = 6
+    example: (double: 0) = 0.
+```
+
+Each example is an expression, up to the next `example:` or the end of the
+slot, evaluated with the object as `self`. A keyword message inside it
+needs parentheses. The examples are shown to the model with the
+description, and a reply is kept only if every one of them answers `true`.
+They are run on a copy of the agent, so an example that assigns to a slot
+leaves the agent as it was; objects the agent refers to are not copied.
+The written method keeps its examples, and a mirror answers them with
+`examplesOf:`.
+
 ### Open agents
 
 An object that inherits from `traits openAgent` also has methods written for
@@ -393,14 +413,17 @@ receiver:
 ```
 
 It carries the selector, written as a symbol the way Skep code would name
-it, the description, the **kind** of each argument,
+it, the description, the declaration's examples under an `examples:` line
+when it has any, the **kind** of each argument,
 and the receiver as a mirror describes it: slot names, the kind of value in
 each data slot, the source of each method, and the names a parent adds.
 Argument values and slot contents are never sent. A reply that was not
 accepted is sent back with a `rejected:` line giving the reason and the
 rejected source under `previous attempt:`. When the reason is an error
 raised by the method, it is the error's summary (section 4), which names
-kinds and selectors and no values.
+kinds and selectors and no values. When it is an example, the line names
+the example by number and never says what the method answered instead,
+since that could be the contents of a slot.
 
 ### What comes back
 
@@ -417,11 +440,12 @@ compiler, which is stricter than the compiler the host uses:
 A written method can therefore do what the object it is installed on can
 do, and nothing else.
 
-The first call of a written method is a trial. If it raises an error, the
-method is taken out again, the object is put back as it was, and the
-error's summary goes back to the model as the reason, the way a compile
-error does. After three unusable replies in all, the call fails and the
-method stays unwritten.
+A reply that compiles is then tried, in two steps. The declaration's
+examples are run first. Then the call that was waiting is made, as a trial.
+If an example does not hold, or an example or the trial raises an error,
+the method is taken out again, the object is put back as it was, and the
+reason goes back to the model the way a compile error does. After three
+unusable replies in all, the call fails and the method stays unwritten.
 
 ### Provenance
 
@@ -486,9 +510,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
    (section 4). The alternative is to fall back to a real send for any
    other receiver, which costs a little speed and keeps every object free
    to answer `ifTrue:`.
-9. The notation for a declared method, `= ? 'description'`, and the names
-   `notUnderstood:with:`, `unwritten:with:`, `traits agent` and
-   `traits openAgent`. All are placeholders like the rest of the syntax.
+9. The notation for a declared method, `= ? 'description'` and
+   `example:`, and the names `notUnderstood:with:`, `unwritten:with:`,
+   `traits agent` and `traits openAgent`. All are placeholders like the
+   rest of the syntax.
 10. What probation should restrict. Today only the first call is a trial.
     Candidates: keep trying until approved, a fuel allowance per call, no
     access to ports.
@@ -510,8 +535,11 @@ and send, exposed over MCP as well, with a web or terminal front end.
   `traits object`.
 - A trial call that fails may already have changed the object or asked a
   port. Those effects are not undone before the next attempt.
-- A written method that returns a wrong answer without raising an error is
-  accepted. Declarations carry no examples to check against yet.
+- A written method that returns a wrong answer is accepted unless one of
+  the declaration's examples catches it. Open agents have no declaration
+  and so no examples.
+- An example's arguments and expected value are whatever the expression
+  computes; there is no shorter notation for a table of cases.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.

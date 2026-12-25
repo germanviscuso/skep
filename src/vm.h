@@ -111,6 +111,7 @@ enum {
     M_INTENT, /* what the method is meant to do, as a string, or nil */
     M_ORIGIN, /* nil for code written by hand, else a symbol */
     M_STATUS, /* nil, or a symbol such as #probation */
+    M_EXAMPLES, /* nil, or an array of methods that must each answer true */
     M_SIZE
 };
 /* METHOD_UNWRITTEN: declared with `?`; it has a description and no body.

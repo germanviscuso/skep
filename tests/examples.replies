@@ -1,0 +1,27 @@
+reply
+double: n = ( n + 3 )
+.
+reply
+double: n = ( n * 2 )
+.
+reply
+half: n = ( n halve )
+.
+reply
+half: n = ( n // 2 )
+.
+reply
+add: n = ( total := total + n. total )
+.
+reply
+fizz: n = ( (n % 3) = 0 ifTrue: [ 'Fizz' ] ifFalse: [ n printString ] )
+.
+reply
+one = ( 2 )
+.
+reply
+one = ( 3 )
+.
+reply
+one = ( 0 )
+.

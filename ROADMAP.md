@@ -52,7 +52,8 @@ The design behind each item is in `SPEC.md`.
       (passing so far: `xai.grok-4.3`, `google.gemini-2.5-flash`,
       `google.gemini-2.5-flash-lite`; the Gemini models need replies sent
       back for a missing method header and for temporaries declared late)
-- [ ] Examples in a declaration, so that a wrong answer is caught too
+- [x] Examples in a declaration (`example: (double: 3) = 6`), shown to the
+      model and run on a copy of the agent before a reply is kept
 - [ ] Decide what probation restricts (open decision 10)
 
 ## M2: many vats

@@ -1,0 +1,154 @@
+--- request
+skep synthesise 1
+kind: declared
+selector: #double:
+intent: Twice n
+examples:
+  (double: 3) = 6
+  (double: 0) = 0
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #double:
+intent: Twice n
+examples:
+  (double: 3) = 6
+  (double: 0) = 0
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0
+rejected: example 2 does not hold: (double: 0) = 0
+previous attempt:
+  double: n = ( n + 3 )
+---
+42
+--- request
+skep synthesise 1
+kind: declared
+selector: #half:
+intent: Half of n
+examples:
+  (half: 10) = 5
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  half: n = ? 'Half of n' example: (half: 10) = 5
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #half:
+intent: Half of n
+examples:
+  (half: 10) = 5
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  half: n = ? 'Half of n' example: (half: 10) = 5
+rejected: example 1 raised an error: 'halve' is not understood by an integer
+previous attempt:
+  half: n = ( n halve )
+---
+4
+--- request
+skep synthesise 1
+kind: declared
+selector: #add:
+intent: Add n to total and answer the new total
+examples:
+  (add: 5) = 5
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  total := <integer>
+  add: n = ? 'Add n to total and answer the new total' example: (add: 5) = 5
+---
+2
+2
+--- request
+skep synthesise 1
+kind: declared
+selector: #fizz:
+intent: Fizz for a multiple of 3, else n printString
+examples:
+  (fizz: 3) = 'Fizz'
+  (fizz: 4) = '4'
+arguments: integer
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  fizz: n = ? 'Fizz for a multiple of 3, else n printString'
+        example: (fizz: 3) = 'Fizz'
+        example: (fizz: 4) = '4'
+---
+Fizz
+{'(double: 3) = 6'. '(double: 0) = 0'}
+method
+{'nap size = 3'}
+{}
+true
+false
+true
+false
+--- request
+skep synthesise 1
+kind: declared
+selector: #one
+intent: Answer 1
+examples:
+  one = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  one = ? 'Answer 1' example: one = 1
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #one
+intent: Answer 1
+examples:
+  one = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  one = ? 'Answer 1' example: one = 1
+rejected: example 1 does not hold: one = 1
+previous attempt:
+  one = ( 2 )
+---
+--- request
+skep synthesise 1
+kind: declared
+selector: #one
+intent: Answer 1
+examples:
+  one = 1
+arguments:
+receiver:
+  parent* = <object> understanding unwritten:with:
+  synthesiser = <object>
+  one = ? 'Answer 1' example: one = 1
+rejected: example 1 does not hold: one = 1
+previous attempt:
+  one = ( 3 )
+---
+error: no usable method for #one after 3 attempts: example 1 does not hold: one = 1
+  in supply:as:on:intent:examples:with:
+  in write:for:with:
+  in unwritten:with:
+  in <top>
+unwritten

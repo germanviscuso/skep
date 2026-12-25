@@ -116,7 +116,7 @@ previous attempt:
   hop = 3
 ---
 error: no usable method for #hop after 3 attempts: define exactly one method, hop
-  in supply:as:on:intent:with:
+  in supply:as:on:intent:examples:with:
   in write:for:with:
   in unwritten:with:
   in <top>
@@ -162,7 +162,7 @@ previous attempt:
   peek = ( traits )
 ---
 error: no usable method for #peek after 3 attempts: it raised an error when called: 'lobby' is not understood by an object
-  in supply:as:on:intent:with:
+  in supply:as:on:intent:examples:with:
   in write:for:with:
   in unwritten:with:
   in <top>
@@ -210,7 +210,7 @@ receiver:
   wake = ? 'Wake up'
 ---
 error: model unavailable
-  in supply:as:on:intent:with:
+  in supply:as:on:intent:examples:with:
   in write:for:with:
   in unwritten:with:
   in <top>

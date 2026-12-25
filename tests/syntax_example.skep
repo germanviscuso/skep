@@ -1,0 +1,3 @@
+'before' printLine.
+o := (| x = ? 'X' example: |).
+'after' printLine.

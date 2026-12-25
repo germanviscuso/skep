@@ -28,9 +28,13 @@ fence.
 
 The request names the selector as a symbol (`#at:put:` means the method
 `at:put:`), says what the method should do when that is known, gives the kind of each argument, and shows the receiver: its slots,
-and the source of the methods it already has. A line starting `rejected:`
-says why your previous answer was not accepted, and `previous attempt:`
-shows that answer; fix what the reason names.
+and the source of the methods it already has. Lines under `examples:` are
+expressions that must be true once your method is in place; each is
+evaluated with the receiver as self, so `(double: 3) = 6` calls your method
+with 3. A line starting `rejected:` says why your previous answer was not
+accepted, and `previous attempt:` shows that answer; fix what the reason
+names. When it names an example by number, that example did not come out
+true.
 
 Skep is close to Smalltalk and Self.
 
@@ -77,8 +81,8 @@ Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
   answers the one-character string at position i, and `text codeAt: i` its
   code as an integer. Strings are compared with = and ~= only. A number
   becomes a string with printString.
-Arrays: size isEmpty at: at:put: first last do: collect: select:
-  inject:into:. Positions start at 1. `{} new: n` answers a new array of n
+Arrays: = size isEmpty at: at:put: first last do: collect: select:
+  inject:into:. Two arrays are = when their elements are. Positions start at 1. `{} new: n` answers a new array of n
   nils. Arrays cannot be joined or grown.
 Blocks: value, value:, value:value:.
 

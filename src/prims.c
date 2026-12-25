@@ -664,6 +664,31 @@ static int prim_method_status(Vat *v, Value *res) { return method_get(v, res, M_
 static int prim_method_set_intent(Vat *v, Value *res) { return method_set(v, res, M_INTENT); }
 static int prim_method_set_origin(Vat *v, Value *res) { return method_set(v, res, M_ORIGIN); }
 static int prim_method_set_status(Vat *v, Value *res) { return method_set(v, res, M_STATUS); }
+static int prim_method_examples(Vat *v, Value *res) { return method_get(v, res, M_EXAMPLES); }
+static int prim_method_set_examples(Vat *v, Value *res) { return method_set(v, res, M_EXAMPLES); }
+
+/*
+ * `aMethod _RunOn: anObject` runs a method of no arguments with anObject
+ * as self, without the method being in any slot. It is how the examples of
+ * a declared method are tried.
+ */
+static int prim_method_run_on(Vat *v, Value *res)
+{
+    (void)res;
+    if (!is_type(P_RECV, T_METHOD) ||
+        INT_VAL(OBJ(P_RECV)->f[M_NARGS]) != 0 ||
+        (INT_VAL(OBJ(P_RECV)->f[M_FLAGS]) & (METHOD_BLOCK | METHOD_UNWRITTEN)))
+        return fail(v, "only a written method of no arguments can be run");
+    PUSH(P_ARG(0));
+    PUSH(P_RECV);
+    Obj *c = vat_new_context(v);
+    POPN(2);
+    if (!c)
+        return PRIM_FAIL;
+    OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase);
+    v->ctx = VAL(c);
+    return PRIM_ACTIVATED;
+}
 
 /*
  * `_ParseMethods: source` compiles slot definitions that must all be
@@ -845,6 +870,9 @@ const PrimDef skep_prims[] = {
     {"_MethodIntent:", 1, prim_method_set_intent},
     {"_MethodOrigin:", 1, prim_method_set_origin},
     {"_MethodStatus:", 1, prim_method_set_status},
+    {"_MethodExamples", 0, prim_method_examples},
+    {"_MethodExamples:", 1, prim_method_set_examples},
+    {"_RunOn:", 1, prim_method_run_on},
     {"_ParseMethods:", 1, prim_parse_methods},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},

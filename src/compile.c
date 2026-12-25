@@ -25,7 +25,8 @@
  *   slot       = IDENT ["*"] [ "=" value | ":=" expr ]
  *              | BINOP IDENT "=" method
  *              | { KEYWORD IDENT } "=" method
- *   value      = method | expr
+ *   value      = method | declared | expr
+ *   declared   = "?" STRING { "example:" binary }
  *   method     = "(" [ "|" { IDENT } "|" ] { statement "." } ")"
  *   block      = "[" { ":" IDENT } ["|"] [ "|" { IDENT } "|" ] statements "]"
  *   array      = "{" { expr "." } "}"
@@ -71,6 +72,7 @@ typedef struct Tok {
 } Tok;
 
 #define MAX_LOCALS 64
+#define MAX_EXAMPLES 16
 #define MAX_SLOTS 255
 #define MAX_LITS 255
 #define MAX_DEPTH 240
@@ -104,6 +106,8 @@ struct Proto {
     int is_unwritten; /* declared with `?`: a description and no body */
     char *intent;
     size_t intentlen;
+    Proto *examples[MAX_EXAMPLES]; /* what a declared method must satisfy */
+    int nexamples;
     char *names[MAX_LOCALS];
     size_t name_lens[MAX_LOCALS];
     uint8_t inl[MAX_LOCALS]; /* nonzero: a local of an inlined block */
@@ -692,10 +696,20 @@ static void parse_method(Comp *c, const char *sel, size_t n, char **args,
     adjust(c, 1);
 }
 
+static void parse_binary(Comp *c);
+
 /*
  * `selector = ? 'what it should do'` declares a method without writing it.
  * The slot holds a method with no body; sending to it asks the receiver's
  * `unwritten:with:` to supply one (see trap in interp.c).
+ *
+ * The description may be followed by examples, each an expression that
+ * must answer true once the method exists:
+ *
+ *     double: n = ? 'Twice n' example: (double: 3) = 6
+ *
+ * An example is compiled as a method of no arguments, to be run with the
+ * object that holds the declaration as self.
  */
 static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
                             size_t *arglens, int nargs, size_t slot_start)
@@ -716,10 +730,29 @@ static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
         add_local(c, args[i], arglens[i], 1);
     op(c, OP_RETURN_SELF, 0);
     size_t end = c->tok.start + c->tok.len;
+    next(c);
+    while (c->tok.type == TK_KEYWORD &&
+           word_is(tok_text(c), c->tok.len, "example:")) {
+        if (m->nexamples == MAX_EXAMPLES)
+            cerror(c, "a declared method can have at most %d examples",
+                   MAX_EXAMPLES);
+        next(c);
+        size_t from = c->tok.start;
+        Proto *ex = new_proto(c, NULL, 0);
+        ex->name = adup(c, "example", 7);
+        c->fn = ex;
+        parse_binary(c);
+        op(c, OP_RETURN, 0);
+        end = c->tok.start;
+        while (end > from && isspace((unsigned char)c->src[end - 1]))
+            end--;
+        ex->src = adup(c, c->src + from, end - from);
+        ex->srclen = end - from;
+        m->examples[m->nexamples++] = ex;
+    }
     m->src = adup(c, c->src + slot_start, end - slot_start);
     m->srclen = end - slot_start;
     c->fn = outer;
-    next(c);
 
     Lit lit;
     memset(&lit, 0, sizeof lit);
@@ -1589,25 +1622,35 @@ static Value materialise(Vat *v, Proto *p)
     PUSH(p->src ? str_new(v, p->src, p->srclen) : V_NIL);
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)(p->nsites * IC_WORDS))));
     PUSH(p->is_unwritten ? str_new(v, p->intent, p->intentlen) : V_NIL);
-    /* ST(0) intent, ST(1) caches, ST(2) source, ST(3) name, ST(4) code,
-     * ST(5) literals */
+    if (p->nexamples) {
+        PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)p->nexamples)));
+        for (int i = 0; i < p->nexamples; i++) {
+            Value x = materialise(v, p->examples[i]);
+            OBJ(ST(0))->f[i] = x;
+        }
+    } else {
+        PUSH(V_NIL);
+    }
+    /* ST(0) examples, ST(1) intent, ST(2) caches, ST(3) source, ST(4) name,
+     * ST(5) code, ST(6) literals */
     int prim = p->is_unwritten ? -1 : wrapped_primitive(p);
     Obj *m = vat_alloc_values(v, T_METHOD, M_SIZE);
-    m->f[M_CODE] = ST(4);
-    m->f[M_LITS] = ST(5);
+    m->f[M_CODE] = ST(5);
+    m->f[M_LITS] = ST(6);
     m->f[M_NARGS] = MK_INT(p->nargs);
     m->f[M_NTEMPS] = MK_INT(p->maxtemps);
     /* One word of slack, and two so that a send can be turned into a
      * call of notUnderstood:with: or unwritten:with: in place. */
     m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 3);
-    m->f[M_NAME] = ST(3);
+    m->f[M_NAME] = ST(4);
     m->f[M_FLAGS] = MK_INT((p->is_block ? METHOD_BLOCK : 0) |
                            (p->is_unwritten ? METHOD_UNWRITTEN : 0));
-    m->f[M_SOURCE] = ST(2);
+    m->f[M_SOURCE] = ST(3);
     m->f[M_PRIM] = prim < 0 ? V_NIL : MK_INT(prim);
-    m->f[M_CACHES] = ST(1);
-    m->f[M_INTENT] = ST(0);
-    POPN(6);
+    m->f[M_CACHES] = ST(2);
+    m->f[M_INTENT] = ST(1);
+    m->f[M_EXAMPLES] = ST(0);
+    POPN(7);
     return VAL(m);
 }
 

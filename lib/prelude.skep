@@ -166,6 +166,13 @@ traits array _AddSlots: (|
         result := _ArrayNew: count.
         1 to: count do: [ :i | result at: i put: (kept at: i) ].
         result ).
+    "Two arrays are equal when they hold equal elements in the same order."
+    = other = ( | n |
+        other _Kind == #array ifFalse: [ ^ false ].
+        n := self size.
+        n = other size ifFalse: [ ^ false ].
+        1 to: n do: [ :i | (self at: i) = (other at: i) ifFalse: [ ^ false ] ].
+        true ).
     inject: initial into: aBlock = ( | acc |
         acc := initial.
         self do: [ :each | acc := aBlock value: acc value: each ].
@@ -213,6 +220,10 @@ traits mirror _AddSlots: (|
     intentOf: name = ( (self method: name) _MethodIntent ).
     originOf: name = ( (self method: name) _MethodOrigin ).
     statusOf: name = ( (self method: name) _MethodStatus ).
+    examplesOf: name = ( | list |
+        list := (self method: name) _MethodExamples.
+        list isNil ifTrue: [ ^ {} ].
+        list collect: [ :each | each _MethodSource ] ).
     approve: name = ( (self method: name) _MethodStatus: #approved. self ).
     describeSlot: name = ( | k v |
         k := subject _SlotKind: name.
@@ -280,9 +291,10 @@ traits synthesiser _AddSlots: (|
                    'kind: declared\n' ,
                    'selector: ' , selector printString , '\n' ,
                    'intent: ' , method _MethodIntent , '\n' ,
+                   (self list: method _MethodExamples) ,
                    (self describe: agent with: arguments).
         self supply: request as: selector on: agent intent: method _MethodIntent
-             with: arguments ).
+             examples: method _MethodExamples with: arguments ).
 
     invent: selector for: agent with: arguments = ( | near request |
         near := self nearest: selector in: agent depth: 4.
@@ -293,7 +305,8 @@ traits synthesiser _AddSlots: (|
                    'kind: open\n' ,
                    'selector: ' , selector printString , '\n' ,
                    (self describe: agent with: arguments).
-        self supply: request as: selector on: agent intent: nil with: arguments ).
+        self supply: request as: selector on: agent intent: nil examples: nil
+             with: arguments ).
 
     describe: agent with: arguments = ( | kinds |
         kinds := ''.
@@ -301,17 +314,44 @@ traits synthesiser _AddSlots: (|
         'arguments:' , kinds , '\n' ,
         'receiver:\n' , (mirrors on: agent) describe ).
 
+    "The examples of a declaration, as the request shows them."
+    list: examples = ( | text |
+        examples isNil ifTrue: [ ^ '' ].
+        text := 'examples:\n'.
+        examples do: [ :each | text := text , '  ' , each _MethodSource , '\n' ].
+        text ).
+
+    "Try each example with a copy of the agent as self, so that an example
+     which assigns to a slot leaves the agent alone. Answers nil when every
+     example holds, and otherwise what to tell the model."
+    try: examples on: agent = ( | failure held |
+        examples isNil ifTrue: [ ^ nil ].
+        1 to: examples size do: [ :i |
+            failure := nil.
+            held := [ (examples at: i) _RunOn: agent _Clone ]
+                        onError: [ :error | failure := error. nil ].
+            failure notNil ifTrue: [
+                ^ 'example ' , i printString , ' raised an error: ' , failure summary ].
+            held == true ifFalse: [
+                ^ 'example ' , i printString , ' does not hold: ' ,
+                  (examples at: i) _MethodSource ] ].
+        nil ).
+
     "Get a method for the request, install it, and answer the value of
-     the call that was waiting for it. The first call is a trial: a method
-     that raises an error is taken out again and the error is sent back,
-     the same way a reply that does not compile is."
-    supply: request as: selector on: agent intent: why with: arguments = (
+     the call that was waiting for it. A reply is accepted in three steps:
+     it must compile to the one method asked for; the declaration's
+     examples, if it has any, must hold; and the call that was waiting is
+     a trial. A reply that fails any of them is taken out again and sent
+     back with the reason."
+    supply: request as: selector on: agent intent: why examples: examples
+    with: arguments = (
         | source tries problem parsed question hadSlot before failure result |
         agent _Kind == #object ifFalse: [
             ^ self error: 'a method can only be written for an object' ].
         source := self recall: request.
         source notNil ifTrue: [
-            self install: (_ParseMethods: source) as: selector on: agent intent: why.
+            self install: (_ParseMethods: source) as: selector on: agent intent: why
+                 examples: examples.
             ^ agent _Perform: selector With: arguments ].
         hadSlot := (agent _SlotKind: selector) notNil.
         before := agent _SlotAt: selector.
@@ -323,17 +363,20 @@ traits synthesiser _AddSlots: (|
             parsed := _ParseMethods: source.
             problem := self check: parsed defines: selector.
             problem isNil ifTrue: [
-                self install: parsed as: selector on: agent intent: why.
-                failure := nil.
-                result := [ agent _Perform: selector With: arguments ]
-                              onError: [ :error | failure := error. nil ].
-                failure isNil ifTrue: [
-                    self remember: source for: request.
-                    ^ result ].
+                self install: parsed as: selector on: agent intent: why
+                     examples: examples.
+                problem := self try: examples on: agent.
+                problem isNil ifTrue: [
+                    failure := nil.
+                    result := [ agent _Perform: selector With: arguments ]
+                                  onError: [ :error | failure := error. nil ].
+                    failure isNil ifTrue: [
+                        self remember: source for: request.
+                        ^ result ].
+                    problem := 'it raised an error when called: ' , failure summary ].
                 hadSlot
                     ifTrue: [ agent _SlotAt: selector Put: before ]
-                    ifFalse: [ agent _RemoveSlot: selector ].
-                problem := 'it raised an error when called: ' , failure summary ].
+                    ifFalse: [ agent _RemoveSlot: selector ] ].
             question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
         _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
                      attempts printString , ' attempts: ' , problem ).
@@ -357,11 +400,12 @@ traits synthesiser _AddSlots: (|
               (names at: 1) asString ].
         nil ).
 
-    install: parsed as: selector on: agent intent: why = ( | m |
+    install: parsed as: selector on: agent intent: why examples: examples = ( | m |
         m := parsed _SlotAt: selector.
         m _MethodOrigin: #synthesised.
         m _MethodStatus: #probation.
         why notNil ifTrue: [ m _MethodIntent: why ].
+        examples notNil ifTrue: [ m _MethodExamples: examples ].
         agent _AddSlots: parsed.
         self ).
 
