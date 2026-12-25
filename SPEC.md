@@ -282,6 +282,9 @@ and send, exposed over MCP as well, with a web or terminal front end.
   receiver keeps refilling it.
 - One epoch for the whole vat: any change to any object's slots, or to any
   parent, empties every cache.
+- A method owns its caches. That is correct while a method belongs to one
+  vat. Frozen methods shared between vats (M2) must not be written by any
+  of them, so the caches will move to a per-vat table keyed by send site.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.

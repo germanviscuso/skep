@@ -49,6 +49,8 @@ The design behind each item is in `SPEC.md`.
 - [ ] Eventual send syntax, promises, pipelining
 - [ ] Scheduler: a pool of threads, one vat on at most one thread
 - [ ] `freeze`, and the shared space for frozen objects
+- [ ] Inline caches moved from the method to a per-vat table, so that
+      shared frozen methods are never written
 - [ ] Per-vat memory and fuel quotas
 - [ ] Supervisors and vat lifetimes
 
