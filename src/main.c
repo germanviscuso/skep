@@ -6,8 +6,9 @@
  * vats from M2 onward.
  *
  * It is also the only file that needs more than C99: starting a driver
- * process uses POSIX pipes. A host without processes can leave that out and
- * still answer ports from a recording or from its own code.
+ * process uses POSIX pipes, and editing a line at the prompt uses the POSIX
+ * terminal interface. A host without either can leave them out and still
+ * answer ports from a recording or from its own code.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -17,8 +18,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 static void host_write(void *ud, const char *buf, size_t len)
@@ -305,20 +308,381 @@ static int is_complete(const char *s, size_t n)
     return depth <= 0;
 }
 
+/* ------------------------------------------------------- the line editor */
+
+/*
+ * At a terminal the prompt is a one-line editor: the arrow keys move within
+ * the line and through the lines typed earlier in the session. It needs
+ * nothing but the terminal interface and a handful of escape sequences
+ * every terminal emulator understands. When standard input is not a
+ * terminal, lines are read plainly and none of this is used.
+ */
+static struct {
+    struct termios saved;
+    int raw, registered;
+    char **lines; /* history, oldest first */
+    int count, cap;
+} ed;
+
+static void raw_off(void)
+{
+    if (ed.raw) {
+        tcsetattr(STDIN_FILENO, TCSAFLUSH, &ed.saved);
+        ed.raw = 0;
+    }
+}
+
+static int raw_on(void)
+{
+    struct termios t;
+    if (tcgetattr(STDIN_FILENO, &ed.saved) != 0)
+        return 0;
+    if (!ed.registered) {
+        atexit(raw_off);
+        ed.registered = 1;
+    }
+    t = ed.saved;
+    t.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    t.c_cflag |= CS8;
+    t.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) != 0)
+        return 0;
+    ed.raw = 1;
+    return 1;
+}
+
+static void out(const char *s, size_t n)
+{
+    while (n > 0) {
+        ssize_t w = write(STDOUT_FILENO, s, n);
+        if (w <= 0)
+            return;
+        s += w;
+        n -= (size_t)w;
+    }
+}
+
+static int columns(void)
+{
+#ifdef TIOCGWINSZ
+    struct winsize ws;
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+        return ws.ws_col;
+#endif
+    return 80;
+}
+
+/* Text is UTF-8. A character starts at any byte that is not 10xxxxxx. */
+static int is_cont(char ch) { return ((unsigned char)ch & 0xC0) == 0x80; }
+
+static size_t step_left(const char *b, size_t pos)
+{
+    if (pos == 0)
+        return 0;
+    pos--;
+    while (pos > 0 && is_cont(b[pos]))
+        pos--;
+    return pos;
+}
+
+static size_t step_right(const char *b, size_t len, size_t pos)
+{
+    if (pos >= len)
+        return len;
+    pos++;
+    while (pos < len && is_cont(b[pos]))
+        pos++;
+    return pos;
+}
+
+static size_t count_chars(const char *b, size_t from, size_t to)
+{
+    size_t n = 0;
+    for (size_t i = from; i < to; i++)
+        if (!is_cont(b[i]))
+            n++;
+    return n;
+}
+
+/* Draw the line again with the cursor in place. A line wider than the
+ * terminal is shown as a window that keeps the cursor in view. */
+static void redraw(const char *prompt, const char *b, size_t len, size_t pos)
+{
+    size_t plen = strlen(prompt);
+    size_t room = (size_t)columns();
+    room = room > plen + 2 ? room - plen - 1 : 1;
+    size_t start = 0;
+    while (count_chars(b, start, pos) > room)
+        start = step_right(b, len, start);
+    size_t end = start, shown = 0;
+    while (end < len && shown < room) {
+        end = step_right(b, len, end);
+        shown++;
+    }
+    char move[32];
+    out("\r", 1);
+    out(prompt, plen);
+    out(b + start, end - start);
+    out("\x1b[0K\r", 5);
+    int n = snprintf(move, sizeof move, "\x1b[%dC",
+                     (int)(plen + count_chars(b, start, pos)));
+    out(move, (size_t)n);
+}
+
+static void history_add(const char *line)
+{
+    if (!line[0] ||
+        (ed.count > 0 && strcmp(ed.lines[ed.count - 1], line) == 0))
+        return;
+    if (ed.count == ed.cap) {
+        int cap = ed.cap ? ed.cap * 2 : 64;
+        char **l = realloc(ed.lines, (size_t)cap * sizeof *l);
+        if (!l)
+            return;
+        ed.lines = l;
+        ed.cap = cap;
+    }
+    char *copy = malloc(strlen(line) + 1);
+    if (!copy)
+        return;
+    strcpy(copy, line);
+    ed.lines[ed.count++] = copy;
+}
+
+static void history_free(void)
+{
+    for (int i = 0; i < ed.count; i++)
+        free(ed.lines[i]);
+    free(ed.lines);
+    ed.lines = NULL;
+    ed.count = ed.cap = 0;
+}
+
+static int read_byte(char *ch) { return read(STDIN_FILENO, ch, 1) == 1; }
+
+enum { LINE_OK, LINE_EOF, LINE_CANCEL };
+
+/*
+ * Read one line at a terminal into buf, without its newline.
+ *
+ *   left, right, Ctrl-B, Ctrl-F     move by one character
+ *   Ctrl-left, Ctrl-right           move by one word
+ *   Home, End, Ctrl-A, Ctrl-E       start and end of the line
+ *   Backspace, Delete, Ctrl-D       remove a character
+ *   Ctrl-W, Ctrl-K, Ctrl-U          remove a word, to the end, the whole line
+ *   up, down, Ctrl-P, Ctrl-N        earlier and later lines of the session
+ *   Ctrl-L                          clear the screen
+ *   Ctrl-C                          abandon the input
+ *   Ctrl-D on an empty line         end of input
+ */
+static int edit_line(const char *prompt, char *buf, size_t cap)
+{
+    size_t len = 0, pos = 0;
+    int at = ed.count;   /* history entry on show; ed.count is the new line */
+    char *draft = NULL;  /* the new line, while an older one is on show */
+    int result = LINE_OK;
+    buf[0] = 0;
+    fflush(stdout);
+    if (!raw_on())
+        return LINE_EOF;
+    redraw(prompt, buf, len, pos);
+
+    for (;;) {
+        char ch;
+        int key = 0; /* 'U' 'D' 'L' 'R' 'H' 'E' 'X' (delete) 'B' 'F' (word) */
+        if (!read_byte(&ch)) {
+            result = LINE_EOF;
+            break;
+        }
+        if (ch == '\r' || ch == '\n')
+            break;
+        if (ch == 27) {
+            char a, b = 0;
+            int p[2] = {0, 0}, np = 0;
+            if (!read_byte(&a))
+                continue;
+            if (a == '[' || a == 'O') {
+                /* A control sequence: numbers separated by ';', then one
+                 * final byte that says which key it was. */
+                while (read_byte(&b) && !(b >= 0x40 && b <= 0x7E)) {
+                    if (b >= '0' && b <= '9' && np < 2)
+                        p[np] = p[np] * 10 + (b - '0');
+                    else if (b == ';')
+                        np++;
+                }
+                int param = p[0], modifier = p[1];
+                int word = modifier == 5 || modifier == 3;
+                switch (b) {
+                case 'A': key = 'U'; break;
+                case 'B': key = 'D'; break;
+                case 'C': key = word ? 'F' : 'R'; break;
+                case 'D': key = word ? 'B' : 'L'; break;
+                case 'H': key = 'H'; break;
+                case 'F': key = 'E'; break;
+                case '~':
+                    key = param == 1 || param == 7   ? 'H'
+                          : param == 4 || param == 8 ? 'E'
+                          : param == 3               ? 'X'
+                                                     : 0;
+                    break;
+                default: break;
+                }
+            } else if (a == 'b') {
+                key = 'B';
+            } else if (a == 'f') {
+                key = 'F';
+            }
+            if (!key)
+                continue;
+        } else {
+            switch (ch) {
+            case 1: key = 'H'; break;  /* Ctrl-A */
+            case 2: key = 'L'; break;  /* Ctrl-B */
+            case 5: key = 'E'; break;  /* Ctrl-E */
+            case 6: key = 'R'; break;  /* Ctrl-F */
+            case 14: key = 'D'; break; /* Ctrl-N */
+            case 16: key = 'U'; break; /* Ctrl-P */
+            default: break;
+            }
+        }
+
+        if (key == 'U' || key == 'D') {
+            int to = key == 'U' ? at - 1 : at + 1;
+            if (to < 0 || to > ed.count)
+                continue;
+            if (at == ed.count) {
+                free(draft);
+                draft = malloc(len + 1);
+                if (draft)
+                    memcpy(draft, buf, len + 1);
+            }
+            const char *src = to == ed.count ? (draft ? draft : "") : ed.lines[to];
+            len = strlen(src);
+            if (len >= cap)
+                len = cap - 1;
+            memcpy(buf, src, len);
+            buf[len] = 0;
+            pos = len;
+            at = to;
+        } else if (key == 'L') {
+            pos = step_left(buf, pos);
+        } else if (key == 'R') {
+            pos = step_right(buf, len, pos);
+        } else if (key == 'B') {
+            while (pos > 0 && buf[pos - 1] == ' ')
+                pos--;
+            while (pos > 0 && buf[pos - 1] != ' ')
+                pos--;
+        } else if (key == 'F') {
+            while (pos < len && buf[pos] == ' ')
+                pos++;
+            while (pos < len && buf[pos] != ' ')
+                pos++;
+        } else if (key == 'H') {
+            pos = 0;
+        } else if (key == 'E') {
+            pos = len;
+        } else if (key == 'X' || (ch == 4 && len > 0)) {
+            size_t next = step_right(buf, len, pos);
+            memmove(buf + pos, buf + next, len - next + 1);
+            len -= next - pos;
+        } else if (ch == 4) { /* Ctrl-D on an empty line */
+            result = LINE_EOF;
+            break;
+        } else if (ch == 3) { /* Ctrl-C */
+            result = LINE_CANCEL;
+            break;
+        } else if (ch == 127 || ch == 8) {
+            size_t prev = step_left(buf, pos);
+            memmove(buf + prev, buf + pos, len - pos + 1);
+            len -= pos - prev;
+            pos = prev;
+        } else if (ch == 23) { /* Ctrl-W */
+            size_t from = pos;
+            while (from > 0 && buf[from - 1] == ' ')
+                from--;
+            while (from > 0 && buf[from - 1] != ' ')
+                from--;
+            memmove(buf + from, buf + pos, len - pos + 1);
+            len -= pos - from;
+            pos = from;
+        } else if (ch == 11) { /* Ctrl-K */
+            len = pos;
+            buf[len] = 0;
+        } else if (ch == 21) { /* Ctrl-U */
+            len = pos = 0;
+            buf[0] = 0;
+        } else if (ch == 12) { /* Ctrl-L */
+            out("\x1b[H\x1b[2J", 7);
+        } else if ((unsigned char)ch >= 32 || ch == '\t') {
+            if (len + 1 >= cap)
+                continue;
+            memmove(buf + pos + 1, buf + pos, len - pos + 1);
+            buf[pos++] = ch == '\t' ? ' ' : ch;
+            len++;
+        } else {
+            continue;
+        }
+        redraw(prompt, buf, len, pos);
+    }
+
+    free(draft);
+    if (result == LINE_OK)
+        redraw(prompt, buf, len, len);
+    raw_off();
+    out(result == LINE_CANCEL ? "^C\n" : "\n", result == LINE_CANCEL ? 3 : 1);
+    return result;
+}
+
+/* Is the input the word `exit` or `quit`, with nothing else but a period? */
+static int is_exit(const char *s, size_t n)
+{
+    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' ||
+                     s[n - 1] == '\t' || s[n - 1] == '.'))
+        n--;
+    while (n > 0 && (*s == ' ' || *s == '\t')) {
+        s++;
+        n--;
+    }
+    return n == 4 && (memcmp(s, "exit", 4) == 0 || memcmp(s, "quit", 4) == 0);
+}
+
 static void repl(SkepVat *vat, int64_t fuel)
 {
     char line[4096];
     size_t cap = 8192, n = 0;
     char *buf = malloc(cap);
+    const char *term = getenv("TERM");
+    int editing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term &&
+                  strcmp(term, "dumb") != 0;
     if (!buf)
         return;
-    printf("Skep 0.2 (M1). End input with Ctrl-D.\n");
+    printf("Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n");
     for (;;) {
-        fputs(n ? "  ... " : "skep> ", stdout);
-        fflush(stdout);
-        if (!fgets(line, sizeof line, stdin))
-            break;
+        const char *prompt = n ? "  ... " : "skep> ";
+        if (editing) {
+            int r = edit_line(prompt, line, sizeof line - 1);
+            if (r == LINE_EOF)
+                break;
+            if (r == LINE_CANCEL) {
+                n = 0;
+                continue;
+            }
+            history_add(line);
+            strcat(line, "\n");
+        } else {
+            fputs(prompt, stdout);
+            fflush(stdout);
+            if (!fgets(line, sizeof line, stdin)) {
+                fputc('\n', stdout);
+                break;
+            }
+        }
         size_t l = strlen(line);
+        if (n == 0 && is_exit(line, l))
+            break;
         if (n + l + 1 > cap) {
             cap = (n + l + 1) * 2;
             buf = realloc(buf, cap);
@@ -332,7 +696,7 @@ static void repl(SkepVat *vat, int64_t fuel)
         run_source(vat, buf, n, fuel, 1, 1);
         n = 0;
     }
-    fputc('\n', stdout);
+    history_free();
     free(buf);
 }
 

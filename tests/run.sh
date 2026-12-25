@@ -94,6 +94,24 @@ if [ "$out" != "PLAIN
     fail=1
 fi
 
+# The prompt: `exit` leaves it, and what follows is not run.
+count=$((count + 1))
+out=$(printf '3 + 4\nexit\n9 + 9\n' | "$bin" 2>&1 | tr -d '\n')
+case $out in
+    *"skep> 7skep> ") ;;
+    *) echo "FAIL exit at the prompt"; echo "$out"; fail=1 ;;
+esac
+
+# The line editor, driven through a pseudo-terminal: arrow keys, history,
+# editing inside the line. Needs python3; skipped without it.
+if command -v python3 > /dev/null 2>&1; then
+    count=$((count + 1))
+    if ! python3 "$dir/repl/keys.py" "$bin"; then
+        echo "FAIL line editor"
+        fail=1
+    fi
+fi
+
 # A driver process on a pipe, and a recording of it played back, must give
 # the same run.
 rec=${TMPDIR:-/tmp}/skep-test-$$.replies
