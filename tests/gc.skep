@@ -1,0 +1,11 @@
+"Allocation pressure: the collector keeps live data and drops the rest."
+keep := traits array new: 50.
+1 to: 50 do: [ :i | keep at: i put: 'item ' , i printString ].
+junk := nil.
+1 to: 1500 do: [ :i | junk := 'garbage ' , i printString , ' ' , i printString ].
+(keep at: 1) printLine.
+(keep at: 50) printLine.
+junk printLine.
+(_GCCount > 0) printLine.
+_GC.
+(keep at: 25) printLine.

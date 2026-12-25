@@ -1,0 +1,599 @@
+/*
+ * prims.c - primitives: the operations Skep code cannot express in itself.
+ *
+ * Skep code reaches a primitive by sending a message whose name starts with
+ * an underscore (`_NumAdd: n`). The compiler turns that into OP_PRIM. The
+ * prelude wraps each primitive in an ordinary method, so user code never
+ * needs the underscore names.
+ *
+ * A primitive finds its receiver and arguments in the calling context
+ * through P_RECV and P_ARG. Those macros re-read the context every time, so
+ * they stay correct across an allocation; a C local holding a Value does not.
+ * A primitive never calls back into the interpreter.
+ */
+#include "vm.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define P_RECV (OBJ(v->ctx)->f[v->pbase])
+#define P_ARG(i) (OBJ(v->ctx)->f[v->pbase + 1 + (i)])
+
+static int fail(Vat *v, const char *msg)
+{
+    vat_error(v, "%s", msg);
+    return PRIM_FAIL;
+}
+
+/* ---------------------------------------------------------------- numbers */
+
+static int to_double(Value x, double *out)
+{
+    if (IS_INT(x)) {
+        *out = (double)INT_VAL(x);
+        return 1;
+    }
+    if (is_type(x, T_FLOAT)) {
+        *out = float_val(x);
+        return 1;
+    }
+    return 0;
+}
+
+static int mul_overflows(int64_t a, int64_t b)
+{
+    if (a == 0 || b == 0)
+        return 0;
+    int64_t lim = SMALLINT_MAX;
+    int64_t aa = a < 0 ? -a : a, bb = b < 0 ? -b : b;
+    return aa > lim / bb;
+}
+
+static int int_result(Vat *v, Value *res, int64_t r)
+{
+    if (r > SMALLINT_MAX || r < SMALLINT_MIN)
+        return fail(v, "integer overflow");
+    *res = MK_INT(r);
+    return PRIM_OK;
+}
+
+static int num_arith(Vat *v, Value *res, int op)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    if (IS_INT(a) && IS_INT(b)) {
+        int64_t x = INT_VAL(a), y = INT_VAL(b);
+        switch (op) {
+        case '+':
+            return int_result(v, res, x + y);
+        case '-':
+            return int_result(v, res, x - y);
+        case '*':
+            if (mul_overflows(x, y))
+                return fail(v, "integer overflow");
+            return int_result(v, res, x * y);
+        default:
+            if (y == 0)
+                return fail(v, "division by zero");
+            if (x % y == 0)
+                return int_result(v, res, x / y);
+        }
+    }
+    double x, y, r;
+    if (!to_double(a, &x) || !to_double(b, &y))
+        return fail(v, "arithmetic needs two numbers");
+    switch (op) {
+    case '+':
+        r = x + y;
+        break;
+    case '-':
+        r = x - y;
+        break;
+    case '*':
+        r = x * y;
+        break;
+    default:
+        if (y == 0)
+            return fail(v, "division by zero");
+        r = x / y;
+    }
+    *res = float_new(v, r);
+    return PRIM_OK;
+}
+
+static int prim_num_add(Vat *v, Value *res) { return num_arith(v, res, '+'); }
+static int prim_num_sub(Vat *v, Value *res) { return num_arith(v, res, '-'); }
+static int prim_num_mul(Vat *v, Value *res) { return num_arith(v, res, '*'); }
+static int prim_num_div(Vat *v, Value *res) { return num_arith(v, res, '/'); }
+
+static int num_compare(Vat *v, Value *res, int op)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    if (IS_INT(a) && IS_INT(b)) {
+        int64_t x = INT_VAL(a), y = INT_VAL(b);
+        *res = MK_BOOL(op == '<' ? x < y : op == 'l' ? x <= y : x == y);
+        return PRIM_OK;
+    }
+    double x, y;
+    if (!to_double(a, &x) || !to_double(b, &y)) {
+        if (op == '=') {
+            *res = V_FALSE;
+            return PRIM_OK;
+        }
+        return fail(v, "comparison needs two numbers");
+    }
+    *res = MK_BOOL(op == '<' ? x < y : op == 'l' ? x <= y : x == y);
+    return PRIM_OK;
+}
+
+static int prim_num_lt(Vat *v, Value *res) { return num_compare(v, res, '<'); }
+static int prim_num_le(Vat *v, Value *res) { return num_compare(v, res, 'l'); }
+static int prim_num_eq(Vat *v, Value *res) { return num_compare(v, res, '='); }
+
+/* Integer division and remainder, rounding toward negative infinity. */
+static int int_divmod(Vat *v, Value *res, int want_mod)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    if (!IS_INT(a) || !IS_INT(b))
+        return fail(v, "integer division needs two integers");
+    int64_t x = INT_VAL(a), y = INT_VAL(b);
+    if (y == 0)
+        return fail(v, "division by zero");
+    int64_t q = x / y, r = x % y;
+    if (r != 0 && ((r < 0) != (y < 0))) {
+        q -= 1;
+        r += y;
+    }
+    return int_result(v, res, want_mod ? r : q);
+}
+
+static int prim_int_div(Vat *v, Value *res) { return int_divmod(v, res, 0); }
+static int prim_int_mod(Vat *v, Value *res) { return int_divmod(v, res, 1); }
+
+static int prim_int_print_string(Vat *v, Value *res)
+{
+    char buf[32];
+    if (!IS_INT(P_RECV))
+        return fail(v, "not an integer");
+    int n = snprintf(buf, sizeof buf, "%lld", (long long)INT_VAL(P_RECV));
+    *res = str_new(v, buf, (size_t)n);
+    return PRIM_OK;
+}
+
+static int prim_int_as_float(Vat *v, Value *res)
+{
+    if (!IS_INT(P_RECV))
+        return fail(v, "not an integer");
+    *res = float_new(v, (double)INT_VAL(P_RECV));
+    return PRIM_OK;
+}
+
+static int prim_float_print_string(Vat *v, Value *res)
+{
+    char buf[40];
+    if (!is_type(P_RECV, T_FLOAT))
+        return fail(v, "not a float");
+    double d = float_val(P_RECV);
+    int n = 0;
+    /* The shortest decimal text that reads back as the same double. */
+    for (int digits = 15; digits <= 17; digits++) {
+        n = snprintf(buf, sizeof buf, "%.*g", digits, d);
+        if (strtod(buf, NULL) == d)
+            break;
+    }
+    if (!strpbrk(buf, ".einf") && n + 2 < (int)sizeof buf) {
+        buf[n++] = '.';
+        buf[n++] = '0';
+        buf[n] = 0;
+    }
+    *res = str_new(v, buf, (size_t)n);
+    return PRIM_OK;
+}
+
+static int prim_float_truncated(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_FLOAT))
+        return fail(v, "not a float");
+    double d = trunc(float_val(P_RECV));
+    if (!(d >= -4.0e18 && d <= 4.0e18))
+        return fail(v, "float is too large to be an integer");
+    return int_result(v, res, (int64_t)d);
+}
+
+static int prim_float_sqrt(Vat *v, Value *res)
+{
+    double d;
+    if (!to_double(P_RECV, &d))
+        return fail(v, "not a number");
+    if (d < 0)
+        return fail(v, "square root of a negative number");
+    *res = float_new(v, sqrt(d));
+    return PRIM_OK;
+}
+
+/* ---------------------------------------------------------------- strings */
+
+static int prim_str_size(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING) && !is_type(P_RECV, T_SYMBOL))
+        return fail(v, "not a string");
+    *res = MK_INT((int64_t)bytes_len(OBJ(P_RECV)));
+    return PRIM_OK;
+}
+
+static int prim_str_concat(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING) || !is_type(P_ARG(0), T_STRING))
+        return fail(v, "',' needs two strings");
+    size_t la = bytes_len(OBJ(P_RECV)), lb = bytes_len(OBJ(P_ARG(0)));
+    Obj *o = bytes_alloc(v, T_STRING, la + lb);
+    memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)), la);
+    memcpy(bytes_ptr(o) + la, bytes_ptr(OBJ(P_ARG(0))), lb);
+    *res = VAL(o);
+    return PRIM_OK;
+}
+
+static int prim_str_eq(Vat *v, Value *res)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    if (!is_type(a, T_STRING) || !is_type(b, T_STRING)) {
+        *res = V_FALSE;
+        return PRIM_OK;
+    }
+    size_t la = bytes_len(OBJ(a));
+    *res = MK_BOOL(la == bytes_len(OBJ(b)) &&
+                   memcmp(bytes_ptr(OBJ(a)), bytes_ptr(OBJ(b)), la) == 0);
+    return PRIM_OK;
+}
+
+static int prim_str_at(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING) || !IS_INT(P_ARG(0)))
+        return fail(v, "at: needs a string and an integer index");
+    int64_t i = INT_VAL(P_ARG(0));
+    Obj *s = OBJ(P_RECV);
+    if (i < 1 || (uint64_t)i > bytes_len(s))
+        return fail(v, "string index out of bounds");
+    *res = MK_INT((unsigned char)bytes_ptr(s)[i - 1]);
+    return PRIM_OK;
+}
+
+static int prim_str_from_to(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING) || !IS_INT(P_ARG(0)) || !IS_INT(P_ARG(1)))
+        return fail(v, "copyFrom:to: needs a string and two integers");
+    int64_t a = INT_VAL(P_ARG(0)), b = INT_VAL(P_ARG(1));
+    int64_t len = (int64_t)bytes_len(OBJ(P_RECV));
+    if (a < 1 || b > len || a > b + 1)
+        return fail(v, "string range out of bounds");
+    size_t n = (size_t)(b - a + 1);
+    Obj *o = bytes_alloc(v, T_STRING, n);
+    memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)) + (a - 1), n);
+    *res = VAL(o);
+    return PRIM_OK;
+}
+
+/* Copy a heap string out so that it can be passed to an allocator. */
+static char *copy_out(Vat *v, Value s, size_t *len)
+{
+    (void)v;
+    *len = bytes_len(OBJ(s));
+    char *tmp = malloc(*len + 1);
+    if (!tmp)
+        vat_fatal("out of memory");
+    memcpy(tmp, bytes_ptr(OBJ(s)), *len + 1);
+    return tmp;
+}
+
+static int prim_str_as_symbol(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING))
+        return fail(v, "not a string");
+    size_t len;
+    char *tmp = copy_out(v, P_RECV, &len);
+    *res = sym_intern(v, tmp, len);
+    free(tmp);
+    return PRIM_OK;
+}
+
+static int prim_sym_as_string(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_SYMBOL))
+        return fail(v, "not a symbol");
+    size_t len;
+    char *tmp = copy_out(v, P_RECV, &len);
+    *res = str_new(v, tmp, len);
+    free(tmp);
+    return PRIM_OK;
+}
+
+static int prim_str_print_string(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING))
+        return fail(v, "not a string");
+    Obj *s = OBJ(P_RECV);
+    size_t len = bytes_len(s), n = 0;
+    char *tmp = malloc(2 * len + 3);
+    if (!tmp)
+        vat_fatal("out of memory");
+    tmp[n++] = '\'';
+    for (size_t i = 0; i < len; i++) {
+        char ch = bytes_ptr(s)[i];
+        if (ch == '\'')
+            tmp[n++] = '\'';
+        tmp[n++] = ch;
+    }
+    tmp[n++] = '\'';
+    *res = str_new(v, tmp, n);
+    free(tmp);
+    return PRIM_OK;
+}
+
+static int prim_str_print(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING))
+        return fail(v, "only a string can be printed directly");
+    Obj *s = OBJ(P_RECV);
+    if (v->host.write)
+        v->host.write(v->host.ud, bytes_ptr(s), bytes_len(s));
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/* ----------------------------------------------------------------- arrays */
+
+static int prim_array_new(Vat *v, Value *res)
+{
+    if (!IS_INT(P_ARG(0)) || INT_VAL(P_ARG(0)) < 0 ||
+        INT_VAL(P_ARG(0)) > 100000000)
+        return fail(v, "array size must be a non-negative integer");
+    *res = VAL(vat_alloc_values(v, T_ARRAY, (size_t)INT_VAL(P_ARG(0))));
+    return PRIM_OK;
+}
+
+static int prim_array_size(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_ARRAY))
+        return fail(v, "not an array");
+    *res = MK_INT((int64_t)obj_size(OBJ(P_RECV)));
+    return PRIM_OK;
+}
+
+static int array_index(Vat *v, int64_t *out)
+{
+    if (!is_type(P_RECV, T_ARRAY) || !IS_INT(P_ARG(0)))
+        return fail(v, "array access needs an integer index");
+    int64_t i = INT_VAL(P_ARG(0));
+    if (i < 1 || (uint64_t)i > obj_size(OBJ(P_RECV)))
+        return fail(v, "array index out of bounds");
+    *out = i - 1;
+    return PRIM_OK;
+}
+
+static int prim_array_at(Vat *v, Value *res)
+{
+    int64_t i;
+    if (array_index(v, &i) != PRIM_OK)
+        return PRIM_FAIL;
+    *res = OBJ(P_RECV)->f[i];
+    return PRIM_OK;
+}
+
+static int prim_array_at_put(Vat *v, Value *res)
+{
+    int64_t i;
+    if (array_index(v, &i) != PRIM_OK)
+        return PRIM_FAIL;
+    OBJ(P_RECV)->f[i] = P_ARG(1);
+    *res = P_ARG(1);
+    return PRIM_OK;
+}
+
+/* ---------------------------------------------------------------- objects */
+
+static int prim_clone(Vat *v, Value *res)
+{
+    Value r = P_RECV;
+    if (is_type(r, T_SLOTS)) {
+        size_t n = (size_t)MAP_N(OBJ(OBJ(r)->f[0]));
+        Obj *o = vat_alloc(v, T_SLOTS, 1 + n);
+        memcpy(o->f, OBJ(P_RECV)->f, (1 + n) * sizeof(Value));
+        *res = VAL(o);
+    } else if (is_type(r, T_ARRAY)) {
+        size_t n = obj_size(OBJ(r));
+        Obj *o = vat_alloc(v, T_ARRAY, n);
+        memcpy(o->f, OBJ(P_RECV)->f, n * sizeof(Value));
+        *res = VAL(o);
+    } else {
+        *res = r; /* immutable values are their own clones */
+    }
+    return PRIM_OK;
+}
+
+static int prim_eq(Vat *v, Value *res)
+{
+    *res = MK_BOOL(P_RECV == P_ARG(0));
+    return PRIM_OK;
+}
+
+static int prim_add_slots(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_SLOTS))
+        return fail(v, "slots can only be added to a slot object");
+    if (!is_type(P_ARG(0), T_SLOTS))
+        return fail(v, "_AddSlots: needs an object literal");
+    int64_t n = MAP_N(OBJ(OBJ(P_ARG(0))->f[0]));
+    for (int64_t i = 0; i < n; i++) {
+        Obj *src = OBJ(P_ARG(0));
+        Obj *m = OBJ(src->f[0]);
+        obj_set_slot(v, P_RECV, MAP_NAME(m, i), (int)INT_VAL(MAP_FLAGS(m, i)),
+                     src->f[1 + i]);
+    }
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+static int prim_slot_names(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_SLOTS))
+        return fail(v, "not a slot object");
+    size_t n = (size_t)MAP_N(OBJ(OBJ(P_RECV)->f[0]));
+    Obj *a = vat_alloc_values(v, T_ARRAY, n);
+    Obj *m = OBJ(OBJ(P_RECV)->f[0]);
+    for (size_t i = 0; i < n; i++)
+        a->f[i] = MAP_NAME(m, i);
+    *res = VAL(a);
+    return PRIM_OK;
+}
+
+static int prim_obj_print_string(Vat *v, Value *res)
+{
+    char buf[512];
+    size_t used = 0;
+    Value r = P_RECV;
+    if (is_type(r, T_SLOTS)) {
+        Obj *m = OBJ(OBJ(r)->f[0]);
+        int64_t n = MAP_N(m);
+        used += (size_t)snprintf(buf, sizeof buf, "(|");
+        for (int64_t i = 0; i < n && used + 80 < sizeof buf; i++) {
+            int flags = (int)INT_VAL(MAP_FLAGS(m, i));
+            used += (size_t)snprintf(buf + used, sizeof buf - used,
+                                     "%s%.60s%s", i ? ". " : " ",
+                                     bytes_ptr(OBJ(MAP_NAME(m, i))),
+                                     flags & SLOT_PARENT ? "*" : "");
+        }
+        used += (size_t)snprintf(buf + used, sizeof buf - used, " |)");
+    } else {
+        vat_describe(v, r, buf, sizeof buf);
+        used = strlen(buf);
+    }
+    *res = str_new(v, buf, used);
+    return PRIM_OK;
+}
+
+static int prim_error(Vat *v, Value *res)
+{
+    (void)res;
+    if (is_type(P_ARG(0), T_STRING))
+        vat_error(v, "%.400s", bytes_ptr(OBJ(P_ARG(0))));
+    else
+        vat_error(v, "error");
+    return PRIM_FAIL;
+}
+
+static int prim_restart(Vat *v, Value *res)
+{
+    (void)v;
+    (void)res;
+    return PRIM_RESTART;
+}
+
+/* ----------------------------------------------------------------- blocks */
+
+static int prim_block_value(Vat *v, Value *res)
+{
+    (void)res;
+    if (!is_type(P_RECV, T_BLOCK))
+        return fail(v, "not a block");
+    int argc = v->pargc;
+    Obj *m = OBJ(OBJ(P_RECV)->f[B_METHOD]);
+    if (INT_VAL(m->f[M_NARGS]) != argc) {
+        vat_error(v, "this block takes %d argument(s), not %d",
+                  (int)INT_VAL(m->f[M_NARGS]), argc);
+        return PRIM_FAIL;
+    }
+    PUSH(OBJ(P_RECV)->f[B_SELF]);
+    PUSH(OBJ(P_RECV)->f[B_METHOD]);
+    Obj *c = vat_new_context(v);
+    POPN(2);
+    if (!c)
+        return PRIM_FAIL;
+    Obj *b = OBJ(P_RECV);
+    c->f[C_OUTER] = b->f[B_OUTER];
+    c->f[C_HOME] = b->f[B_HOME];
+    for (int i = 0; i < argc; i++)
+        c->f[C_FIXED + i] = P_ARG(i);
+    OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase); /* pop the block and arguments */
+    v->ctx = VAL(c);
+    return PRIM_ACTIVATED;
+}
+
+/* ----------------------------------------------------------------- system */
+
+static int prim_gc(Vat *v, Value *res)
+{
+    vat_gc(v, 0);
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+static int prim_gc_count(Vat *v, Value *res)
+{
+    *res = MK_INT((int64_t)v->gc_count);
+    return PRIM_OK;
+}
+
+static int prim_heap_used(Vat *v, Value *res)
+{
+    *res = MK_INT((int64_t)(v->top - v->space));
+    return PRIM_OK;
+}
+
+/* ------------------------------------------------------------------ table */
+
+const PrimDef skep_prims[] = {
+    {"_NumAdd:", 1, prim_num_add},
+    {"_NumSub:", 1, prim_num_sub},
+    {"_NumMul:", 1, prim_num_mul},
+    {"_NumDiv:", 1, prim_num_div},
+    {"_NumLT:", 1, prim_num_lt},
+    {"_NumLE:", 1, prim_num_le},
+    {"_NumEQ:", 1, prim_num_eq},
+    {"_IntDiv:", 1, prim_int_div},
+    {"_IntMod:", 1, prim_int_mod},
+    {"_IntPrintString", 0, prim_int_print_string},
+    {"_IntAsFloat", 0, prim_int_as_float},
+    {"_FloatPrintString", 0, prim_float_print_string},
+    {"_FloatTruncated", 0, prim_float_truncated},
+    {"_Sqrt", 0, prim_float_sqrt},
+    {"_StrSize", 0, prim_str_size},
+    {"_StrConcat:", 1, prim_str_concat},
+    {"_StrEQ:", 1, prim_str_eq},
+    {"_StrAt:", 1, prim_str_at},
+    {"_StrFrom:To:", 2, prim_str_from_to},
+    {"_StrAsSymbol", 0, prim_str_as_symbol},
+    {"_StrPrintString", 0, prim_str_print_string},
+    {"_StrPrint", 0, prim_str_print},
+    {"_SymAsString", 0, prim_sym_as_string},
+    {"_ArrayNew:", 1, prim_array_new},
+    {"_ArraySize", 0, prim_array_size},
+    {"_ArrayAt:", 1, prim_array_at},
+    {"_ArrayAt:Put:", 2, prim_array_at_put},
+    {"_Clone", 0, prim_clone},
+    {"_Eq:", 1, prim_eq},
+    {"_AddSlots:", 1, prim_add_slots},
+    {"_SlotNames", 0, prim_slot_names},
+    {"_ObjPrintString", 0, prim_obj_print_string},
+    {"_Error:", 1, prim_error},
+    {"_Restart", 0, prim_restart},
+    {"_Value", 0, prim_block_value},
+    {"_Value:", 1, prim_block_value},
+    {"_Value:With:", 2, prim_block_value},
+    {"_Value:With:With:", 3, prim_block_value},
+    {"_Value:With:With:With:", 4, prim_block_value},
+    {"_GC", 0, prim_gc},
+    {"_GCCount", 0, prim_gc_count},
+    {"_HeapUsed", 0, prim_heap_used},
+};
+
+const int skep_nprims = (int)(sizeof skep_prims / sizeof skep_prims[0]);
+
+int prim_find(const char *name, size_t len, int argc)
+{
+    for (int i = 0; i < skep_nprims; i++)
+        if (strlen(skep_prims[i].name) == len &&
+            memcmp(skep_prims[i].name, name, len) == 0 &&
+            skep_prims[i].argc == argc)
+            return i;
+    return -1;
+}

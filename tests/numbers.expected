@@ -1,0 +1,42 @@
+7
+-15
+42
+42
+3.5
+3
+-4
+1
+2
+20
+14
+3.5
+0.30000000000000004
+0.3333333333333333
+1.0
+10000000000.0
+5
+9
+3
+true
+true
+false
+true
+false
+true
+4.0
+3
+true
+4611686018427387903
+error: integer overflow
+  in +
+  in <top>
+error: integer overflow
+  in *
+  in <top>
+error: division by zero
+  in /
+  in <top>
+error: arithmetic needs two numbers
+  in +
+  in <top>
+after errors

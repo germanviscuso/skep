@@ -1,0 +1,53 @@
+"Blocks, closures, loops and non-local return."
+[ 42 ] value printLine.
+([ :a :b | a + b ] value: 1 value: 2) printLine.
+[] value printLine.
+[ :x | x ] value.
+
+"A block keeps the variables of the method that made it."
+makeCounter := (| new = ( | n | n := 0. [ n := n + 1. n ] ) |).
+c1 := makeCounter new.
+c2 := makeCounter new.
+c1 value printLine.
+c1 value printLine.
+c2 value printLine.
+
+"^ inside a block returns from the method the block was written in."
+finder := (| find: x in: items = (
+                 items do: [ :each | each = x ifTrue: [ ^ 'found' ] ].
+                 'missing' ) |).
+(finder find: 2 in: {1. 2. 3}) printLine.
+(finder find: 9 in: {1. 2. 3}) printLine.
+escape := (| get = ( [ ^ 1 ] ) |).
+blk := escape get.
+blk value.
+
+"Loops."
+sum := 0.
+1 to: 10 do: [ :i | sum := sum + i ].
+sum printLine.
+n := 0.
+[ n < 5 ] whileTrue: [ n := n + 1 ].
+n printLine.
+[ n = 0 ] whileFalse: [ n := n - 1 ].
+n printLine.
+3 timesRepeat: [ 'hi' printLine ].
+(3 > 2 ifTrue: [ 'yes' ] ifFalse: [ 'no' ]) printLine.
+(3 < 2 ifTrue: [ 'yes' ] ifFalse: [ 'no' ]) printLine.
+(3 < 2 ifTrue: [ 'yes' ]) printLine.
+((3 > 2) and: [ 1 > 2 ]) printLine.
+((3 > 2) or: [ 1 foo ]) printLine.
+(3 > 2) not printLine.
+
+"Recursion."
+fact := (| of: n = ( n <= 1 ifTrue: [ 1 ] ifFalse: [ n * (self of: n - 1) ] ) |).
+(fact of: 20) printLine.
+fib := (| of: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self of: n - 1) + (self of: n - 2) ] ) |).
+(fib of: 15) printLine.
+
+"Nested blocks reach variables several levels out."
+nest := (| run = ( | total |
+               total := 0.
+               1 to: 3 do: [ :i | 1 to: 3 do: [ :j | total := total + (i * j) ] ].
+               total ) |).
+nest run printLine.

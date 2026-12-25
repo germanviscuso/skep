@@ -1,0 +1,35 @@
+point(3, 4)
+7
+3
+10
+point(1, 2)
+point(10, 4)
+point(11, 6)
+true
+false
+Rex makes woof
+animal makes a noise
+(| parent*. name. sound |)
+1
+2
+2
+10
+error: 'limit:' is not understood by an object
+  in <top>
+error: cannot assign to 'nothere': it is not a variable or an assignable slot
+  in oops
+  in <top>
+10
+{#limit. #extra. #double}
+(| limit. extra. double |)
+true
+10
+99
+37
+point(10, 4)
+42
+2
+(| x. y |)
+error: 'nothing' is not understood by an object
+  in <top>
+done

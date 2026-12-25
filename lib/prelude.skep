@@ -1,0 +1,170 @@
+"The Skep prelude.
+
+ The VM creates one empty object for each built-in kind of value and names
+ them in `traits`. This file gives them their behaviour. Names starting with
+ an underscore are primitives implemented by the VM; everything else here is
+ ordinary Skep that can be read, changed and replaced from inside the image."
+
+"Every lookup that finds nothing else falls back to `traits object`."
+traits object _AddSlots: (|
+    clone = ( _Clone ).
+    == other = ( _Eq: other ).
+    = other = ( _Eq: other ).
+    ~= other = ( (self = other) not ).
+    isNil = ( false ).
+    notNil = ( true ).
+    ifNil: aBlock = ( self ).
+    ifNotNil: aBlock = ( aBlock value: self ).
+    printString = ( _ObjPrintString ).
+    asString = ( self printString ).
+    print = ( self asString _StrPrint. self ).
+    printLine = ( (self asString , '\n') _StrPrint. self ).
+    error: message = ( _Error: message ).
+    slotNames = ( _SlotNames ).
+    addSlots: anObject = ( _AddSlots: anObject ).
+|).
+
+traits nil _AddSlots: (|
+    isNil = ( true ).
+    notNil = ( false ).
+    ifNil: aBlock = ( aBlock value ).
+    ifNotNil: aBlock = ( nil ).
+    printString = ( 'nil' ).
+|).
+
+traits boolean _AddSlots: (|
+    ifFalse: f ifTrue: t = ( self ifTrue: t ifFalse: f ).
+    & other = ( self and: [ other ] ).
+|).
+
+traits true _AddSlots: (|
+    parent* = traits boolean.
+    ifTrue: t = ( t value ).
+    ifFalse: f = ( nil ).
+    ifTrue: t ifFalse: f = ( t value ).
+    and: aBlock = ( aBlock value ).
+    or: aBlock = ( true ).
+    not = ( false ).
+    printString = ( 'true' ).
+|).
+
+traits false _AddSlots: (|
+    parent* = traits boolean.
+    ifTrue: t = ( nil ).
+    ifFalse: f = ( f value ).
+    ifTrue: t ifFalse: f = ( f value ).
+    and: aBlock = ( false ).
+    or: aBlock = ( aBlock value ).
+    not = ( true ).
+    printString = ( 'false' ).
+|).
+
+traits number _AddSlots: (|
+    + n = ( _NumAdd: n ).
+    - n = ( _NumSub: n ).
+    * n = ( _NumMul: n ).
+    / n = ( _NumDiv: n ).
+    < n = ( _NumLT: n ).
+    <= n = ( _NumLE: n ).
+    > n = ( n < self ).
+    >= n = ( n <= self ).
+    = n = ( _NumEQ: n ).
+    negated = ( 0 - self ).
+    abs = ( self < 0 ifTrue: [ self negated ] ifFalse: [ self ] ).
+    min: n = ( self < n ifTrue: [ self ] ifFalse: [ n ] ).
+    max: n = ( self < n ifTrue: [ n ] ifFalse: [ self ] ).
+    between: low and: high = ( (low <= self) and: [ self <= high ] ).
+    sqrt = ( _Sqrt ).
+|).
+
+traits integer _AddSlots: (|
+    parent* = traits number.
+    // n = ( _IntDiv: n ).
+    % n = ( _IntMod: n ).
+    asFloat = ( _IntAsFloat ).
+    isEven = ( (self % 2) = 0 ).
+    printString = ( _IntPrintString ).
+    to: end do: aBlock = ( | i |
+        i := self.
+        [ i <= end ] whileTrue: [ aBlock value: i. i := i + 1 ].
+        self ).
+    timesRepeat: aBlock = ( | i |
+        i := 0.
+        [ i < self ] whileTrue: [ aBlock value. i := i + 1 ].
+        self ).
+|).
+
+traits float _AddSlots: (|
+    parent* = traits number.
+    truncated = ( _FloatTruncated ).
+    printString = ( _FloatPrintString ).
+|).
+
+"Loops are built on _Restart, which runs the current method again from the
+ top. Nothing here recurses, so a loop of any length uses constant space."
+traits block _AddSlots: (|
+    value = ( _Value ).
+    value: a = ( _Value: a ).
+    value: a value: b = ( _Value: a With: b ).
+    value: a value: b value: c = ( _Value: a With: b With: c ).
+    value: a value: b value: c value: d = ( _Value: a With: b With: c With: d ).
+    whileTrue: body = ( self value ifFalse: [ ^ nil ]. body value. _Restart ).
+    whileFalse: body = ( self value ifTrue: [ ^ nil ]. body value. _Restart ).
+    whileTrue = ( self value ifFalse: [ ^ nil ]. _Restart ).
+    loop = ( self value. _Restart ).
+    printString = ( 'a block' ).
+|).
+
+traits string _AddSlots: (|
+    size = ( _StrSize ).
+    isEmpty = ( self size = 0 ).
+    , other = ( _StrConcat: other asString ).
+    = other = ( _StrEQ: other ).
+    at: index = ( _StrAt: index ).
+    copyFrom: start to: end = ( _StrFrom: start To: end ).
+    asString = ( self ).
+    asSymbol = ( _StrAsSymbol ).
+    printString = ( _StrPrintString ).
+|).
+
+traits symbol _AddSlots: (|
+    size = ( _StrSize ).
+    asString = ( _SymAsString ).
+    asSymbol = ( self ).
+    printString = ( '#' , self asString ).
+|).
+
+traits array _AddSlots: (|
+    new: count = ( _ArrayNew: count ).
+    size = ( _ArraySize ).
+    isEmpty = ( self size = 0 ).
+    at: index = ( _ArrayAt: index ).
+    at: index put: value = ( _ArrayAt: index Put: value ).
+    first = ( self at: 1 ).
+    last = ( self at: self size ).
+    do: aBlock = (
+        1 to: self size do: [ :i | aBlock value: (self at: i) ].
+        self ).
+    collect: aBlock = ( | result |
+        result := _ArrayNew: self size.
+        1 to: self size do: [ :i | result at: i put: (aBlock value: (self at: i)) ].
+        result ).
+    select: aBlock = ( | kept count result |
+        kept := _ArrayNew: self size.
+        count := 0.
+        self do: [ :each |
+            (aBlock value: each) ifTrue: [ count := count + 1. kept at: count put: each ] ].
+        result := _ArrayNew: count.
+        1 to: count do: [ :i | result at: i put: (kept at: i) ].
+        result ).
+    inject: initial into: aBlock = ( | acc |
+        acc := initial.
+        self do: [ :each | acc := aBlock value: acc value: each ].
+        acc ).
+    printString = ( | text |
+        text := '{'.
+        1 to: self size do: [ :i |
+            i > 1 ifTrue: [ text := text , '. ' ].
+            text := text , (self at: i) printString ].
+        text , '}' ).
+|).

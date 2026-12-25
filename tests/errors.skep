@@ -1,0 +1,8 @@
+"Runtime errors abort the statement and name the call chain."
+3 foo.
+nil bar.
+'x' + 1.
+deep := (| a = ( self b ). b = ( self c ). c = ( 1 zork ) |).
+deep a.
+(3 error: 'custom failure') printLine.
+'recovered' printLine.

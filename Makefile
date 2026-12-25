@@ -1,0 +1,41 @@
+# Skep - build the VM, run the tests.
+#
+#   make            build build/skep
+#   make test       run the test suite (normal, GC-stress and low-fuel runs)
+#   make san        build with ASan and UBSan and run the suite under them
+#   make clean
+
+CC      ?= cc
+CFLAGS  ?= -O2 -g
+WARN     = -std=c99 -pedantic -Wall -Wextra -Wshadow -Wstrict-prototypes
+LDLIBS   = -lm
+
+BUILD   ?= build
+SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
+           src/vat.c src/main.c
+HDR      = src/skep.h src/vm.h
+PRELUDE  = $(BUILD)/prelude_data.c
+
+all: $(BUILD)/skep
+
+$(BUILD)/embed: tools/embed.c
+	@mkdir -p $(BUILD)
+	$(CC) $(WARN) -O1 -o $@ tools/embed.c
+
+$(PRELUDE): lib/prelude.skep $(BUILD)/embed
+	$(BUILD)/embed lib/prelude.skep $@ skep_prelude
+
+$(BUILD)/skep: $(SRC) $(HDR) $(PRELUDE)
+	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(PRELUDE) $(LDLIBS)
+
+test: $(BUILD)/skep
+	@sh tests/run.sh $(BUILD)/skep
+
+san:
+	@$(MAKE) --no-print-directory BUILD=build-san \
+	    CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" test
+
+clean:
+	rm -rf build build-san
+
+.PHONY: all test san clean

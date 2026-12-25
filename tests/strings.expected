@@ -1,0 +1,32 @@
+hello
+'hello'
+it's here
+'it''s'
+tab	here
+abc42
+5
+true
+104
+ell
+true
+false
+false
+false
+foo
+at:put:
++
+true
+true
+foo
+3
+nil
+true
+false
+true
+false
+was nil
+7
+8
+error: string index out of bounds
+  in at:
+  in <top>

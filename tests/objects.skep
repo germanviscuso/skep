@@ -1,0 +1,80 @@
+"Slot objects: data slots, methods, cloning and delegation."
+point := (| x := 3. y := 4.
+            sum = ( x + y ).
+            + other = ( | p | p := self clone. p x: x + other x. p y: y + other y. p ).
+            printString = ( 'point(' , x printString , ', ' , y printString , ')' ).
+         |).
+point printLine.
+point sum printLine.
+point x printLine.
+point x: 10.
+point x printLine.
+q := point clone.
+q x: 1.
+q y: 2.
+q printLine.
+point printLine.
+(point + q) printLine.
+(point == point) printLine.
+(point == q) printLine.
+
+"Delegation: a parent slot shares behaviour, and self stays the receiver."
+animal := (| name := 'animal'.
+             speak = ( name , ' makes ' , self sound ).
+             sound = ( 'a noise' ).
+          |).
+dog := (| parent* = animal. name := 'Rex'. sound = ( 'woof' ) |).
+dog speak printLine.
+animal speak printLine.
+dog printLine.
+
+"A data slot in a parent is shared by everything that inherits it."
+counter := (| count := 0. bump = ( count := count + 1. count ) |).
+a := (| parent* = counter |).
+b := (| parent* = counter |).
+a bump printLine.
+b bump printLine.
+counter count printLine.
+
+"Constant slots cannot be assigned; undeclared names cannot be assigned."
+k := (| limit = 10 |).
+k limit printLine.
+k limit: 11.
+bad := (| oops = ( nothere := 1 ) |).
+bad oops.
+
+"Adding slots makes the object grow; every reference follows it."
+holder := (| ref := k |).
+k addSlots: (| extra := 5. double = ( extra * 2 ) |).
+k double printLine.
+k slotNames printLine.
+k printLine.
+(holder ref == k) printLine.
+holder ref double printLine.
+k addSlots: (| limit = 99 |).
+k limit printLine.
+
+"The lobby grows past its initial capacity."
+lobby addSlots: (|
+    a01 := 1. a02 := 2. a03 := 3. a04 := 4. a05 := 5. a06 := 6. a07 := 7. a08 := 8.
+    a09 := 9. a10 := 10. a11 := 11. a12 := 12. a13 := 13. a14 := 14. a15 := 15.
+    a16 := 16. a17 := 17. a18 := 18. a19 := 19. a20 := 20. a21 := 21. a22 := 22.
+    a23 := 23. a24 := 24. a25 := 25. a26 := 26. a27 := 27. a28 := 28. a29 := 29.
+    a30 := 30. a31 := 31. a32 := 32. a33 := 33. a34 := 34. a35 := 35. a36 := 36.
+|).
+(a01 + a36) printLine.
+point printLine.
+
+"Slot values are computed where the literal is written."
+maker := (| make: n = ( (| value := n. twice = ( value * 2 ) |) ) |).
+(maker make: 21) twice printLine.
+h := (| action := [ :x | x + 1 ] |).
+(h action value: 1) printLine.
+(| x := 1. y |) printLine.
+
+"A cycle of parents ends the search instead of hanging."
+c1 := (| p* := nil. q* := nil |).
+c2 := (| p* := nil. q* := nil |).
+c1 p: c2. c1 q: c2. c2 p: c1. c2 q: c1.
+c1 nothing.
+'done' printLine.

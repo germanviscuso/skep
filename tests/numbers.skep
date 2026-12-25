@@ -1,0 +1,35 @@
+"Integers, floats and the arithmetic between them."
+(3 + 4) printLine.
+(10 - 25) printLine.
+(6 * 7) printLine.
+(84 / 2) printLine.
+(7 / 2) printLine.
+(7 // 2) printLine.
+(-7 // 2) printLine.
+(7 % 3) printLine.
+(-7 % 3) printLine.
+(2 + 3 * 4) printLine.
+(2 + (3 * 4)) printLine.
+(1.5 + 2) printLine.
+(0.1 + 0.2) printLine.
+(1 / 3) printLine.
+(2 * 0.5) printLine.
+1e10 printLine.
+-5 abs printLine.
+(3 max: 9) printLine.
+(3 min: 9) printLine.
+(5 between: 1 and: 10) printLine.
+(3 < 4) printLine.
+(3 >= 4) printLine.
+(3 = 3.0) printLine.
+(3 = 'three') printLine.
+(3 ~= 4) printLine.
+16 sqrt printLine.
+3.99 truncated printLine.
+4 isEven printLine.
+4611686018427387903 printLine.
+(4611686018427387903 + 1) printLine.
+(4611686018427387903 * 2) printLine.
+(1 / 0) printLine.
+(1 + 'a') printLine.
+'after errors' printLine.

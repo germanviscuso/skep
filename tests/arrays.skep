@@ -1,0 +1,23 @@
+"Arrays."
+a := {1. 2. 3. 4. 5}.
+a printLine.
+a size printLine.
+(a at: 2) printLine.
+a at: 2 put: 20.
+a printLine.
+(a collect: [ :x | x * x ]) printLine.
+(a select: [ :x | x isEven ]) printLine.
+(a inject: 0 into: [ :acc :x | acc + x ]) printLine.
+a first printLine.
+a last printLine.
+(traits array new: 3) printLine.
+{} printLine.
+{} isEmpty printLine.
+{1. 'two'. #three. 4.0. nil. {5}} printLine.
+b := a clone.
+b at: 1 put: 99.
+(a at: 1) printLine.
+(b at: 1) printLine.
+(a at: 0) printLine.
+(a at: 6) printLine.
+'done' printLine.

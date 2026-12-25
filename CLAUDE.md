@@ -1,0 +1,66 @@
+# Skep
+
+A programming language and VM for agents: a live, persistent object
+environment in the tradition of Smalltalk and Self. Read `SPEC.md` before
+changing anything; it records the decisions and the reasons. `ROADMAP.md` is
+the state file for what is done and what is next.
+
+## Layout
+
+```
+src/skep.h      public embedding API
+src/vm.h        internal definitions: values, object layouts, bytecodes
+src/heap.c      allocation and the copying collector
+src/object.c    strings, symbols, slot objects, message lookup
+src/interp.c    the bytecode interpreter
+src/prims.c     primitives
+src/compile.c   the bootstrap compiler
+src/vat.c       vat creation, bootstrap, public API
+src/main.c      command-line host: REPL and file runner
+lib/prelude.skep  behaviour of the built-in objects, written in Skep
+tools/embed.c   build tool that puts the prelude inside the binary
+tests/          *.skep with *.expected, and run.sh
+```
+
+## Commands
+
+```
+make            build build/skep
+make test       run every test three ways
+make san        the same under ASan and UBSan
+build/skep      REPL
+build/skep -e "3 + 4"
+```
+
+## Invariants to protect
+
+1. **The core is C99 with no dependencies.** Only `src/main.c` may talk to
+   the operating system. The core gets everything else through `SkepHost`.
+2. **Objects move.** Never hold a `Value` or an `Obj *` in a C local across a
+   call that can allocate. Keep it on the root stack (`PUSH`, `ST`, `POPN`)
+   or re-read it. In primitives use `P_RECV` and `P_ARG`, which re-read.
+3. **The interpreter never recurses in C.** A send creates a context; it does
+   not call `skep_run`. Primitives never call back into the interpreter.
+4. **All execution state lives in the vat's heap.** Anything that would stop
+   a vat being suspended, saved or moved at an instruction boundary is a bug.
+5. **Execution is deterministic.** The same program runs the same bytecodes
+   whether it is sliced by fuel or not, and whenever the collector runs.
+6. **No ambient authority.** Methods do not see the lobby. Do not add global
+   lookups, and do not add primitives that reach the outside world except
+   through a capability object.
+7. **Behaviour belongs in the prelude.** Add a primitive only for what Skep
+   code cannot express.
+
+## Before every commit
+
+`make test` and `make san` must both pass. A new feature needs a test in
+`tests/`. Write the expected output by reasoning about it, then check that
+the VM agrees; do not accept whatever the VM prints.
+
+`tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
+diff before committing it.
+
+## Git
+
+- Commit messages carry no attribution trailers.
+- Never push without an explicit go-ahead for that push.

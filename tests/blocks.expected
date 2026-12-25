@@ -1,0 +1,30 @@
+42
+3
+nil
+error: this block takes 1 argument(s), not 0
+  in value
+  in <top>
+1
+2
+1
+found
+missing
+error: a block tried to return from a method that has already returned
+  in a block in get
+  in value
+  in <top>
+55
+5
+0
+hi
+hi
+hi
+yes
+no
+nil
+false
+true
+false
+2432902008176640000
+610
+36

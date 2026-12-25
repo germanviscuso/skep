@@ -1,0 +1,31 @@
+"Strings, symbols and printing."
+'hello' printLine.
+'hello' printString printLine.
+('it''s' , ' here') printLine.
+'it''s' printString printLine.
+'tab\there' printLine.
+('abc' , 42) printLine.
+'hello' size printLine.
+'' isEmpty printLine.
+('hello' at: 1) printLine.
+('hello' copyFrom: 2 to: 4) printLine.
+('abc' = 'abc') printLine.
+('abc' = 'abd') printLine.
+('abc' == 'abc') printLine.
+('abc' = 3) printLine.
+#foo printLine.
+#at:put: printLine.
+#+ printLine.
+(#foo == #foo) printLine.
+('foo' asSymbol == #foo) printLine.
+#foo asString printLine.
+#foo size printLine.
+nil printLine.
+true printLine.
+false printLine.
+nil isNil printLine.
+3 isNil printLine.
+(nil ifNil: [ 'was nil' ]) printLine.
+(7 ifNil: [ 'was nil' ]) printLine.
+(7 ifNotNil: [ :x | x + 1 ]) printLine.
+('hello' at: 9) printLine.

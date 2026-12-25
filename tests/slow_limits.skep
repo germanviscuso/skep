@@ -1,0 +1,13 @@
+"Run in normal mode only: these are too slow when every allocation collects."
+
+"The heap grows when live data outgrows it."
+big := traits array new: 20000.
+1 to: 20000 do: [ :i | big at: i put: i printString ].
+(big at: 1) printLine.
+(big at: 20000) printLine.
+(_HeapUsed > 1048576) printLine.
+
+"Runaway recursion is stopped rather than exhausting memory."
+spin := (| forever = ( self forever ) |).
+spin forever.
+'still running' printLine.

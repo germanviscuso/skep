@@ -1,0 +1,2 @@
+'before' printLine.
+x := (| a = 1. a = 2 |).

@@ -1,0 +1,292 @@
+/*
+ * object.c - strings, symbols, floats, slot objects and message lookup.
+ */
+#include "vm.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+/* ------------------------------------------------------------ raw objects */
+
+Obj *bytes_alloc(Vat *v, int type, size_t len)
+{
+    size_t words = 2 + (len + 1 + 7) / 8;
+    Obj *o = vat_alloc(v, type, words);
+    memset(o->f, 0, words * 8);
+    o->f[0] = (Value)len;
+    return o;
+}
+
+/* `s` must not point into the heap: the allocation may move it. */
+Value str_new(Vat *v, const char *s, size_t len)
+{
+    Obj *o = bytes_alloc(v, T_STRING, len);
+    memcpy(bytes_ptr(o), s, len);
+    return VAL(o);
+}
+
+Value float_new(Vat *v, double d)
+{
+    Obj *o = vat_alloc(v, T_FLOAT, 1);
+    memcpy(&o->f[0], &d, sizeof d);
+    return VAL(o);
+}
+
+double float_val(Value x)
+{
+    double d;
+    memcpy(&d, &OBJ(x)->f[0], sizeof d);
+    return d;
+}
+
+/* ---------------------------------------------------------------- symbols */
+
+static uint64_t hash_bytes(const char *s, size_t len)
+{
+    uint64_t h = 1469598103934665603ull;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+static void symtab_grow(Vat *v)
+{
+    size_t ncap = v->symcap ? v->symcap * 2 : 256;
+    Value *nt = calloc(ncap, sizeof(Value));
+    if (!nt)
+        vat_fatal("out of memory");
+    for (size_t i = 0; i < v->symcap; i++) {
+        Value s = v->symtab[i];
+        if (!s)
+            continue;
+        size_t j = (size_t)OBJ(s)->f[1] & (ncap - 1);
+        while (nt[j])
+            j = (j + 1) & (ncap - 1);
+        nt[j] = s;
+    }
+    free(v->symtab);
+    v->symtab = nt;
+    v->symcap = ncap;
+}
+
+/* `s` must not point into the heap. */
+Value sym_intern(Vat *v, const char *s, size_t len)
+{
+    uint64_t h = hash_bytes(s, len);
+    if ((v->symcount + 1) * 10 >= v->symcap * 7)
+        symtab_grow(v);
+    size_t mask = v->symcap - 1;
+    for (size_t j = (size_t)h & mask;; j = (j + 1) & mask) {
+        Value e = v->symtab[j];
+        if (!e)
+            break;
+        Obj *o = OBJ(e);
+        if ((uint64_t)o->f[1] == h && bytes_len(o) == len &&
+            memcmp(bytes_ptr(o), s, len) == 0)
+            return e;
+    }
+    /* Allocating may collect, which rewrites table entries in place but
+     * never changes which positions are occupied; probe again afterwards. */
+    Obj *o = bytes_alloc(v, T_SYMBOL, len);
+    memcpy(bytes_ptr(o), s, len);
+    o->f[1] = (Value)h;
+    size_t j = (size_t)h & mask;
+    while (v->symtab[j])
+        j = (j + 1) & mask;
+    v->symtab[j] = VAL(o);
+    v->symcount++;
+    return VAL(o);
+}
+
+/* ------------------------------------------------------------------ slots */
+
+/*
+ * Set slot `name` of `obj` to `value`, adding the slot if it is new. Returns
+ * the object, which is a different Value if it had to grow.
+ */
+Value obj_set_slot(Vat *v, Value obj, Value name, int flags, Value value)
+{
+    PUSH(obj);
+    PUSH(name);
+    PUSH(value);
+    Value setter = V_NIL;
+    if (flags & SLOT_ASSIGNABLE) {
+        Obj *ns = OBJ(ST(1));
+        size_t n = bytes_len(ns);
+        char *tmp = malloc(n + 2);
+        if (!tmp)
+            vat_fatal("out of memory");
+        memcpy(tmp, bytes_ptr(ns), n);
+        tmp[n] = ':';
+        setter = sym_intern(v, tmp, n + 1);
+        free(tmp);
+    }
+    PUSH(setter); /* ST(0) setter, ST(1) value, ST(2) name, ST(3) obj */
+
+    Obj *o = OBJ(ST(3));
+    Obj *m = OBJ(o->f[0]);
+    int64_t n = MAP_N(m), idx = -1;
+    for (int64_t i = 0; i < n; i++)
+        if (MAP_NAME(m, i) == ST(2))
+            idx = i;
+    int64_t nn = idx >= 0 ? n : n + 1;
+    int64_t at = idx >= 0 ? idx : n;
+
+    Obj *nm = vat_alloc_values(v, T_MAP, (size_t)(1 + 3 * nn));
+    o = OBJ(ST(3));
+    m = OBJ(o->f[0]);
+    memcpy(&nm->f[1], &m->f[1], (size_t)(3 * n) * sizeof(Value));
+    nm->f[0] = MK_INT(nn);
+    MAP_NAME(nm, at) = ST(2);
+    MAP_SETTER(nm, at) = ST(0);
+    MAP_FLAGS(nm, at) = MK_INT(flags);
+
+    int64_t cap = (int64_t)obj_size(o) - 1;
+    if (at < cap) {
+        o->f[0] = VAL(nm);
+        o->f[1 + at] = ST(1);
+    } else {
+        PUSH(VAL(nm)); /* ST(0) map, ST(2) value, ST(4) obj */
+        int64_t ncap = nn * 2 < 4 ? 4 : nn * 2;
+        Obj *no = vat_alloc_values(v, T_SLOTS, (size_t)(1 + ncap));
+        o = OBJ(ST(4));
+        no->f[0] = ST(0);
+        memcpy(&no->f[1], &o->f[1], (size_t)n * sizeof(Value));
+        no->f[1 + at] = ST(2);
+        vat_become(v, ST(4), VAL(no));
+        POPN(1);
+    }
+    Value result = ST(3);
+    POPN(4);
+    return result;
+}
+
+/* ----------------------------------------------------------------- lookup */
+
+/*
+ * Parents are searched depth-first in slot order. Parent slots are ordinary
+ * slots and can form cycles, so the search carries a budget of objects it may
+ * visit; when the budget runs out the message counts as not understood.
+ */
+#define LOOKUP_BUDGET 512
+
+static int lookup_in(Value obj, Value sel, Lookup *out, int *budget)
+{
+    if (!is_type(obj, T_SLOTS) || (*budget)-- <= 0)
+        return 0;
+    Obj *o = OBJ(obj);
+    Obj *m = OBJ(o->f[0]);
+    int64_t n = MAP_N(m);
+    for (int64_t i = 0; i < n; i++) {
+        if (MAP_NAME(m, i) == sel) {
+            out->kind = LK_READ;
+            out->holder = obj;
+            out->index = i;
+            out->value = o->f[1 + i];
+            return 1;
+        }
+        if (MAP_SETTER(m, i) == sel) {
+            out->kind = LK_WRITE;
+            out->holder = obj;
+            out->index = i;
+            out->value = V_NIL;
+            return 1;
+        }
+    }
+    for (int64_t i = 0; i < n; i++)
+        if ((INT_VAL(MAP_FLAGS(m, i)) & SLOT_PARENT) &&
+            lookup_in(o->f[1 + i], sel, out, budget))
+            return 1;
+    return 0;
+}
+
+/* The object where lookup starts for a given receiver. */
+static Value behavior_of(Vat *v, Value x)
+{
+    if (IS_INT(x))
+        return v->wk[WK_INTEGER];
+    if (x == V_NIL)
+        return v->wk[WK_NIL];
+    if (x == V_TRUE)
+        return v->wk[WK_TRUE];
+    if (x == V_FALSE)
+        return v->wk[WK_FALSE];
+    switch (obj_type(OBJ(x))) {
+    case T_SLOTS:
+        return x;
+    case T_FLOAT:
+        return v->wk[WK_FLOAT];
+    case T_STRING:
+        return v->wk[WK_STRING];
+    case T_SYMBOL:
+        return v->wk[WK_SYMBOL];
+    case T_ARRAY:
+        return v->wk[WK_ARRAY];
+    case T_BLOCK:
+        return v->wk[WK_BLOCK];
+    default:
+        return v->wk[WK_OBJECT];
+    }
+}
+
+/*
+ * Find what `recv` does with selector `sel`: its own slots first, then its
+ * parents depth-first, then the root object every lookup falls back to.
+ * Lookup never allocates.
+ */
+int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
+{
+    int budget = LOOKUP_BUDGET;
+    out->kind = LK_NONE;
+    Value start = behavior_of(v, recv);
+    if (lookup_in(start, sel, out, &budget))
+        return 1;
+    budget = LOOKUP_BUDGET;
+    if (start != v->wk[WK_OBJECT] &&
+        lookup_in(v->wk[WK_OBJECT], sel, out, &budget))
+        return 1;
+    return 0;
+}
+
+/* A short description of a value for error messages. */
+void vat_describe(Vat *v, Value x, char *buf, size_t n)
+{
+    (void)v;
+    if (IS_INT(x)) {
+        snprintf(buf, n, "the integer %lld", (long long)INT_VAL(x));
+        return;
+    }
+    if (x == V_NIL) {
+        snprintf(buf, n, "nil");
+        return;
+    }
+    if (x == V_TRUE || x == V_FALSE) {
+        snprintf(buf, n, "%s", x == V_TRUE ? "true" : "false");
+        return;
+    }
+    Obj *o = OBJ(x);
+    switch (obj_type(o)) {
+    case T_STRING:
+        snprintf(buf, n, "the string '%.40s'", bytes_ptr(o));
+        break;
+    case T_SYMBOL:
+        snprintf(buf, n, "the symbol #%.40s", bytes_ptr(o));
+        break;
+    case T_FLOAT:
+        snprintf(buf, n, "the float %g", float_val(x));
+        break;
+    case T_ARRAY:
+        snprintf(buf, n, "an array of %lu", (unsigned long)obj_size(o));
+        break;
+    case T_BLOCK:
+        snprintf(buf, n, "a block");
+        break;
+    case T_SLOTS:
+        snprintf(buf, n, "an object");
+        break;
+    default:
+        snprintf(buf, n, "an internal object");
+    }
+}

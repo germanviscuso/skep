@@ -1,0 +1,22 @@
+1
+20000
+true
+error: call depth exceeded 100000 (runaway recursion?)
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  in forever
+  ...
+still running

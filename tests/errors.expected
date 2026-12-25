@@ -1,0 +1,15 @@
+error: 'foo' is not understood by the integer 3
+  in <top>
+error: 'bar' is not understood by nil
+  in <top>
+error: '+' is not understood by the string 'x'
+  in <top>
+error: 'zork' is not understood by the integer 1
+  in c
+  in b
+  in a
+  in <top>
+error: custom failure
+  in error:
+  in <top>
+recovered
