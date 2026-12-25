@@ -62,7 +62,7 @@ else on them.
 Every value: = ~= == isNil notNil printString asString.
 Numbers: + - * / // % < <= > >= abs negated min: max: between:and: sqrt.
   `/` answers an integer when the division is exact and a float otherwise;
-  `//` is integer division and `%` the remainder. Integers also understand
+  `//` is integer division and `%` the remainder (there is no `\\\\`). Integers also understand
   isEven and asFloat; floats understand truncated.
 Booleans: not, & other.
 Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
@@ -78,9 +78,13 @@ Blocks: value, value:, value:value:.
 Control flow, where every condition must be true or false:
     cond ifTrue: [ ... ] ifFalse: [ ... ]      either branch may be left out
     [ cond ] whileTrue: [ ... ]
-    1 to: n do: [ :i | ... ]
-    n timesRepeat: [ ... ]
+    1 to: n do: [ :i | ... ]                   the block is given the index
+    n timesRepeat: [ ... ]                     the block is given nothing
     a and: [ b ]        a or: [ b ]
+
+A keyword message cannot be followed directly by another one. Put the
+first in parentheses: `(a and: [ b ]) ifTrue: [ ... ]`. Written without
+them it is a single message, and:ifTrue:, which nothing understands.
 
 There are no global names. The method can use only its arguments, the
 receiver and literals. Names that begin with an underscore are not allowed.
@@ -167,6 +171,12 @@ def main():
             continue
         try:
             write_frame("reply", strip_fence(complete(url, name, key, request)))
+        except urllib.error.HTTPError as problem:
+            # The body usually says why: an unknown model name, a bad key.
+            detail = problem.read(400).decode("utf-8", "replace")
+            write_frame("error", "the model could not be reached: HTTP %d for "
+                        "model %s: %s" % (problem.code, name,
+                                          " ".join(detail.split())))
         except (urllib.error.URLError, OSError, KeyError, ValueError) as problem:
             write_frame("error", "the model could not be reached: %s" % problem)
 

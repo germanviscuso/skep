@@ -54,6 +54,14 @@ for model in $models; do
             --record "$out/$name.replies" "$t" > "$out/$name.log" 2>&1
         "$bin" --keep-going --replay "$out/$name.replies" "$t" \
             > "$out/$name.out" 2>&1
+        if ! grep -q '^reply$' "$out/$name.replies" &&
+            grep -q 'the model could not be reached' "$out/$name.replies"; then
+            # Nothing came back at all: this is the endpoint, not the model.
+            printf '  not tested: %s\n' \
+                "$(grep -m 1 'could not be reached' "$out/$name.replies")"
+            fail=1
+            break
+        fi
         asked=$(grep -c '^--- request$' "$out/$name.log")
         rejected=$(grep -c '^rejected: ' "$out/$name.log")
         if cmp -s "$out/$name.out" "$dir/$name.expected"; then
