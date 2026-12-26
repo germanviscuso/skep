@@ -8,7 +8,7 @@ bench := (| sieve: n with: arrays = ( | flags count k |
             count := count + 1.
             k := i + i.
             [ k <= n ] whileTrue: [ flags at: k put: false. k := k + i ] ] ].
-    count ) |).
+    ^ count ) |).
 last := 0.
 1 to: 10 do: [ :r | last := bench sieve: 100000 with: traits array ].
 last printLine.

@@ -11,7 +11,7 @@ traits object _AddSlots: (|
     "new is clone and then initialize, for objects that play the part a
      class does in Smalltalk. Whatever initialize answers, new answers the
      new object."
-    new = ( | made | made := self clone. made initialize. made ).
+    new = ( | made | made := self clone. made initialize. ^ made ).
     initialize = ( self ).
     == other = ( _Eq: other ).
     = other = ( _Eq: other ).
@@ -22,8 +22,8 @@ traits object _AddSlots: (|
     ifNotNil: aBlock = ( aBlock value: self ).
     printString = ( _ObjPrintString ).
     asString = ( self printString ).
-    print = ( self asString _StrPrint. self ).
-    printLine = ( (self asString , '\n') _StrPrint. self ).
+    print = ( self asString _StrPrint. ^ self ).
+    printLine = ( (self asString , '\n') _StrPrint. ^ self ).
     error: message = ( _Error: message ).
     "Stop the turn here for a debugger. Unlike an error, no onError: takes
      it. In a vat that does not halt on errors it ends the turn."
@@ -105,11 +105,11 @@ traits integer _AddSlots: (|
     to: end do: aBlock = ( | i |
         i := self.
         [ i <= end ] whileTrue: [ aBlock value: i. i := i + 1 ].
-        self ).
+        ^ self ).
     timesRepeat: aBlock = ( | i |
         i := 0.
         [ i < self ] whileTrue: [ aBlock value. i := i + 1 ].
-        self ).
+        ^ self ).
 |).
 
 traits float _AddSlots: (|
@@ -126,14 +126,14 @@ traits block _AddSlots: (|
     value: a value: b = ( _Value: a With: b ).
     value: a value: b value: c = ( _Value: a With: b With: c ).
     value: a value: b value: c value: d = ( _Value: a With: b With: c With: d ).
-    whileTrue: body = ( self value ifFalse: [ ^ nil ]. body value. _Restart ).
-    whileFalse: body = ( self value ifTrue: [ ^ nil ]. body value. _Restart ).
-    whileTrue = ( self value ifFalse: [ ^ nil ]. _Restart ).
-    loop = ( self value. _Restart ).
+    whileTrue: body = ( self value ifFalse: [ ^ nil ]. body value. ^ _Restart ).
+    whileFalse: body = ( self value ifTrue: [ ^ nil ]. body value. ^ _Restart ).
+    whileTrue = ( self value ifFalse: [ ^ nil ]. ^ _Restart ).
+    loop = ( self value. ^ _Restart ).
     "Run the block. If an error is raised before it finishes, abandon it
      and answer what the handler answers when given the error. The handler
      may take the error or nothing."
-    onError: handler = ( _Protect. self value ).
+    onError: handler = ( _Protect. ^ self value ).
     printString = ( 'a block' ).
 |).
 
@@ -168,11 +168,11 @@ traits array _AddSlots: (|
     last = ( self at: self size ).
     do: aBlock = (
         1 to: self size do: [ :i | aBlock value: (self at: i) ].
-        self ).
+        ^ self ).
     collect: aBlock = ( | result |
         result := _ArrayNew: self size.
         1 to: self size do: [ :i | result at: i put: (aBlock value: (self at: i)) ].
-        result ).
+        ^ result ).
     select: aBlock = ( | kept count result |
         kept := _ArrayNew: self size.
         count := 0.
@@ -180,24 +180,24 @@ traits array _AddSlots: (|
             (aBlock value: each) ifTrue: [ count := count + 1. kept at: count put: each ] ].
         result := _ArrayNew: count.
         1 to: count do: [ :i | result at: i put: (kept at: i) ].
-        result ).
+        ^ result ).
     "Two arrays are equal when they hold equal elements in the same order."
     = other = ( | n |
         other _Kind == #array ifFalse: [ ^ false ].
         n := self size.
         n = other size ifFalse: [ ^ false ].
         1 to: n do: [ :i | (self at: i) = (other at: i) ifFalse: [ ^ false ] ].
-        true ).
+        ^ true ).
     inject: initial into: aBlock = ( | acc |
         acc := initial.
         self do: [ :each | acc := aBlock value: acc value: each ].
-        acc ).
+        ^ acc ).
     printString = ( | text |
         text := '{'.
         1 to: self size do: [ :i |
             i > 1 ifTrue: [ text := text , '. ' ].
             text := text , (self at: i) printString ].
-        text , '}' ).
+        ^ text , '}' ).
 |).
 
 "What a handler given to onError: receives. The VM fills in three more
@@ -265,11 +265,11 @@ traits vat _AddSlots: (|
     "Two vat objects are equal when they stand for the same vat."
     = other = (
         _Kind == #vat ifFalse: [ ^ _Eq: other ].
-        other _Kind == #vat and: [ (_VatInfo: #id) = (other _VatInfo: #id) ] ).
+        ^ other _Kind == #vat and: [ (_VatInfo: #id) = (other _VatInfo: #id) ] ).
     == other = ( self = other ).
     printString = (
         _Kind == #vat ifFalse: [ ^ 'the vat maker' ].
-        'vat ' , (_VatInfo: #id) printString , ' (' , (_VatInfo: #state) asString , ')' ).
+        ^ 'vat ' , (_VatInfo: #id) printString , ' (' , (_VatInfo: #state) asString , ')' ).
 |).
 
 "The image: every vat in it. Whoever holds this object holds them all."
@@ -301,12 +301,12 @@ traits context _AddSlots: (|
     placeOf: name = ( | all |
         all := _CtxNames.
         1 to: all size do: [ :i | (all at: i) == name ifTrue: [ ^ i ] ].
-        _ErrorShown: 'this context has no variable named ' , name asString ).
+        ^ _ErrorShown: 'this context has no variable named ' , name asString ).
     tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
     tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
     printString = (
         _Kind == #context ifFalse: [ ^ 'the behaviour of contexts' ].
-        self isBlock
+        ^ self isBlock
             ifTrue: [ 'a block in ' , self selector asString ]
             ifFalse: [ self selector asString ] ).
 |).
@@ -344,7 +344,7 @@ traits halt _AddSlots: (|
         _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].
         state := _HaltInfo: #state.
         state == #halted ifTrue: [ ^ 'a halted turn: ' , (_HaltInfo: #message) ].
-        state == #resumed
+        ^ state == #resumed
             ifTrue: [ 'a turn that halted and has gone on' ]
             ifFalse: [ 'a turn that halted and was ended' ] ).
 |).
@@ -354,7 +354,7 @@ lobby _AddSlots: (|
     debug = ( | all |
         all := traits vat current halted.
         all size = 0 ifTrue: [ ^ nil ].
-        all at: all size ).
+        ^ all at: all size ).
 |).
 
 traits far _AddSlots: (|
@@ -380,7 +380,7 @@ traits promise _AddSlots: (|
         now := _PromiseState.
         now == #pending ifTrue: [ ^ 'a promise' ].
         now == #resolved ifTrue: [ ^ 'a promise for ' , _PromiseValue printString ].
-        'a broken promise: ' , _PromiseValue message ).
+        ^ 'a broken promise: ' , _PromiseValue message ).
 |).
 
 "A mirror shows the structure of another object: its slots, what kind each
@@ -398,7 +398,7 @@ traits mirror _AddSlots: (|
         m := subject _SlotAt: name.
         m _Kind == #method ifFalse: [
             ^ self error: 'there is no method named ' , name asString ].
-        m ).
+        ^ m ).
     sourceOf: name = ( (self method: name) _MethodSource ).
     intentOf: name = ( (self method: name) _MethodIntent ).
     originOf: name = ( (self method: name) _MethodOrigin ).
@@ -406,8 +406,8 @@ traits mirror _AddSlots: (|
     examplesOf: name = ( | list |
         list := (self method: name) _MethodExamples.
         list isNil ifTrue: [ ^ {} ].
-        list collect: [ :each | each _MethodSource ] ).
-    approve: name = ( (self method: name) _MethodStatus: #approved. self ).
+        ^ list collect: [ :each | each _MethodSource ] ).
+    approve: name = ( (self method: name) _MethodStatus: #approved. ^ self ).
     describeSlot: name = ( | k v |
         k := subject _SlotKind: name.
         v := subject _SlotAt: name.
@@ -415,18 +415,18 @@ traits mirror _AddSlots: (|
         k == #unwritten ifTrue: [ ^ v _MethodSource ].
         k == #parent ifTrue: [ ^ name asString , '* = <' , v _Kind asString , '>' , (self vocabularyOf: v) ].
         k == #assignable ifTrue: [ ^ name asString , ' := <' , v _Kind asString , '>' ].
-        name asString , ' = <' , v _Kind asString , '>' ).
+        ^ name asString , ' = <' , v _Kind asString , '>' ).
     "What a parent adds is given as names only."
     vocabularyOf: anObject = ( | text |
         anObject _Kind == #object ifFalse: [ ^ '' ].
         text := ''.
         anObject _SlotNames do: [ :name | text := text , ' ' , name asString ].
-        text isEmpty ifTrue: [ '' ] ifFalse: [ ' understanding' , text ] ).
+        ^ text isEmpty ifTrue: [ '' ] ifFalse: [ ' understanding' , text ] ).
     describe = ( | text |
         text := ''.
         self names do: [ :name |
             text := text , '  ' , (self describeSlot: name) , '\n' ].
-        text ).
+        ^ text ).
     printString = ( 'a mirror on ' , subject _Kind asString ).
 |).
 
@@ -444,7 +444,7 @@ traits agent _AddSlots: (|
         (self understands: #synthesiser) ifFalse: [
             ^ self error: method _MethodName printString ,
                           ' is declared but not written, and this agent has no synthesiser' ].
-        self synthesiser write: method for: self with: arguments ).
+        ^ self synthesiser write: method for: self with: arguments ).
 |).
 
 "An open agent goes further: a message it does not understand at all is
@@ -455,7 +455,7 @@ traits openAgent _AddSlots: (|
         (self understands: #synthesiser) ifFalse: [
             ^ self error: selector printString ,
                           ' is not understood, and this agent has no synthesiser' ].
-        self synthesiser invent: selector for: self with: arguments ).
+        ^ self synthesiser invent: selector for: self with: arguments ).
 |).
 
 "A synthesiser turns a request for a method into source code by asking a
@@ -476,7 +476,7 @@ traits synthesiser _AddSlots: (|
                    'intent: ' , method _MethodIntent , '\n' ,
                    (self list: method _MethodExamples) ,
                    (self describe: agent with: arguments).
-        self supply: request as: selector on: agent intent: method _MethodIntent
+        ^ self supply: request as: selector on: agent intent: method _MethodIntent
              examples: method _MethodExamples with: arguments ).
 
     invent: selector for: agent with: arguments = ( | near request |
@@ -488,13 +488,13 @@ traits synthesiser _AddSlots: (|
                    'kind: open\n' ,
                    'selector: ' , selector printString , '\n' ,
                    (self describe: agent with: arguments).
-        self supply: request as: selector on: agent intent: nil examples: nil
+        ^ self supply: request as: selector on: agent intent: nil examples: nil
              with: arguments ).
 
     describe: agent with: arguments = ( | kinds |
         kinds := ''.
         arguments do: [ :each | kinds := kinds , ' ' , each _Kind asString ].
-        'arguments:' , kinds , '\n' ,
+        ^ 'arguments:' , kinds , '\n' ,
         'receiver:\n' , (mirrors on: agent) describe ).
 
     "The examples of a declaration, as the request shows them."
@@ -502,7 +502,7 @@ traits synthesiser _AddSlots: (|
         examples isNil ifTrue: [ ^ '' ].
         text := 'examples:\n'.
         examples do: [ :each | text := text , '  ' , each _MethodSource , '\n' ].
-        text ).
+        ^ text ).
 
     "Try each example with a copy of the agent as self, so that an example
      which assigns to a slot leaves the agent alone. Answers nil when every
@@ -518,7 +518,7 @@ traits synthesiser _AddSlots: (|
             held == true ifFalse: [
                 ^ 'example ' , i printString , ' does not hold: ' ,
                   (examples at: i) _MethodSource ] ].
-        nil ).
+        ^ nil ).
 
     "Get a method for the request, install it, and answer the value of
      the call that was waiting for it. A reply is accepted in three steps:
@@ -561,7 +561,7 @@ traits synthesiser _AddSlots: (|
                     ifTrue: [ agent _SlotAt: selector Put: before ]
                     ifFalse: [ agent _RemoveSlot: selector ] ].
             question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
-        _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
+        ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
                      attempts printString , ' attempts: ' , problem ).
 
     "A rejected reply is shown back, indented, under the reason."
@@ -571,7 +571,7 @@ traits synthesiser _AddSlots: (|
             letter := source at: i.
             text := text , letter.
             letter = '\n' ifTrue: [ text := text , '  ' ] ].
-        text , '\n' ).
+        ^ text , '\n' ).
 
     check: parsed defines: selector = ( | names |
         parsed _Kind == #string ifTrue: [ ^ parsed ].
@@ -581,7 +581,7 @@ traits synthesiser _AddSlots: (|
         (names at: 1) == selector ifFalse: [
             ^ 'the method must be named ' , selector asString , ', not ' ,
               (names at: 1) asString ].
-        nil ).
+        ^ nil ).
 
     install: parsed as: selector on: agent intent: why examples: examples = ( | m |
         m := parsed _SlotAt: selector.
@@ -590,19 +590,19 @@ traits synthesiser _AddSlots: (|
         why notNil ifTrue: [ m _MethodIntent: why ].
         examples notNil ifTrue: [ m _MethodExamples: examples ].
         agent _AddSlots: parsed.
-        self ).
+        ^ self ).
 
     "What has been written before is kept, keyed by the whole request, so
      that the same question is never put to the port twice."
     remember: source for: request = (
         memory := (| key = request. text = source. next = memory |).
-        self ).
+        ^ self ).
     recall: request = ( | entry |
         entry := memory.
         [ entry notNil ] whileTrue: [
             entry key = request ifTrue: [ ^ entry text ].
             entry := entry next ].
-        nil ).
+        ^ nil ).
 
     "Misspellings. A selector one edit away from one the object already
      understands, or two when both are long, is a mistake and not a wish.
@@ -617,11 +617,11 @@ traits synthesiser _AddSlots: (|
                     found := self nearest: selector in: (anObject _SlotAt: name)
                                   depth: depth - 1.
                     found notNil ifTrue: [ ^ found ] ] ] ].
-        nil ).
+        ^ nil ).
     is: a near: b = ( | d short |
         d := self distanceFrom: a to: b.
         short := a size min: b size.
-        (d = 1 and: [ short >= 4 ]) or: [ d = 2 and: [ short >= 8 ] ] ).
+        ^ (d = 1 and: [ short >= 4 ]) or: [ d = 2 and: [ short >= 8 ] ] ).
     "Edit distance, counting two neighbouring letters swapped as one edit."
     distanceFrom: a to: b = ( | n m before previous current spare cost best |
         n := a size.
@@ -645,7 +645,7 @@ traits synthesiser _AddSlots: (|
             before := previous.
             previous := current.
             current := spare ].
-        previous at: m + 1 ).
+        ^ previous at: m + 1 ).
 
     printString = ( 'a synthesiser' ).
 |).

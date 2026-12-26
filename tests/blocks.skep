@@ -5,7 +5,7 @@
 [ :x | x ] value.
 
 "A block keeps the variables of the method that made it."
-makeCounter := (| new = ( | n | n := 0. [ n := n + 1. n ] ) |).
+makeCounter := (| new = ( | n | n := 0. ^ [ n := n + 1. n ] ) |).
 c1 := makeCounter new.
 c2 := makeCounter new.
 c1 value printLine.
@@ -15,7 +15,7 @@ c2 value printLine.
 "^ inside a block returns from the method the block was written in."
 finder := (| find: x in: items = (
                  items do: [ :each | each = x ifTrue: [ ^ 'found' ] ].
-                 'missing' ) |).
+                 ^ 'missing' ) |).
 (finder find: 2 in: {1. 2. 3}) printLine.
 (finder find: 9 in: {1. 2. 3}) printLine.
 escape := (| get = ( [ ^ 1 ] ) |).
@@ -49,5 +49,5 @@ fib := (| of: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self of: n - 1) + (self of: 
 nest := (| run = ( | total |
                total := 0.
                1 to: 3 do: [ :i | 1 to: 3 do: [ :j | total := total + (i * j) ] ].
-               total ) |).
+               ^ total ) |).
 nest run printLine.

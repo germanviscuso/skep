@@ -19,6 +19,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Sends | Synchronous inside a vat. Between vats, only eventual sends that return a promise. | A network call can never look like a local one. |
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
+| Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
@@ -94,7 +95,7 @@ An object literal with methods:
 point := (|
     x := 0.
     y := 0.
-    + other = ( | p | p := self clone. p x: x + other x. p y: y + other y. p ).
+    + other = ( | p | p := self clone. p x: x + other x. p y: y + other y. ^ p ).
     printString = ( 'point(' , x printString , ', ' , y printString , ')' ).
 |).
 ```
@@ -124,9 +125,24 @@ Rules worth knowing:
   and shares the methods. `new` is `clone` and then `initialize`, and
   answers the new object whatever `initialize` answers. `traits object`
   has an `initialize` that does nothing.
-- A method returns the value of its last statement. An empty method returns
-  `self`. `^` returns early; inside a block it returns from the method the
-  block was written in.
+- A method answers only what it says it answers:
+  - `^ expression` answers the expression and ends the method. Inside a
+    block it returns from the method the block was written in.
+  - A body that is one expression answers it: `double = ( n * 2 )`.
+  - Anything else answers `nil`: a body of several statements whose last
+    has no `^`, an empty body, and a body that is one assignment or one
+    eventual send. `clear = ( items := { } )` does not hand out the array;
+    `^ items := { }` does.
+
+  The reason is what an answer means between vats. Whatever a method
+  answers is handed to its caller: data is copied to it and any other
+  object becomes a far reference it can use. Under "the last statement is
+  the answer" that happens by accident, to a journal built up in a slot or
+  to an object kept inside. Answering the receiver by default, as
+  Smalltalk does, is no better here: a facet that forwards `deposit:` to a
+  vault would hand the vault itself to anyone who made a deposit. E has
+  the same default as this, for methods that declare no result.
+- A block answers its last statement, and `nil` if it is empty.
 - After `=`, a parenthesis that holds code is a method: `x = ( 3 + 4 )`
   defines a method. Write `x = 7` or `x := 3 + 4` for a value.
 - `(| ... |)` with nothing after the closing bar is an object.
@@ -537,7 +553,7 @@ thread of control. Nothing in one vat's heap points into another's.
 ```
 counter := traits vat spawn: (|
     count := 0.
-    add: n = ( count := count + n. count ) |).
+    add: n = ( count := count + n. ^ count ) |).
 ```
 
 `spawn:` starts a vat and **copies** the object into it, together with
@@ -619,8 +635,12 @@ promise. A promise prints as `a promise`, `a promise for 7` or
 `a broken promise: ...`. There is no way to take the value out of a promise
 except by reacting to it, and no way for Skep code to settle one.
 
-An eventual send whose promise is thrown away, such as a statement that is
-not the last in its method, makes no promise and gets no reply.
+An eventual send whose promise is thrown away makes no promise and gets no
+reply. In a method that is every send without `^` in front of it, or
+without something else taking its value: `far <- note: x.` is a tell, and
+`^ far <- note: x` answers the promise. Which of the two a method means
+also decides where an error goes: to whoever holds the promise, or, for a
+tell, to the supervisor.
 
 ### A vat as an object
 
@@ -691,7 +711,7 @@ belongs to the asker: it breaks the promise, and the supervisor of the vat
 that was asked is not told. A statement at the top level is such a send,
 because its value is kept as the result, so `v root <- trip.` typed at the
 prompt or on a line of a file is a question from the main vat. Inside a
-method, as a statement that is not the last, the same send has no promise
+method, with no `^` in front of it, the same send has no promise
 and its errors go to the supervisor.
 
 "Nobody has asked" is judged at the moment the promise breaks. A handler
@@ -884,7 +904,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
     `whenResolved:`, `whenBroken:`. Placeholders like the rest.
 12. Whether a plain object made only of data should cross between vats as
     a copy. Today only arrays do; an object becomes a far reference. Frozen
-    objects (M2) are the planned answer.
+    objects (M2) are the planned answer. E's answer has two parts worth
+    weighing then: objects declared to travel as copies, and guards on
+    what a method takes and answers, so that what may leave a method is
+    written in its header.
 13. Errors nobody took. Decided in part: they go to the vat's supervisor
     (section 8). Still open: whether a vat with no supervisor should
     inherit the one of the vat that started it, and whether judging

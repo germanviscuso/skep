@@ -10,7 +10,8 @@ to write a method it is missing.
 
 This repository is part way through milestone M2: agents in vats of their
 own that talk by messages and promises, methods that a model writes on
-first use, and a REPL. `SPEC.md` has the design,
+first use, and a REPL. `docs/LANGUAGE.md` is a tutorial: how to write
+Skep and how it behaves. `SPEC.md` has the design,
 `ROADMAP.md` the plan and `RESEARCH.md` the reading behind it.
 
 ## Build
@@ -28,7 +29,7 @@ make test
 $ build/skep
 skep> 3 + 4
 7
-skep> counter := (| count := 0. bump = ( count := count + 1. count ) |).
+skep> counter := (| count := 0. bump = ( count := count + 1. ^ count ) |).
 (| count. bump |)
 skep> counter bump
 1
@@ -46,7 +47,7 @@ is the slot as it would be written inside an object, so a method goes in as
 it stands:
 
 ```
-skep> traits integer addSlot: isSquare = ( | r | r := self sqrt truncated. r * r = self )
+skep> traits integer addSlot: isSquare = ( | r | r := self sqrt truncated. ^ r * r = self )
 skep> 49 isSquare
 true
 ```
@@ -56,7 +57,7 @@ as a Smalltalk debugger keeps a process. It can be looked at, put right
 and run on from where it stopped:
 
 ```
-skep> shop := (| total := 0. add: price = ( total := total + price withTax ) |).
+skep> shop := (| total := 0. add: price = ( total := total + price withTax. ^ total ) |).
 skep> shop add: 100
 error: 'withTax' is not understood by the integer 100
   in add:
@@ -88,7 +89,7 @@ skep> a := account new.
 ## Agents in vats of their own
 
 ```
-skep> counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. count ) |).
+skep> counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. ^ count ) |).
 a far reference
 skep> counter <- add: 3
 a promise for 3
@@ -110,12 +111,13 @@ a supervisor that hears of errors nobody took:
 boss := (| failed: anError in: aVat = ( anError message printLine. aVat end ) |).
 v := traits vat start: (| trip = ( self fall ) |) supervisor: boss.
 v state                                  "idle"
-tell := (| go: far = ( far <- trip. 'sent' ) |).
+tell := (| go: far = ( far <- trip ) |).
 tell go: v root.                         "boss prints the error and ends the vat"
 v state                                  "ended"
 ```
 
-The send is inside a method so that its promise is thrown away. A send
+The send is inside a method, where a send with no `^` in front of it is a
+tell: it makes no promise, and its errors go to the supervisor. A send
 typed at the top level keeps its promise as the statement's value, and
 the error then belongs to whoever holds that promise, not to the
 supervisor.

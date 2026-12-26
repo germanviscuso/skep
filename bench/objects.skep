@@ -6,5 +6,5 @@ bench := (| run: p = ( | total o |
         o := p clone.
         o x: i. o y: 1.
         total := total + o sum ].
-    total ) |).
+    ^ total ) |).
 (bench run: proto) printLine.

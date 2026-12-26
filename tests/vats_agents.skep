@@ -16,7 +16,7 @@ other := traits vat spawn: (| parent* = traits agent. synthesiser = synth.
 both := (| run: a with: b = (
     (a <- farewell: 'Eva') whenResolved: [ :s | s printLine ].
     (b <- shout: 'hey') whenResolved: [ :s | s printLine ].
-    'both asked' printLine ) |).
+    ^ 'both asked' printLine ) |).
 both run: bot with: other.
 
 "A reply that will not do breaks nothing but the promise."

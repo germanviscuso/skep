@@ -1,0 +1,106 @@
+"What a method answers: what it says, and otherwise nil."
+o := (|
+    n := 5.
+    items := nil.
+    one = ( n * 2 ).
+    several = ( n := n + 1. n * 2 ).
+    severalSaid = ( n := n + 1. ^ n * 2 ).
+    empty = ( ).
+    assigns = ( items := { 1. 2 } ).
+    assignsSaid = ( ^ items := { 1. 2 } ).
+    assignsThen = ( items := { 3 }. ^ items ).
+    early: x = ( x < 0 ifTrue: [ ^ 'negative' ]. x = 0 ifTrue: [ ^ 'zero' ] ).
+    cond: x = ( x < 0 ifTrue: [ 'negative' ] ifFalse: [ 'not negative' ] ).
+    block = ( [ 1. 2. 3 ] value ).
+    emptyBlock = ( [ ] value ).
+    parens = ( (items := { 9 }) ).
+    trailing = ( n * 3. ).
+    viaTemp = ( | t | t := n * 2. t ).
+    selfSaid = ( n := 0. ^ self ).
+    setter = ( n: 7 ).
+|).
+
+"One expression is the answer."
+o one printLine.
+
+"Several statements answer nil unless one says ^."
+o several printLine.
+o n printLine.
+o severalSaid printLine.
+o viaTemp printLine.
+o empty printLine.
+
+"An assignment is something done, not a value."
+o assigns printLine.
+o items printLine.
+o assignsSaid printLine.
+o assignsThen printLine.
+o parens printLine.
+
+"^ answers from anywhere, and a method that runs off its end answers nil."
+(o early: -1) printLine.
+(o early: 0) printLine.
+(o early: 1) printLine.
+
+"One expression can be a whole conditional. A full stop after it changes
+ nothing."
+(o cond: -1) printLine.
+(o cond: 1) printLine.
+o trailing printLine.
+
+"A block answers its last statement."
+o block printLine.
+o emptyBlock printLine.
+
+"Answering the receiver is said like any other answer. Storing into a slot
+ by its message answers the receiver, as before."
+(o selfSaid == o) printLine.
+o n printLine.
+(o setter == o) printLine.
+o n printLine.
+
+"An eventual send in a method is a tell unless the method says ^."
+w := traits vat spawn: (| count := 0. bump = ( count := count + 1. ^ count ) |).
+p := (|
+    tell: far = ( far <- bump ).
+    ask: far = ( ^ far <- bump ).
+    keep: far = ( | made | made := far <- bump. ^ made ).
+|).
+(p tell: w) printLine.
+a := p ask: w.
+a printLine.
+k := p keep: w.
+k printLine.
+
+"Between vats, what a method answers is what its caller is given. These
+ two give nothing; the third says what it gives."
+bank := traits vat spawn: (|
+    journal := ''.
+    secret := (| key = 42 |).
+    held := nil.
+    log: s = ( journal := journal , s ).
+    keep = ( held := secret ).
+    journalSize = ( journal size ).
+|).
+r1 := bank <- log: 'card 1234'.
+r1 printLine.
+r2 := bank <- keep.
+r2 printLine.
+r3 := bank <- journalSize.
+r3 printLine.
+
+"A facet that passes a command on does not hand out what is behind it."
+vault := (|
+    gold := 100.
+    deposit: n = ( gold := gold + n ).
+    withdraw: n = ( gold := gold - n. ^ n ).
+|).
+depositOnly := (|
+    target := nil.
+    on: t = ( target := t. ^ self ).
+    deposit: n = ( target deposit: n ).
+|).
+facet := depositOnly clone on: vault.
+(facet deposit: 1) printLine.
+vault gold printLine.
+facet withdraw: 5.

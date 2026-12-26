@@ -53,6 +53,12 @@ The design behind each item is in `SPEC.md`.
       typing ahead is kept
 - [x] `target addSlot: slot` to add one slot to an object; `new` as
       `clone` then `initialize`
+- [x] A method answers only what it says: one expression, or `^`, and
+      otherwise nil; an eventual send without `^` is a tell
+- [x] `docs/LANGUAGE.md`, a tutorial
+- [ ] Cascades (`a foo; bar`)
+- [ ] From E, with `freeze`: guards on what a method takes and answers,
+      and objects declared to cross between vats as copies
 - [ ] Run `make live` against more models and tune the primer in the driver
       (passing: `xai.grok-4.3`, `xai.grok-4.6`, `xai.grok-4.7`,
       `xai.grok-4.20-non-reasoning` and `google.gemini-2.5-pro` with

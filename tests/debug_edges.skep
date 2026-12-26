@@ -10,7 +10,7 @@ debug proceed: false.
 
 "An assignment to something that is not a variable: the assignment is
  given a value."
-u := (| set = ( | r | r := (nowhere := 4). r + 1 ) |).
+u := (| set = ( | r | r := (nowhere := 4). ^ r + 1 ) |).
 u set printLine.
 debug proceed: 9.
 

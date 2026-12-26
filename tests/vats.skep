@@ -2,7 +2,7 @@
  reference: messages to it are sent with <- and answered by promises."
 counter := traits vat spawn: (|
     count := 0.
-    add: n = ( count := count + n. count ).
+    add: n = ( count := count + n. ^ count ).
     total = ( count ) |).
 counter printLine.
 
@@ -23,13 +23,13 @@ counter add: 1.
  asked has finished."
 order := (| run: far = (
     (far <- total) whenResolved: [ :n | ('later ' , n printString) printLine ].
-    'first' printLine ) |).
+    ^ 'first' printLine ) |).
 order run: counter.
 
 "A message sent with <- to an object of the same vat waits its turn too."
 local := (|
     say: text = ( text printLine ).
-    run = ( self <- say: 'second'. self say: 'first' ) |).
+    run = ( self <- say: 'second'. ^ self say: 'first' ) |).
 local run.
 
 "A vat starts from a copy. Changing the original afterwards changes nothing
@@ -43,7 +43,7 @@ proto count: 5.
  comes along, and an object that refers to itself still does."
 shared := (| hits := 0 |).
 pair := (| left = shared. right = shared.
-    bump = ( left hits: left hits + 1. right hits ) |).
+    bump = ( left hits: left hits + 1. ^ right hits ) |).
 ((traits vat spawn: pair) <- bump) whenResolved: [ :n | n printLine ].
 shared hits printLine.
 base := (| greet = ( 'hello from ' , self name ) |).
@@ -55,7 +55,7 @@ loop me: loop.
 
 "Arguments and answers that are data are copied. An array changed on the far
  side is not changed here."
-taker := traits vat spawn: (| fill: items = ( items at: 1 put: 'changed'. items ) |).
+taker := traits vat spawn: (| fill: items = ( items at: 1 put: 'changed'. ^ items ) |).
 mine := { 'mine'. 2 }.
 (taker <- fill: mine) whenResolved: [ :theirs |
     (mine at: 1) printLine.
@@ -64,20 +64,20 @@ mine := { 'mine'. 2 }.
 
 "An object with behaviour stays where it is. The other side gets a far
  reference to it, and can use that to call back."
-caller := traits vat spawn: (| call: other with: n = ( other <- note: n * 2 ) |).
-notebook := (| seen := 0. note: n = ( seen := n. 'noted' ) |).
+caller := traits vat spawn: (| call: other with: n = ( ^ other <- note: n * 2 ) |).
+notebook := (| seen := 0. note: n = ( seen := n. ^ 'noted' ) |).
 (caller <- call: notebook with: 21) whenResolved: [ :answer |
     answer printLine.
     notebook seen printLine ].
 
 "A block is such an object. Messages arrive in the order they were sent."
 mapper := traits vat spawn: (|
-    each: items do: block = ( items do: [ :x | block <- value: x ]. items size ) |).
+    each: items do: block = ( items do: [ :x | block <- value: x ]. ^ items size ) |).
 (mapper <- each: {1. 2. 3} do: [ :x | (x * 10) printLine ])
     whenResolved: [ :n | n printLine ].
 
 "So is a block held by the object a vat was started from: it stays behind."
-holder := (| action = [ 'ran at home' printLine. 5 ]. run = ( action <- value ) |).
+holder := (| action = [ 'ran at home' printLine. 5 ]. run = ( ^ action <- value ) |).
 ((traits vat spawn: holder) <- run) whenResolved: [ :n | n printLine ].
 
 "A far reference that returns to the vat it points into is the object again,
@@ -90,15 +90,15 @@ home := (| name = 'home' |).
 "A far reference can be handed to a third vat, which then talks to the
  second directly. A method may answer a promise; whoever asked gets the
  promise's answer."
-asker := traits vat spawn: (| ask: far = ( far <- total ) |).
+asker := traits vat spawn: (| ask: far = ( ^ far <- total ) |).
 (asker <- ask: counter) whenResolved: [ :n | n printLine ].
-relay := (| ask: far = ( far <- total ) |).
+relay := (| ask: far = ( ^ far <- total ) |).
 (relay <- ask: counter) whenResolved: [ :n | n printLine ].
 
 "A message can be sent to a promise. It goes on to the answer when there is
  one, here to an object the first message creates."
 maker := traits vat spawn: (|
-    newCounter = ( (| count := 0. add: n = ( count := count + n. count ) |) ) |).
+    newCounter = ( (| count := 0. add: n = ( count := count + n. ^ count ) |) ) |).
 ((maker <- newCounter) <- add: 5) whenResolved: [ :n | n printLine ].
 ((3 <- + 4) <- * 10) whenResolved: [ :n | n printLine ].
 3 whenResolved: [ :n | n printLine ].
@@ -131,7 +131,7 @@ quiet := (| run: far = (
     far <- add: 10.
     far <- nope.
     1 to: 2 do: [ :i | far <- add: i ].
-    'sent' ) |).
+    ^ 'sent' ) |).
 (quiet run: counter) printLine.
 (counter <- total) whenResolved: [ :n | n printLine ].
 

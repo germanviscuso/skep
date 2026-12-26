@@ -1,8 +1,8 @@
 reply
-bump = ( count := count + 1. count )
+bump = ( count := count + 1. ^ count )
 .
 reply
-reset = ( count := 0. self )
+reset = ( count := 0. ^ self )
 .
 reply
 total: numbers = ( numbers inject: 0 into: [ :sum :each | sum + each ] )

@@ -1,7 +1,7 @@
 "Method sends through a parent, reading and writing data slots."
-counter := (| count := 0. bump = ( count := count + 1 ). get = ( count ) |).
+counter := (| count := 0. bump = ( ^ count := count + 1 ). get = ( count ) |).
 child := (| parent* = counter. count := 0 |).
 bench := (| run: c = (
     1 to: 1000000 do: [ :i | c bump. c bump ].
-    c get ) |).
+    ^ c get ) |).
 (bench run: child) printLine.

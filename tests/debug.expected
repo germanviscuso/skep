@@ -18,7 +18,7 @@ false
 {100}
 100
 nil
-add: price = ( | gross | gross := price withTax. total := total + gross. total )
+add: price = ( | gross | gross := price withTax. total := total + gross. ^ total )
 <top>
 nil
 110

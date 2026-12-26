@@ -53,7 +53,7 @@ knot go.
 (3 perform: #+ with: {4}) printLine.
 (3 perform: #between:and: with: {1. 5}) printLine.
 ('abc' perform: #size with: {}) printLine.
-box := (| v := 1. bump = ( v := v + 1. v ) |).
+box := (| v := 1. bump = ( v := v + 1. ^ v ) |).
 (box perform: #v with: {}) printLine.
 box perform: #v: with: {10}.
 (box perform: #bump with: {}) printLine.

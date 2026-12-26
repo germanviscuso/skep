@@ -94,7 +94,7 @@ def main():
     enter(PASTE + "traits integer addSlots: (|\n"
                   "    twice = ( | t |\n"
                   "        t := self * 2.\n"
-                  "        t )\n"
+                  "        ^ t )\n"
                   "|)" + PASTED,
           r"  \.\.\. \|\)", "the last pasted line, waiting for Enter")
     keys("\r")

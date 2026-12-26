@@ -3,8 +3,8 @@
 account := (|
     balance := 0.
     log := nil.
-    initialize = ( log := { nil. nil } ).
-    deposit: n = ( balance := balance + n. log at: 1 put: n. self ).
+    initialize = ( ^ log := { nil. nil } ).
+    deposit: n = ( balance := balance + n. log at: 1 put: n. ^ self ).
 |).
 a := account new.
 b := account new.

@@ -34,11 +34,11 @@ count := 0.
 count printLine.
 
 "A return from inside the block still returns from its method."
-finder := (| find = ( [ ^ 'found' ] onError: [ :e | 'caught' ]. 'not reached' ) |).
+finder := (| find = ( [ ^ 'found' ] onError: [ :e | 'caught' ]. ^ 'not reached' ) |).
 finder find printLine.
 
 "What the error cut short is finished for good."
-keeper := (| saved. run = ( saved := [ ^ 1 ]. nil error: 'stop' ) |).
+keeper := (| saved. run = ( saved := [ ^ 1 ]. ^ nil error: 'stop' ) |).
 [ keeper run ] onError: [ :e | nil ].
 keeper saved value.
 

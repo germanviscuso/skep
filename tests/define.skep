@@ -11,7 +11,7 @@ traits integer addSlot: isPrime = ( | i limit |
     [ i <= limit ] whileTrue: [
         (self % i) = 0 ifTrue: [ ^ false ].
         i := i + 2 ].
-    true ).
+    ^ true ).
 97 isPrime printLine.
 91 isPrime printLine.
 1 isPrime printLine.
@@ -58,7 +58,7 @@ q addSlot: base* = o.
 q limit printLine.
 
 "Inside a method it can add to self, named or not."
-r := (| grow = ( self addSlot: extra = ( 'more' ). addSlot: also = ( 'and more' ) ) |).
+r := (| grow = ( self addSlot: extra = ( 'more' ). ^ addSlot: also = ( 'and more' ) ) |).
 r grow.
 r extra printLine.
 r also printLine.

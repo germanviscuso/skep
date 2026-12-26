@@ -1,10 +1,10 @@
 "100,000 questions put to another vat one after another, each asked when
  the answer to the one before arrives: a message there, a turn, a message
  back, and a turn for the block that was waiting."
-counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. count ) |).
+counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. ^ count ) |).
 driver := (|
     ask: far times: k = (
         k = 0 ifTrue: [ ^ 'done' printLine ].
         (far <- add: 1) whenResolved: [ :n | self ask: far times: k - 1. nil ].
-        self ) |).
+        ^ self ) |).
 driver ask: counter times: 100000.

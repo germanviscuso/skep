@@ -3,12 +3,12 @@
 worker := traits vat start: (|
     maker = traits vat.
     count := 0.
-    add: n = ( count := count + n. count ).
+    add: n = ( count := count + n. ^ count ).
     whoAmI = ( maker current id ).
     busyWith = ( maker current doing ).
     myState = ( maker current state ).
     myRoot = ( maker current root == self ).
-    quit = ( maker current end. 'not reached' printLine ) |).
+    quit = ( maker current end. ^ 'not reached' printLine ) |).
 worker printLine.
 traits vat current printLine.
 traits vat current root printLine.
@@ -51,11 +51,11 @@ botVat := traits vat start: (| parent* = traits agent. synthesiser = synth.
     greet: name = ? 'Greet the person by name' |).
 watcher := traits vat spawn: (| look: aVat = (
     { aVat state. aVat doing. aVat waitingOn } printLine.
-    aVat ) |).
+    ^ aVat ) |).
 both := (| run: bot watch: v with: w = (
     (bot <- greet: 'Ada') whenResolved: [ :s | s printLine ].
     (w <- look: v) whenResolved: [ :same | (same = v) printLine ].
-    self ) |).
+    ^ self ) |).
 both run: botVat root watch: botVat with: watcher.
 
 "Ending a vat gives back its memory and drops what it was doing. A promise
@@ -63,11 +63,11 @@ both run: botVat root watch: botVat with: watcher.
  sent to it afterwards."
 slowVat := traits vat start: (| parent* = traits agent. synthesiser = synth.
     think = ? 'Think for a while' |).
-ender := traits vat spawn: (| stop: aVat = ( aVat end. 'ended it' ) |).
+ender := traits vat spawn: (| stop: aVat = ( aVat end. ^ 'ended it' ) |).
 ending := (| run: root with: e vat: v = (
     (root <- think) whenBroken: [ :err | err message printLine ].
     (e <- stop: v) whenResolved: [ :s | s printLine ].
-    self ) |).
+    ^ self ) |).
 ending run: slowVat root with: ender vat: slowVat.
 slowVat printLine.
 slowVat isEnded printLine.
@@ -89,12 +89,12 @@ boss := (| failed: anError in: aVat = (
 clumsy := traits vat start: (|
     trip = ( self fall ).
     ok = ( 'fine' ).
-    careless: other = ( other <- nope. (other <- nope) yourself. 'asked' ) |)
+    careless: other = ( other <- nope. (other <- nope) yourself. ^ 'asked' ) |)
     supervisor: boss.
 (clumsy supervisor == boss) printLine.
 "The supervisor hears of the first message's error before the vat gets
  round to the second, which is why the vat shows as busy."
-runner := (| go: far = ( far <- trip. far <- ok. 'sent' ) |).
+runner := (| go: far = ( far <- trip. far <- ok. ^ 'sent' ) |).
 (runner go: clumsy root) printLine.
 home := (| name = 'home' |).
 (clumsy root <- careless: home) whenResolved: [ :s | s printLine ].
@@ -105,7 +105,7 @@ clumsy supervisor: grumpy.
 runner go: clumsy root.
 
 "What a supervisor does about an error is up to it. This one ends the vat."
-strict := (| failed: anError in: aVat = ( aVat end. 'ended a vat' printLine ) |).
+strict := (| failed: anError in: aVat = ( aVat end. ^ 'ended a vat' printLine ) |).
 clumsy supervisor: strict.
 runner go: clumsy root.
 clumsy state printLine.
@@ -114,7 +114,7 @@ clumsy state printLine.
 guard := traits vat spawn: (|
     failed: anError in: aVat = ( ('guard saw vat ' , aVat id printString) printLine ) |).
 tripper := traits vat spawn: (| trip = ( self fall ) |) supervisor: guard.
-tell := (| go: far = ( far <- trip. 'sent' ) |).
+tell := (| go: far = ( far <- trip. ^ 'sent' ) |).
 (tell go: tripper) printLine.
 
 "What cannot be done is said at once."

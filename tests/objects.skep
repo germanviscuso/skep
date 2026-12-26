@@ -1,7 +1,7 @@
 "Slot objects: data slots, methods, cloning and delegation."
 point := (| x := 3. y := 4.
             sum = ( x + y ).
-            + other = ( | p | p := self clone. p x: x + other x. p y: y + other y. p ).
+            + other = ( | p | p := self clone. p x: x + other x. p y: y + other y. ^ p ).
             printString = ( 'point(' , x printString , ', ' , y printString , ')' ).
          |).
 point printLine.
@@ -29,7 +29,7 @@ animal speak printLine.
 dog printLine.
 
 "A data slot in a parent is shared by everything that inherits it."
-counter := (| count := 0. bump = ( count := count + 1. count ) |).
+counter := (| count := 0. bump = ( count := count + 1. ^ count ) |).
 a := (| parent* = counter |).
 b := (| parent* = counter |).
 a bump printLine.
@@ -40,7 +40,7 @@ counter count printLine.
 k := (| limit = 10 |).
 k limit printLine.
 k limit: 11.
-bad := (| oops = ( nothere := 1 ) |).
+bad := (| oops = ( ^ nothere := 1 ) |).
 bad oops.
 
 "Adding slots makes the object grow; every reference follows it."

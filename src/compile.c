@@ -1744,21 +1744,41 @@ static void parse_expr_inner(Comp *c)
         parse_eventual(c);
 }
 
-/* Statements up to `terminator`; the value of the last one is returned. */
+/*
+ * Statements up to `terminator`, and what the body answers.
+ *
+ * A block answers its last statement, and nil if it has none.
+ *
+ * A method answers what it says it answers and nothing else, because across
+ * vats what a method answers is handed to the caller, and that should not
+ * happen by accident:
+ *
+ *   ^ expr anywhere                  answers expr
+ *   a body that is one expression    answers it:  double = ( n * 2 )
+ *   anything else                    answers nil
+ *
+ * "Anything else" is a body of several statements whose last has no ^, an
+ * empty body, and a body that is one assignment or one eventual send.
+ * Those two read as things done, not as values: `clear = ( items := { } )`
+ * does not hand out the array, and `notify = ( listener <- changed )` is a
+ * tell, with no promise, where `^ listener <- changed` answers the promise.
+ */
 static void parse_body(Comp *c, int terminator, const char *what)
 {
     Proto *p = c->fn;
-    int count = 0, returned = 0;
+    int count = 0, returned = 0, assigns = 0;
     while (c->tok.type != terminator) {
         if (count++)
             discard(c);
         returned = 0;
+        assigns = 0;
         if (c->tok.type == TK_CARET) {
             next(c);
             parse_expr(c);
             op(c, p->is_block ? OP_NLR : OP_RETURN, 0);
             returned = 1;
         } else {
+            assigns = c->tok.type == TK_IDENT && peek_type(c) == TK_ASSIGN;
             parse_expr(c);
         }
         if (c->tok.type != TK_DOT)
@@ -1767,16 +1787,23 @@ static void parse_body(Comp *c, int terminator, const char *what)
     }
     if (c->tok.type != terminator)
         cerror(c, "expected '.' between statements or %s", what);
-    if (count == 0) {
-        if (p->is_block) {
+    if (returned)
+        return;
+    if (p->is_block) {
+        if (count == 0)
             op(c, OP_PUSH_NIL, 1);
-            op(c, OP_RETURN, 0);
-        } else {
-            op(c, OP_RETURN_SELF, 0);
-        }
-    } else if (!returned) {
         op(c, OP_RETURN, 0);
+        return;
     }
+    int sends = c->tell_fn == p && c->tell_end == p->ncode;
+    if (count == 1 && !assigns && !sends) {
+        op(c, OP_RETURN, 0);
+        return;
+    }
+    if (count > 0)
+        discard(c); /* which makes a last eventual send a tell */
+    op(c, OP_PUSH_NIL, 1);
+    op(c, OP_RETURN, 0);
 }
 
 /* ------------------------------------------------------------ materialise */

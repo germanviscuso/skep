@@ -3,12 +3,12 @@
  read in, and run as a turn."
 node := (|
     next. count := 0.
-    next: other = ( next := other. self ).
+    next: other = ( next := other. ^ self ).
     pass: k = (
         count := count + 1.
         k = 0 ifTrue: [ ^ 'done' printLine ].
         next <- pass: k - 1.
-        self ) |).
+        ^ self ) |).
 ring := traits array new: 64.
 1 to: 64 do: [ :i | ring at: i put: (traits vat spawn: node) ].
 1 to: 64 do: [ :i | (ring at: i) <- next: (ring at: i % 64 + 1) ].

@@ -9,7 +9,7 @@ debug printLine.
 "An error two sends down. It is reported as always, and the turn is kept."
 shop := (|
     total := 0.
-    add: price = ( | gross | gross := price withTax. total := total + gross. total ).
+    add: price = ( | gross | gross := price withTax. total := total + gross. ^ total ).
 |).
 (shop add: 100) printLine.
 me haltedCount printLine.
@@ -88,7 +88,7 @@ h state printLine.
 h retry.
 
 "halt stops a turn on purpose, and no onError: takes it."
-probe := (| run = ( | r | r := [ self halt. 7 ] onError: [ :e | 0 ]. r + 1 ) |).
+probe := (| run = ( | r | r := [ self halt. 7 ] onError: [ :e | 0 ]. ^ r + 1 ) |).
 probe run printLine.
 debug proceed.
 
@@ -102,7 +102,7 @@ me haltedCount printLine.
  turns belong to its heap."
 worker := (|
     me := nil.
-    vat: aVat = ( me := aVat. self ).
+    vat: aVat = ( me := aVat. ^ self ).
     price: n = ( n withVat ).
     repair: value = ( (me halted at: 1) proceed: value ).
 |).

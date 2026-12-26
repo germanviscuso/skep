@@ -3,7 +3,7 @@
 me := traits vat current.
 me haltOnError: true.
 o := (| go: n = ( n missing ) |).
-tell := (| all: target = ( 1 to: 9 do: [ :i | target <- go: i ]. 'sent' ) |).
+tell := (| all: target = ( 1 to: 9 do: [ :i | target <- go: i ]. ^ 'sent' ) |).
 (tell all: o) printLine.
 me haltedCount printLine.
 (me halted collect: [ :t | t stack size ]) printLine.

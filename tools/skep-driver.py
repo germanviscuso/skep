@@ -48,8 +48,16 @@ Always reply with the whole definition, starting with the method's name and
 its parameters, then `=`, then the body in parentheses. A body alone is
 rejected.
 
-Statements are separated by full stops. The value of the last statement is
-returned; `^ expression` returns early. Temporaries are declared once,
+Statements are separated by full stops. A method answers only what it says
+it answers. A body that is one expression answers it:
+`double: n = ( n * 2 )`. A body of more than one statement answers nil
+unless it says otherwise, so end it with `^ expression`:
+`( | t | t := n * 2. ^ t + 1 )`. `^` also returns early from anywhere in
+the method. A body that is a single assignment answers nil as well; write
+`^ name := expression` or add `^ name` if its value is wanted. Blocks are
+different: a block answers its last statement.
+
+Temporaries are declared once,
 between bars, as the very first thing in the body: `( | a b | ... )`. They
 cannot be declared after a statement, so list at the top every temporary
 the method needs. `name := expression` assigns to a temporary or to one of
@@ -108,9 +116,11 @@ Examples:
     sumTo: n = ( | total |
         total := 0.
         1 to: n do: [ :i | total := total + i ].
-        total )
+        ^ total )
 
-    shout: text = ( text isEmpty ifTrue: [ ^ '' ]. text , '!' )
+    shout: text = ( text isEmpty ifTrue: [ ^ '' ]. ^ text , '!' )
+
+    half: n = ( n // 2 )
 """
 
 

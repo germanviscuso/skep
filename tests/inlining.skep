@@ -4,7 +4,7 @@
 makers := (| build: arrays = ( | blocks |
     blocks := arrays new: 3.
     1 to: 3 do: [ :i | blocks at: i put: [ i * 10 ] ].
-    blocks ) |).
+    ^ blocks ) |).
 made := makers build: traits array.
 (made at: 1) value printLine.
 (made at: 2) value printLine.
@@ -38,10 +38,10 @@ seen printLine.
 "^ inside an inlined block returns from the method."
 m := (| first: items over: limit = (
            items do: [ :x | x > limit ifTrue: [ ^ x ] ].
-           nil ).
+           ^ nil ).
         firstSquareOver: limit = (
            1 to: 100 do: [ :i | i * i > limit ifTrue: [ ^ i ] ].
-           0 ) |).
+           ^ 0 ) |).
 (m first: {1. 5. 9} over: 4) printLine.
 (m first: {1. 5. 9} over: 40) printLine.
 (m firstSquareOver: 50) printLine.

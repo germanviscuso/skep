@@ -5,14 +5,14 @@ reply
 reverse: text = ( | result |
     result := ''.
     1 to: text size do: [ :i | result := (text at: i) , result ].
-    result )
+    ^ result )
 .
 reply
 count: letter in: text = ( | total |
     total := 0.
     1 to: text size do: [ :i |
         (text at: i) = letter ifTrue: [ total := total + 1 ] ].
-    total )
+    ^ total )
 .
 reply
 initials: names = ( names inject: '' into: [ :text :name | text , (name at: 1) ] )

@@ -21,6 +21,7 @@ src/image.c     many vats: mailboxes, promises, the scheduler
 src/debug.c     halted turns: looking at their contexts, going on from one
 src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
+docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 tools/embed.c   build tool that puts the prelude inside the binary
 tools/skep-driver.py  answers the `model` port from a chat endpoint
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
@@ -96,6 +97,10 @@ machine's noise is a few percent, so for a close call build the commit
 before with the same options and run the two in turn, as the latest
 results file describes. Write the expected output by reasoning about it,
 then check that the VM agrees; do not accept whatever the VM prints.
+
+A change to how the language behaves, or to what the built-in objects
+understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
+show real output: run each one you add or touch.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.
