@@ -93,6 +93,11 @@ What Skep code can see of the running system, and what it cannot yet.
       breakpoints
 - [ ] Who is waiting for a halted turn's outcome (the VM knows; Skep code
       cannot ask)
+- [x] Refusing a message from its handler (`refuse:with:`)
+- [ ] That a context is handling a message for the VM, and which (the VM
+      notes it in the context; Skep code cannot ask)
+- [ ] `super`, or Self's resend: a method cannot yet call the one it
+      overrides, so a handler passes a message on by refusing it
 - [ ] `thisContext`: the running method as an object
 - [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one
@@ -129,6 +134,8 @@ Moves into Skep
       The kernel keeps delivery between vats.
 - [ ] Who is told of an error nobody took (the supervisor rule, in
       `image.c`)
+- [x] What happens to a message nobody answers: the default is Skep code
+      (`lib/smalltalk.skep`) on top of one mechanism, refusing
 - [x] What the debugger does: into, over and out, what a context is about
       to do, and what the prompt shows when a turn is kept (prelude)
 - [x] Asking a model for a method, and checking what comes back (prelude)

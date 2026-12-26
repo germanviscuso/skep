@@ -1,0 +1,72 @@
+"A handler for messages that are not understood can refuse one. The send
+ then fails exactly as it would with no handler: the same error, raised
+ where the message was sent."
+picky := (| notUnderstood: selector with: arguments = (
+    selector == #hello ifTrue: [ ^ 'hi' ].
+    ^ self refuse: selector with: arguments ) |).
+picky hello printLine.
+picky bye: 3.
+([ picky bye: 3 ] onError: [ :e | e message ]) printLine.
+
+"Through a block, and from further down than the handler itself."
+deep := (|
+    notUnderstood: selector with: arguments = ( ^ self consider: selector with: arguments ).
+    consider: selector with: arguments = (
+        #(1) do: [ :each | selector == #skip ifFalse: [ self refuse: selector with: arguments ] ].
+        ^ 'skipped' ).
+|).
+deep skip printLine.
+deep jump.
+
+"A message sent with perform: is refused the same way."
+(picky perform: #hello with: {}) printLine.
+picky perform: #other with: { 1 }.
+
+"Outside a handler, refusing is the plain error."
+5 refuse: #foo with: {}.
+5 refuse: 3 with: {}.
+
+"A refused send can be run again from the debugger once something answers
+ it, as any send that was not understood can."
+traits vat current haltOnError: true.
+user := (| target = picky. go = ( ^ target later + 1 ) |).
+user go printLine.
+debug where printLine.
+debug canRetry printLine.
+picky addSlot: later = ( 41 ).
+debug retry.
+
+"The same through perform:, where what runs again is the perform."
+user addSlot: ask = ( ^ (target perform: #soon with: {}) + 1 ).
+user ask printLine.
+debug canRetry printLine.
+picky addSlot: soon = ( 9 ).
+debug retry.
+
+"For a method that inheriting objects must define, and for a message an
+ object inherits and does not take."
+shape := (| area = ( self childMustImplement ). describe = ( ^ 'area ' , self area printString ) |).
+square := (| parent* = shape. side := 3. area = ( side * side ) |).
+square describe printLine.
+(| parent* = shape |) describe.
+stack := (| parent* = traits array. at: index put: value = ( self shouldNotImplement ) |).
+stack at: 1 put: 2.
+
+"And in another vat, where the message arrives through the VM's own
+ perform and the turn is kept there."
+worker := (|
+    me := nil.
+    vat: aVat = ( me := aVat ).
+    learn = ( self addSlot: answer = ( 42 ) ).
+    again = ( (me halted at: 1) retry ).
+|).
+w := traits vat start: worker.
+w haltOnError: true.
+far := w root.
+far <- vat: w.
+r := far <- answer.
+w haltedCount printLine.
+far <- learn.
+f := far <- again.
+r printLine.
+f printLine.

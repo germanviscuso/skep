@@ -203,7 +203,9 @@ enum {
     C_PC,
     C_SP,
     C_SELF,
-    C_OUTER, /* blocks: the context the block was created in */
+    C_OUTER, /* blocks: the context the block was created in. In a method
+              * running notUnderstood:with: for the VM: an integer saying
+              * what was trapped (interp.c, mark_handler) */
     C_HOME,  /* blocks: the method context a ^ returns from */
     C_DEPTH, /* distance from the bottom of the call chain */
     C_FIXED  /* arguments, then temporaries, then the evaluation stack */
@@ -312,6 +314,7 @@ extern const PrimDef skep_prims[];
 extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
 int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
+int vat_refuse(Vat *v, Value *res);  /* the _Refuse:With: primitive */
 int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
@@ -541,6 +544,7 @@ struct SkepVat {
     int step_enter; /* leave the interpreter so that the scheduler can step */
     int64_t step_depth;
     int fail_dirty;    /* the failed send's operands were rearranged */
+    int fail_set;      /* the four below are already right: leave them */
     int64_t fail_retry_pc, fail_retry_sp, fail_base, fail_next;
 };
 

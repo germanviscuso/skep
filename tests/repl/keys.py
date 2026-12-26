@@ -98,9 +98,9 @@ def main():
                   "|)" + PASTED,
           r"  \.\.\. \|\)", "the last pasted line, waiting for Enter")
     keys("\r")
-    read_until(r"timesRepeat:\. twice \|\)\r\n", "a pasted definition")
+    read_until(r"truncated\. twice \|\)\r\n", "a pasted definition")
     enter("21 twice\r", result(42), "the pasted method works")
-    enter(UP + UP + "\r", r"timesRepeat:\. twice \|\)\r\n",
+    enter(UP + UP + "\r", r"truncated\. twice \|\)\r\n",
           "a paste comes back from history")
 
     # A paste that ends with a line end runs at once, and like a file: a

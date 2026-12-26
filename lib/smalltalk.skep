@@ -1,0 +1,124 @@
+"Smalltalk's names for what Skep already does.
+
+ Skep has no classes, and nothing here adds any. Each method below gives a
+ name from Smalltalk to something the prelude does under a name of its own,
+ and is written as a send of that name, so an object that redefines the
+ Skep message changes what the Smalltalk one does as well. Nothing in the
+ prelude depends on this file. It is loaded straight after the prelude and
+ is part of the same embedded source."
+
+traits object _AddSlots: (|
+    "clone copies the slots and nothing they refer to."
+    shallowCopy = ( self clone ).
+    respondsTo: selector = ( self understands: selector ).
+    ~~ other = ( (self == other) not ).
+    ifNil: nilBlock ifNotNil: aBlock = (
+        self isNil ifTrue: [ nilBlock value ] ifFalse: [ aBlock value: self ] ).
+    ifNotNil: aBlock ifNil: nilBlock = ( self ifNil: nilBlock ifNotNil: aBlock ).
+    perform: selector = ( self perform: selector with: {} ).
+    perform: selector withArguments: arguments = ( self perform: selector with: arguments ).
+    displayString = ( self asString ).
+    displayNl = ( self printLine ).
+    printNl = ( self printString printLine. ^ self ).
+    assert: aBoolean = ( aBoolean ifFalse: [ ^ self error: 'assertion failed' ]. ^ self ).
+    subclassResponsibility = ( self childMustImplement ).
+    isString = ( false ).
+    isSymbol = ( false ).
+    isNumber = ( false ).
+    isInteger = ( false ).
+    isFloat = ( false ).
+    isArray = ( false ).
+
+    "A message nobody answers reaches its receiver as doesNotUnderstand:
+     with the message as an object, which answers selector and arguments
+     and can be sent on to another object. What the VM calls is
+     notUnderstood:with: (see the prelude); an object may define either.
+     With neither, the message is refused, which is the usual error."
+    notUnderstood: name with: values = (
+        self doesNotUnderstand: (|
+            selector = name.
+            arguments = values.
+            sendTo: target = ( target perform: selector with: arguments ).
+            sentTo: target = ( target perform: selector with: arguments ).
+            printString = ( 'a message ' , selector printString ).
+        |) ).
+    doesNotUnderstand: aMessage = ( self refuse: aMessage selector with: aMessage arguments ).
+|).
+
+traits boolean _AddSlots: (|
+    xor: other = ( (self == other) not ).
+|).
+
+traits number _AddSlots: (|
+    isNumber = ( true ).
+    isZero = ( self = 0 ).
+    squared = ( self * self ).
+|).
+
+traits integer _AddSlots: (|
+    isInteger = ( true ).
+    even = ( self isEven ).
+    odd = ( self isEven not ).
+    asInteger = ( self ).
+    truncated = ( self ).
+|).
+
+traits float _AddSlots: (|
+    isFloat = ( true ).
+    asInteger = ( self truncated ).
+|).
+
+traits block _AddSlots: (|
+    repeat = ( self loop ).
+    whileFalse = ( self whileFalse: [ ] ).
+    ifError: handler = ( self onError: handler ).
+|).
+
+traits error _AddSlots: (|
+    messageText = ( self message ).
+    description = ( self message ).
+|).
+
+traits string _AddSlots: (|
+    isString = ( true ).
+    notEmpty = ( self isEmpty not ).
+    first = ( self at: 1 ).
+    last = ( self at: self size ).
+|).
+
+traits symbol _AddSlots: (|
+    isString = ( true ).
+    isSymbol = ( true ).
+|).
+
+"The iterating messages here are each a few sends of do:."
+traits array _AddSlots: (|
+    isArray = ( true ).
+    notEmpty = ( self isEmpty not ).
+    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
+    detect: aBlock ifNone: noneBlock = (
+        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
+        ^ noneBlock value ).
+    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' ] ).
+    includes: anObject = ( self anySatisfy: [ :each | each = anObject ] ).
+    anySatisfy: aBlock = (
+        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
+        ^ false ).
+    allSatisfy: aBlock = (
+        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
+        ^ true ).
+    doWithIndex: aBlock = (
+        1 to: self size do: [ :i | aBlock value: (self at: i) value: i ].
+        ^ self ).
+    keysAndValuesDo: aBlock = (
+        1 to: self size do: [ :i | aBlock value: i value: (self at: i) ].
+        ^ self ).
+    reverseDo: aBlock = (
+        self size to: 1 by: -1 do: [ :i | aBlock value: (self at: i) ].
+        ^ self ).
+    do: aBlock separatedBy: betweenBlock = (
+        1 to: self size do: [ :i |
+            i > 1 ifTrue: [ betweenBlock value ].
+            aBlock value: (self at: i) ].
+        ^ self ).
+|).

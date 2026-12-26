@@ -138,14 +138,35 @@ static int do_send(Vat *v, Value sel, int argc, int site);
  *     receiver unwritten: method with: {arguments}
  *
  * and whatever that answers is the value of the original send. The handler
- * is found by ordinary lookup, so an object opts in by defining it; nothing
- * defines it by default. Returns 1, having changed nothing, when the
- * receiver has no handler.
+ * is found by ordinary lookup, so an object opts in by defining it. Returns
+ * 1, having changed nothing, when the receiver has no handler.
+ *
+ * A handler for a message that was not understood may refuse it
+ * (vat_refuse), and the send then fails just as it would have with no
+ * handler. For that the handler's context remembers how it came to be.
  */
+enum { TRAP_SEND = 1, TRAP_PERFORM, TRAP_PERFORM_SENT };
+
+/* After a send of notUnderstood:with: from a context at `depth`: if it
+ * started a method of that name, note in its context what was trapped. A
+ * method's context has no use for C_OUTER, which is where the note goes:
+ * `count` arguments were on the caller's stack, in the way `kind` says. */
+static void mark_handler(Vat *v, int64_t depth, int64_t count, int kind)
+{
+    Obj *c = OBJ(v->ctx);
+    Obj *m = OBJ(c->f[C_METHOD]);
+    if (INT_VAL(c->f[C_DEPTH]) != depth + 1 ||
+        m->f[M_NAME] != v->wk[WK_SYM_NOT_UNDERSTOOD] ||
+        (INT_VAL(m->f[M_FLAGS]) & METHOD_BLOCK))
+        return;
+    c->f[C_OUTER] = MK_INT(count * 4 + kind);
+}
+
 static int trap(Vat *v, int handler, Value what, int argc)
 {
     Obj *ctx = OBJ(v->ctx);
     int64_t sp = INT_VAL(ctx->f[C_SP]);
+    int64_t depth = INT_VAL(ctx->f[C_DEPTH]);
     Lookup lk;
     if (v->trapping ||
         !vat_lookup(v, ctx->f[sp - argc - 1], v->wk[handler], &lk))
@@ -165,6 +186,8 @@ static int trap(Vat *v, int handler, Value what, int argc)
     v->trapping = 0;
     if (r < 0)
         v->fail_dirty = 1; /* the original send can no longer be run again */
+    else if (handler == WK_SYM_NOT_UNDERSTOOD)
+        mark_handler(v, depth, argc, TRAP_SEND);
     return r < 0 ? -1 : 0;
 }
 
@@ -516,10 +539,19 @@ int vat_perform(Vat *v, Value *res)
         }
         if (handler == WK_SYM_UNWRITTEN)
             P_ARG(0) = lk.value;
+        /* Reached through a method that only wraps this primitive, the
+         * instruction to run again is that method's send; otherwise it is
+         * the primitive's own. */
+        int kind = v->prim_method != V_NIL ? TRAP_PERFORM_SENT : TRAP_PERFORM;
+        int64_t depth = INT_VAL(OBJ(v->ctx)->f[C_DEPTH]);
         v->trapping = 1;
         int r = do_send(v, v->wk[handler], 2, IC_NO_SITE);
         v->trapping = 0;
-        return r < 0 ? PRIM_FAIL : PRIM_ACTIVATED;
+        if (r < 0)
+            return PRIM_FAIL;
+        if (handler == WK_SYM_NOT_UNDERSTOOD)
+            mark_handler(v, depth, 2, kind);
+        return PRIM_ACTIVATED;
     }
 
     PUSH(P_RECV);
@@ -534,6 +566,96 @@ int vat_perform(Vat *v, Value *res)
     OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase); /* pop receiver and arguments */
     v->ctx = VAL(c);
     return PRIM_ACTIVATED;
+}
+
+/*
+ * `receiver _Refuse: selector With: arguments`: the error a message nobody
+ * answers has always been. It is what a handler does with a message it
+ * does not want after all.
+ *
+ * If the receiver is handling that very message for the VM, in the nearest
+ * context that is handling one, the handler is abandoned and the error is
+ * raised where the message was sent, with that context as the send left
+ * it. So an onError: around the send, the trace, and running the send
+ * again from a debugger are what they would be had no handler existed.
+ * Anywhere else it is an ordinary error, raised here.
+ */
+int vat_refuse(Vat *v, Value *res)
+{
+    (void)res;
+    Value recv = P_RECV, sel = P_ARG(0);
+    Value shown = V_NIL; /* a method run without a context, for the trace */
+    if (!is_type(sel, T_SYMBOL)) {
+        vat_error(v, "refuse needs the selector of the message");
+        return PRIM_FAIL;
+    }
+    Value h = v->ctx;
+    while (h != V_NIL) {
+        Obj *o = OBJ(h);
+        if (IS_INT(o->f[C_OUTER]) &&
+            !(INT_VAL(OBJ(o->f[C_METHOD])->f[M_FLAGS]) & METHOD_BLOCK))
+            break;
+        h = o->f[C_SENDER];
+    }
+    if (h != V_NIL && OBJ(h)->f[C_SENDER] != V_NIL) {
+        Obj *hc = OBJ(h);
+        Obj *c = OBJ(hc->f[C_SENDER]);
+        int64_t note = INT_VAL(hc->f[C_OUTER]);
+        int kind = (int)(note & 3);
+        int64_t count = note >> 2;
+        Value args = hc->f[C_FIXED + 1];
+        int64_t base = INT_VAL(c->f[C_SP]), pc = INT_VAL(c->f[C_PC]);
+        int64_t words = kind == TRAP_SEND ? count + 1 : 3;
+        int back = kind == TRAP_PERFORM ? 3 : 4; /* the instruction's length */
+        /* The handler's own arguments say what was trapped. Code can have
+         * changed them through a debugger, so they are checked. */
+        int same = hc->f[C_SELF] == recv && hc->f[C_FIXED] == sel &&
+                   pc >= back && base + words <= (int64_t)obj_size(c) &&
+                   (kind != TRAP_SEND ||
+                    (is_type(args, T_ARRAY) &&
+                     (int64_t)obj_size(OBJ(args)) == count));
+        if (same) {
+            c->f[base] = recv;
+            if (kind == TRAP_SEND) {
+                for (int64_t i = 0; i < count; i++)
+                    c->f[base + 1 + i] = OBJ(args)->f[i];
+            } else {
+                c->f[base + 1] = sel;
+                c->f[base + 2] = args;
+            }
+            c->f[C_SP] = MK_INT(base + words);
+            if (kind == TRAP_PERFORM_SENT) {
+                /* The send was of a method that only wraps _Perform:With:
+                 * and has no context. The trace named it; it still does. */
+                Obj *cm = OBJ(c->f[C_METHOD]);
+                const uint8_t *code =
+                    (const uint8_t *)bytes_ptr(OBJ(cm->f[M_CODE]));
+                Lookup wl;
+                if (vat_lookup(v, recv, OBJ(cm->f[M_LITS])->f[code[pc - 3]],
+                               &wl) &&
+                    is_type(wl.value, T_METHOD))
+                    shown = wl.value;
+            }
+            for (Value x = v->ctx;;) {
+                Obj *o = OBJ(x);
+                Value next = o->f[C_SENDER];
+                o->f[C_PC] = MK_INT(-1);
+                o->f[C_SENDER] = V_NIL;
+                if (x == h)
+                    break;
+                x = next;
+            }
+            v->ctx = VAL(c);
+            v->fail_retry_pc = pc - back;
+            v->fail_retry_sp = base + words;
+            v->fail_base = base;
+            v->fail_next = pc;
+            v->fail_set = 1;
+            v->prim_method = shown; /* the trace starts there, not here */
+        }
+    }
+    not_understood(v, sel, recv);
+    return PRIM_FAIL;
 #undef P_RECV
 #undef P_ARG
 }
@@ -603,6 +725,8 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
  * it were to go on as though the instruction had produced one. */
 #define FAILED(retry_pc, retry_sp, base, next) \
     do {                                       \
+        if (v->fail_set)                       \
+            break; /* vat_refuse has said */   \
         v->fail_retry_pc = (retry_pc);         \
         v->fail_retry_sp = (retry_sp);         \
         v->fail_base = (base);                 \
@@ -760,7 +884,7 @@ run:
                 sp++;
                 SAVE();
                 if (do_send(v, setter, 1, IC_NO_SITE) < 0) {
-                    if (v->fail_dirty) {
+                    if (v->fail_dirty || v->fail_set) {
                         FAILED(-1, -1, sp - 2, pc);
                     } else {
                         /* Take self out from under the value again. */
@@ -892,6 +1016,7 @@ run:
 
 error:
     v->fail_dirty = 0;
+    v->fail_set = 0;
     /* A halt is not an error to be handled: it stops the turn where it is,
      * whoever is catching errors. */
     if (!v->halt_request && catch_error(v)) {

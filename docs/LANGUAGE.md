@@ -496,6 +496,40 @@ skep> ghost hello
 'you said hello'
 ```
 
+A handler that does not want a message after all refuses it. The send then
+fails exactly as it would have with no handler: the same error, raised
+where the message was sent, so an `onError:` around the send catches it and
+the debugger can run the send again.
+
+```
+skep> ghost := (| notUnderstood: selector with: arguments = ( selector == #hello ifTrue: [ ^ 'hi' ]. ^ self refuse: selector with: arguments ) |).
+skep> ghost hello
+'hi'
+skep> ghost bye
+error: 'bye' is not understood by an object
+  in <top>
+```
+
+Smalltalk's `doesNotUnderstand:` works too. It is handed the message as an
+object that answers `selector` and `arguments` and can be sent on:
+
+```
+skep> proxy := (| target = { 10. 20. 30 }. doesNotUnderstand: aMessage = ( ^ aMessage sendTo: target ) |).
+skep> proxy size
+3
+skep> proxy at: 2
+20
+```
+
+There is no `super`, so where Smalltalk would write
+`^ super doesNotUnderstand: aMessage`, write
+`^ self refuse: aMessage selector with: aMessage arguments`.
+
+Two more messages say what a method is not. `self childMustImplement`
+(`subclassResponsibility` in Smalltalk) is the body of a method that every
+object inheriting it has to define for itself. `self shouldNotImplement` is
+the body an object gives a message that it inherits and does not take.
+
 ## 11. The debugger
 
 At the prompt, a statement that fails beneath its first send is not thrown
@@ -768,7 +802,8 @@ What is different:
 | Instance variables are private | Slots are read and set by messages; `=` slots cannot be set |
 | Globals: `Transcript`, class names | None. A method sees only what it is handed (section 9) |
 | `Transcript show:` | `printLine`, `print` |
-| `doesNotUnderstand:` | `notUnderstood:with:` |
+| `^ super doesNotUnderstand: aMessage` | `^ self refuse: aMessage selector with: aMessage arguments` |
+| `perform: #at: with: 1` | `perform: #at: with: { 1 }`: the arguments are an array |
 | `on: Error do:` | `onError:` |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
 | Characters: `$a` | None. A one-character string |
@@ -776,11 +811,43 @@ What is different:
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `traits mirror`; an environment is planned |
 
+### Smalltalk's names
+
+Where Skep does something under a name of its own, the Smalltalk name
+usually works as well. These are wrappers, kept apart in
+`lib/smalltalk.skep`: each one sends the Skep message, so redefining the
+Skep message changes both.
+
+| Smalltalk | Sends |
+|---|---|
+| `shallowCopy` | `clone` |
+| `doesNotUnderstand: aMessage` | called by the default `notUnderstood:with:` |
+| `subclassResponsibility` | `childMustImplement` |
+| `respondsTo:` | `understands:` |
+| `perform:`, `perform:withArguments:` | `perform:with:` |
+| `displayNl`, `displayString` | `printLine`, `asString` |
+| `printNl` | `printString printLine` |
+| `repeat`, `ifError:` | `loop`, `onError:` |
+| `messageText`, `description` (an error) | `message` |
+| `even`, `odd` | `isEven` |
+
+Also there, each written with the messages above them: `~~`,
+`ifNil:ifNotNil:`, `ifNotNil:ifNil:`, `assert:`, `xor:`, `isZero`,
+`squared`, `asInteger`, `whileFalse`, the tests `isString` `isSymbol`
+`isNumber` `isInteger` `isFloat` `isArray`, `first` `last` `notEmpty` for
+strings, and for arrays `reject:` `detect:` `detect:ifNone:` `includes:`
+`anySatisfy:` `allSatisfy:` `doWithIndex:` `keysAndValuesDo:` `reverseDo:`
+`do:separatedBy:` `notEmpty`.
+
+`copy` (section 5), `halt`, `yourself`, `inject:into:` and the rest of what
+section 15 lists already had Smalltalk's names.
+
 ## 15. What the built-in values understand
 
 Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
-`error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`.
+`error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`
+`refuse:with:` `childMustImplement` `shouldNotImplement`.
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`

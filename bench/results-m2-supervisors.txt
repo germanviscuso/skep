@@ -73,3 +73,22 @@ of fuel at a time; a turn that is not takes the path it took before, and
 the interpreter has no instruction that asks whether anyone is stepping.
 The prelude grew by the debugger's stepping and reporting, `copy` and two
 mirror methods: a fresh vat has 129 KB in use, up from 117.
+
+With refusing a message and Smalltalk's names: the commit before and
+after, built alike and run in turn eleven times each, best times.
+
+             before   after
+  fib        0.246    0.249
+  sends      0.226    0.230
+  loop       0.254    0.253
+  blocks     0.100    0.101
+  objects    0.114    0.116
+  arrays     0.316    0.314
+  ring       0.227    0.224
+  asks       0.081    0.082
+
+Within the machine's noise: the interpreter changed only where a send
+finds nothing. A message nobody answers now costs two more contexts and a
+small object before it becomes the error. A fresh vat has 155 KB in use,
+up from 129: lib/smalltalk.skep is about sixty methods, and every vat
+has them.

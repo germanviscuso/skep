@@ -1,0 +1,44 @@
+hi
+error: 'bye:' is not understood by an object
+  in <top>
+'bye:' is not understood by an object
+skipped
+error: 'jump' is not understood by an object
+  in <top>
+hi
+error: 'other' is not understood by an object
+  in perform:with:
+  in <top>
+error: 'foo' is not understood by the integer 5
+  in refuse:with:
+  in <top>
+error: refuse needs the selector of the message
+  in refuse:with:
+  in <top>
+error: 'later' is not understood by an object
+  in go
+  in <top>
+go could not send later to (| notUnderstood:with: |)
+true
+42
+error: 'soon' is not understood by an object
+  in perform:with:
+  in ask
+  in <top>
+true
+10
+area 9
+error: an object that inherits this method must define its own
+  in childMustImplement
+  in area
+  in describe
+  in <top>
+error: this object does not take this message, though a parent of it does
+  in shouldNotImplement
+  in at:put:
+  in <top>
+vat 1 halted: 'answer' is not understood by an object
+  in deliver:to:with:
+1
+a promise for 42
+a promise for 42

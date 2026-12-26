@@ -1,0 +1,85 @@
+"Smalltalk's names, each a wrapper around what Skep does under its own."
+
+"doesNotUnderstand: gets the message as an object."
+proxy := (|
+    target = { 10. 20. 30 }.
+    doesNotUnderstand: aMessage = (
+        aMessage selector == #secret ifTrue: [ ^ self refuse: aMessage selector with: aMessage arguments ].
+        ^ aMessage sendTo: target ).
+|).
+proxy size printLine.
+(proxy at: 2) printLine.
+(proxy collect: [ :n | n + 1 ]) printLine.
+proxy secret.
+spy := (| doesNotUnderstand: aMessage = ( ^ { aMessage selector. aMessage arguments. aMessage printString } ) |).
+(spy move: 1 by: 2) printLine.
+"An object that defines the VM's own hook is asked through that."
+raw := (| notUnderstood: selector with: arguments = ( ^ 'raw ' , selector asString ).
+          doesNotUnderstand: aMessage = ( ^ 'never' ) |).
+raw anything printLine.
+"With neither, a message nobody answers is the error it always was."
+3 frobnicate.
+(3 respondsTo: #doesNotUnderstand:) printLine.
+
+"Copies."
+list := (| items := { 1. 2 } |).
+twin := list shallowCopy.
+twin items at: 1 put: 9.
+list items printLine.
+(twin == list) printLine.
+(twin ~~ list) printLine.
+
+"Tests of kind."
+{ 'a' isString. #a isString. #a isSymbol. 3 isString. 3 isNumber. 3 isInteger. 3 isFloat.
+  2.5 isFloat. 2.5 isInteger. #(1) isArray. nil isArray } printLine.
+
+"Numbers."
+{ 4 even. 4 odd. 0 isZero. 7 squared. 2.5 squared. 2.9 asInteger. 7 asInteger. 7 truncated } printLine.
+(true xor: false) printLine.
+(true xor: true) printLine.
+
+"nil."
+(nil ifNil: [ 'none' ] ifNotNil: [ :x | x ]) printLine.
+(5 ifNil: [ 'none' ] ifNotNil: [ :x | x + 1 ]) printLine.
+(5 ifNotNil: [ :x | x + 2 ] ifNil: [ 'none' ]) printLine.
+
+"Sending by name."
+(3 perform: #squared) printLine.
+(3 perform: #max: withArguments: { 8 }) printLine.
+(3 respondsTo: #squared) printLine.
+(3 respondsTo: #cubed) printLine.
+
+"Printing: displayNl shows a string as it is, printNl as it is written."
+'text' displayNl.
+'text' printNl.
+'text' displayString printLine.
+3 printNl.
+
+"Blocks and errors."
+n := 0.
+[ n := n + 1. n >= 3 ] whileFalse.
+n printLine.
+([ nil error: 'broke' ] ifError: [ :e | e messageText ]) printLine.
+3 assert: 1 < 2.
+3 assert: 2 < 1.
+
+"Collections."
+a := { 3. 4. 5. 6 }.
+(a reject: [ :x | x even ]) printLine.
+(a detect: [ :x | x > 4 ]) printLine.
+(a detect: [ :x | x > 9 ] ifNone: [ 'none' ]) printLine.
+a detect: [ :x | x > 9 ].
+{ a includes: 5. a includes: 9. a anySatisfy: [ :x | x > 5 ]. a allSatisfy: [ :x | x > 5 ]. a notEmpty. {} notEmpty } printLine.
+a doWithIndex: [ :x :i | (x * i) print. ' ' print ].
+'' printLine.
+a keysAndValuesDo: [ :i :x | (i - x) print. ' ' print ].
+'' printLine.
+a reverseDo: [ :x | x print ].
+'' printLine.
+a do: [ :x | x print ] separatedBy: [ ', ' print ].
+'' printLine.
+{ 'abc' first. 'abc' last. 'abc' notEmpty. '' notEmpty } printLine.
+
+"A method that inheriting objects must supply."
+shape := (| area = ( self subclassResponsibility ) |).
+shape area.

@@ -68,7 +68,7 @@ skep[1]> debug stack
 skep[1]> debug context tempNamed: #price
 100
 skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
-(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. timesRepeat:. withTax |)
+(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. to:by:do:. timesRepeat:. isInteger. even. odd. asInteger. truncated. withTax |)
 skep[1]> debug retry
 110
 ```

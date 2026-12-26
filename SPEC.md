@@ -21,6 +21,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
 | Kernel | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small kernel is also the part that has to be right. |
+| Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the prelude does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
@@ -264,10 +265,26 @@ receiver unwritten: method with: {arguments}
 ```
 
 and whatever that answers is the value of the original send. The handler is
-found by ordinary lookup, and nothing defines one by default: an object opts
-in by defining it or by inheriting from one that does. Without a handler the
-send is an error, as before. A handler that is itself unwritten is not asked
-to write itself.
+found by ordinary lookup. Without a handler the send is an error. A handler
+that is itself unwritten is not asked to write itself.
+
+A handler may **refuse** a message that was not understood:
+`self refuse: selector with: arguments`. The VM then abandons the handler
+and raises the error where the message was sent, with the sending context
+as the send left it. Nothing can tell a refused send from one that had no
+handler: the error, the trace, what an `onError:` around the send catches,
+and running the send again from the debugger are the same. For this the
+context of a handler remembers that the VM started it and for what
+(`mark_handler` in `interp.c`); refusing anywhere else is the same error
+raised on the spot.
+
+That is the mechanism, and it is all the VM has. What an object does with
+a message nobody answers is Skep code. `lib/smalltalk.skep` gives every
+object a `notUnderstood:with:` that calls `doesNotUnderstand:` with the
+message as an object, and a `doesNotUnderstand:` that refuses. So the
+default is written in the image and can be read and replaced there, an
+object may define either name, and without that file the VM behaves as it
+did before.
 
 `receiver perform: selector with: {arguments}` is a send whose selector is
 chosen at run time. It goes through the same two hooks.
@@ -747,7 +764,7 @@ skep[1]> debug stack
 skep[1]> debug context tempNamed: #price
 100
 skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
-(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. timesRepeat:. withTax |)
+(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. to:by:do:. timesRepeat:. isInteger. even. odd. asInteger. truncated. withTax |)
 skep[1]> debug retry
 110
 ```

@@ -910,6 +910,7 @@ const PrimDef skep_prims[] = {
     {"_Value:With:With:", 3, prim_block_value},
     {"_Value:With:With:With:", 4, prim_block_value},
     {"_Perform:With:", 2, vat_perform},
+    {"_Refuse:With:", 2, vat_refuse},
     {"_Kind", 0, prim_kind},
     {"_SlotKind:", 1, prim_slot_kind},
     {"_SlotAt:", 1, prim_slot_at},

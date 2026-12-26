@@ -1,0 +1,54 @@
+3
+20
+{11. 21. 31}
+error: 'secret' is not understood by an object
+  in <top>
+{#move:by:. {1. 2}. 'a message #move:by:'}
+raw anything
+error: 'frobnicate' is not understood by the integer 3
+  in <top>
+true
+{9. 2}
+false
+true
+{true. true. true. false. true. true. false. true. false. true. false}
+{true. false. true. 49. 6.25. 2. 7. 7}
+true
+false
+none
+6
+7
+9
+8
+true
+false
+text
+'text'
+text
+3
+3
+broke
+error: assertion failed
+  in error:
+  in assert:
+  in <top>
+{3. 5}
+5
+none
+error: detect: found nothing
+  in error:
+  in a block in detect:
+  in detect:ifNone:
+  in detect:
+  in <top>
+{true. false. true. false. true. false}
+3 8 15 24 
+-2 -2 -2 -2 
+6543
+3, 4, 5, 6
+{'a'. 'c'. true. false}
+error: an object that inherits this method must define its own
+  in childMustImplement
+  in subclassResponsibility
+  in area
+  in <top>

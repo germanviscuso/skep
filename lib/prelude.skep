@@ -35,6 +35,14 @@ traits object _AddSlots: (|
     slotNames = ( _SlotNames ).
     addSlots: anObject = ( _AddSlots: anObject ).
     perform: selector with: arguments = ( _Perform: selector With: arguments ).
+    "The error a message nobody answers gets. A notUnderstood:with: that
+     does not want a message after all refuses it, and the send fails as
+     if there had been no handler: same error, same place."
+    refuse: selector with: arguments = ( _Refuse: selector With: arguments ).
+    "For a method that the objects inheriting this one must each define,
+     and for a message that an object inherits and does not take."
+    childMustImplement = ( ^ _Error: 'an object that inherits this method must define its own' ).
+    shouldNotImplement = ( ^ _Error: 'this object does not take this message, though a parent of it does' ).
     understands: selector = ( _Understands: selector ).
     yourself = ( self ).
     "Anything can be waited for as a promise is. A value that is already
