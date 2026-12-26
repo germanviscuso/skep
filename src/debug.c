@@ -109,7 +109,7 @@ int ctx_source_prim(Vat *v, Value *res)
     Obj *c = context(v, P_RECV);
     if (!c)
         return PRIM_FAIL;
-    *res = OBJ(c->f[C_METHOD])->f[M_SOURCE];
+    *res = method_source(v, c->f[C_METHOD]);
     return PRIM_OK;
 }
 

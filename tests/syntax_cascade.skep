@@ -1,0 +1,4 @@
+'before' printLine.
+log := (| count = ( 0 ). clear = ( 0 ) |).
+(log count); clear.
+'after' printLine.

@@ -112,7 +112,8 @@ enum {
     M_FLAGS,
     M_SOURCE,
     M_PRIM,   /* primitive number if the method only wraps a primitive */
-    M_CACHES, /* inline caches: IC_WORDS words per send site */
+    M_CACHES, /* inline caches: IC_WORDS words per send site. Until the
+               * method first runs, the number of sites, or nil for none */
     M_INTENT, /* what the method is meant to do, as a string, or nil */
     M_ORIGIN, /* nil for code written by hand, else a symbol */
     M_STATUS, /* nil, or a symbol such as #probation */
@@ -642,5 +643,12 @@ int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
 /* prelude_data.c (generated) */
 extern const char skep_prelude[];
 extern const size_t skep_prelude_len;
+
+/* M_SOURCE is a string, nil, or, for a method of the embedded prelude, an
+ * integer saying where in that text it is written. method_source answers
+ * the text either way, making the string when it has to. */
+#define SOURCE_REF_LIMIT ((size_t)1 << 24)
+#define SOURCE_REF(off, len) MK_INT(((int64_t)(off) << 24) | (int64_t)(len))
+Value method_source(Vat *v, Value method);
 
 #endif

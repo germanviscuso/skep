@@ -679,7 +679,13 @@ static int method_set(Vat *v, Value *res, int field)
 }
 
 static int prim_method_name(Vat *v, Value *res) { return method_get(v, res, M_NAME); }
-static int prim_method_source(Vat *v, Value *res) { return method_get(v, res, M_SOURCE); }
+static int prim_method_source(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_METHOD))
+        return fail(v, "not a method");
+    *res = method_source(v, P_RECV);
+    return PRIM_OK;
+}
 static int prim_method_intent(Vat *v, Value *res) { return method_get(v, res, M_INTENT); }
 static int prim_method_origin(Vat *v, Value *res) { return method_get(v, res, M_ORIGIN); }
 static int prim_method_status(Vat *v, Value *res) { return method_get(v, res, M_STATUS); }

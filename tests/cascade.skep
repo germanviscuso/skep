@@ -1,0 +1,54 @@
+"A cascade sends several messages to one receiver: the receiver of the
+ message before the first ';'. Its value is what the last one answers."
+log := (|
+    lines := { }.
+    add: text = ( lines := lines , { text }. ^ lines size ).
+    clear = ( lines := { }. ^ 0 ).
+    count = ( lines size ).
+|).
+traits array addSlot: , other = ( | joined |
+    joined := self new: self size + other size.
+    1 to: self size do: [ :i | joined at: i put: (self at: i) ].
+    1 to: other size do: [ :i | joined at: self size + i put: (other at: i) ].
+    ^ joined ).
+
+(log add: 'one'; add: 'two'; add: 'three') printLine.
+log lines printLine.
+(log add: 'four'; count) printLine.
+(log clear; add: 'a'; add: 'b'; lines) printLine.
+((log add: 'c'; yourself) == log) printLine.
+
+"The receiver is worked out once."
+made := 0.
+maker := (| next = ( ^ (| n := 0. bump = ( n := n + 1. ^ n ) |) ) |).
+(maker next bump; bump; bump) printLine.
+
+"After a binary message, the receiver is the left side. Unary messages
+ before it are part of working the receiver out."
+(3 + 4; * 10) printLine.
+(3 negated abs + 4; * 10; - 1) printLine.
+(10 max: 3; min: 3) printLine.
+
+"Arguments may hold loops and cascades of their own."
+total := 0.
+(log clear; add: (1 to: 3 do: [ :i | total := total + i ]) printString; add: (2 + 3; * 4) printString; lines) printLine.
+total printLine.
+
+"In a method, with self and with a slot as the receiver."
+shop := (|
+    stock := (| parent* = traits object. kept := 0. put: n = ( kept := kept + n. ^ kept ). take: n = ( kept := kept - n. ^ kept ) |).
+    restock = ( ^ stock put: 5; put: 5; take: 3 ).
+    twice = ( ^ self restock; restock ).
+    both = ( ^ restock; restock ).
+|).
+shop restock printLine.
+shop twice printLine.
+shop both printLine.
+
+"In a block, and with the block's own arguments."
+(#(1 2 3) collect: [ :n | n + 1; * 2 ]) printLine.
+([ :x | x abs + 1; + 100 ] value: -5) printLine.
+
+"An assignment takes the cascade's value."
+size := log clear; add: 'x'; add: 'y'.
+size printLine.

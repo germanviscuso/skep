@@ -66,6 +66,7 @@ enum {
     TK_CARET,
     TK_BAR,
     TK_COLON,
+    TK_SEMI,
     TK_LITARRAY /* #( */
 };
 
@@ -132,6 +133,8 @@ struct Proto {
     char *name;
     char *src;
     size_t srclen;
+    int src_embedded; /* the text is in the embedded prelude, at src_off */
+    size_t src_off;
 };
 
 typedef struct ArenaBlock {
@@ -148,6 +151,12 @@ typedef struct Comp {
     int runtime; /* compiling at run time: methods only, no primitives */
     Proto *tell_fn; /* where the last eventual send was compiled, and */
     int tell_end;   /* where its code ends (see discard) */
+    /* The send compiled last, for a cascade that may follow it: the
+     * function it is in, where its instruction is, and where its receiver
+     * had just been pushed. send_at is -1 when there is none to cascade
+     * from. */
+    Proto *send_fn;
+    int send_at, send_recv_at;
     int inline_depth;             /* inlining attempts in progress */
     uint8_t viol[MAX_INLINE + 1]; /* attempt must be abandoned */
     ArenaBlock *arena;
@@ -381,6 +390,9 @@ static void next(Comp *c)
     case '^':
         t->type = TK_CARET;
         return;
+    case ';':
+        t->type = TK_SEMI;
+        return;
     case '|':
         t->type = TK_BAR;
         return;
@@ -418,6 +430,20 @@ static int peek_type(Comp *c)
 }
 
 static const char *tok_text(Comp *c) { return c->src + c->tok.start; }
+
+/* Remember a method's text. What is compiled from the embedded prelude is
+ * not copied: the method will refer to it where it lies in the binary. */
+static void set_source(Comp *c, Proto *m, size_t start, size_t len)
+{
+    m->srclen = len;
+    if (c->src == skep_prelude && start < SOURCE_REF_LIMIT &&
+        len < SOURCE_REF_LIMIT) {
+        m->src_embedded = 1;
+        m->src_off = start;
+    } else {
+        m->src = adup(c, c->src + start, len);
+    }
+}
 
 static int tok_is_binop(Comp *c, const char *op)
 {
@@ -521,8 +547,12 @@ static void emit_send(Comp *c, const char *sel, size_t n, int argc)
             cerror(c, "unknown primitive '%.*s'", (int)n, sel);
         emit(c, OP_PRIM);
         emit(c, p);
+        c->send_at = -1;
     } else {
         Proto *p = c->fn;
+        c->send_fn = p;
+        c->send_at = p->ncode;
+        c->send_recv_at = p->ncode; /* right for a send with no arguments */
         emit(c, OP_SEND);
         emit(c, sym_lit(c, sel, n));
         emit(c, argc);
@@ -709,8 +739,7 @@ static void parse_method(Comp *c, const char *sel, size_t n, char **args,
     parse_body(c, TK_RPAREN, "')' to close the method");
     size_t end = c->tok.start + 1;
     next(c);
-    m->src = adup(c, c->src + slot_start, end - slot_start);
-    m->srclen = end - slot_start;
+    set_source(c, m, slot_start, end - slot_start);
     c->fn = outer;
 
     Lit lit;
@@ -777,8 +806,7 @@ static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
         ex->srclen = end - from;
         m->examples[m->nexamples++] = ex;
     }
-    m->src = adup(c, c->src + slot_start, end - slot_start);
-    m->srclen = end - slot_start;
+    set_source(c, m, slot_start, end - slot_start);
     c->fn = outer;
 
     Lit lit;
@@ -1083,7 +1111,9 @@ static void parse_primary(Comp *c)
             /* Not a variable: a message to self. */
             op(c, OP_PUSH_SELF, 1);
             emit_send(c, s, t.len, 0);
+            return; /* a cascade may follow it */
         }
+        c->send_at = -1;
         return;
     }
     case TK_INT:
@@ -1126,6 +1156,7 @@ static void parse_primary(Comp *c)
         next(c);
         parse_expr(c);
         expect(c, TK_RPAREN, "')'");
+        c->send_at = -1; /* '(a foo); bar' is not a cascade to a */
         return;
     case TK_LBRACK:
         parse_block(c);
@@ -1176,9 +1207,11 @@ static void parse_binary(Comp *c)
     parse_unary(c);
     while (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
         Tok t = c->tok;
+        int recv_at = c->fn->ncode;
         next(c);
         parse_unary(c);
         emit_send(c, c->src + t.start, t.len, 1);
+        c->send_recv_at = recv_at;
     }
 }
 
@@ -1615,6 +1648,7 @@ static void parse_keyword(Comp *c)
     char sel[256];
     size_t n = 0;
     int argc = 0;
+    int recv_at = c->fn->ncode;
     while (c->tok.type == TK_KEYWORD) {
         int is_to = argc == 0 && kw_is(c, "to:");
         if (n + c->tok.len >= sizeof sel)
@@ -1629,6 +1663,79 @@ static void parse_keyword(Comp *c)
             return;
     }
     emit_send(c, sel, n, argc);
+    c->send_recv_at = recv_at;
+}
+
+/*
+ * A cascade: `a foo; bar: 1; baz` sends each message to the receiver of
+ * the first one, and its value is what the last answers. The first send
+ * has been compiled. Its receiver is kept in a hidden temporary, by a
+ * store put in where the receiver had just been pushed, and pushed again
+ * for each message that follows.
+ */
+static void parse_cascade(Comp *c)
+{
+    Proto *p = c->fn;
+    if (c->send_fn != p || c->send_at < 0 || c->send_at + 4 != p->ncode)
+        cerror(c, "';' must come after a message: 'a foo; bar' sends both "
+                  "to a");
+    int at = c->send_recv_at;
+    /* A slot nothing has used: code between the receiver and here may have
+     * had hidden temporaries of its own, since given back. Their names go,
+     * so that nothing resolves to them while the count is raised. */
+    int scope = p->ntemps;
+    for (int i = p->nargs + scope; i < p->nargs + p->maxtemps; i++)
+        p->name_lens[i] = 0;
+    p->ntemps = p->maxtemps;
+    int slot = add_inline_local(c, "", 0);
+    emit(c, 0);
+    emit(c, 0);
+    memmove(p->code + at + 2, p->code + at, (size_t)(p->ncode - 2 - at));
+    p->code[at] = OP_STORE_LOCAL;
+    p->code[at + 1] = (uint8_t)slot;
+
+    while (c->tok.type == TK_SEMI) {
+        char sel[256];
+        size_t n = 0;
+        int argc = 0;
+        next(c);
+        op(c, OP_POP, -1);
+        emit(c, OP_PUSH_LOCAL);
+        emit(c, slot);
+        adjust(c, 1);
+        if (c->tok.type == TK_IDENT) {
+            n = c->tok.len;
+            if (n >= sizeof sel)
+                cerror(c, "selector is too long");
+            memcpy(sel, tok_text(c), n);
+            next(c);
+        } else if (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
+            n = c->tok.len;
+            if (n >= sizeof sel)
+                cerror(c, "selector is too long");
+            memcpy(sel, tok_text(c), n);
+            next(c);
+            parse_unary(c);
+            argc = 1;
+        } else if (c->tok.type == TK_KEYWORD) {
+            if (kw_is(c, "addSlot:"))
+                cerror(c, "addSlot: cannot be part of a cascade");
+            while (c->tok.type == TK_KEYWORD) {
+                if (n + c->tok.len >= sizeof sel)
+                    cerror(c, "selector is too long");
+                memcpy(sel + n, tok_text(c), c->tok.len);
+                n += c->tok.len;
+                next(c);
+                parse_binary(c);
+                argc++;
+            }
+        } else {
+            cerror(c, "expected a message after ';'");
+        }
+        emit_send(c, sel, n, argc);
+    }
+    p->ntemps = scope;
+    c->send_at = -1;
 }
 
 /*
@@ -1740,6 +1847,8 @@ static void parse_expr_inner(Comp *c)
         return;
     }
     parse_keyword(c);
+    if (c->tok.type == TK_SEMI)
+        parse_cascade(c);
     while (tok_is_binop(c, "<-"))
         parse_eventual(c);
 }
@@ -1888,8 +1997,11 @@ static Value materialise(Vat *v, Proto *p)
     memcpy(bytes_ptr(code), p->code, (size_t)p->ncode);
     PUSH(VAL(code));
     PUSH(sym_intern(v, p->name, strlen(p->name)));
-    PUSH(p->src ? str_new(v, p->src, p->srclen) : V_NIL);
-    PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)(p->nsites * IC_WORDS))));
+    PUSH(p->src_embedded ? SOURCE_REF(p->src_off, p->srclen)
+         : p->src ? str_new(v, p->src, p->srclen) : V_NIL);
+    /* The caches are made when the method first runs (vat_new_context):
+     * most methods of the prelude never run in a given vat. */
+    PUSH(p->nsites ? MK_INT(p->nsites) : V_NIL);
     PUSH(p->is_unwritten ? str_new(v, p->intent, p->intentlen) : V_NIL);
     if (p->nexamples) {
         PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)p->nexamples)));

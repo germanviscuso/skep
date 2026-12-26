@@ -118,3 +118,27 @@ every vat. The remedy is for what the bootstrap builds not to be copied:
 a part of the heap the collector leaves where it is, or, with M3, frozen
 objects that vats share. Until one of those exists, each method added to
 the prelude costs all running code a little.
+
+With the prelude's source left in the binary and inline caches made when
+a method first runs: the commit before and after, built alike and run in
+turn fifteen times each, best times.
+
+             before   after
+  fib        0.256    0.249
+  sends      0.235    0.227
+  loop       0.258    0.255
+  blocks     0.102    0.101
+  objects    0.117    0.116
+  arrays     0.318    0.330
+  ring       0.224    0.228
+  asks       0.085    0.083
+
+A fresh vat has 125 KB in use, where it had 209, and starting and leaving
+takes 3.6 ms where it took 4.1. fib and sends are back where they were
+before the two libraries, because the collector copies that much less.
+
+arrays is 4 percent slower and stays so over twenty-five runs. It runs
+the same bytecodes, sends and collections as before. A build with the
+caches made eagerly, whose interpreter is the old one, is as slow, so it
+is not the test for caches that are not there yet; what differs is where
+things lie, in the binary and in the heap. Not traced further.

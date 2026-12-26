@@ -1,0 +1,2 @@
+before
+error: line 3: ';' must come after a message: 'a foo; bar' sends both to a

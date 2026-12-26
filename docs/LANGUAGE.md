@@ -88,6 +88,21 @@ skep> 3 printString , ' apples'     printString first, then ,
 '3 apples'
 ```
 
+A cascade sends several messages to one receiver. After a message, each
+`;` and another message sends that one to the same receiver as the first,
+and the value of the whole is what the last one answers:
+
+```
+skep> log := (| lines := 0. add: n = ( lines := lines + n. ^ lines ). reset = ( lines := 0 ) |).
+skep> log reset; add: 2; add: 3
+5
+skep> 3 + 4; * 10                   both go to 3
+30
+```
+
+The receiver is that of the last message before the first `;`, and it is
+worked out once.
+
 The values you can write down:
 
 ```
@@ -877,8 +892,8 @@ Everything before this section is Skep under its own names. This one is
 for reading Skep with Smalltalk in your hands: what is the same, what is
 different, and which Smalltalk messages work as they are.
 
-Much is the same: messages and their three shapes, precedence, blocks,
-`:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
+Much is the same: messages and their three shapes, precedence, cascades,
+blocks, `:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
 changed while it runs, and a debugger that keeps the failed computation.
 
 ### What is different
@@ -897,7 +912,6 @@ changed while it runs, and a debugger that keeps the failed computation.
 | `on: Error do:` | `onError:`, which catches every error |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
 | Characters: `$a` | None. A one-character string |
-| Cascades: `a foo; bar` | Not yet |
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `traits mirror`; an environment is planned |
 

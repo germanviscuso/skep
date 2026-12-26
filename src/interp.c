@@ -104,8 +104,20 @@ void vat_build_trace(Vat *v)
     }
 }
 
+/* A method's caches are made when it first runs in a vat; until then it
+ * holds only how many send sites it has. Every context is made here, so a
+ * send always finds its method's caches in place. */
+static void make_caches(Vat *v)
+{
+    size_t sites = (size_t)INT_VAL(OBJ(ST(0))->f[M_CACHES]);
+    Obj *made = vat_alloc_values(v, T_ARRAY, sites * IC_WORDS);
+    OBJ(ST(0))->f[M_CACHES] = VAL(made);
+}
+
 Obj *vat_new_context(Vat *v)
 {
+    if (IS_INT(OBJ(ST(0))->f[M_CACHES]))
+        make_caches(v);
     Obj *m = OBJ(ST(0));
     int64_t nargs = INT_VAL(m->f[M_NARGS]);
     int64_t ntemps = INT_VAL(m->f[M_NTEMPS]);

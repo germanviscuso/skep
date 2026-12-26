@@ -56,7 +56,7 @@ The design behind each item is in `SPEC.md`.
 - [x] A method answers only what it says: one expression, or `^`, and
       otherwise nil; an eventual send without `^` is a tell
 - [x] `docs/LANGUAGE.md`, a tutorial
-- [ ] Cascades (`a foo; bar`)
+- [x] Cascades (`a foo; bar`)
 - [ ] From E, with `freeze`: guards on what a method takes and answers,
       and objects declared to cross between vats as copies
 - [ ] Run `make live` against more models and tune the primer in the driver
@@ -113,13 +113,16 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] Smalltalk's names as wrappers (`lib/smalltalk.skep`)
 - [ ] Time zones by name; durations as values; a clock that only counts
       forward, for measuring
-- [ ] Every vat carries every library, and the collector copies it at
-      every collection: a fresh vat has 209 KB in use, 80 of them these
-      two files, and they cost about 5 percent on code that allocates a
-      lot (`bench/results-m2-supervisors.txt`). What the bootstrap builds
-      should not be copied: a part of the heap that stays put, or frozen
-      objects shared between vats (M3). Do this before the libraries
-      grow further.
+- [x] The prelude's source text is not in the heap: a method refers to
+      it where it lies in the binary. Inline caches are made at a
+      method's first send. A fresh vat has 125 KB in use, where it had
+      209.
+- [ ] Every vat still carries every library, and the collector copies it
+      at every collection (`bench/results-m2-supervisors.txt`). What the
+      bootstrap builds should not be copied: a part of the heap that
+      stays put, or frozen objects shared between vats (M3).
+- [ ] The method object is 16 words; four of them are small numbers that
+      fit in one, and four more are nil for almost every method.
 - [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:
       `includesSubstring:` `asUppercase` `indexOf:` `do:`
 

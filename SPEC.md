@@ -112,6 +112,11 @@ Rules worth knowing:
   bare name or operator in it is a symbol. Nothing in it is evaluated.
   Each evaluation answers a new array, where Smalltalk shares one; that
   sharing can come back when arrays can be frozen.
+- A cascade, `a foo; bar: 1; baz`, sends each message after a `;` to the
+  receiver of the last message before the first `;`, which is worked out
+  once, and has the value of the last send. It needs a message before
+  it: `(a foo); bar` and `3; bar` are errors. The compiler keeps the
+  receiver in a hidden temporary; there is no instruction for it.
 - `<-` binds loosest of all. Everything to its left is the receiver, and one
   message follows it: `a foo: b <- bar: c` sends `bar:` to what `a foo: b`
   answers. Several in a row chain: `a <- b <- c` is `(a <- b) <- c`.
@@ -214,6 +219,18 @@ A cache entry is used only if all of these hold:
 
 Receivers with more than one parent slot are not cached. The cache remembers
 where a slot is, never its value, so data slots are read afresh.
+
+A method's cache array is made when it first runs in a vat, not when the
+method is compiled. Until then the method holds only the number of its
+send sites. Most methods of the prelude never run in a given vat, and
+their caches were a fifth of what a fresh vat held.
+
+A method of the embedded prelude does not hold its source text either. It
+holds where in that text it is written, and the string is made when
+someone asks for it (`method_source`). The text is in the binary once,
+for every vat. An image saved by one binary and loaded by another will
+have to carry the text or the binary's identity; that is for M3 to
+settle.
 
 ### Direct primitive calls
 
@@ -1026,6 +1043,6 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.
 - Strings are bytes; there is no Unicode awareness.
-- No cascades (`;`), no radix literals, no character literals.
+- No radix literals, no character literals.
 - Constant slot values live in each object rather than in the shared map.
   The caches above made this cheap enough to leave alone for now.

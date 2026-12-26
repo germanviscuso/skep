@@ -283,6 +283,17 @@ void skep_reply_error(SkepVat *v, const char *message)
 }
 
 void skep_halt_on_error(SkepVat *v, int on) { v->halts = on != 0; }
+Value method_source(Vat *v, Value method)
+{
+    Value s = OBJ(method)->f[M_SOURCE];
+    if (!IS_INT(s))
+        return s;
+    size_t off = (size_t)(INT_VAL(s) >> 24), len = (size_t)(INT_VAL(s) & 0xFFFFFF);
+    if (off + len > skep_prelude_len)
+        return V_NIL;
+    return str_new(v, skep_prelude + off, len);
+}
+
 int skep_halts_on_error(SkepVat *v) { return v->halts; }
 int skep_halted_count(SkepVat *v)
 {
