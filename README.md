@@ -62,7 +62,7 @@ skep> shop add: 100
 error: 'withTax' is not understood by the integer 100
   in add:
   in <top>
-halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 skep[1]> debug stack
 {add:. <top>}
 skep[1]> debug context tempNamed: #price
@@ -75,7 +75,9 @@ skep[1]> debug retry
 
 `debug proceed: 5` goes on with a value in place of what failed,
 `debug restart` runs the failing method again from its top, and
-`debug terminate` drops the turn. `self halt` stops a turn on purpose.
+`debug terminate` drops the turn. `self halt` stops a turn on purpose, and
+`debug step`, `debug stepOver` and `debug stepOut` take a halted turn
+forward a send at a time.
 
 There are no classes. An object is written out, or made from another with
 `clone`. `new` is `clone` followed by `initialize`, for an object that

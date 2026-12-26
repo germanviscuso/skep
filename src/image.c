@@ -948,8 +948,17 @@ static void park(Vat *v)
     h->f[H_RETRY_SP] = MK_INT(v->fail_retry_sp);
     h->f[H_BASE] = MK_INT(v->fail_base);
     h->f[H_NEXT] = MK_INT(v->fail_next);
+    h->f[H_REASON] = MK_INT(v->halt_kind);
+    if (v->fail_retry_pc >= 0) {
+        /* Leave the context standing before what failed, so that what it
+         * is about to do can be read from it. */
+        OBJ(v->ctx)->f[C_PC] = MK_INT(v->fail_retry_pc);
+        OBJ(v->ctx)->f[C_SP] = MK_INT(v->fail_retry_sp);
+    }
     POPN(4);
     v->ctx = V_NIL;
+    v->stepping = 0;
+    v->step_armed = 0;
 
     PUSH(VAL(h));
     size_t n = v->halted == V_NIL ? 0 : obj_size(OBJ(v->halted));
@@ -970,7 +979,51 @@ static void park(Vat *v)
     }
     if (v->image->cfg.host.halted)
         v->image->cfg.host.halted(v->image->cfg.host.ud, v->id, v->err,
-                                  v->trace, !queued);
+                                  v->trace, !queued,
+                                  v->halt_kind == HALT_BY_STEP);
+}
+
+/*
+ * Stepping. A turn that went on from a halted one may have been told to
+ * stop again once the running context is no deeper than step_depth. It is
+ * run one unit of fuel at a time, which is one send or one turn of a loop,
+ * and looked at after each. The interpreter is not involved: this is the
+ * slicing it already does for fuel, with a slice of one.
+ *
+ * When the turn stops it is made ready to be kept: it stands before its
+ * next instruction, so it can go on from there, and if that instruction is
+ * a send it can also go on as if the send had answered a value.
+ */
+static SkepStatus step_run(Vat *v, int64_t *fuel)
+{
+    for (;;) {
+        if (*fuel <= 0)
+            return SKEP_YIELD;
+        int64_t one = 1;
+        SkepStatus st = vat_run(v, &one);
+        *fuel -= 1;
+        if (st != SKEP_YIELD || v->ending)
+            return st;
+        Obj *c = OBJ(v->ctx);
+        if (INT_VAL(c->f[C_DEPTH]) > v->step_depth)
+            continue;
+
+        int64_t pc = INT_VAL(c->f[C_PC]), sp = INT_VAL(c->f[C_SP]);
+        Obj *code = OBJ(OBJ(c->f[C_METHOD])->f[M_CODE]);
+        const uint8_t *b = (const uint8_t *)bytes_ptr(code);
+        v->fail_retry_pc = pc;
+        v->fail_retry_sp = sp;
+        v->fail_base = v->fail_next = -1;
+        if (pc >= 0 && (size_t)pc + 3 < bytes_len(code) && b[pc] == OP_SEND) {
+            v->fail_base = sp - b[pc + 2] - 1;
+            v->fail_next = pc + 4;
+        }
+        vat_error(v, "stopped by a step");
+        vat_build_trace(v);
+        v->halt_kind = HALT_BY_STEP;
+        v->halting = 1;
+        return SKEP_ERROR;
+    }
 }
 
 static int runnable(const Vat *v)
@@ -1017,7 +1070,14 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
                 continue;
             }
         }
-        SkepStatus st = vat_run(v, &fuel);
+        SkepStatus st = v->stepping ? step_run(v, &fuel) : vat_run(v, &fuel);
+        if (v->step_enter) {
+            /* A halted turn has just been taken up to be stepped. It is
+             * not waiting for anything: go round and step it. */
+            v->step_enter = 0;
+            v->waiting = 0;
+            continue;
+        }
         if (v->ending) {
             /* It ended itself. Nothing of the turn is kept. */
             img->current = -1;
@@ -1029,6 +1089,11 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
         img->current = -1;
         if (st == SKEP_WAIT)
             continue; /* others can run while this one waits */
+        if (!v->halting) {
+            /* The turn is over, and with it any stepping it was doing. */
+            v->stepping = 0;
+            v->step_armed = 0;
+        }
         if (v->halting) {
             /* The turn is kept, and what it owes waits with it. */
             int queued = v->turn_queued;

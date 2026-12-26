@@ -70,7 +70,11 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
    through a port. Code compiled at run time must never be able to name a
    primitive.
 7. **Behaviour belongs in the prelude.** Add a primitive only for what Skep
-   code cannot express.
+   code cannot express. The VM is a kernel: it provides mechanisms and
+   shows its state, and policy is Skep code. Before writing C, ask what the
+   smallest thing is that the VM must do for Skep code to do the rest; a
+   primitive that exposes state is better than one that decides something.
+   `ROADMAP.md` lists what is still in C and is meant to leave it.
 8. **The VM knows nothing about models.** Requests, prompts and checks on
    replies live in the prelude and in the driver.
 9. **Vats share nothing.** No pointer in one heap leads into another. A

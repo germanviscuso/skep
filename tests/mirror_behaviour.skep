@@ -1,0 +1,23 @@
+"There are no classes to ask a value for. A mirror says where its behaviour
+ comes from: the object its lookups start at, and the object that holds
+ the slot answering a given message."
+m := traits mirror on: #(1 2 3).
+m kind printLine.
+(m behaviour == traits array) printLine.
+((m holderOf: #collect:) == traits array) printLine.
+((m holderOf: #printLine) == traits object) printLine.
+(m holderOf: #nothing) printLine.
+
+"An object made of slots is where its own lookups start. What it inherits
+ is held by a parent."
+base := (| hello = ( 'hi' ) |).
+o := (| parent* = base. x := 1 |).
+mo := traits mirror on: o.
+(mo behaviour == o) printLine.
+((mo holderOf: #x) == o) printLine.
+((mo holderOf: #hello) == base) printLine.
+
+"Numbers get most of what they do from further up."
+((traits mirror on: 3) behaviour == traits integer) printLine.
+(((traits mirror on: 3) holderOf: #+) == traits number) printLine.
+((traits mirror on: nil) behaviour == traits nil) printLine.

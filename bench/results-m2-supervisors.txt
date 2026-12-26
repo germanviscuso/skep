@@ -54,3 +54,22 @@ does for the debugger it does only where an error is raised. Starting a
 vat went from 42 to 49 microseconds and from 96 to 117 KB in use, because
 every method now carries the names of its variables and the prelude has
 the debugger's behaviour in it.
+
+Later still, with stepping: the commit before and after, built alike and
+run in turn eleven times each, best times.
+
+             before   after
+  fib        0.248    0.247
+  sends      0.228    0.226
+  loop       0.269    0.254
+  blocks     0.100    0.100
+  objects    0.114    0.113
+  arrays     0.317    0.319
+  ring       0.229    0.229
+  asks       0.082    0.082
+
+No change. A turn that is being stepped is run by the scheduler one unit
+of fuel at a time; a turn that is not takes the path it took before, and
+the interpreter has no instruction that asks whether anyone is stepping.
+The prelude grew by the debugger's stepping and reporting, `copy` and two
+mirror methods: a fresh vat has 129 KB in use, up from 117.

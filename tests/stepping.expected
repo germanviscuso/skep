@@ -1,0 +1,61 @@
+error: halt
+  in halt
+  in add:
+  in <top>
+halt
+add: is at a halt
+step
+withTax is about to send // to 100
+{#//. 100. {10}}
+send
+{withTax. add:. <top>}
+withTax is about to send + to 100
+add: is about to send total to (| total. add: |)
+add: is about to send + to 0
+add: is about to send total to (| total. add: |)
+<top> is about to send printLine to 110
+110
+nil
+error: halt
+  in halt
+  in add:
+  in <top>
+add: is about to send total to (| total. add: |)
+add: is about to send + to 110
+<top> is about to send printLine to 330
+330
+error: halt
+  in halt
+  in add:
+  in <top>
+withTax is about to send // to 300
+add: is about to send total to (| total. add: |)
+330
+660
+error: 'doubled' is not understood by the integer 4
+  in twice:
+  in <top>
+twice: could not send doubled to 4
+doubled is about to send * to 4
+twice: is about to send + to 8
+100
+error: halt
+  in halt
+  in run
+  in <top>
+run is about to send + to 0
+in run
+run is about to send + to 1
+3
+vat 1 halted: halt
+  in halt
+  in price:
+  in deliver:to:with:
+vat 1 stopped at a step
+  in price:
+  in deliver:to:with:
+1
+a promise for 'price: is about to send * to 4'
+a promise for 8
+a promise for 8
+a promise for 8

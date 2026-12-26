@@ -13,6 +13,10 @@ traits object _AddSlots: (|
      new object."
     new = ( | made | made := self clone. made initialize. ^ made ).
     initialize = ( self ).
+    "copy is Smalltalk's: clone, then postCopy, which an object defines to
+     give the copy its own of whatever it must not share with the original."
+    copy = ( | made | made := self clone. made postCopy. ^ made ).
+    postCopy = ( self ).
     == other = ( _Eq: other ).
     = other = ( _Eq: other ).
     ~= other = ( (self = other) not ).
@@ -312,6 +316,23 @@ traits context _AddSlots: (|
         all := _CtxNames.
         1 to: all size do: [ :i | (all at: i) == name ifTrue: [ ^ i ] ].
         ^ _ErrorShown: 'this context has no variable named ' , name asString ).
+    "Where it stands, as the VM has it. `instruction` names what it will
+     run next, in the VM's own words, and `pending` works out from the code
+     and the stack the send it is about to make: { selector. receiver.
+     arguments }, or nil if what comes next is not a send."
+    pc = ( _CtxPc ).
+    depth = ( _CtxDepth ).
+    instruction = ( | op |
+        op := _CtxCodeAt: _CtxPc.
+        op isNil ifTrue: [ ^ nil ].
+        ^ (_Opcodes at: op + 1) at: 1 ).
+    pending = ( | pc argc arguments |
+        self instruction == #send ifFalse: [ ^ nil ].
+        pc := _CtxPc.
+        argc := _CtxCodeAt: pc + 2.
+        arguments := { } new: argc.
+        1 to: argc do: [ :i | arguments at: i put: (_CtxStackAt: argc - i + 1) ].
+        ^ { _CtxLiteralAt: (_CtxCodeAt: pc + 1). _CtxStackAt: argc + 1. arguments } ).
     tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
     tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
     printString = (
@@ -350,6 +371,37 @@ traits halt _AddSlots: (|
     return: value from: aContext = ( _HaltReturn: value From: aContext ).
     terminate = ( _HaltEnd ).
     answer: value = ( value ).
+
+    "Stepping: go on, and stop again soon. The VM's part is one thing,
+     stopping at the first send or turn of a loop where the running context
+     is no deeper than a given depth. Which depth makes into, over and out
+     is said here."
+    reason = ( _HaltInfo: #reason ).
+    goOn = ( (_HaltInfo: #reason) == #halt ifTrue: [ ^ _HaltProceed: nil ]. ^ _HaltRetry ).
+    stepWithin: depth = ( _HaltArm: depth. ^ self goOn ).
+    step = ( self stepWithin: nil ).
+    stepInto = ( self stepWithin: nil ).
+    stepOver = ( self stepWithin: (_HaltInfo: #context) depth ).
+    stepOut = ( self stepWithin: (_HaltInfo: #context) depth - 1 ).
+
+    "What it is about to do, in a line, and what the prompt shows when a
+     turn is kept."
+    pending = ( (_HaltInfo: #canRetry) ifFalse: [ ^ nil ]. ^ (_HaltInfo: #context) pending ).
+    show: value = ( [ value printString ] onError: [ :e | 'an object' ] ).
+    where = ( | c p reason |
+        c := _HaltInfo: #context.
+        c isNil ifTrue: [ ^ 'this turn has gone on' ].
+        reason := _HaltInfo: #reason.
+        reason == #halt ifTrue: [ ^ c printString , ' is at a halt' ].
+        p := self pending.
+        p isNil ifTrue: [ ^ 'in ' , c printString ].
+        ^ c printString ,
+          (reason == #step ifTrue: [ ' is about to send ' ] ifFalse: [ ' could not send ' ]) ,
+          (p at: 1) asString , ' to ' , (self show: (p at: 2)) ).
+    report = (
+        (_HaltInfo: #reason) == #step ifTrue: [ ^ self where , '\n' ].
+        ^ 'error: ' , (_HaltInfo: #message) , '\n' , (_HaltInfo: #trace) ,
+          'halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n' ).
     printString = ( | state |
         _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].
         state := _HaltInfo: #state.
@@ -365,6 +417,12 @@ lobby _AddSlots: (|
         all := traits vat current halted.
         all size = 0 ifTrue: [ ^ nil ].
         ^ all at: all size ).
+    "What the prompt prints when a statement's turn has been kept. The
+     host asks for this; change it here to change what is shown."
+    haltedReport = ( | turn |
+        turn := self debug.
+        turn isNil ifTrue: [ ^ '' ].
+        ^ turn report ).
 |).
 
 traits far _AddSlots: (|
@@ -402,6 +460,12 @@ traits _AddSlots: (| mirror = (| |) |).
 traits mirror _AddSlots: (|
     on: anObject = ( (| parent* = self. subject = anObject |) ).
     kind = ( subject _Kind ).
+    "Where its behaviour comes from: the object its lookups start at. An
+     object made of slots is its own; a built-in value has the object in
+     traits for its kind. This is the nearest thing to asking for a class."
+    behaviour = ( subject _Behavior ).
+    "The object whose slot answers a message for it, or nil."
+    holderOf: selector = ( subject _HolderOf: selector ).
     names = ( subject _Kind == #object ifTrue: [ subject _SlotNames ] ifFalse: [ {} ] ).
     kindOf: name = ( subject _SlotKind: name ).
     method: name = ( | m |

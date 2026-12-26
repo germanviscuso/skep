@@ -56,18 +56,22 @@ static void host_unhandled(void *ud, int vat, const char *message,
  * statement the host is running, the error itself is about to be reported;
  * what is noted here is that there is a turn to look at.
  */
+enum { KEPT_NOT, KEPT_ERROR, KEPT_STEP };
 static int kept_statement;
 
 static void host_halted(void *ud, int vat, const char *message,
-                        const char *trace, int host_turn)
+                        const char *trace, int host_turn, int stepped)
 {
     (void)ud;
     if (host_turn) {
-        kept_statement = 1;
+        kept_statement = stepped ? KEPT_STEP : KEPT_ERROR;
         return;
     }
     fflush(stdout);
-    fprintf(stderr, "vat %d halted: %s\n%s", vat, message, trace);
+    if (stepped)
+        fprintf(stderr, "vat %d stopped at a step\n%s", vat, trace);
+    else
+        fprintf(stderr, "vat %d halted: %s\n%s", vat, message, trace);
 }
 
 /* ------------------------------------------------------------ the model port */
@@ -246,7 +250,8 @@ static void serve(SkepVat *vat)
 }
 
 static SkepImage *image;
-static int hinting; /* at the prompt: say when a statement's turn is kept */
+static int hinting; /* at the prompt: show a statement's turn that is kept */
+static int stopped; /* KEPT_*: how the statement just run was kept, if it was */
 
 /*
  * Run the image until nothing is left to do: the turn just prepared in the
@@ -264,19 +269,44 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
             while ((asking = skep_image_waiting(image)) != NULL)
                 serve(asking);
         } else if (st == SKEP_ERROR) {
-            if (!quiet)
+            /* A turn that was kept is shown by the image itself at the
+             * prompt (show_halted). A step that reached its stop is not an
+             * error anywhere. */
+            stopped = quiet ? KEPT_NOT : kept_statement;
+            kept_statement = KEPT_NOT;
+            if (!quiet && stopped != KEPT_STEP && !(stopped && hinting))
                 report(vat);
-            if (kept_statement && hinting) {
-                fflush(stdout);
-                fprintf(stderr, "halted: `debug` is this turn. Look with "
-                                "`debug stack`; go on with `debug retry` "
-                                "or drop it with `debug terminate`.\n");
-            }
-            kept_statement = 0;
             result = SKEP_ERROR;
         } else if (st == SKEP_DONE) {
             return result;
         }
+    }
+}
+
+/*
+ * A statement's turn has been kept, by an error or at the end of a step.
+ * What the prompt says about it is not decided here: the image is asked,
+ * with `haltedReport`, which the prelude defines and anyone at the prompt
+ * can redefine. If that cannot be had, the error is reported the plain way.
+ */
+static void show_halted(SkepVat *vat, int64_t fuel, int how)
+{
+    static const char ask[] = "haltedReport";
+    char error[512], trace[2048];
+    size_t pos = 0, n = 0;
+    snprintf(error, sizeof error, "%s", skep_error(vat));
+    snprintf(trace, sizeof trace, "%s", skep_trace(vat));
+    int halts = skep_halts_on_error(vat);
+    skep_halt_on_error(vat, 0);
+    int ok = skep_compile_next(vat, ask, sizeof ask - 1, &pos) > 0 &&
+             run_to_end(vat, fuel, 1) != SKEP_ERROR;
+    skep_halt_on_error(vat, halts);
+    const char *text = ok ? skep_result_text(vat, &n) : NULL;
+    if (text) {
+        fwrite(text, 1, n, stdout);
+    } else if (how == KEPT_ERROR) {
+        fflush(stdout);
+        fprintf(stderr, "error: %s\n%s", error, trace);
     }
 }
 
@@ -293,7 +323,18 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
             break;
         if (r < 0)
             report(vat);
-        if (r < 0 || run_to_end(vat, fuel, 0) == SKEP_ERROR) {
+        if (r >= 0 && run_to_end(vat, fuel, 0) == SKEP_ERROR && stopped) {
+            int how = stopped;
+            stopped = KEPT_NOT;
+            if (hinting)
+                show_halted(vat, fuel, how);
+            if (how == KEPT_STEP)
+                continue; /* it stopped where it was told to */
+            failed = 1;
+            if (stop_on_error)
+                break;
+            continue;
+        } else if (r < 0 || skep_error(vat)[0]) {
             failed = 1;
             if (r < 0 || stop_on_error)
                 break;

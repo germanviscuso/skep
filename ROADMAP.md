@@ -84,8 +84,13 @@ What Skep code can see of the running system, and what it cannot yet.
       (`aVat halted`, `traits context`)
 - [x] Going on from one: `retry`, `proceed:`, `restart:`, `return:from:`,
       `terminate`; `halt`
-- [ ] Stepping a halted turn; evaluating an expression in a context; the
-      line a context is at
+- [x] Stepping a halted turn: into, over, out, as depths chosen in Skep
+- [x] A context as the VM has it: pc, depth, code, literals, stack; the
+      VM's instruction set (`_Opcodes`)
+- [x] Where a value's behaviour comes from: `mirror behaviour`,
+      `mirror holderOf:`
+- [ ] Evaluating an expression in a context; the line a context is at;
+      breakpoints
 - [ ] Who is waiting for a halted turn's outcome (the VM knows; Skep code
       cannot ask)
 - [ ] `thisContext`: the running method as an object
@@ -96,6 +101,37 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] The scheduler's order, and the arguments of queued messages
 - [ ] Finding things: who implements a selector, who sends it
 - [ ] The compiler written in Skep
+
+## Out of C
+
+The aim is a VM that is a kernel, with the language and its environment
+written in Skep and loaded by a bootstrap that does as little as possible.
+What is in C today, and where it belongs:
+
+Stays in the kernel
+- Memory and the collector (`heap.c`), the interpreter (`interp.c`),
+  objects, strings and lookup (`object.c`)
+- Values as bytes between heaps (`wire.c`)
+- Mailboxes and switching turns; keeping a failed turn and putting it
+  back (`image.c`, `debug.c`)
+- Primitives for arithmetic, strings and arrays, and those that show the
+  VM's state
+
+Moves into Skep
+- [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
+      compiler by intent. A compiler in Skep needs the image to be saved
+      and loaded first (M3), so that the system starts from an image and
+      not from source; the C compiler then goes, and the bootstrap is
+      "load an image".
+- [ ] The prompt: line editing, history, pastes, the multi-line rule
+      (half of `main.c`). Needs a port for keys and a port for output.
+- [ ] Promises: waiters, pipelining, following (about half of `image.c`).
+      The kernel keeps delivery between vats.
+- [ ] Who is told of an error nobody took (the supervisor rule, in
+      `image.c`)
+- [x] What the debugger does: into, over and out, what a context is about
+      to do, and what the prompt shows when a turn is kept (prelude)
+- [x] Asking a model for a method, and checking what comes back (prelude)
 
 ## M2: many vats
 

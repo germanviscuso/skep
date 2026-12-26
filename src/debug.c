@@ -39,6 +39,8 @@ static int fail(Vat *v, const char *msg)
     return PRIM_FAIL;
 }
 
+static Value intern(Vat *v, const char *s) { return sym_intern(v, s, strlen(s)); }
+
 /* -------------------------------------------------------------- contexts */
 
 static Obj *context(Vat *v, Value x)
@@ -170,6 +172,121 @@ int ctx_set_local_prim(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/*
+ * What follows shows a context as the VM has it: where in its method's
+ * code it stands, the code and literals there, and its evaluation stack.
+ * Nothing here interprets them. Working out what a context is about to do
+ * is done in Skep (traits context in the prelude), from these and from
+ * `_Opcodes`, which is the VM's own account of its instructions.
+ */
+
+/* The index, from 0, of the instruction it will run next; -1 if finished. */
+int ctx_pc_prim(Vat *v, Value *res)
+{
+    Obj *c = context(v, P_RECV);
+    if (!c)
+        return PRIM_FAIL;
+    *res = c->f[C_PC];
+    return PRIM_OK;
+}
+
+/* How many contexts are beneath it. */
+int ctx_depth_prim(Vat *v, Value *res)
+{
+    Obj *c = context(v, P_RECV);
+    if (!c)
+        return PRIM_FAIL;
+    *res = c->f[C_DEPTH];
+    return PRIM_OK;
+}
+
+/* `aContext _CtxCodeAt: index`: a byte of its method's code, or nil past
+ * either end. */
+int ctx_code_prim(Vat *v, Value *res)
+{
+    Obj *c = context(v, P_RECV);
+    if (!c)
+        return PRIM_FAIL;
+    Obj *code = OBJ(OBJ(c->f[C_METHOD])->f[M_CODE]);
+    *res = V_NIL;
+    if (IS_INT(P_ARG(0)) && INT_VAL(P_ARG(0)) >= 0 &&
+        (size_t)INT_VAL(P_ARG(0)) < bytes_len(code))
+        *res = MK_INT((uint8_t)bytes_ptr(code)[INT_VAL(P_ARG(0))]);
+    return PRIM_OK;
+}
+
+/* `aContext _CtxLiteralAt: index`: a literal of its method, when it is a
+ * number, a string or a symbol; nil for anything else, which is the
+ * compiler's own material. */
+int ctx_literal_prim(Vat *v, Value *res)
+{
+    Obj *c = context(v, P_RECV);
+    if (!c)
+        return PRIM_FAIL;
+    Obj *lits = OBJ(OBJ(c->f[C_METHOD])->f[M_LITS]);
+    *res = V_NIL;
+    if (IS_INT(P_ARG(0)) && INT_VAL(P_ARG(0)) >= 0 &&
+        (size_t)INT_VAL(P_ARG(0)) < obj_size(lits)) {
+        Value x = lits->f[INT_VAL(P_ARG(0))];
+        if (IS_INT(x) || is_type(x, T_SYMBOL) || is_type(x, T_STRING) ||
+            is_type(x, T_FLOAT))
+            *res = x;
+    }
+    return PRIM_OK;
+}
+
+/* `aContext _CtxStackAt: n`: the nth value from the top of its evaluation
+ * stack, counting from 1; nil when it holds fewer. */
+int ctx_stack_prim(Vat *v, Value *res)
+{
+    Obj *c = context(v, P_RECV);
+    if (!c)
+        return PRIM_FAIL;
+    int64_t sp = INT_VAL(c->f[C_SP]), base = C_FIXED + locals_of(c);
+    *res = V_NIL;
+    if (IS_INT(P_ARG(0)) && INT_VAL(P_ARG(0)) >= 1 &&
+        sp - INT_VAL(P_ARG(0)) >= base)
+        *res = c->f[sp - INT_VAL(P_ARG(0))];
+    return PRIM_OK;
+}
+
+/*
+ * `_Opcodes`: the VM's instructions, in the order of their numbers, each
+ * as { name. length in bytes }. The table must follow the enum in vm.h.
+ */
+static const struct {
+    const char *name;
+    int length;
+} opcodes[] = {
+    {"pushSelf", 1},   {"pushNil", 1},    {"pushTrue", 1},
+    {"pushFalse", 1},  {"pushLiteral", 2}, {"pushInt", 2},
+    {"pushLocal", 2},  {"storeLocal", 2}, {"pushOuter", 3},
+    {"storeOuter", 3}, {"pop", 1},        {"send", 4},
+    {"primitive", 3},  {"assignSelf", 4}, {"makeObject", 2},
+    {"makeArray", 2},  {"makeBlock", 2},  {"return", 1},
+    {"returnSelf", 1}, {"returnHome", 1}, {"jump", 3},
+    {"jumpBack", 3},   {"jumpIfTrue", 3}, {"jumpIfFalse", 3},
+};
+typedef char opcodes_match_the_enum
+    [sizeof opcodes / sizeof opcodes[0] == OP_JUMP_IF_FALSE + 1 ? 1 : -1];
+
+int opcodes_prim(Vat *v, Value *res)
+{
+    size_t n = sizeof opcodes / sizeof opcodes[0];
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, n)));
+    for (size_t i = 0; i < n; i++) {
+        PUSH(intern(v, opcodes[i].name));
+        Obj *pair = vat_alloc_values(v, T_ARRAY, 2);
+        pair->f[0] = ST(0);
+        pair->f[1] = MK_INT(opcodes[i].length);
+        POPN(1);
+        OBJ(ST(0))->f[i] = VAL(pair);
+    }
+    *res = ST(0);
+    POPN(1);
+    return PRIM_OK;
+}
+
 /* ---------------------------------------------------------- halted turns */
 
 static Obj *halted(Vat *v, Value x)
@@ -182,8 +299,6 @@ static Obj *halted(Vat *v, Value x)
     return OBJ(x);
 }
 
-static Value intern(Vat *v, const char *s) { return sym_intern(v, s, strlen(s)); }
-
 /*
  * `aHaltedTurn _HaltInfo: #what`:
  *
@@ -191,6 +306,7 @@ static Value intern(Vat *v, const char *s) { return sym_intern(v, s, strlen(s));
  *   context     the context the error happened in, or nil once it has gone
  *   stack       that context and its senders, the newest first
  *   state       #halted, #resumed (it went on) or #ended
+ *   reason      #error, #halt (it was sent halt) or #step
  *   canRetry    whether what failed can be run again
  *   canProceed  whether it can go on with a value in place of what failed
  */
@@ -227,6 +343,11 @@ int halt_info_prim(Vat *v, Value *res)
         *res = intern(v, state == HALT_HALTED    ? "halted"
                          : state == HALT_RESUMED ? "resumed"
                                                  : "ended");
+    } else if (IS("reason")) {
+        int64_t reason = INT_VAL(h->f[H_REASON]);
+        *res = intern(v, reason == HALT_BY_STEP   ? "step"
+                         : reason == HALT_BY_HALT ? "halt"
+                                                  : "error");
     } else if (IS("canRetry")) {
         *res = live && INT_VAL(h->f[H_RETRY_PC]) >= 0 ? V_TRUE : V_FALSE;
     } else if (IS("canProceed")) {
@@ -290,6 +411,35 @@ static void take_up(Vat *v)
     h->f[H_OWED] = V_NIL;
     h->f[H_STATE] = MK_INT(HALT_RESUMED);
     finish(v->ctx, V_NIL);
+    if (v->step_armed) {
+        /* It was asked to stop again: see step_run in image.c. The
+         * interpreter is running with fuel to spare, so it is made to
+         * leave, the way a vat that has to wait leaves, and the scheduler
+         * takes the turn from there a step at a time. */
+        v->stepping = 1;
+        v->step_armed = 0;
+        v->step_enter = 1;
+        v->waiting = 1;
+    }
+}
+
+/*
+ * `aHaltedTurn _HaltArm: depth`: when it next goes on, by whichever of the
+ * four ways, it is to stop again at the first send or turn of a loop where
+ * the running context is no deeper than `depth`; nil for any depth. What
+ * depth to ask for is the debugger's business (into, over, out), and that
+ * is written in Skep.
+ */
+int halt_arm_prim(Vat *v, Value *res)
+{
+    if (!halted(v, P_RECV))
+        return PRIM_FAIL;
+    if (P_ARG(0) != V_NIL && !IS_INT(P_ARG(0)))
+        return fail(v, "a turn is stepped within a depth, or nil for any");
+    v->step_depth = P_ARG(0) == V_NIL ? INT64_MAX / 4 : INT_VAL(P_ARG(0));
+    v->step_armed = 1;
+    *res = P_RECV;
+    return PRIM_OK;
 }
 
 /* `aHaltedTurn _HaltRetry`: run the instruction that failed again. */

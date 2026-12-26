@@ -28,3 +28,19 @@ p := point new.
 p x: 3.
 p x printLine.
 point x printLine.
+
+"copy is clone followed by postCopy, which gives the copy what it must not
+ share with the original. Without one, a copy shares what its slots hold."
+list := (|
+    items := { 1. 2 }.
+    postCopy = ( items := items clone ).
+|).
+twin := list copy.
+twin items at: 1 put: 99.
+list items printLine.
+twin items printLine.
+plain := (| items := { 1. 2 } |).
+other := plain copy.
+other items at: 1 put: 99.
+plain items printLine.
+'abc' copy printLine.

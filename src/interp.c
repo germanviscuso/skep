@@ -77,7 +77,7 @@ static int keeps_turn(Vat *v)
            OBJ(v->ctx)->f[C_SENDER] != V_NIL;
 }
 
-static void build_trace(Vat *v)
+void vat_build_trace(Vat *v)
 {
     size_t used = 0;
     int shown = 0;
@@ -398,7 +398,7 @@ static int catch_error(Vat *v)
             c = OBJ(c)->f[C_SENDER];
         if (c == V_NIL || OBJ(c)->f[C_SENDER] == V_NIL)
             return 0;
-        build_trace(v);
+        vat_build_trace(v);
         v->nstack = 0; /* roots left behind by whatever failed */
 
         Value handler = OBJ(c)->f[C_FIXED];
@@ -560,7 +560,8 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
         v->fail_base = INT_VAL(OBJ(v->ctx)->f[C_SP]) - 1;
         v->fail_next = INT_VAL(OBJ(v->ctx)->f[C_PC]);
         if (!catch_error(v)) {
-            build_trace(v);
+            v->halt_kind = HALT_BY_ERROR;
+            vat_build_trace(v);
             v->nstack = 0;
             if (keeps_turn(v)) {
                 v->halting = 1; /* the scheduler keeps the turn */
@@ -897,8 +898,9 @@ error:
         LOAD();
         goto run;
     }
+    v->halt_kind = v->halt_request ? HALT_BY_HALT : HALT_BY_ERROR;
     v->halt_request = 0;
-    build_trace(v);
+    vat_build_trace(v);
     v->nstack = 0;
     if (keeps_turn(v)) {
         v->halting = 1; /* the scheduler keeps the turn (debug.c) */

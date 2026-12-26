@@ -20,6 +20,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
+| Kernel | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small kernel is also the part that has to be right. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
@@ -327,8 +328,8 @@ one, and every reference is redirected in one collection.
 `src/skep.h` is the whole embedding API. The VM asks the host for a text
 output function, and optionally for two more: one to tell about errors
 that nobody inside the image took, and one to tell that a vat has kept a
-turn for a debugger (section 8). `skep_halt_on_error` makes a vat keep
-them. `src/main.c` is one host: a REPL and a
+turn for a debugger (section 8), which also says whether the turn failed
+or only stopped at a step. `skep_halt_on_error` makes a vat keep them. `src/main.c` is one host: a REPL and a
 file runner.
 
 The host makes an image, compiles a statement into its main vat, and calls
@@ -740,7 +741,7 @@ skep> shop add: 100
 error: 'withTax' is not understood by the integer 100
   in add:
   in <top>
-halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 skep[1]> debug stack
 {add:. <top>}
 skep[1]> debug context tempNamed: #price
@@ -797,6 +798,33 @@ again, still owing the same.
 `proceed` carries on after it. In a vat that does not halt it ends the
 turn with the error `halt`.
 
+**Stepping.** A halted turn can go on and stop again shortly after.
+
+| | |
+|---|---|
+| `step`, `stepInto` | run what is pending and stop at the next send or turn of a loop, wherever that is |
+| `stepOver` | stop at the next one that is not inside something this context called |
+| `stepOut` | stop at the next one in the context that called this one |
+| `stepWithin: depth` | what the three above are made of: stop at the next one where the running context is no deeper than `depth` |
+| `goOn` | go on from where it stands, with no stop asked for |
+| `where`, `pending` | a line saying where it stands; the send it is about to make, as `{ selector. receiver. arguments }` |
+| `reason` | `#error`, `#halt` or `#step` |
+
+The VM's part in this is one mechanism and no policy. A turn that goes on
+can be told a depth; the scheduler then runs it one unit of fuel at a
+time, which is the slicing the interpreter already does, and keeps it
+again at the first safepoint where the running context is no deeper than
+that. Into, over and out are three choices of depth, and they are made in
+the prelude. So is `pending`: a context shows where it stands as the VM
+has it (`pc`, `depth`, and through primitives the code, literals and
+stack at that point), the VM describes its instructions with `_Opcodes`,
+and working out from those that the next instruction is a send, and of
+what to whom, is Skep code.
+
+What a host shows when a turn is kept is not the host's to decide either.
+The command-line host asks the image, by running `haltedReport` at the top
+level, and prints the string it answers.
+
 What is kept, and what is not:
 
 - A turn the host started is kept only if the error happened beneath its
@@ -851,9 +879,8 @@ same bytecodes, turns and messages in all three modes.
 
 ## 9. Planned, not built
 
-**The debugger, the rest.** Stepping a halted turn one send at a time,
-into and over. Evaluating an expression in a context. The line a context
-is at. `thisContext`. A halted turn reachable from another vat as a far
+**The debugger, the rest.** Evaluating an expression in a context. The
+line a context is at. Stopping at a chosen place (breakpoints). `thisContext`. A halted turn reachable from another vat as a far
 reference. Telling a supervisor that a vat it supervises has halted.
 
 **Vats, the rest of M2.** A scheduler with several threads, one vat on at
@@ -919,9 +946,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
   is typed while a statement runs is kept, but the terminal handles it in
   its own line mode until the next prompt, so text arrives whole and
   arrow keys among it do not work.
-- The debugger has no stepping yet: a halted turn goes on until it ends
-  or fails again. It cannot evaluate an expression inside a context, and
-  a context does not say which line it is at.
+- The debugger cannot evaluate an expression inside a context, and a
+  context does not say which line it is at. Stepping stops at sends and at
+  turns of a loop, which includes reading a slot and every send inside the
+  prelude's own methods.
 - A context's variable names are the first given to each place. Blocks
   compiled in line that follow one another share places, so the second
   one's variables show under the first one's names.

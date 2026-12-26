@@ -1,0 +1,101 @@
+"Stepping: a halted turn goes on and stops again at the next send, or at
+ the next send that is not inside something it called."
+traits vat current haltOnError: true.
+traits integer addSlot: withTax = ( self + (self // 10) ).
+shop := (|
+    total := 0.
+    add: price = ( | gross | self halt. gross := price withTax. total := total + gross. ^ total ).
+|).
+
+"Into: one send at a time, going into the methods that are called. Reading
+ a slot is a send too."
+(shop add: 100) printLine.
+debug reason printLine.
+debug where printLine.
+debug step.
+debug reason printLine.
+debug where printLine.
+debug pending printLine.
+debug context instruction printLine.
+debug stack printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+
+"Over: the send and everything it calls count as one. Here that prints the
+ total, and the statement is finished."
+debug stepOver.
+debug printLine.
+
+"Stepping over from the halt runs withTax without stopping in it."
+(shop add: 200) printLine.
+debug stepOver.
+debug where printLine.
+debug stepOver.
+debug where printLine.
+
+"Out: run the rest of this method and stop in the one that called it."
+debug stepOut.
+debug where printLine.
+debug goOn.
+
+(shop add: 300) printLine.
+debug step.
+debug where printLine.
+debug stepOut.
+debug where printLine.
+(debug context tempNamed: #gross) printLine.
+debug retry.
+
+"After an error, a step runs again what failed and stops inside it. A turn
+ stopped by a step can go on in any of the usual ways."
+calc := (| twice: n = ( n doubled + 1 ) |).
+(calc twice: 4) printLine.
+debug where printLine.
+traits integer addSlot: doubled = ( self * 2 ).
+debug step.
+debug where printLine.
+debug stepOut.
+debug where printLine.
+debug proceed: 100.
+
+"A turn of a loop is a place to stop as well."
+looper := (| run = ( | n | n := 0. self halt. [ n < 3 ] whileTrue: [ n := n + 1 ]. ^ n ) |).
+looper run printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+debug step.
+debug where printLine.
+debug retry.
+
+"In another vat, through an object that lives there."
+worker := (|
+    me := nil.
+    vat: aVat = ( me := aVat ).
+    price: n = ( self halt. ^ (n + 1) * 2 ).
+    step = ( (me halted at: 1) step ).
+    where = ( (me halted at: 1) where ).
+    finish = ( (me halted at: 1) goOn ).
+|).
+w := traits vat start: worker.
+w haltOnError: true.
+far := w root.
+far <- vat: w.
+r := far <- price: 3.
+s := far <- step.
+w haltedCount printLine.
+at := far <- where.
+at printLine.
+f := far <- finish.
+r printLine.
+s printLine.
+f printLine.

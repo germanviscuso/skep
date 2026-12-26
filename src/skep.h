@@ -30,10 +30,12 @@ typedef struct SkepHost {
     /*
      * An error stopped a turn in a vat that halts, and the turn has been
      * kept for a debugger. `host_turn` is set when it was a turn the host
-     * started, whose error skep_image_run is about to return. May be NULL.
+     * started, whose error skep_image_run is about to return. `stepped` is
+     * set when it is not an error at all: the turn was being stepped and
+     * has reached the place it was to stop at. May be NULL.
      */
     void (*halted)(void *ud, int vat, const char *message, const char *trace,
-                   int host_turn);
+                   int host_turn, int stepped);
     void *ud;
 } SkepHost;
 

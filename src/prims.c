@@ -637,6 +637,23 @@ static int prim_understands(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* The object a value's lookups start from: itself for an object made of
+ * slots, and for a built-in value the object in `traits` for its kind. */
+static int prim_behavior(Vat *v, Value *res)
+{
+    *res = vat_behavior(v, P_RECV);
+    return PRIM_OK;
+}
+
+/* `value _HolderOf: selector`: the object whose slot answers the message
+ * for this value, found the way a send finds it; nil if nothing does. */
+static int prim_holder_of(Vat *v, Value *res)
+{
+    Lookup lk;
+    *res = vat_lookup(v, P_RECV, P_ARG(0), &lk) ? lk.holder : V_NIL;
+    return PRIM_OK;
+}
+
 static int prim_slot_at(Vat *v, Value *res)
 {
     int64_t i = slot_index(P_RECV, P_ARG(0));
@@ -897,6 +914,8 @@ const PrimDef skep_prims[] = {
     {"_SlotKind:", 1, prim_slot_kind},
     {"_SlotAt:", 1, prim_slot_at},
     {"_Understands:", 1, prim_understands},
+    {"_Behavior", 0, prim_behavior},
+    {"_HolderOf:", 1, prim_holder_of},
     {"_SlotAt:Put:", 2, prim_slot_at_put},
     {"_RemoveSlot:", 1, prim_remove_slot},
     {"_Protect", 0, prim_protect},
@@ -946,6 +965,13 @@ const PrimDef skep_prims[] = {
     {"_CtxArguments", 0, ctx_arguments_prim},
     {"_CtxLocal:", 1, ctx_local_prim},
     {"_CtxLocal:Put:", 2, ctx_set_local_prim},
+    {"_CtxPc", 0, ctx_pc_prim},
+    {"_CtxDepth", 0, ctx_depth_prim},
+    {"_CtxCodeAt:", 1, ctx_code_prim},
+    {"_CtxLiteralAt:", 1, ctx_literal_prim},
+    {"_CtxStackAt:", 1, ctx_stack_prim},
+    {"_Opcodes", 0, opcodes_prim},
+    {"_HaltArm:", 1, halt_arm_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},

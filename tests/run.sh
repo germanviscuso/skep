@@ -76,7 +76,7 @@ fi
 # includes vats being stopped and ended, errors going to supervisors, and
 # turns being halted and taken up again.
 strip() { echo "$1" | sed -e 's/, yields [0-9]*//' -e 's/allocated.*bytes, vats/vats/'; }
-for name in vats vats_objects debug debug_edges; do
+for name in vats vats_objects debug debug_edges stepping; do
     count=$((count + 1))
     port=""
     [ -f "$dir/$name.replies" ] && port="--replay $dir/$name.replies"

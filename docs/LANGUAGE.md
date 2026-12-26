@@ -359,6 +359,17 @@ skep> mine count
 
 Without `initialize`, every clone would hold the same `items` array.
 
+`copy` is Smalltalk's: `clone` followed by `postCopy`, which an object
+defines to give the copy its own of whatever it must not share.
+
+```
+skep> list := (| items := { 1. 2 }. postCopy = ( items := items clone ) |).
+skep> twin := list copy.
+skep> twin items at: 1 put: 99.
+skep> list items
+{1. 2}
+```
+
 A **parent slot**, marked with `*`, is where an object looks for what it
 does not have itself. That is all inheritance is.
 
@@ -398,7 +409,25 @@ skep> dog age
 Every integer understands `double` from that moment. `addSlots:` takes a
 whole object and adds all its slots.
 
-`traits mirror` looks at an object from outside:
+There is no `class` to ask a value for. A mirror says where its behaviour
+comes from:
+
+```
+skep> m := traits mirror on: #(1 2 3).
+skep> m kind
+#array
+skep> m behaviour == traits array                the object its lookups start at
+true
+skep> (m holderOf: #collect:) == traits array    where one message is found
+true
+skep> (m holderOf: #printLine) == traits object
+true
+```
+
+Objects have no names, so `m behaviour` prints as a list of slots. Compare
+it with `==` to see which one it is.
+
+`traits mirror` also shows an object's slots from outside:
 
 ```
 skep> (traits mirror on: rect) describe
@@ -479,7 +508,7 @@ skep> shop add: 100
 error: 'withTax' is not understood by the integer 100
   in add:
   in <top>
-halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 skep[1]> debug stack
 {add:. <top>}
 skep[1]> debug context receiver
@@ -516,7 +545,7 @@ error: halt
   in halt
   in stop
   in <top>
-halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 skep[1]> debug proceed
 'after'
 ```
@@ -524,6 +553,55 @@ skep[1]> debug proceed
 A context answers `receiver`, `selector`, `source`, `sender`, `names`,
 `arguments`, `tempNamed:` and `tempNamed:put:`. A changed variable takes
 effect through `debug restart`, which starts the method over.
+
+### Stepping
+
+A halted turn can go on a little and stop again.
+
+| | |
+|---|---|
+| `debug step` | run the next send and stop before the one after, going into whatever is called |
+| `debug stepOver` | the same, but a send and everything it calls count as one |
+| `debug stepOut` | run the rest of this method and stop in the one that called it |
+
+```
+skep> traits integer addSlot: doubled = ( self * 2 )
+skep> calc := (| twice: n = ( self halt. ^ n doubled + 1 ) |).
+skep> calc twice: 4
+error: halt
+  in halt
+  in twice:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> debug step
+doubled is about to send * to 4
+skep[1]> debug stepOut
+twice: is about to send + to 8
+skep[1]> debug pending
+{#+. 8. {1}}
+skep[1]> debug step
+9
+```
+
+After each step the prompt says where the turn stands. `debug where`
+answers that line, and `debug pending` the send it is about to make, as
+selector, receiver and arguments. The last step ran the `+`, and with
+nothing left to stop at, the statement finished and printed its value.
+
+Things to know:
+
+- A step is a send. Reading a slot is a send, so `total` in a method is a
+  place to stop. A turn of a loop is one too.
+- After an error, a step runs again what failed, so write the missing
+  method and then step into it.
+- Stepping goes into the system's own methods as well. Use `stepOver` to
+  stay out of them.
+- A turn stopped by a step can go on in any of the other ways: `retry`
+  runs it to the end, `proceed: value` answers for the pending send.
+
+What the prompt prints when a turn is kept, the error or the line after a
+step, is written in Skep. The top level has a method `haltedReport` that
+answers the text; redefine it to change what is shown.
 
 In a file nothing is kept unless the program asks:
 `traits vat current haltOnError: true`.
@@ -695,12 +773,13 @@ What is different:
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
 | Characters: `$a` | None. A one-character string |
 | Cascades: `a foo; bar` | Not yet |
+| `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `traits mirror`; an environment is planned |
 
 ## 15. What the built-in values understand
 
 Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
-`printString` `asString` `print` `printLine` `clone` `new` `yourself`
+`printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
 `error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`.
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`

@@ -137,8 +137,13 @@ def main():
     read_until(r"\{inc:\. <top>\}\r\n", "the contexts of the halted turn")
     enter("traits integer addSlot: succ = ( self + 1 )\r", r"succ \|\)\r\n",
           "a method added while the turn is halted")
-    enter("debug retry\r", result(105),
-          "the halted statement finishes with its value")
+    # A step runs what failed again, now that it can, and stops inside it.
+    # What the prompt shows then is written in Skep, by the image.
+    enter("debug step\r", r"succ is about to send \+ to 4\r\n",
+          "a step into the new method")
+    read_until(r"skep\[1\]> ", "still halted after a step")
+    keys("debug retry\r")
+    read_until(result(105), "the halted statement finishes with its value")
     read_until(r"\rskep> ", "nothing is kept any more")
 
     keys("exit\r")

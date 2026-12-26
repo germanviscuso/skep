@@ -217,7 +217,9 @@ enum {
  * through primitives, which is what lets the numbers here be trusted.
  *
  * H_RETRY_PC and H_RETRY_SP put the top context back as it was before the
- * instruction that failed, or are -1 when that state is gone. H_BASE and
+ * instruction that failed, or are -1 when that state is gone. While the
+ * turn is halted its top context is kept in that state, so that what it is
+ * about to do can be read from it. H_BASE and
  * H_NEXT say how to go on as if the failed expression had produced a
  * value: the value goes at stack index H_BASE and the context continues at
  * H_NEXT. H_BASE is -1 when there is no such way.
@@ -236,9 +238,11 @@ enum {
     H_BASE,
     H_NEXT,
     H_OWED,
+    H_REASON, /* HALT_BY_*: what stopped it */
     H_SIZE
 };
 enum { HALT_HALTED, HALT_RESUMED, HALT_ENDED };
+enum { HALT_BY_ERROR, HALT_BY_HALT, HALT_BY_STEP };
 #define MAX_HALTED 8 /* per vat; with that many kept, a turn that fails ends */
 /* Reply addresses that are not a vat: no one (a tell), a supervisor's own
  * handler, and the host. */
@@ -340,6 +344,14 @@ int halt_proceed_prim(Vat *v, Value *res);
 int halt_restart_prim(Vat *v, Value *res);
 int halt_return_prim(Vat *v, Value *res);
 int halt_request_prim(Vat *v, Value *res);
+int halt_arm_prim(Vat *v, Value *res);
+int ctx_pc_prim(Vat *v, Value *res);
+int ctx_depth_prim(Vat *v, Value *res);
+int ctx_code_prim(Vat *v, Value *res);
+int ctx_literal_prim(Vat *v, Value *res);
+int ctx_stack_prim(Vat *v, Value *res);
+int opcodes_prim(Vat *v, Value *res);
+void vat_build_trace(Vat *v);
 Value array_without(Vat *v, Value array, Value item);
 
 Value vat_plain_string(Vat *v, Value x);
@@ -517,6 +529,17 @@ struct SkepVat {
     int halts;         /* keep a turn that fails */
     int halting;       /* ctx holds a failed turn to be kept */
     int halt_request;  /* the error is a halt: no handler takes it */
+    int halt_kind;     /* HALT_BY_*: why `halting` is set */
+    /*
+     * Stepping. A halted turn that goes on can be told to stop again: at
+     * the first safepoint where the running context is no deeper than
+     * step_depth. The scheduler does it by running the turn one unit of
+     * fuel at a time, so the interpreter knows nothing of it. step_armed
+     * is set between the asking and the going on.
+     */
+    int stepping, step_armed;
+    int step_enter; /* leave the interpreter so that the scheduler can step */
+    int64_t step_depth;
     int fail_dirty;    /* the failed send's operands were rearranged */
     int64_t fail_retry_pc, fail_retry_sp, fail_base, fail_next;
 };
