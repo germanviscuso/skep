@@ -44,6 +44,13 @@ typedef struct SkepHost {
      * `on` is clear. Both are multiples of 65536. May be NULL.
      */
     void (*seal)(void *ud, void *mem, size_t len, int on);
+    /*
+     * The journal: whole entries, each to be put after the ones before,
+     * where they will still be if the program stops without warning. An
+     * entry is handed over before what it records takes effect. Nothing
+     * is handed over until skep_journal_begin. May be NULL.
+     */
+    void (*journal)(void *ud, const void *bytes, size_t len);
     void *ud;
 } SkepHost;
 
@@ -122,6 +129,61 @@ int skep_image_booted(const SkepImage *image);
 size_t skep_image_save(SkepImage *image, uint64_t tag, void **bytes);
 int skep_image_restore(SkepImage *image, const void *bytes, size_t len,
                        uint64_t *tag, char *err, size_t errlen);
+/*
+ * The journal: everything that enters the image from outside, in order.
+ * That is what the host does to it: statements compiled into a vat,
+ * answers to ports, ports added, skep_begin_print, skep_halt_on_error. What
+ * the image does by itself follows from those, so a saved image and the
+ * journal kept since are the image at any later entry.
+ *
+ * skep_journal_begin starts one: from here on the host's `journal`
+ * function is handed entries, the first of which holds a number for the
+ * state the image is in now. skep_image_save adds such an entry too.
+ * Taking that number collects every vat. Answers 0 if there is no
+ * `journal` function or the image cannot be saved at this point.
+ *
+ * skep_journal_replay applies a journal to the image: it finds the last
+ * entry that holds the number of the state the image is in now, and from
+ * there runs the image to where each entry was made and puts in what the
+ * entry holds. `until` is the number of the last entry to apply, counted
+ * from 1 at the start of the bytes, or 0 for all. What the image writes
+ * while it is replayed goes to the host's `write` as it did the first
+ * time. It answers how many entries it applied, or -1 with a message: the
+ * bytes are not a journal, they do not go on from this state, or the image
+ * went another way than the journal says, which leaves it part of the way
+ * and good only for skep_image_free. *whole is set to the length of the
+ * entries that are complete, which is less than `len` when the last one
+ * was cut short. Replay hands nothing to `journal`; call skep_journal_begin
+ * afterwards to go on keeping one.
+ *
+ * The image comes to the same bytes (skep_image_save) only under the same
+ * SkepConfig, since that decides when its collector runs. It comes to the
+ * same answers under any.
+ */
+int skep_journal_begin(SkepImage *image);
+long skep_journal_replay(SkepImage *image, const void *bytes, size_t len,
+                         long until, size_t *whole, char *err, size_t errlen);
+
+/* One entry of a journal, for a host that wants to show one. */
+typedef struct SkepJournalEntry {
+    int kind;      /* see skep_journal_kind */
+    int vat;       /* the vat it went into */
+    int64_t code;  /* a port's number, or how a compile or a print ended */
+    int ran;       /* the image ran between the entry before and this one */
+    int status;    /* how that run ended: a SkepStatus */
+    uint64_t fuel; /* and the fuel it used */
+    uint64_t sum;  /* check: the state's number. reply: the request's */
+    const char *text; /* a statement, an answer, a port's name */
+    size_t len;
+} SkepJournalEntry;
+/* The entry at *pos, which is moved past it. 0 at the end of the whole
+ * entries. `text` points into `bytes`. */
+int skep_journal_next(const void *bytes, size_t len, size_t *pos,
+                      SkepJournalEntry *entry);
+/* "check", "source", "print", "describe", "port", "reply", "error",
+ * "halts". */
+const char *skep_journal_kind(int kind);
+
 /* The vat with this number, or NULL; and the number of a vat. */
 SkepVat *skep_image_vat(SkepImage *image, int id);
 int skep_vat_id(const SkepVat *vat);

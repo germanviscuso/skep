@@ -24,7 +24,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
 | Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the prelude does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
-| Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
+| Persistence | A saved image of every vat, plus a journal of what entered the image from outside since: statements, answers of ports. What vats in the image send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, or with vats on other machines, the order of turns and the messages from outside the image become entries too (section 8, The journal). |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
 | Synthesis | A message that is not understood can be answered by having a model write the method. Supported from M1. | See section 7. |
 | VM language | C99, no dependency beyond the C library and a small host interface. | Builds everywhere. |
@@ -423,6 +423,9 @@ invariant 5 would not survive one. With `--replay` the clock is answered
 from the recording like any other port, and `--record` writes its answers
 down.
 
+`--journal FILE`, `--rerun FILE`, `--until N` and `--show-journal FILE`
+keep, apply and list a journal (section 8).
+
 It always offers the port `imagePort` too, and at the top level an object
 `image` that asks it. Asked `save FILE`, the host writes the whole image to
 that file and answers `saved`; anything else is an error. This is the one
@@ -593,9 +596,11 @@ it. A second object with the same structure and declaration is served from
 that memory and gets a method object of its own.
 
 Running with `--record` writes every reply to a file, and `--replay` runs
-the same program against that file with no model present. This is the
-journal of M3 in miniature: the model's answers are input, and input is
-recorded.
+the same program against that file with no model present. This was the
+journal in miniature: the model's answers are input, and input is
+recorded. The journal proper (section 8) holds them too, with everything
+else that enters; a recording stays useful as answers written by hand for
+a program run from its start.
 
 ## 8. Vats (implemented in part)
 
@@ -776,7 +781,8 @@ that Skep code applies to objects of its own.
 **Threads.** Decided: with more than one thread, which vat's turn runs
 next will not be the same from run to run. Each vat still runs its own
 turns in order and one at a time, and a run on one thread stays exactly
-repeatable. Replaying a threaded run will need the journal of M3.
+repeatable. Replaying a threaded run needs one more kind of entry in the
+journal: which vat ran next.
 
 ### The boot image
 
@@ -844,11 +850,20 @@ never does it.
 lays its objects out in an order that depends only on what refers to what.
 In the file a vat's own memory always claims to lie at one address and the
 shared objects at another. So the bytes depend on the state of the image
-and on nothing else: not on where the process had its memory, nor on when
-its collector ran. The tests run a program twice and compare the files,
-and load an image and save it at once and compare again. Replay from a
-journal (below) will be checked the same way: two runs came to the same
-place if they save the same file.
+and not on where the process had its memory. The tests run a program
+twice and compare the files, and load an image and save it at once and
+compare again. Replay from a journal (below) is checked the same way: two
+runs came to the same place if they save the same file.
+
+When the collector ran is part of the state in one respect. A vat learns
+that another has let go of a reference when that other vat collects, so
+which exports are still held, and which place a new one takes, depend on
+it. The same program run with `--gc-stress` and without saves different
+files in 6 of the suite's 52 programs, all of which pass references
+between vats. For the files to agree the collector has to run at the same
+moments, and it does: a vat is given the size that follows from what is
+alive in it when it is saved and when it is loaded (`vat_settle`), and
+from there the same allocations fill the same space.
 
 **The shared objects are not in the file.** They come from the program
 that loads it, which must hold the same ones: the file carries the boot
@@ -869,7 +884,8 @@ A vat that was waiting for a port is still waiting, and the host answers
 the request again: a method that a model was writing when the image was
 saved is asked for again from whatever answers `model` now. The first
 request may have reached the outside before the save, so a port that
-changes something is asked twice. The journal is what will remove that.
+changes something is asked twice. A vat that had been given an error for
+an answer and had not yet run keeps the error with its words.
 
 **Who may save.** Saving is reached only through the image port, like
 every reach outside (invariant 6). The top level is handed `image`.
@@ -891,6 +907,85 @@ way and then reads the file or the prompt it is given.
 shape of the file: lengths, that objects fill a vat's memory exactly, that
 every pointer leads into that vat or the shared objects. It does not check
 that the objects make sense, and a file changed by hand can stop the VM.
+
+### The journal
+
+An image changes for two reasons: its own code runs, and something comes
+in from outside. The first follows from the image (invariant 5). So the
+journal holds only the second, which is what the host does to the image:
+
+| Entry | Written by |
+|---|---|
+| `source` | `skep_compile_next`: the text of one statement and the vat it went into |
+| `reply`, `error` | `skep_reply`, `skep_reply_error`: the answer, the port, and a number for the request it answers |
+| `port` | `skep_port_add` |
+| `print`, `describe` | `skep_begin_print`, `skep_describe_result`: the prompt showing a result runs Skep code |
+| `halts` | `skep_halt_on_error` |
+| `check` | `skep_journal_begin` and `skep_image_save`: a number for the whole state |
+
+The core writes them (`src/journal.c`), since the core is where they come
+in, and hands each to the host's `journal` function as bytes; it reads and
+writes no file. An answer is handed over before the vat can act on it.
+
+**Where an entry falls** is told by fuel. Fuel is spent at the same places
+however a run is cut into slices, so each entry says how much the image
+used since the entry before and how the last call of `skep_image_run`
+ended. Replay runs the image with exactly that much and is then at exactly
+that place, in the middle of a turn if that is where the host was. This
+asks nothing of the interpreter: `skep_image_run` counts what it used, and
+that is the whole change to the scheduler. A host that answers ports late,
+while other vats run, is replayed as exactly as one that answers at once.
+
+**Checks.** A `check` holds the number of the file `skep_image_save` would
+write, where one state is one file. Replay takes the same number at the
+same place and stops if they differ, saying at which entry. Taking it
+collects and settles every vat, which is why replay must do it too, and
+why a check is also what makes the collector run at the same moments
+afterwards. A check carries the collector's settings; a journal replayed
+under others is refused at the start, with that reason.
+
+**Replay** (`skep_journal_replay`) starts at the last check whose number
+is that of the image as it stands. So the same journal goes into a new
+image from its first entry, and into an image saved part of the way from
+the check that save wrote. In the second case the vat that asked for the
+save is answered `saved`, as the journal says, and not `resumed`: the
+image goes the way the first run went. What the image writes while it is
+replayed is written again. What the host itself printed is not, such as
+the value of each statement at the prompt.
+
+**What it gives.**
+
+- *Nothing given is lost.* `--journal FILE` hands each entry to the
+  operating system as it is made. If the program stops without warning,
+  the same command applies the journal and goes on. What is lost is the
+  running since the last entry, which is done again, and an answer that
+  had not arrived, which is asked for again.
+- *Any run again.* `--rerun FILE` puts a journal into an image with no
+  model, clock or recording present. `--until N` stops after entry N,
+  with the image as it was then and the prompt on it. `--show-journal`
+  lists what an image was given: every statement and every answer of a
+  model, in order.
+- *A test of the VM.* The suite runs each of its programs with a journal,
+  puts the journal into a new image under another slicing, and compares
+  the saved files. Anything that lets two runs differ shows there: an
+  address used as a value, a count kept in C, state that the saved image
+  leaves out. Building it turned up one case of the last: the words of an
+  error that a port was answered with and that had not been raised yet.
+
+**What it does not do.** The journal grows without end; dropping the
+entries before a saved image is not built. Entries reach the operating
+system, not necessarily the disk. The host's own state is not in it: a
+file of source that was half read is not read on, though what was read is
+there. Skep code cannot see the journal. And the files agree only under
+the same collector settings, as above; under others the image still gives
+the same answers, which nothing checks yet.
+
+**Per vat, and threads.** Every entry names the vat it went into, so a
+vat's journal is the entries with its number. Messages between vats of
+the image are not entries, because with one thread their order follows.
+With several threads it will not (decided above), and one more entry, the
+order of turns, restores it; a message from a vat on another machine will
+be an entry like an answer of a port.
 
 **Cost.** Starting and leaving takes 1.3 ms; starting from a saved image of
 136 KB, 2.1 ms; from one of 918 KB with 20 000 objects, 2.5 ms. Loading
@@ -1172,12 +1267,11 @@ which will let the prelude be shared instead of copied and let records
 cross between vats without becoming far references. Quotas for memory and
 fuel. Telling a supervisor when a vat it supervises ends.
 
-**Persistence, the rest of M3.** A journal of what each vat received from
-outside (answers of ports, messages from vats that are not in the image),
-and replay: a saved image plus its journal gives back the image as it was
-at any later turn, checked by comparing saved files. Starting straight
-from a saved image, without first making a main vat. Saving the image when
-the VM itself has to stop.
+**Persistence, the rest of M3.** Dropping the part of a journal that a
+saved image has made unnecessary. Stopping a rerun at a count of fuel, in
+the middle of a turn, and stepping back from there. The journal as objects
+Skep code can read. Starting straight from a saved image, without first
+making a main vat. Saving the image when the VM itself has to stop.
 
 **Lineages and remote vats (M4).** Versioned frozen traits with upgrade
 turns. A transport that carries the same eventual sends between machines,
@@ -1233,8 +1327,12 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A saved image is loaded only by the very program that saved it, and
   holds each owning vat's copy of the built-in objects. There is no way
   yet to carry an image over a change of the prelude.
-- A request to a port that was open when the image was saved is made
-  again after loading, so the outside may see it twice.
+- A request to a port that was open when the image was saved, or when a
+  journaled program stopped, is made again, so the outside may see it
+  twice.
+- At the prompt the host turns halting off and on around showing each
+  result, and each of those is a journal entry. A prompt written in Skep
+  will not need them.
 
 - The prompt reads keys itself only while a line is being entered. What
   is typed while a statement runs is kept, but the terminal handles it in

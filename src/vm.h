@@ -462,6 +462,16 @@ struct SkepImage {
     uint64_t messages; /* messages delivered between vats */
     uint64_t ends;     /* how many vats have ended */
     SkepConfig cfg;
+    /*
+     * The journal (journal.c). None of this is the image's state, and
+     * none of it is saved with it: it says where the host's record of
+     * what entered the image has got to.
+     */
+    int journaling;    /* entries are handed to the host */
+    int replaying;     /* entries are being applied; none are written */
+    int ran;           /* skep_image_run was called since the last entry */
+    int ran_status;    /* what its last call answered */
+    uint64_t ran_fuel; /* the fuel those calls used, together */
 };
 
 struct SkepVat {
@@ -596,6 +606,9 @@ void vat_push(Vat *v, Value x);
 Obj *vat_alloc(Vat *v, int type, size_t nwords);        /* payload not set */
 Obj *vat_alloc_values(Vat *v, int type, size_t nwords); /* payload = nil   */
 void vat_gc(Vat *v, size_t need);
+/* Collect, and take a space whose size follows from what is alive. */
+void vat_settle(Vat *v);
+size_t vat_settled_size(size_t live);
 void vat_become(Vat *v, Value old, Value replacement);
 void vat_fatal(const char *msg);
 Template *vat_capture(Vat *v);                 /* collects first */
@@ -656,6 +669,27 @@ size_t template_save(const Template *t, uint64_t stamp, void **out);
 Template *template_load(const void *bytes, size_t n, uint64_t stamp);
 uint64_t prims_stamp(uint64_t h);
 uint64_t boot_stamp(void);
+/* snap.c: the image as bytes, and a number for the state they hold. */
+size_t snap_write(Image *img, uint64_t tag, void **bytes);
+uint64_t snap_sum(const void *bytes, size_t len);
+/* image.c: skep_image_run, answering how much of the fuel is left. */
+SkepStatus image_run(Image *img, int64_t *fuel);
+/* journal.c: an entry for the host, unless none is kept. */
+enum {
+    J_CHECK = 1, /* the state at this point: aux is its number */
+    J_SOURCE,    /* a statement compiled into a vat: code is the result */
+    J_PRINT,     /* skep_begin_print: code is its answer */
+    J_DESCRIBE,  /* skep_describe_result */
+    J_PORT,      /* a port added: the text is its name, code its number */
+    J_REPLY,     /* an answer to a waiting vat: code is the port, aux a */
+    J_REPLY_ERROR, /*   number for the request it answers */
+    J_HALTS,     /* skep_halt_on_error: code is what it was set to */
+    J_KINDS
+};
+void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,
+                  const void *text, size_t len);
+uint64_t journal_sum(const void *bytes, size_t len);
+int64_t journal_settings(const Image *img);
 void fars_rebuild(Vat *v); /* after its memory has been read back */
 
 static inline int is_shared(const Vat *v, Value x)

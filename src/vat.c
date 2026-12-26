@@ -267,14 +267,21 @@ int skep_compile_next(SkepVat *v, const char *src, size_t len, size_t *pos)
     Value method;
     v->err[0] = 0;
     v->trace[0] = 0;
+    size_t from = *pos;
     int r = skep_compile(v, src, len, pos, &method, COMPILE_STATEMENT);
-    if (r <= 0)
-        return r;
-    return vat_start(v, method) < 0 ? -1 : 1;
+    if (r > 0)
+        r = vat_start(v, method) < 0 ? -1 : 1;
+    /* The text that was read is what entered the vat, also when it did
+     * not compile: a failed compile has made symbols all the same. */
+    if (r != 0)
+        journal_note(v->image, J_SOURCE, v->id, r, 0, src + from,
+                     *pos - from);
+    return r;
 }
 
 void skep_describe_result(SkepVat *v)
 {
+    journal_note(v->image, J_DESCRIBE, v->id, 0, 0, NULL, 0);
     v->ctx = V_NIL;
     v->result = vat_plain_string(v, v->result);
 }
@@ -325,6 +332,7 @@ int skep_port_add(SkepVat *v, const char *name)
     p->f[PORT_ID] = MK_INT(++v->image->nports);
     v->lobby = obj_set_slot(v, v->lobby, ST(0), 0, VAL(p));
     POPN(1);
+    journal_note(v->image, J_PORT, v->id, v->image->nports, 0, name, n);
     return (int)v->image->nports;
 }
 
@@ -342,11 +350,24 @@ int skep_request(SkepVat *v, int *port, const char **text, size_t *len)
     return 1;
 }
 
+/* An answer goes on record before the vat can act on it, with a number
+ * for the request it answers, so that a replay notices an answer that is
+ * given to another question. */
+static void note_answer(Vat *v, int kind, const char *text, size_t len)
+{
+    if (!v->image->journaling || v->image->replaying)
+        return;
+    Obj *asked = OBJ(v->wait_request);
+    journal_note(v->image, kind, v->id, v->wait_port,
+                 journal_sum(bytes_ptr(asked), bytes_len(asked)), text, len);
+}
+
 /* The send that asked left nil on the stack where its answer belongs. */
 void skep_reply(SkepVat *v, const char *text, size_t len)
 {
     if (!v->waiting)
         return;
+    note_answer(v, J_REPLY, text, len);
     Value s = str_new(v, text, len);
     Obj *ctx = OBJ(v->ctx);
     ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = s;
@@ -358,13 +379,18 @@ void skep_reply_error(SkepVat *v, const char *message)
 {
     if (!v->waiting)
         return;
+    note_answer(v, J_REPLY_ERROR, message, strlen(message));
     vat_error(v, "%.400s", message);
     v->waiting = 0;
     v->wait_request = V_NIL;
     v->pending_error = 1;
 }
 
-void skep_halt_on_error(SkepVat *v, int on) { v->halts = on != 0; }
+void skep_halt_on_error(SkepVat *v, int on)
+{
+    journal_note(v->image, J_HALTS, v->id, on != 0, 0, NULL, 0);
+    v->halts = on != 0;
+}
 int vat_frozen(Vat *v)
 {
     return vat_error(v, "that object is shared by every vat and cannot be "

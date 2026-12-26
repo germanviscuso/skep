@@ -1,0 +1,20 @@
+"An answer that is an error, given to one vat just before another has the
+ image saved, has not been raised yet. It is in the image with its words:
+ the 35 characters of what the image port says to a request it does not
+ know."
+asker := (|
+    port := nil.
+    port: aPort = ( port := aPort ).
+    try = ( ^ [ port ask: 'hello' ] onError: [ :e | e message size ] ).
+|).
+saver := (|
+    port := nil.
+    port: aPort = ( port := aPort ).
+    snap = ( ^ port ask: 'save skep-test.image' ).
+|).
+a := traits vat start: asker.
+s := traits vat start: saver.
+a root <- port: imagePort.
+s root <- port: imagePort.
+results := { a root <- try. s root <- snap }.
+results printLine.

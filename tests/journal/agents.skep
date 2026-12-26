@@ -1,0 +1,26 @@
+"Vats that hand references back and forth, an image saved part of the
+ way, and enough made afterwards for the collector to run in every vat.
+ The journal of this run, put into a new image or into the one saved in
+ the middle, has to come to the same bytes."
+keeper := (|
+    held := nil.
+    count := 0.
+    me := nil.
+    vat: aVat = ( me := aVat ).
+    take: anObject = ( held := anObject. count := count + 1. ^ count ).
+    tidy = ( me collectGarbage. ^ 'tidy' ).
+|).
+b := traits vat start: keeper.
+c := traits vat start: keeper.
+b root <- vat: b.
+c root <- vat: c.
+1 to: 20 do: [ :i | b root <- take: (| n = i |). c root <- take: (| n = i |) ].
+(image save: 'skep-test.image') printLine.
+stamp := clock now.
+1 to: 400 do: [ :i | b root <- take: (| n = i. pad = (traits array new: 40) |). c root <- take: b root ].
+big := traits array new: 60000.
+b root <- tidy.
+last := c root <- take: (| n = 0 |).
+last printLine.
+(clock now secondsSince: stamp) < 3600.
+(stamp = stamp) printLine.

@@ -20,6 +20,8 @@ src/wire.c      values as bytes, for crossing between vats
 src/image.c     many vats: mailboxes, promises, the scheduler
 src/debug.c     halted turns: looking at their contexts, going on from one
 src/snap.c      a whole running image as bytes, and back
+src/journal.c   what entered the image from outside, written down and
+                put in again
 src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 lib/smalltalk.skep  Smalltalk's names for it: wrappers only, loaded after
@@ -33,6 +35,7 @@ tests/driver/   a test that runs a driver process on a pipe
 tests/repl/     the line editor, driven through a pseudo-terminal
 tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
+tests/journal/  programs run with a journal, which is then rerun
 bench/          benchmarks, each with a Python and a Lua version
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
@@ -55,6 +58,9 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
 build/skep --save FILE ...     write the whole image to FILE when done
 build/skep --load FILE ...     start from an image (`image save: 'FILE'`
                                writes one from inside)
+build/skep --journal FILE ...  keep a journal; go on from one that is there
+build/skep --rerun FILE [--until N]   apply a journal
+build/skep --show-journal FILE        list one
 ```
 
 ## Invariants to protect
@@ -74,7 +80,12 @@ build/skep --load FILE ...     start from an image (`image save: 'FILE'`
 5. **Execution is deterministic.** The same program runs the same bytecodes
    whether it is sliced by fuel or not, and whenever the collector runs.
    With several vats that includes which turn runs next: the scheduler
-   switches vats only when a turn ends or a vat waits.
+   switches vats only when a turn ends or a vat waits. Fuel is spent at
+   the same places however a run is sliced; the journal places what
+   enters the image by it. `make test` reruns every program from its
+   journal and compares saved files, so whatever lets two runs differ
+   shows up there: an address used as a value, a counter kept in a C
+   static, a decision that depends on how large a heap happens to be.
 6. **No ambient authority.** Methods do not see the lobby. Do not add global
    lookups, and do not add primitives that reach the outside world except
    through a port. Code compiled at run time must never be able to name a
@@ -127,6 +138,11 @@ A field added to `Vat` or to the image that outlasts a call of
 `SNAP_FORMAT` raised and a line in a test under `tests/image/` that would
 fail without it. A field left out is lost when an image is saved, and
 nothing else will say so. Better: keep it in the vat's heap (invariant 4).
+
+A new way for the host to change an image (a function in `src/skep.h`
+that is not only a question) writes a journal entry with `journal_note`
+and is applied again in `apply` in `src/journal.c`, or a rerun will not
+do what the run did.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.

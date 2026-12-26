@@ -129,6 +129,37 @@ void vat_gc(Vat *v, size_t need)
         collect(v, v->space_size * 2);
 }
 
+/*
+ * When the collector next runs depends on how large the space is, and
+ * that on how the vat has grown. A saved image does not say, and need
+ * not: a vat that is saved, or whose state is taken for a journal, is
+ * given the size that follows from what is alive in it, and a loaded one
+ * gets the same. From there the same allocations collect at the same
+ * moments in any process, which is what lets a replayed image come to the
+ * same bytes (invariant 5 says only that it runs the same code).
+ */
+size_t vat_settled_size(size_t live)
+{
+    size_t size = 1u << 16;
+    while (size < 2 * live)
+        size *= 2;
+    return size;
+}
+
+void vat_settle(Vat *v)
+{
+    vat_gc(v, 0);
+    size_t want = vat_settled_size(v->live_after_gc);
+    if (want > v->space_size) {
+        collect(v, want);
+    } else {
+        /* The memory may be larger than this. What counts is where the
+         * vat thinks its space ends. */
+        v->space_size = want;
+        v->limit = v->space + want;
+    }
+}
+
 Obj *vat_alloc(Vat *v, int type, size_t nwords)
 {
     size_t bytes = 8 * (1 + nwords);

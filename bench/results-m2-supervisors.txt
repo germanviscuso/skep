@@ -165,3 +165,21 @@ With the boot image: starting and leaving takes 1.2 ms where compiling the
 prelude takes 3.5. The benchmarks are the same within noise, less those
 two milliseconds. (The machine these run on changed between this entry
 and the ones above: fib is now 0.19 s on it, before and after alike.)
+
+With the journal: skep_image_run now answers how much fuel it used, and
+the scheduler's loop leaves through one place. The commit before and
+after, built alike and run in turn eleven times each, best times.
+
+             before   after
+  fib        0.205    0.202
+  sends      0.163    0.164
+  loop       0.214    0.208
+  blocks     0.080    0.079
+  objects    0.094    0.095
+  arrays     0.262    0.263
+  ring       0.119    0.118
+  asks       0.068    0.065
+
+No difference outside the noise. No journal was being kept in these
+runs; one costs a write for each thing that enters the image and nothing
+while the image runs.

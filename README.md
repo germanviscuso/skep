@@ -11,7 +11,8 @@ to write a method it is missing.
 This repository is part way through milestone M2: agents in vats of their
 own that talk by messages and promises, methods that a model writes on
 first use, and a REPL. The running image can be saved to a file and gone
-on with in another process, which is the first half of M3. `docs/LANGUAGE.md` is a tutorial: how to write
+on with in another process, and a journal of what enters it makes a run
+repeatable and lets it survive a crash: that is M3. `docs/LANGUAGE.md` is a tutorial: how to write
 Skep and how it behaves. `SPEC.md` has the design,
 `ROADMAP.md` the plan and `RESEARCH.md` the reading behind it.
 
@@ -113,6 +114,11 @@ $ build/skep --load work.image
 skep> counter bump
 2
 ```
+
+With `--journal FILE` everything that enters the system is written down
+as it comes in: each statement, and each answer of the clock or a model.
+If the process is killed, the same command goes on from where it was, and
+`--rerun` plays any run again, up to any point, with no model present.
 
 ## Agents in vats of their own
 

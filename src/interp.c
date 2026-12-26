@@ -415,7 +415,7 @@ int vat_start(Vat *v, Value method)
     return 0;
 }
 
-SkepStatus skep_begin_print(SkepVat *v)
+static SkepStatus begin_print(Vat *v)
 {
     Lookup lk;
     Value recv = v->result;
@@ -438,6 +438,13 @@ SkepStatus skep_begin_print(SkepVat *v)
         return SKEP_ERROR;
     v->ctx = VAL(c);
     return SKEP_YIELD;
+}
+
+SkepStatus skep_begin_print(SkepVat *v)
+{
+    SkepStatus st = begin_print(v);
+    journal_note(v->image, J_PRINT, v->id, (int)st, 0, NULL, 0);
+    return st;
 }
 
 /*

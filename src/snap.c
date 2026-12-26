@@ -34,7 +34,7 @@
 #define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
 /* Raise this when the file is laid out differently or vat_record changes:
  * the stamp below sees the prelude and the primitives, not this file. */
-#define SNAP_FORMAT 1
+#define SNAP_FORMAT 2
 #define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
 #define AT_OWN ((uint64_t)1 << 40)
 
@@ -149,6 +149,12 @@ static void vat_record(IO *io, Vat *v)
     NUMBER(v->waiting);
     NUMBER(v->wait_port);
     NUMBER(v->pending_error);
+    if (v->pending_error) {
+        /* An error the host answered a port with, not yet raised: its
+         * words are still in the record and not in an object. */
+        xfer(io, v->err, sizeof v->err);
+        xfer(io, v->err_plain, sizeof v->err_plain);
+    }
     NUMBER(v->stopped);
     NUMBER(v->ends_seen);
     NUMBER(v->nexports);
@@ -267,20 +273,43 @@ static uint64_t shared_sum(const Image *img)
 
 #define HEAD 10 /* words at the start of the file */
 
+/* A number for the state a saved image holds. The host's tag is not part
+ * of the state. */
+uint64_t snap_sum(const void *bytes, size_t len)
+{
+    uint64_t h = 1469598103934665603u;
+    for (size_t i = 0; i < len; i++)
+        if (i < 16 || i >= 24)
+            h = (h ^ ((const uint8_t *)bytes)[i]) * 1099511628211u;
+    return h;
+}
+
 size_t skep_image_save(SkepImage *img, uint64_t tag, void **bytes)
 {
+    size_t n = snap_write(img, tag, bytes);
+    if (n)
+        journal_note(img, J_CHECK, 0, journal_settings(img),
+                     snap_sum(*bytes, n), NULL, 0);
+    return n;
+}
+
+size_t snap_write(Image *img, uint64_t tag, void **bytes)
+{
     *bytes = NULL;
-    /* Each vat's memory is first brought down to what is alive. That can
-     * tell another vat that references to it are gone, so all of it is
-     * done before any of them is written. */
+    /* Each vat's memory is first brought down to what is alive, in a
+     * space of the size that follows from it. That can tell another vat
+     * that references to it are gone, so all of it is done before any of
+     * them is written. */
     for (int i = 0; i < img->nvats; i++) {
         Vat *v = img->vats[i];
         if (v->ended)
             continue;
         if (v->nstack || v->in_gc)
             return 0; /* inside skep_image_run: there is no saving here */
-        vat_gc(v, 0);
     }
+    for (int i = 0; i < img->nvats; i++)
+        if (!img->vats[i]->ended)
+            vat_settle(img->vats[i]);
     IO io;
     memset(&io, 0, sizeof io);
     io.shared_from = (uint64_t)(uintptr_t)img->prelude->bytes;
@@ -331,10 +360,8 @@ static int load_vat(IO *io, Vat *v)
         symcap > (io->len - io->pos - len) / sizeof(Value))
         return 0;
 
-    /* The memory, with room to go on in. */
-    size_t size = v->space_size;
-    while (size < len * 2)
-        size *= 2;
+    /* The memory, of the size a vat that was just saved has. */
+    size_t size = vat_settled_size((size_t)len);
     free(v->space);
     v->space = malloc(size);
     free(v->symtab);
@@ -445,6 +472,7 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
     for (int i = 0; i < img->nvats; i++)
         vat_destroy(img->vats[i]);
     img->nvats = 0;
+    img->journaling = 0; /* a journal goes on from one state, not across */
     for (uint64_t i = 0; i < head[4]; i++) {
         Vat *v = vat_create(img, img->cfg.heap_bytes, 0, err, errlen);
         if (!v)

@@ -1,0 +1,7 @@
+"What a port answered is in the journal. A rerun asks nobody: it needs
+ neither the model nor the recording this run was answered from."
+answer := model ask: 'which way?'.
+answer printLine.
+n := 1.
+n := n + 1.
+n := n + 1.

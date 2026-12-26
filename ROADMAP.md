@@ -107,6 +107,8 @@ What Skep code can see of the running system, and what it cannot yet.
       seen only in C
 - [ ] Loading an image from Skep code, and the images there are as
       objects
+- [ ] The journal as objects: its entries, where the image is in it, and
+      starting and stopping one, from Skep code through a port
 - [ ] `thisContext`: the running method as an object
 - [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one
@@ -215,9 +217,19 @@ Moves into Skep
       a host that saves there)
 - [ ] Starting straight from a saved image, without making a main vat
       first
-- [ ] Message journal per vat: what came from outside the image
-- [ ] Deterministic replay from a saved image plus journal, checked by
-      comparing saved files
+- [x] A journal of what enters the image from outside: statements,
+      answers of ports, ports added (`src/journal.c`, `--journal`). Each
+      entry names its vat and is placed by the fuel used before it
+- [x] Replay from a new image or from one saved part of the way, checked
+      by comparing saved files (`--rerun`, `--until`, `--show-journal`).
+      The same command goes on after the program stopped without warning
+- [x] The collector runs at the same moments in a replay: a vat's space
+      is sized from what is alive when it is saved, loaded or checked
+- [ ] Dropping the entries a saved image has made unnecessary
+- [ ] Stopping a rerun at a count of fuel, inside a turn; stepping back
+- [ ] A check that a replay under other collector settings gives the same
+      answers, where it cannot give the same bytes
+- [ ] With threads: the order of turns as an entry
 - [ ] An image that outlives a change of the prelude (with lineages, M4)
 
 ## M4: lineages and remote vats

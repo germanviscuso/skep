@@ -309,6 +309,75 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
     }
 }
 
+/* ------------------------------------------------------------ the journal */
+
+/*
+ * --journal FILE keeps a journal: each entry the image hands over is put
+ * at the end of the file and passed on to the operating system at once.
+ * If the file holds entries already they are applied first, so that the
+ * same command, given again after the program stopped without warning,
+ * goes on from where the journal ends. --rerun FILE only applies one, up
+ * to the entry --until names. --show-journal FILE lists one.
+ */
+static FILE *journal_out;
+static char *read_file(const char *path, size_t *len);
+
+static void host_journal(void *ud, const void *bytes, size_t len)
+{
+    (void)ud;
+    if (!journal_out)
+        return;
+    fwrite(bytes, 1, len, journal_out);
+    fflush(journal_out);
+}
+
+static int show_journal(const char *path)
+{
+    static const char *const ended[] = {"done", "yield", "error", "wait"};
+    size_t len, pos = 0;
+    char *bytes = read_file(path, &len);
+    if (!bytes) {
+        fprintf(stderr, "skep: cannot read %s\n", path);
+        return 1;
+    }
+    SkepJournalEntry e;
+    long n = 0;
+    while (skep_journal_next(bytes, len, &pos, &e)) {
+        char after[48] = "", text[64];
+        if (e.ran)
+            snprintf(after, sizeof after, "%llu fuel, %s",
+                     (unsigned long long)e.fuel, ended[e.status]);
+        size_t k = 0;
+        for (size_t i = 0; i < e.len && k + 4 < sizeof text; i++) {
+            unsigned char ch = (unsigned char)e.text[i];
+            if (ch <= 32 && (k == 0 || text[k - 1] == ' '))
+                continue; /* line ends, and what indents the next line */
+            text[k++] = ch < 32 ? ' ' : (char)ch;
+            if (k + 4 == sizeof text && i + 1 < e.len) {
+                memcpy(text + k, "...", 3);
+                k += 3;
+                break;
+            }
+        }
+        text[k] = 0;
+        printf("%4ld  %-20s %-8s ", ++n, after, skep_journal_kind(e.kind));
+        if (!strcmp(skep_journal_kind(e.kind), "check"))
+            printf("       state %016llx\n", (unsigned long long)e.sum);
+        else if (!strcmp(skep_journal_kind(e.kind), "port"))
+            printf("vat %-2d %s is port %lld\n", e.vat, text,
+                   (long long)e.code);
+        else if (!strcmp(skep_journal_kind(e.kind), "halts"))
+            printf("vat %-2d %s\n", e.vat, e.code ? "on" : "off");
+        else
+            printf("vat %-2d %s\n", e.vat, text);
+    }
+    if (pos < len)
+        printf("      and %lu bytes of an entry that was cut short\n",
+               (unsigned long)(len - pos));
+    free(bytes);
+    return 0;
+}
+
 /* Answer the request a waiting vat has made. */
 static void serve(SkepVat *vat)
 {
@@ -1104,6 +1173,11 @@ static void usage(void)
             "  --replay FILE  answer `model` and the clock from a recording\n"
 "  --save FILE    when done, write the whole image to FILE\n"
 "  --load FILE    start from an image written with --save or `image save:`\n"
+"  --journal FILE keep a journal of what enters the image in FILE; if it\n"
+"                 holds one already, go on from where that ends\n"
+"  --rerun FILE   apply a journal first, without adding to it\n"
+"  --until N      with --rerun: stop after entry N\n"
+"  --show-journal FILE  list a journal's entries\n"
 "  --no-boot      compile the prelude at the start; do not use the boot image\n"
 "  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
@@ -1124,6 +1198,8 @@ int main(int argc, char **argv)
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
     const char *write_boot = NULL, *save = NULL, *load = NULL;
+    const char *journal = NULL, *rerun = NULL;
+    long until = 0;
     int no_boot = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -1149,6 +1225,15 @@ int main(int argc, char **argv)
             save = argv[++i];
         } else if (!strcmp(argv[i], "--load") && i + 1 < argc) {
             load = argv[++i];
+        } else if (!strcmp(argv[i], "--journal") && i + 1 < argc) {
+            journal = argv[++i];
+            cfg.host.journal = host_journal;
+        } else if (!strcmp(argv[i], "--rerun") && i + 1 < argc) {
+            rerun = argv[++i];
+        } else if (!strcmp(argv[i], "--until") && i + 1 < argc) {
+            until = strtol(argv[++i], NULL, 10);
+        } else if (!strcmp(argv[i], "--show-journal") && i + 1 < argc) {
+            return show_journal(argv[++i]);
         } else if (!strcmp(argv[i], "--replay") && i + 1 < argc) {
             replay = argv[++i];
         } else if (!strcmp(argv[i], "--record") && i + 1 < argc) {
@@ -1216,6 +1301,49 @@ int main(int argc, char **argv)
         }
         free(bytes);
     }
+    /* A journal is applied before anything else enters the image: one
+     * that is only rerun, or the one that is being kept, if it has
+     * entries from a run before this one. */
+    long replayed = -1;
+    const char *first = rerun ? rerun : journal;
+    if (first) {
+        size_t n = 0, whole = 0;
+        char *bytes = read_file(first, &n);
+        if (!bytes && rerun) {
+            fprintf(stderr, "skep: cannot read %s\n", rerun);
+            skep_image_free(image);
+            return 1;
+        }
+        if (bytes && n > 0) {
+            replayed = skep_journal_replay(image, bytes, n, rerun ? until : 0,
+                                           &whole, err, sizeof err);
+            fflush(stdout);
+            if (replayed < 0) {
+                fprintf(stderr, "skep: cannot rerun %s: %s\n", first, err);
+                free(bytes);
+                skep_image_free(image);
+                return 1;
+            }
+            if (!rerun && whole < n) {
+                /* The last entry was cut short: the program stopped while
+                 * writing it. What it held never took effect. */
+                FILE *out = fopen(journal, "wb");
+                if (!out || fwrite(bytes, 1, whole, out) != whole ||
+                    fclose(out) != 0) {
+                    fprintf(stderr, "skep: cannot write %s\n", journal);
+                    return 1;
+                }
+            }
+        }
+        free(bytes);
+    }
+    if (journal) {
+        journal_out = fopen(journal, "ab");
+        if (!journal_out || !skep_journal_begin(image)) {
+            fprintf(stderr, "skep: cannot keep a journal in %s\n", journal);
+            return 1;
+        }
+    }
     SkepVat *vat = skep_image_main(image);
 
     if (replay && !(model.replay = fopen(replay, "r"))) {
@@ -1253,10 +1381,10 @@ int main(int argc, char **argv)
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
     }
-    if (load) {
+    if (load && replayed < 0) {
         /* The turn that asked for the image to be saved is told that it
-         * is now going on from the file, and whatever was under way when
-         * the image was saved is brought to its end. */
+         * is now going on from the file. With a journal it is not: the
+         * journal holds what it was told the first time. */
         SkepVat *asker =
             asker_id == NO_ASKER ? NULL : skep_image_vat(image, (int)asker_id);
         int port;
@@ -1265,9 +1393,11 @@ int main(int argc, char **argv)
         if (asker && skep_request(asker, &port, &text, &len) &&
             port == image_port)
             skep_reply(asker, "resumed", 7);
-        if (run_to_end(vat, fuel, 0) == SKEP_ERROR)
-            failed = 1;
     }
+    /* Whatever was under way when the image was saved, or when the
+     * journal ends, is brought to its end. */
+    if ((load || replayed >= 0) && run_to_end(vat, fuel, 0) == SKEP_ERROR)
+        failed = 1;
 
     if (code) {
         failed = run_source(vat, code, strlen(code), fuel, 1, 1);
@@ -1315,6 +1445,8 @@ int main(int argc, char **argv)
         }
     }
     skep_image_free(image);
+    if (journal_out)
+        fclose(journal_out);
     stop_driver();
     return failed;
 }

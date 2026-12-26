@@ -23,7 +23,7 @@ Contents
 12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
 13. [Methods a model writes](#13-methods-a-model-writes)
 14. [Dates and times](#14-dates-and-times)
-15. [Saving the image](#15-saving-the-image)
+15. [Saving the image](#15-saving-the-image), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
 
@@ -35,6 +35,7 @@ build/skep                 the prompt
 build/skep file.skep       run a file
 build/skep -e "3 + 4"      run one piece of code and print each result
 build/skep --load my.image start from a saved image (section 15)
+build/skep --journal my.j  lose nothing: keep a journal (section 15)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -1040,6 +1041,100 @@ older image is refused:
 ```
 skep: cannot load work.image: the image was saved by another version of this program
 ```
+
+### A journal
+
+A saved image is the system at one moment. A journal is everything that
+came into it from outside after that: each statement you entered, and each
+answer a port gave, such as the time or what a model said. What the image
+does by itself follows from those, so the two together are the system at
+any later moment.
+
+Start with `--journal` and nothing you gave the system is lost, even if
+it is stopped without warning:
+
+```
+$ build/skep --journal session.journal
+skep> counter := (| n := 0. bump = ( n := n + 1. ^ n ) |).
+skep> counter bump
+1
+skep> counter bump
+2
+skep> started := clock now.
+2026-12-27T00:15:35.739855+01:00
+                                        the process is killed here
+$ build/skep --journal session.journal
+skep> counter bump
+3
+skep> started
+2026-12-27T00:15:35.739855+01:00
+```
+
+The second start put the journal into a new image and went on, adding to
+the same file. `started` is the instant the first run was told, not a new
+one: the clock's answer is in the journal, and nothing was asked again.
+The same holds for a model. A method it wrote yesterday is not written
+again, and an agent goes the way it went.
+
+`--show-journal` lists what an image was given, in order:
+
+```
+$ build/skep --show-journal day.journal
+   1                       check           state 7509f3c98edb930a
+   2                       port     vat 0  model is port 1
+   3                       port     vat 0  clockPort is port 2
+   4                       source   vat 0  clock := traits clock on: clockPort.
+   5  5 fuel, done         port     vat 0  imagePort is port 3
+   6                       source   vat 0  image := traits image on: imagePort.
+   7  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
+   8  2 fuel, wait         reply    vat 0  water the plants
+   9  0 fuel, done         source   vat 0  plan printLine.
+  10  5 fuel, done         source   vat 0  started := clock today.
+  11  5 fuel, wait         reply    vat 0  1798326000000000 60
+```
+
+Entries 2 to 6 are the host setting up `clock` and `image`. The second
+column says how far the image ran before the entry came in: at entry 8 it
+had run two steps and was waiting for the model.
+
+`--rerun` puts a journal into an image without adding to it, and needs no
+model and no clock. `--until` stops after an entry, with the system as it
+was then:
+
+```
+$ build/skep --rerun day.journal -e "started"
+water the plants
+2026-12-27
+$ build/skep --rerun day.journal --until 8 -e "plan size"
+16
+```
+
+The first prints what the run printed, and then the value asked for. The
+second stopped before entry 9, so nothing had been printed yet. Leave out
+`-e` and you are at the prompt in that moment, with the debugger and
+everything else.
+
+A journal and a saved image work together. A journal that was being kept
+when `image save:` ran has a mark at that place, and
+
+```
+build/skep --load work.image --journal session.journal
+```
+
+starts from the image and applies only what came after it.
+
+What to know:
+
+- A rerun goes the way the run went. If something disagrees, it stops and
+  says where: `at entry 13 the image and the journal part ways`.
+- What your code printed is printed again in a rerun. The values the
+  prompt showed are not.
+- A journal is for the Skep that wrote it, like an image, and for the same
+  `--heap` and `--gc-stress` settings.
+- It only grows. There is no way yet to drop what a saved image has made
+  unnecessary.
+- If the process is killed while a model is answering, that one question
+  is asked again.
 
 ### Who can save
 

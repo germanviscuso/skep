@@ -230,6 +230,113 @@ for bad in text short other missing; do
         fail=1
     fi
 done
+
+# A journal. Every program of the suite is run with one, and its journal
+# is then put into a new image under another slicing by fuel: the two have
+# to save the same file.
+for t in "$dir"/*.skep; do
+    name=$(basename "$t" .skep)
+    case $name in slow_*) continue ;; esac
+    port=""
+    [ -f "$dir/$name.replies" ] && port="--replay $adir/../$name.replies"
+    count=$((count + 1))
+    rm -f "$tmp"/skep-test.*
+    (cd "$tmp" &&
+        "$abin" --keep-going $port --journal skep-test.journal \
+            --save skep-test.one "$adir/../$name.skep" > /dev/null 2>&1
+        "$abin" --fuel 7 --rerun skep-test.journal --save skep-test.two \
+            -e "" > /dev/null 2>&1)
+    if ! cmp -s "$tmp/skep-test.one" "$tmp/skep-test.two"; then
+        echo "FAIL journal of $name: the rerun saved another file"
+        fail=1
+    fi
+done
+
+# tests/journal: the run prints what its .expected says, and so does its
+# journal put into a new image, and put into the image saved in the middle
+# of the run; all three save the same file.
+jdir=$(cd "$dir" && pwd)/journal
+same() { # two files in $tmp, and what they are
+    count=$((count + 1))
+    if ! cmp -s "$tmp/$1" "$tmp/$2"; then
+        echo "FAIL $3"
+        fail=1
+    fi
+}
+for flags in "" "--gc-stress" "--fuel 7"; do
+    rm -f "$tmp"/skep-test.*
+    stage "journal agents ($flags)" "$jdir/agents.expected" $flags \
+        --journal skep-test.journal --save skep-test.end "$jdir/agents.skep"
+    stage "journal agents, rerun ($flags)" "$jdir/agents.expected" $flags \
+        --rerun skep-test.journal --save skep-test.end2 -e ""
+    same skep-test.end skep-test.end2 "journal agents, rerun ($flags): another file"
+    stage "journal agents, from the middle ($flags)" "$jdir/agents.expected" \
+        $flags --load skep-test.image --rerun skep-test.journal \
+        --save skep-test.end3 -e ""
+    same skep-test.end skep-test.end3 \
+        "journal agents, from the middle ($flags): another file"
+done
+
+# A journal cut short, as when the program stops while writing it: the
+# same command goes on from the last whole entry, and what it leaves is a
+# journal that can be rerun.
+size=$(wc -c < "$tmp/skep-test.journal")
+for cut in 200 $((size / 3)) $((size / 2)) $((size - 100)) $((size - 1)); do
+    count=$((count + 1))
+    head -c "$cut" "$tmp/skep-test.journal" > "$tmp/skep-test.cut"
+    if ! (cd "$tmp" && "$abin" --fuel 7 --journal skep-test.cut -e "" &&
+        "$abin" --fuel 7 --rerun skep-test.cut -e "") > /dev/null 2>&1; then
+        echo "FAIL journal cut at $cut of $size bytes"
+        fail=1
+    fi
+done
+
+# Answers of ports come from the journal; --until stops a rerun early; a
+# journal that was changed is noticed at the next check.
+rm -f "$tmp"/skep-test.*
+stage "journal asked" "$jdir/asked.expected" \
+    --replay "$jdir/asked.replies" --journal skep-test.journal \
+    --save skep-test.end "$jdir/asked.skep"
+stage "journal asked, rerun" "$jdir/asked.expected" \
+    --rerun skep-test.journal --save skep-test.end2 -e ""
+same skep-test.end skep-test.end2 "journal asked, rerun: another file"
+stage "journal asked, until" "$jdir/asked.until.expected" \
+    --rerun skep-test.journal --until 11 -e "n"
+count=$((count + 1))
+if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 13 ]; then
+    echo "FAIL journal asked: not 13 entries"
+    fail=1
+fi
+LC_ALL=C sed 's/go north/go south/' "$tmp/skep-test.journal" \
+    > "$tmp/skep-test.tampered"
+stage "journal asked, tampered" "$jdir/asked.tampered.expected" \
+    --rerun skep-test.tampered -e ""
+
+# What is not a journal, a journal for another image, and one kept under
+# other settings of the collector are refused, each with its reason.
+printf 'not a journal at all, whatever its length may happen to be' \
+    > "$tmp/skep-test.text"
+(cd "$tmp" && "$abin" --save skep-test.other -e "y := 1" > /dev/null)
+for bad in text other stress; do
+    count=$((count + 1))
+    case $bad in
+        text)
+            out=$(cd "$tmp" && "$abin" --rerun skep-test.text -e "" 2>&1)
+            want="skep: cannot rerun skep-test.text: that is not a journal" ;;
+        other)
+            out=$(cd "$tmp" && "$abin" --load skep-test.other \
+                --rerun skep-test.journal -e "" 2>&1)
+            want="skep: cannot rerun skep-test.journal: the journal does not go on from this image" ;;
+        stress)
+            out=$(cd "$tmp" && "$abin" --gc-stress \
+                --rerun skep-test.journal -e "" 2>&1)
+            want="skep: cannot rerun skep-test.journal: the journal was kept under other settings of the collector (heap size, collecting at every allocation)" ;;
+    esac
+    if [ "$out" != "$want" ]; then
+        echo "FAIL journal refused ($bad): $out"
+        fail=1
+    fi
+done
 rm -rf "$tmp"
 
 if [ $fail -eq 0 ]; then

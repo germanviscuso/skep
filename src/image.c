@@ -1171,8 +1171,17 @@ static int runnable(const Vat *v)
            v->ends_seen != v->image->ends;
 }
 
-SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
+/* Every way out says how much fuel is left: a journal places what enters
+ * the image by the fuel used before it. */
+#define LEAVE(status)                                                         \
+    do {                                                                      \
+        *fuel_left = fuel;                                                    \
+        return (status);                                                      \
+    } while (0)
+
+SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
 {
+    int64_t fuel = *fuel_left;
     for (;;) {
         Vat *v = NULL;
         if (img->current >= 0) {
@@ -1187,7 +1196,7 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             if (!v) {
                 for (int i = 0; i < img->nvats; i++)
                     waiting |= img->vats[i]->waiting;
-                return waiting ? SKEP_WAIT : SKEP_DONE;
+                LEAVE(waiting ? SKEP_WAIT : SKEP_DONE);
             }
             img->current = img->last = v->id;
         }
@@ -1196,7 +1205,7 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             /* Starting a turn costs one unit, so that turns which make no
              * sends of their own cannot keep the host waiting for ever. */
             if (fuel <= 0)
-                return SKEP_YIELD;
+                LEAVE(SKEP_YIELD);
             fuel--;
             if (!start_turn(v)) {
                 img->current = -1;
@@ -1230,7 +1239,7 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
         }
         if (st == SKEP_YIELD) {
             if (!limited || v->turn_used < v->turn_limit)
-                return SKEP_YIELD;
+                LEAVE(SKEP_YIELD);
             st = out_of_fuel(v);
         }
         img->current = -1;
@@ -1246,7 +1255,7 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             int queued = v->turn_queued;
             park(v);
             if (!queued)
-                return SKEP_ERROR;
+                LEAVE(SKEP_ERROR);
             continue;
         }
         if (v->turn_queued) {
@@ -1256,9 +1265,21 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             finish_host_turn(v, st);
             check_memory(v);
             if (st == SKEP_ERROR)
-                return SKEP_ERROR; /* a turn the host started; it reports it */
+                LEAVE(SKEP_ERROR); /* a turn the host started; it reports it */
         }
     }
+}
+
+SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
+{
+    int64_t left = fuel;
+    SkepStatus st = image_run(img, &left);
+    if (img->journaling && !img->replaying) {
+        img->ran = 1;
+        img->ran_status = (int)st;
+        img->ran_fuel += (uint64_t)(fuel - left);
+    }
+    return st;
 }
 
 /* ------------------------------------------------------------- primitives */
