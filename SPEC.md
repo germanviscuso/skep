@@ -892,6 +892,10 @@ and send, exposed over MCP as well, with a web or terminal front end.
 
 ## 11. Known simplifications
 
+- The prompt reads keys itself only while a line is being entered. What
+  is typed while a statement runs is kept, but the terminal handles it in
+  its own line mode until the next prompt, so text arrives whole and
+  arrow keys among it do not work.
 - The debugger has no stepping yet: a halted turn goes on until it ends
   or fails again. It cannot evaluate an expression inside a context, and
   a context does not say which line it is at.

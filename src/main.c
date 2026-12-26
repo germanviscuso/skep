@@ -397,13 +397,19 @@ static struct {
 
 static void out(const char *s, size_t n);
 
-/* Switching mode must not throw away what has been typed or pasted ahead,
- * so both directions wait for output and leave the input alone. */
+/*
+ * Switching mode must not throw away what has been typed or pasted ahead,
+ * and must not wait for anything either: it happens at once and leaves the
+ * input alone. Waiting for output to drain would hold the terminal in line
+ * mode until whoever is on the other side has read it, and on a
+ * pseudo-terminal on BSD and macOS that can be long enough for the next
+ * keys to arrive first and be edited by the kernel instead of by us.
+ */
 static void raw_off(void)
 {
     if (ed.raw) {
         out("\x1b[?2004l", 8);
-        tcsetattr(STDIN_FILENO, TCSADRAIN, &ed.saved);
+        tcsetattr(STDIN_FILENO, TCSANOW, &ed.saved);
         ed.raw = 0;
     }
 }
@@ -423,7 +429,7 @@ static int raw_on(void)
     t.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
     t.c_cc[VMIN] = 1;
     t.c_cc[VTIME] = 0;
-    if (tcsetattr(STDIN_FILENO, TCSADRAIN, &t) != 0)
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &t) != 0)
         return 0;
     ed.raw = 1;
     out("\x1b[?2004h", 8);
@@ -706,13 +712,21 @@ static int edit_line(const char *prompt, char *buf, size_t cap)
                 continue;
             if (a == '[' || a == 'O') {
                 /* A control sequence: numbers separated by ';', then one
-                 * final byte that says which key it was. */
+                 * final byte that says which key it was. A control
+                 * character has no place in one: the sequence was cut
+                 * short, and waiting for its end would wait for ever. */
                 while (read_byte(&b) && !(b >= 0x40 && b <= 0x7E)) {
+                    if ((unsigned char)b < 32)
+                        break;
                     if (b >= '0' && b <= '9' && np < 2)
                         p[np] = p[np] * 10 + (b - '0');
                     else if (b == ';')
                         np++;
                 }
+                if (b == '\r' || b == '\n')
+                    break; /* Enter */
+                if ((unsigned char)b < 32)
+                    continue;
                 int param = p[0], modifier = p[1];
                 int word = modifier == 5 || modifier == 3;
                 if (b == '~' && param == 200) {
