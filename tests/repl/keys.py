@@ -4,7 +4,7 @@
     tests/repl/keys.py path/to/skep
 
 Types at the prompt the way a person would: text, arrow keys, Home, Delete,
-Backspace, and `exit`. Prints nothing and exits 0 when every step behaves.
+Backspace, pastes as a terminal sends them, and `exit`. Prints nothing and exits 0 when every step behaves.
 """
 import os
 import pty
@@ -15,6 +15,7 @@ import time
 
 UP, DOWN, RIGHT, LEFT = "\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D"
 HOME, END, DELETE, BACKSPACE = "\x1b[H", "\x1b[F", "\x1b[3~", "\x7f"
+PASTE, PASTED = "\x1b[200~", "\x1b[201~"
 
 
 def main():
@@ -72,7 +73,56 @@ def main():
     read_until(r"\n'ao'\r\n", "Backspace removes a whole accented letter")
 
     keys("oops\x03")
-    read_until(r"\^C\r\n\r?skep> ", "Ctrl-C abandons the line")
+    read_until(r"\^C\r\n(\x1b\[\?2004h)?\r?skep> ", "Ctrl-C abandons the line")
+
+    # Two lines sent at once: the second is not lost while the first runs.
+    keys("1 + 1\r2 + 2\r")
+    read_until(result(2), "the first of two lines typed ahead")
+    read_until(result(4), "the second of two lines typed ahead")
+
+    # An open bracket asks for more, and the whole comes back as one entry.
+    keys("(3 +\r")
+    read_until(r"  \.\.\. ", "the prompt for the rest of a statement")
+    keys("4)\r")
+    read_until(result(7), "a statement typed over two lines")
+    keys(UP + "\r")
+    read_until(result(7), "up arrow brings back both lines as one")
+
+    # A paste of several lines, with no line end after the last: it waits
+    # for Enter, then runs as a whole.
+    keys(PASTE + "traits integer addSlots: (|\n"
+                 "    twice = ( | t |\n"
+                 "        t := self * 2.\n"
+                 "        t )\n"
+                 "|)" + PASTED)
+    time.sleep(0.3)
+    keys("\r")
+    read_until(r"timesRepeat:\. twice \|\)\r\n", "a pasted definition")
+    keys("21 twice\r")
+    read_until(result(42), "the pasted method works")
+    keys(UP + UP + "\r")
+    read_until(r"timesRepeat:\. twice \|\)\r\n", "a paste comes back from history")
+
+    # A paste that ends with a line end runs at once, and like a file: a
+    # statement may go on to the next line with no bracket open.
+    keys(PASTE + "x := 5.\r\nx > 3\r\n    ifTrue: [ 'big' ]\r\n"
+                 "    ifFalse: [ 'small' ]\r\n" + PASTED)
+    read_until(r"\n5\r\n'big'\r\n", "pasted lines run as one piece of source")
+
+    # Nothing in a paste is an editing key: Ctrl-A here does not move.
+    keys(PASTE + "1 + 1\x010" + PASTED + "\r")
+    read_until(result(11), "a control character in a paste is dropped")
+
+    # A paste goes in where the cursor is.
+    keys("2 * " + PASTE + "(3 + 4)" + PASTED + "\r")
+    read_until(result(14), "a paste into a line being typed")
+
+    # A line end inside a string is part of the string, and stays one when
+    # the statement comes back from history.
+    keys(PASTE + "'a\nb' size\n" + PASTED)
+    read_until(result(3), "a pasted string of two lines")
+    keys(UP + "\r")
+    read_until(result(3), "the same string from history")
 
     keys("exit\r")
     _, status = os.waitpid(pid, 0)

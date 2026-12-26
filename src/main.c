@@ -344,22 +344,35 @@ static int is_complete(const char *s, size_t n)
 
 /*
  * At a terminal the prompt is a one-line editor: the arrow keys move within
- * the line and through the lines typed earlier in the session. It needs
+ * the line and through what was entered earlier in the session. It needs
  * nothing but the terminal interface and a handful of escape sequences
  * every terminal emulator understands. When standard input is not a
  * terminal, lines are read plainly and none of this is used.
+ *
+ * Pasted text is taken whole. The editor asks the terminal to mark a paste
+ * (bracketed paste), reads all of it at once, and then enters it line by
+ * line as if it had been typed, except that nothing in it acts as an
+ * editing key. A terminal that does not mark pastes sends them as typing,
+ * which works too, a line at a time.
  */
 static struct {
     struct termios saved;
     int raw, registered;
     char **lines; /* history, oldest first */
     int count, cap;
+    char *paste;  /* pasted text still to be entered */
+    size_t paste_len, paste_pos;
 } ed;
 
+static void out(const char *s, size_t n);
+
+/* Switching mode must not throw away what has been typed or pasted ahead,
+ * so both directions wait for output and leave the input alone. */
 static void raw_off(void)
 {
     if (ed.raw) {
-        tcsetattr(STDIN_FILENO, TCSAFLUSH, &ed.saved);
+        out("\x1b[?2004l", 8);
+        tcsetattr(STDIN_FILENO, TCSADRAIN, &ed.saved);
         ed.raw = 0;
     }
 }
@@ -379,9 +392,10 @@ static int raw_on(void)
     t.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
     t.c_cc[VMIN] = 1;
     t.c_cc[VTIME] = 0;
-    if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) != 0)
+    if (tcsetattr(STDIN_FILENO, TCSADRAIN, &t) != 0)
         return 0;
     ed.raw = 1;
+    out("\x1b[?2004h", 8);
     return 1;
 }
 
@@ -483,6 +497,52 @@ static void history_add(const char *line)
     ed.lines[ed.count++] = copy;
 }
 
+/*
+ * Remember what was entered, as one line however many it took, so that it
+ * comes back whole and can be edited and entered again. A line end becomes
+ * a space, along with the indentation after it; inside a string it becomes
+ * the escape for one, since there it is part of the value.
+ */
+static void history_add_source(const char *s, size_t n, size_t limit)
+{
+    char *flat = malloc(n * 2 + 1);
+    size_t k = 0;
+    char quote = 0;
+    if (!flat)
+        return;
+    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t'))
+        n--;
+    for (size_t i = 0; i < n; i++) {
+        char ch = s[i];
+        if (ch == '\n' && quote == '\'') {
+            flat[k++] = '\\';
+            flat[k++] = 'n';
+        } else if (ch == '\n') {
+            while (k > 0 && flat[k - 1] == ' ')
+                k--;
+            while (i + 1 < n && (s[i + 1] == ' ' || s[i + 1] == '\t' ||
+                                 s[i + 1] == '\n'))
+                i++;
+            if (k > 0)
+                flat[k++] = ' ';
+        } else {
+            if (quote == '\'' && ch == '\\' && i + 1 < n) {
+                flat[k++] = ch;
+                ch = s[++i];
+            } else if (quote && ch == quote) {
+                quote = 0;
+            } else if (!quote && (ch == '\'' || ch == '"')) {
+                quote = ch;
+            }
+            flat[k++] = ch;
+        }
+    }
+    flat[k] = 0;
+    if (k < limit)
+        history_add(flat);
+    free(flat);
+}
+
 static void history_free(void)
 {
     for (int i = 0; i < ed.count; i++)
@@ -493,6 +553,65 @@ static void history_free(void)
 }
 
 static int read_byte(char *ch) { return read(STDIN_FILENO, ch, 1) == 1; }
+
+static void paste_clear(void)
+{
+    free(ed.paste);
+    ed.paste = NULL;
+    ed.paste_len = ed.paste_pos = 0;
+}
+
+/* Is there pasted text that has not been entered yet? */
+static int paste_pending(void) { return ed.paste_pos < ed.paste_len; }
+
+/*
+ * The terminal has said that a paste starts. Read it up to the mark that
+ * ends it and keep it to be entered. Line ends become '\n' whatever the
+ * terminal sent. Space at the end is dropped, but one line end is kept if
+ * the paste had one, so that pasting whole lines enters the last of them
+ * and pasting part of a line leaves it open for more typing.
+ */
+static void paste_read(void)
+{
+    static const char end[] = "\x1b[201~";
+    size_t cap = 4096, n = 0;
+    char *text = malloc(cap);
+    char ch;
+    if (!text)
+        return;
+    while (read_byte(&ch)) {
+        if (n + 2 > cap) {
+            char *bigger = realloc(text, cap * 2);
+            if (!bigger)
+                break;
+            text = bigger;
+            cap *= 2;
+        }
+        if (ch == '\n' && n > 0 && text[n - 1] == '\r')
+            text[n - 1] = '\n';
+        else
+            text[n++] = ch;
+        if (n >= 6 && memcmp(text + n - 6, end, 6) == 0) {
+            n -= 6;
+            break;
+        }
+    }
+    int ended_line = 0;
+    for (size_t i = 0; i < n; i++)
+        if (text[i] == '\r')
+            text[i] = '\n';
+    while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == ' ' ||
+                     text[n - 1] == '\t')) {
+        if (text[n - 1] == '\n')
+            ended_line = 1;
+        n--;
+    }
+    if (ended_line)
+        text[n++] = '\n';
+    paste_clear();
+    ed.paste = text;
+    ed.paste_len = n;
+}
 
 enum { LINE_OK, LINE_EOF, LINE_CANCEL };
 
@@ -508,6 +627,10 @@ enum { LINE_OK, LINE_EOF, LINE_CANCEL };
  *   Ctrl-L                          clear the screen
  *   Ctrl-C                          abandon the input
  *   Ctrl-D on an empty line         end of input
+ *
+ * Pasted text waiting to be entered is taken before the keyboard: its
+ * characters go in where the cursor is, and each line end in it ends a
+ * line.
  */
 static int edit_line(const char *prompt, char *buf, size_t cap)
 {
@@ -524,6 +647,21 @@ static int edit_line(const char *prompt, char *buf, size_t cap)
     for (;;) {
         char ch;
         int key = 0; /* 'U' 'D' 'L' 'R' 'H' 'E' 'X' (delete) 'B' 'F' (word) */
+        if (paste_pending()) {
+            ch = ed.paste[ed.paste_pos++];
+            if (ch == '\n')
+                break;
+            if (((unsigned char)ch >= 32 && ch != 127) || ch == '\t') {
+                if (len + 1 < cap) {
+                    memmove(buf + pos + 1, buf + pos, len - pos + 1);
+                    buf[pos++] = ch == '\t' ? ' ' : ch;
+                    len++;
+                }
+            }
+            if (!paste_pending())
+                redraw(prompt, buf, len, pos);
+            continue;
+        }
         if (!read_byte(&ch)) {
             result = LINE_EOF;
             break;
@@ -546,6 +684,10 @@ static int edit_line(const char *prompt, char *buf, size_t cap)
                 }
                 int param = p[0], modifier = p[1];
                 int word = modifier == 5 || modifier == 3;
+                if (b == '~' && param == 200) {
+                    paste_read();
+                    continue;
+                }
                 switch (b) {
                 case 'A': key = 'U'; break;
                 case 'B': key = 'D'; break;
@@ -683,53 +825,64 @@ static int is_exit(const char *s, size_t n)
 
 static void repl(SkepVat *vat, int64_t fuel)
 {
-    char line[4096];
+    enum { LINE_MAX_BYTES = 16384 };
     size_t cap = 8192, n = 0;
     char *buf = malloc(cap);
+    char *line = malloc(LINE_MAX_BYTES);
     const char *term = getenv("TERM");
     int editing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term &&
                   strcmp(term, "dumb") != 0;
-    if (!buf)
+    if (!buf || !line) {
+        free(buf);
+        free(line);
         return;
+    }
     printf("Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n");
     for (;;) {
         const char *prompt = n ? "  ... " : "skep> ";
         if (editing) {
-            int r = edit_line(prompt, line, sizeof line - 1);
+            int r = edit_line(prompt, line, LINE_MAX_BYTES - 1);
             if (r == LINE_EOF)
                 break;
             if (r == LINE_CANCEL) {
+                paste_clear();
                 n = 0;
                 continue;
             }
-            history_add(line);
             strcat(line, "\n");
         } else {
             fputs(prompt, stdout);
             fflush(stdout);
-            if (!fgets(line, sizeof line, stdin)) {
+            if (!fgets(line, LINE_MAX_BYTES, stdin)) {
                 fputc('\n', stdout);
                 break;
             }
         }
         size_t l = strlen(line);
-        if (n == 0 && is_exit(line, l))
+        if (n == 0 && !paste_pending() && is_exit(line, l))
             break;
         if (n + l + 1 > cap) {
             cap = (n + l + 1) * 2;
-            buf = realloc(buf, cap);
-            if (!buf)
-                return;
+            char *bigger = realloc(buf, cap);
+            if (!bigger)
+                break;
+            buf = bigger;
         }
         memcpy(buf + n, line, l);
         n += l;
-        if (!is_complete(buf, n))
+        /* Run when every bracket is closed. A paste is run as a whole, the
+         * way a file would be, so its lines may break anywhere. */
+        if (!is_complete(buf, n) || paste_pending())
             continue;
+        if (editing)
+            history_add_source(buf, n, LINE_MAX_BYTES - 1);
         run_source(vat, buf, n, fuel, 1, 1);
         n = 0;
     }
+    paste_clear();
     history_free();
     free(buf);
+    free(line);
 }
 
 static void usage(void)
