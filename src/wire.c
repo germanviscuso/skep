@@ -327,6 +327,20 @@ void fars_sweep(Vat *v)
     v->nfars = n;
 }
 
+/* The table again, for memory that has just been read back from a file. */
+void fars_rebuild(Vat *v)
+{
+    free(v->fars);
+    v->fars = NULL;
+    v->nfars = v->capfars = 0;
+    for (uint8_t *scan = v->space; scan < v->top;) {
+        Obj *o = (Obj *)scan;
+        if (obj_type(o) == T_FAR)
+            fars_put(v, VAL(o));
+        scan += 8 * (1 + obj_size(o));
+    }
+}
+
 /* A vat that is ending gives up everything it referred to. */
 void fars_release(Vat *v)
 {

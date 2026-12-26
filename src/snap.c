@@ -1,0 +1,465 @@
+/*
+ * snap.c - an image written out, and read back.
+ *
+ * A running image is its vats, and between two calls of skep_image_run a
+ * vat is nothing but its memory and the record that goes with it: by
+ * invariant 4 no turn, however far along, keeps anything on the C stack.
+ * So saving is writing each vat's record and memory as they stand, and
+ * loading is reading them and moving the pointers to where the memory now
+ * lies, as for the boot image (heap.c). A pointer leads into the vat's own
+ * memory or into the built-in objects every vat shares, and nowhere else.
+ *
+ * In the file every pointer says the same thing whatever process wrote it:
+ * a vat's own memory lies at AT_OWN and the shared objects at AT_SHARED.
+ * Each vat is collected first, which lays its objects out in an order that
+ * depends only on what refers to what. So one state of an image has one
+ * file, byte for byte, and two files can be compared to see whether two
+ * runs came to the same place.
+ *
+ * The shared objects are not in the file. They come from the program that
+ * loads it, which must be the one that saved it: the file carries the
+ * stamp a boot image carries.
+ *
+ * Not saved: anything of the host's. Ports are objects in the image and
+ * keep their numbers; the host finds them again by name (skep_port_find).
+ * A vat that was waiting for a port is still waiting, and is answered
+ * again.
+ */
+#include "vm.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
+/* Raise this when the file is laid out differently or vat_record changes:
+ * the stamp below sees the prelude and the primitives, not this file. */
+#define SNAP_FORMAT 1
+#define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
+#define AT_OWN ((uint64_t)1 << 40)
+
+/* One description of a vat's record serves both directions. */
+typedef struct IO {
+    int reading, bad;
+    uint8_t *out; /* writing: the bytes so far */
+    size_t n, cap;
+    const uint8_t *in; /* reading */
+    size_t pos, len;
+    /* Pointers on their way through: where the two kinds lead on the
+     * side they come from, and where on the side they go to. */
+    uint64_t own_from, shared_from;
+    uint64_t own_len, shared_len;
+    uint64_t own_to, shared_to;
+} IO;
+
+static void xfer(IO *io, void *p, size_t n)
+{
+    if (io->reading) {
+        if (io->bad || n > io->len - io->pos) {
+            io->bad = 1;
+            memset(p, 0, n);
+            return;
+        }
+        memcpy(p, io->in + io->pos, n);
+        io->pos += n;
+        return;
+    }
+    if (io->n + n > io->cap) {
+        size_t cap = io->cap ? io->cap * 2 : 1 << 16;
+        while (cap < io->n + n)
+            cap *= 2;
+        io->out = realloc(io->out, cap);
+        if (!io->out)
+            vat_fatal("out of memory");
+        io->cap = cap;
+    }
+    memcpy(io->out + io->n, p, n);
+    io->n += n;
+}
+
+static void xfer64(IO *io, uint64_t *x) { xfer(io, x, sizeof *x); }
+
+/* Where a pointer leads on the other side. Anything that is not a pointer
+ * is itself. A pointer that leads nowhere we know spoils the image. */
+static Value moved(IO *io, Value x)
+{
+    if (!IS_PTR(x) || x == 0)
+        return x;
+    if ((uint64_t)x - io->own_from < io->own_len)
+        return (Value)((uint64_t)x - io->own_from + io->own_to);
+    if ((uint64_t)x - io->shared_from < io->shared_len)
+        return (Value)((uint64_t)x - io->shared_from + io->shared_to);
+    io->bad = 1;
+    return V_NIL;
+}
+
+/* The same for every pointer in a run of objects, where it stands. */
+static int move_objects(IO *io, uint8_t *mem, size_t len)
+{
+    for (size_t at = 0; at < len;) {
+        Obj *o = (Obj *)(mem + at);
+        size_t n = obj_size(o);
+        int type = obj_type(o);
+        if (n >= (len - at) / 8)
+            return 0; /* an object that runs past the end */
+        if (type != T_STRING && type != T_SYMBOL && type != T_BYTES &&
+            type != T_FLOAT)
+            for (size_t i = 0; i < n; i++)
+                o->f[i] = moved(io, o->f[i]);
+        at += 8 * (1 + n);
+    }
+    return !io->bad;
+}
+
+/* A number of the record: any integer field. */
+#define NUMBER(field)                                                         \
+    do {                                                                      \
+        uint64_t x_ = (uint64_t)(field);                                      \
+        xfer64(io, &x_);                                                      \
+        if (io->reading)                                                      \
+            (field) = x_;                                                     \
+    } while (0)
+
+/* A value of the record: it may point into the vat's memory. */
+#define VALUE(field)                                                          \
+    do {                                                                      \
+        uint64_t x_ = io->reading ? 0 : (uint64_t)moved(io, (field));         \
+        xfer64(io, &x_);                                                      \
+        if (io->reading)                                                      \
+            (field) = moved(io, (Value)x_);                                   \
+    } while (0)
+
+/* What makes every part of the file start on a whole word. */
+static void pad(IO *io, size_t len)
+{
+    uint8_t zero[8] = {0};
+    if (len & 7)
+        xfer(io, zero, 8 - (len & 7));
+}
+
+/* Everything of a vat's record that outlasts a call of skep_image_run.
+ * What is left out is used only inside one (the root stack, the notes an
+ * error leaves for the code that keeps its turn, the collector's own), or
+ * counts what this process did and not what the image is: how often the
+ * collector ran and how often a turn was cut for fuel. */
+static void vat_record(IO *io, Vat *v)
+{
+    NUMBER(v->ended);
+    NUMBER(v->epoch);
+    NUMBER(v->waiting);
+    NUMBER(v->wait_port);
+    NUMBER(v->pending_error);
+    NUMBER(v->stopped);
+    NUMBER(v->ends_seen);
+    NUMBER(v->nexports);
+    NUMBER(v->pending_free);
+    NUMBER(v->turn_queued);
+    NUMBER(v->turn_reply_vat);
+    NUMBER(v->turn_reply_id);
+    NUMBER(v->turn_limit);
+    NUMBER(v->turn_used);
+    NUMBER(v->memory_limit);
+    NUMBER(v->memory_checked);
+    NUMBER(v->sup_vat);
+    NUMBER(v->sup_id);
+    NUMBER(v->halts);
+    NUMBER(v->halt_kind);
+    NUMBER(v->stepping);
+    NUMBER(v->step_armed);
+    NUMBER(v->step_depth);
+    NUMBER(v->send_count);
+    NUMBER(v->ic_hits);
+    NUMBER(v->instr_count);
+    NUMBER(v->alloc_bytes);
+    NUMBER(v->turn_count);
+
+    VALUE(v->ctx);
+    VALUE(v->result);
+    VALUE(v->lobby);
+    VALUE(v->wait_request);
+    VALUE(v->wait_name);
+    VALUE(v->held);
+    VALUE(v->q_head);
+    VALUE(v->q_tail);
+    VALUE(v->method_caches);
+    VALUE(v->exports);
+    VALUE(v->export_refs);
+    VALUE(v->pending);
+    VALUE(v->turn_promise);
+    VALUE(v->turn_what);
+    VALUE(v->halted);
+    VALUE(v->turn_extra);
+    for (int i = 0; i < WK_COUNT; i++)
+        VALUE(v->wk[i]);
+}
+
+static uint64_t count_messages(const Vat *v)
+{
+    uint64_t n = 0;
+    for (const Msg *m = v->in_head; m; m = m->next)
+        n++;
+    return n;
+}
+
+static uint64_t count_notes(const Vat *v)
+{
+    uint64_t n = 0;
+    for (const RefNote *r = v->refs_head; r; r = r->next)
+        n++;
+    return n;
+}
+
+static int save_vat(IO *io, Vat *v)
+{
+    uint64_t owning = v->shared_len == 0;
+    uint64_t len = v->ended ? 0 : (uint64_t)(v->top - v->space);
+    uint64_t symcap = v->symcap, symcount = v->symcount;
+    xfer64(io, &owning);
+    xfer64(io, &len);
+    xfer64(io, &symcap);
+    xfer64(io, &symcount);
+    io->own_from = (uint64_t)(uintptr_t)v->space;
+    io->own_len = len;
+    /* The memory is copied as it is, and the copy is what is changed. */
+    size_t at = io->n;
+    if (len)
+        xfer(io, v->space, (size_t)len);
+    if (!move_objects(io, io->out + at, (size_t)len))
+        return 0;
+    for (size_t i = 0; i < v->symcap; i++)
+        VALUE(v->symtab[i]);
+    vat_record(io, v);
+
+    uint64_t n = count_messages(v);
+    xfer64(io, &n);
+    for (Msg *m = v->in_head; m; m = m->next) {
+        uint64_t head[6] = {(uint64_t)m->kind,   (uint64_t)m->from,
+                            (uint64_t)m->target, (uint64_t)m->reply,
+                            m->memo,             m->len};
+        xfer(io, head, sizeof head);
+        if (m->len)
+            xfer(io, m->data, m->len);
+        pad(io, m->len);
+    }
+    n = count_notes(v);
+    xfer64(io, &n);
+    for (RefNote *r = v->refs_head; r; r = r->next) {
+        uint64_t note[2] = {(uint64_t)r->id, (uint64_t)r->delta};
+        xfer(io, note, sizeof note);
+    }
+    return !io->bad;
+}
+
+/* The built-in objects as a number that is the same wherever they lie:
+ * that of the boot image they would make. Two programs whose numbers agree
+ * hold the same objects at the same distances from each other, and write
+ * this file the same way. */
+static uint64_t shared_sum(const Image *img)
+{
+    void *bytes;
+    size_t n = template_save(img->prelude, 0, &bytes);
+    uint64_t h = 1469598103934665603u;
+    for (size_t i = 0; i < n; i++)
+        h = (h ^ ((const uint8_t *)bytes)[i]) * 1099511628211u;
+    free(bytes);
+    return (h ^ SNAP_FORMAT) * 1099511628211u;
+}
+
+#define HEAD 10 /* words at the start of the file */
+
+size_t skep_image_save(SkepImage *img, uint64_t tag, void **bytes)
+{
+    *bytes = NULL;
+    /* Each vat's memory is first brought down to what is alive. That can
+     * tell another vat that references to it are gone, so all of it is
+     * done before any of them is written. */
+    for (int i = 0; i < img->nvats; i++) {
+        Vat *v = img->vats[i];
+        if (v->ended)
+            continue;
+        if (v->nstack || v->in_gc)
+            return 0; /* inside skep_image_run: there is no saving here */
+        vat_gc(v, 0);
+    }
+    IO io;
+    memset(&io, 0, sizeof io);
+    io.shared_from = (uint64_t)(uintptr_t)img->prelude->bytes;
+    io.shared_len = img->prelude->len;
+    io.shared_to = AT_SHARED;
+    io.own_to = AT_OWN;
+    uint64_t head[HEAD] = {SNAP_MAGIC,
+                           boot_stamp() ^ shared_sum(img),
+                           tag,
+                           img->prelude->len,
+                           (uint64_t)img->nvats,
+                           (uint64_t)img->current,
+                           (uint64_t)img->last,
+                           (uint64_t)img->nports,
+                           img->messages,
+                           img->ends};
+    xfer(&io, head, sizeof head);
+    for (int i = 0; i < img->nvats; i++)
+        if (!save_vat(&io, img->vats[i])) {
+            /* A pointer that leads out of its vat: invariant 9 is broken,
+             * and what would be written could not be read. */
+            free(io.out);
+            return 0;
+        }
+    *bytes = io.out;
+    return io.n;
+}
+
+/* A vat that had ended when the image was saved: what vat_finalize leaves. */
+static void make_ended(Vat *v)
+{
+    free(v->space);
+    free(v->symtab);
+    v->space = v->top = v->limit = NULL;
+    v->space_size = v->live_after_gc = 0;
+    v->symtab = NULL;
+    v->symcap = v->symcount = 0;
+}
+
+static int load_vat(IO *io, Vat *v)
+{
+    uint64_t owning, len, symcap, symcount;
+    xfer64(io, &owning);
+    xfer64(io, &len);
+    xfer64(io, &symcap);
+    xfer64(io, &symcount);
+    if (io->bad || (len & 7) || len > io->len - io->pos ||
+        symcap > (io->len - io->pos - len) / sizeof(Value))
+        return 0;
+
+    /* The memory, with room to go on in. */
+    size_t size = v->space_size;
+    while (size < len * 2)
+        size *= 2;
+    free(v->space);
+    v->space = malloc(size);
+    free(v->symtab);
+    v->symtab = malloc(symcap ? (size_t)symcap * sizeof(Value) : 1);
+    if (!v->space || !v->symtab)
+        vat_fatal("out of memory");
+    v->top = v->space + len;
+    v->limit = v->space + size;
+    v->space_size = size;
+    v->live_after_gc = (size_t)len;
+    v->symcap = (size_t)symcap;
+    v->symcount = (size_t)symcount;
+    io->own_len = len;
+    io->own_to = (uint64_t)(uintptr_t)v->space;
+    if (owning) {
+        v->shared_lo = 0;
+        v->shared_len = 0;
+    }
+    xfer(io, v->space, (size_t)len);
+    if (io->bad || !move_objects(io, v->space, (size_t)len))
+        return 0;
+    for (size_t i = 0; i < v->symcap; i++)
+        VALUE(v->symtab[i]);
+    vat_record(io, v);
+    if (io->bad)
+        return 0;
+
+    uint64_t n;
+    xfer64(io, &n);
+    for (uint64_t k = 0; k < n && !io->bad; k++) {
+        uint64_t head[6];
+        xfer(io, head, sizeof head);
+        if (io->bad || head[5] > io->len - io->pos)
+            return 0;
+        Msg *m = malloc(sizeof *m + (size_t)head[5]);
+        if (!m)
+            vat_fatal("out of memory");
+        m->next = NULL;
+        m->kind = (int)head[0];
+        m->from = (int)head[1];
+        m->target = (int64_t)head[2];
+        m->reply = (int64_t)head[3];
+        m->memo = (uint32_t)head[4];
+        m->len = (size_t)head[5];
+        xfer(io, m->data, m->len);
+        pad(io, m->len);
+        if (v->in_tail)
+            v->in_tail->next = m;
+        else
+            v->in_head = m;
+        v->in_tail = m;
+    }
+    xfer64(io, &n);
+    for (uint64_t k = 0; k < n && !io->bad; k++) {
+        uint64_t note[2];
+        xfer(io, note, sizeof note);
+        RefNote *r = malloc(sizeof *r);
+        if (!r)
+            vat_fatal("out of memory");
+        r->next = NULL;
+        r->id = (int64_t)note[0];
+        r->delta = (int64_t)note[1];
+        if (v->refs_tail)
+            v->refs_tail->next = r;
+        else
+            v->refs_head = r;
+        v->refs_tail = r;
+    }
+    if (io->bad)
+        return 0;
+    if (v->ended)
+        make_ended(v);
+    else
+        fars_rebuild(v);
+    return 1;
+}
+
+int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
+                       uint64_t *tag, char *err, size_t errlen)
+{
+    IO io;
+    memset(&io, 0, sizeof io);
+    io.reading = 1;
+    io.in = bytes;
+    io.len = len;
+    uint64_t head[HEAD];
+    xfer(&io, head, sizeof head);
+    if (io.bad || head[0] != SNAP_MAGIC) {
+        snprintf(err, errlen, "that is not a saved image");
+        return 0;
+    }
+    if (head[3] != img->prelude->len ||
+        head[1] != (boot_stamp() ^ shared_sum(img))) {
+        snprintf(err, errlen, "the image was saved by another version of "
+                              "this program");
+        return 0;
+    }
+    if (head[4] == 0 || head[4] > 1u << 24) {
+        snprintf(err, errlen, "the saved image is damaged");
+        return 0;
+    }
+    io.own_from = AT_OWN;
+    io.shared_from = AT_SHARED;
+    io.shared_len = head[3];
+    io.shared_to = (uint64_t)(uintptr_t)img->prelude->bytes;
+
+    /* From here the image holds the saved vats or nothing that can run. */
+    for (int i = 0; i < img->nvats; i++)
+        vat_destroy(img->vats[i]);
+    img->nvats = 0;
+    for (uint64_t i = 0; i < head[4]; i++) {
+        Vat *v = vat_create(img, img->cfg.heap_bytes, 0, err, errlen);
+        if (!v)
+            return 0;
+        if (!load_vat(&io, v)) {
+            snprintf(err, errlen, "the saved image is damaged");
+            return 0;
+        }
+    }
+    if (tag)
+        *tag = head[2];
+    img->current = (int)head[5];
+    img->last = (int)head[6];
+    img->nports = (int64_t)head[7];
+    img->messages = head[8];
+    img->ends = head[9];
+    return 1;
+}

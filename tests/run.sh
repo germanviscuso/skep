@@ -148,6 +148,90 @@ for how in "--driver sh\ $dir/driver/echo.sh --record $rec" "--replay $rec"; do
 done
 rm -f "$rec"
 
+# A saved image: tests/image/NAME.skep saves one, a second process goes on
+# from it with NAME.next, and a third with NAME.last from the image that
+# one saved. NAME.flags and NAME.next.flags hold options for the first two;
+# an @ in them stands for the directory of these tests.
+case $bin in /*) abin=$bin ;; *) abin=$PWD/$bin ;; esac
+adir=$(cd "$dir" && pwd)/image
+tmp=${TMPDIR:-/tmp}/skep-test-$$.d
+mkdir -p "$tmp"
+flags_in() { [ -f "$1" ] && sed "s|@|$adir|g" "$1"; }
+stage() { # name of the check, file of expected output, arguments
+    count=$((count + 1))
+    what=$1
+    want=$2
+    shift 2
+    out=$(cd "$tmp" && "$abin" --keep-going "$@" 2>&1)
+    if [ "$out" != "$(cat "$want")" ]; then
+        echo "FAIL $what"
+        echo "$out" | diff "$want" - | head -20
+        fail=1
+    fi
+}
+for t in "$adir"/*.skep; do
+    name=$(basename "$t" .skep)
+    more=$(flags_in "$adir/$name.flags")
+    next=$(flags_in "$adir/$name.next.flags")
+    for flags in "" "--gc-stress" "--fuel 7"; do
+        rm -f "$tmp"/skep-test.*
+        stage "image $name ($flags)" "$adir/$name.expected" $flags $more "$t"
+        stage "image $name, loaded ($flags)" "$adir/$name.next.expected" \
+            $flags $next --load skep-test.image "$adir/$name.next"
+        [ -f "$adir/$name.last" ] &&
+            stage "image $name, loaded again ($flags)" \
+                "$adir/$name.last.expected" \
+                $flags --load skep-test.again "$adir/$name.last"
+    done
+done
+# One state of an image is one file, byte for byte: the same program run
+# in two processes saves the same bytes, and an image that is loaded and
+# saved at once is the file it was loaded from.
+for t in "$adir"/*.skep; do
+    name=$(basename "$t" .skep)
+    more=$(flags_in "$adir/$name.flags")
+    count=$((count + 1))
+    for copy in one two; do
+        rm -f "$tmp/skep-test.image"
+        (cd "$tmp" && "$abin" --keep-going $more "$t" > /dev/null 2>&1)
+        mv "$tmp/skep-test.image" "$tmp/skep-test.$copy"
+    done
+    if ! cmp -s "$tmp/skep-test.one" "$tmp/skep-test.two"; then
+        echo "FAIL image $name: two runs saved different files"
+        fail=1
+    fi
+done
+count=$((count + 1))
+(cd "$tmp" && "$abin" --save skep-test.image "$adir/exit.skep" > /dev/null &&
+    "$abin" --load skep-test.image --save skep-test.same -e "")
+if ! cmp -s "$tmp/skep-test.image" "$tmp/skep-test.same"; then
+    echo "FAIL image: loaded and saved, it is not the same file"
+    fail=1
+fi
+(cd "$tmp" && "$abin" --keep-going "$adir/world.skep" > /dev/null 2>&1)
+
+# What is not an image, an image cut short, and one from another program
+# are each refused, and say why.
+printf 'not an image at all' > "$tmp/skep-test.text"
+head -c 5000 "$tmp/skep-test.image" > "$tmp/skep-test.short"
+cp "$tmp/skep-test.image" "$tmp/skep-test.other"
+printf 'X' | dd of="$tmp/skep-test.other" bs=1 seek=8 conv=notrunc 2>/dev/null
+for bad in text short other missing; do
+    count=$((count + 1))
+    case $bad in
+        text) why="that is not a saved image" ;;
+        short) why="the saved image is damaged" ;;
+        other) why="the image was saved by another version of this program" ;;
+        missing) why="the file could not be read" ;;
+    esac
+    out=$(cd "$tmp" && "$abin" --load skep-test.$bad -e "1 printLine" 2>&1)
+    if [ "$out" != "skep: cannot load skep-test.$bad: $why" ]; then
+        echo "FAIL image refused ($bad): $out"
+        fail=1
+    fi
+done
+rm -rf "$tmp"
+
 if [ $fail -eq 0 ]; then
     echo "ok: $count runs passed"
 else

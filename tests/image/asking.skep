@@ -1,0 +1,20 @@
+"A vat that was waiting for a port when the image was saved is waiting in
+ the image, and the host answers it again: here a question to the model.
+ The host answers the vat with the lower number first, so the image is
+ saved while the question is still open."
+saver := (|
+    port := nil.
+    port: aPort = ( port := aPort ).
+    snap = ( ^ port ask: 'save skep-test.image' ).
+|).
+asker := (|
+    port := nil.
+    port: aPort = ( port := aPort ).
+    think = ( ^ port ask: 'what next?' ).
+|).
+s := traits vat start: saver.
+q := traits vat start: asker.
+s root <- port: imagePort.
+q root <- port: model.
+results := { q root <- think. s root <- snap }.
+results printLine.

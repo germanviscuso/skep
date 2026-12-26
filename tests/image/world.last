@@ -1,0 +1,5 @@
+"And from the image that one saved in its turn."
+counter bump printLine.
+gone isEnded printLine.
+w isEnded printLine.
+(o root <- add: 1) whenResolved: [ :v | v printLine ].

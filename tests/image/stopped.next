@@ -1,0 +1,7 @@
+"It goes on from where it was, is stopped again by the same limit, and
+ finishes once the limit is lifted."
+(debug context tempNamed: #i) printLine.
+debug retry.
+(debug context tempNamed: #i) printLine.
+me turnLimit: nil.
+debug retry.

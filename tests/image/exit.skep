@@ -1,0 +1,3 @@
+"An image the host saves when the program is done: --save."
+tally := (| n := 0. more = ( n := n + 10. ^ n ) |).
+tally more printLine.

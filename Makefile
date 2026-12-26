@@ -17,7 +17,8 @@ LDLIBS   = -lm
 
 BUILD   ?= build
 SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
-           src/vat.c src/wire.c src/image.c src/debug.c src/main.c
+           src/vat.c src/wire.c src/image.c src/debug.c src/snap.c \
+           src/main.c
 HDR      = src/skep.h src/vm.h
 PRELUDE  = $(BUILD)/prelude_data.c
 
@@ -73,6 +74,13 @@ test: $(BUILD)/skep
 	@$(BUILD)/skep --stats -e 1 2>&1 | grep -q 'from the boot image' || \
 	    { echo "FAIL the program did not start from its boot image"; exit 1; }
 	@echo "ok: the boot image"
+	@rm -f $(BUILD)/skep-test.image
+	@cd $(BUILD) && ./skep-first --save skep-test.image \
+	    $(CURDIR)/tests/image/exit.skep > /dev/null && \
+	    ./skep --load skep-test.image $(CURDIR)/tests/image/exit.next | \
+	    cmp -s - $(CURDIR)/tests/image/exit.next.expected || \
+	    { echo "FAIL an image saved by the first stage, loaded by the second"; exit 1; }
+	@echo "ok: an image saved by one stage and loaded by the other"
 
 san:
 	@$(MAKE) --no-print-directory BUILD=build-san \

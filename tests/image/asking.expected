@@ -1,0 +1,7 @@
+--- request
+save skep-test.image
+---
+--- request
+what next?
+---
+{a promise for 'go north'. a promise for 'saved'}

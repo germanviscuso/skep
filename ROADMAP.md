@@ -98,6 +98,15 @@ What Skep code can see of the running system, and what it cannot yet.
       notes it in the context; Skep code cannot ask)
 - [ ] `super`, or Self's resend: a method cannot yet call the one it
       overrides, so a handler passes a message on by refusing it
+- [x] Saving the image, as a message to an object the top level is handed
+      (`image save:`), which also says whether this is the saved image
+      going on
+- [ ] What a vat is besides its objects (the record `src/snap.c` writes):
+      a vat object shows its state, limits, supervisor and counts; which
+      port it waits for, the turn under way and the stepping state can be
+      seen only in C
+- [ ] Loading an image from Skep code, and the images there are as
+      objects
 - [ ] `thisContext`: the running method as an object
 - [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one
@@ -147,10 +156,10 @@ Moves into Skep
       that image, when the program is built, and what compiles code at
       run time.
 - [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
-      compiler by intent. A compiler in Skep needs the image to be saved
-      and loaded first (M3), so that the system starts from an image and
-      not from source; the C compiler then goes, and the bootstrap is
-      "load an image".
+      compiler by intent. A compiler in Skep needed the image to be saved
+      and loaded first, which it now is, so that the system starts from
+      an image and not from source; the C compiler then goes, and the
+      bootstrap is "load an image".
 - [ ] The prompt: line editing, history, pastes, the multi-line rule
       (half of `main.c`). Needs a port for keys and a port for output.
 - [ ] Promises: waiters, pipelining, following (about half of `image.c`).
@@ -197,10 +206,19 @@ Moves into Skep
 
 - [x] The built-in objects written out and read back: the program starts
       from a boot image made when it is built
-- [ ] Canonical serialisation of a vat
-- [ ] Snapshot to a file; the same traversal as the collector
-- [ ] Message journal per vat
-- [ ] Deterministic replay from snapshot plus journal
+- [x] A vat as bytes that depend only on its state: collected, then
+      written with every pointer at a fixed address
+- [x] The whole running image saved to a file and loaded: `image save:`,
+      `--save`, `--load` (`src/snap.c`). Turns that wait, that are halted
+      or were stopped go on in the loaded image
+- [ ] A test of saving at a stop for fuel in the middle of a turn (needs
+      a host that saves there)
+- [ ] Starting straight from a saved image, without making a main vat
+      first
+- [ ] Message journal per vat: what came from outside the image
+- [ ] Deterministic replay from a saved image plus journal, checked by
+      comparing saved files
+- [ ] An image that outlives a change of the prelude (with lineages, M4)
 
 ## M4: lineages and remote vats
 

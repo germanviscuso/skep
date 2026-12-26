@@ -228,9 +228,10 @@ their caches were a fifth of what a fresh vat held.
 A method of the embedded prelude does not hold its source text either. It
 holds where in that text it is written, and the string is made when
 someone asks for it (`method_source`). The text is in the binary once,
-for every vat. An image saved by one binary and loaded by another will
-have to carry the text or the binary's identity; that is for M3 to
-settle.
+for every vat. A saved image therefore carries the identity of the program
+that wrote it and is loaded only by that program (section 8, Saving a
+running image). An image that a later build can read will have to carry
+the text, or name a lineage (M4).
 
 ### Direct primitive calls
 
@@ -421,6 +422,13 @@ code (`lib/time.skep`), and the VM has no primitive that reads a clock:
 invariant 5 would not survive one. With `--replay` the clock is answered
 from the recording like any other port, and `--record` writes its answers
 down.
+
+It always offers the port `imagePort` too, and at the top level an object
+`image` that asks it. Asked `save FILE`, the host writes the whole image to
+that file and answers `saved`; anything else is an error. This is the one
+port `--replay` does not answer from the recording: saving is something
+done, not something learned. `--save FILE` writes the image when the
+program is done, and `--load FILE` starts from one (section 8).
 
 It offers the port `model` only when asked to:
 
@@ -793,8 +801,101 @@ code. An image with another stamp is ignored and the prelude is compiled
 instead, so the worst a stale image can do is cost the time it was meant
 to save. `--no-boot` asks for that; `--stats` says which happened.
 
-This is the first piece of M3. It saves what no vat has changed. Saving a
-vat that has run, with its mailbox and its promises, is next.
+This was the first piece of M3. It saves what no vat has changed.
+
+### Saving a running image
+
+`skep_image_save` turns the whole image into bytes and
+`skep_image_restore` puts them back (`src/snap.c`). Everything is in them:
+every vat with its objects, the messages it has not read, its promises, the
+turns a debugger keeps, its limits and its supervisor, and what it has done
+to its own copy of the built-in objects.
+
+It is short because of invariant 4. Between two calls of `skep_image_run`
+no turn has anything on the C stack, so a vat is its memory and a record,
+and saving is writing both as they stand. Loading reads them and moves
+each pointer to where the memory now lies, in one pass over the objects, as
+for the boot image. A pointer leads into the vat's own memory or into the
+objects all vats share. One that leads anywhere else stops the save or the
+load: invariant 9 is checked here for every pointer there is.
+
+**The record** is what a vat is besides its objects, and so it is the list
+of places where invariant 4 is kept only by care: the roots (the current
+context, the queue, the tables of exports, promises waited for, the halted
+turns, the symbols); whether the vat waits, for which port, has stopped or
+ended; the turn under way and who is told how it ends; the two limits and
+how much of each is used; the supervisor; the stepping state; the counts of
+turns, sends and bytes. A field added to `Vat` that is not written here is
+lost on saving, which is why `CLAUDE.md` says where it goes. Left out on
+purpose: the root stack and what one error passes to the code that keeps
+its turn, which are empty between runs, and the counts of collections and
+of slices, which say what a process did and not what the image is.
+
+**When.** Between calls of `skep_image_run`, never inside one. A turn that
+waits for a port, that the debugger keeps, or that a limit stopped is saved
+as it stands and goes on in the loaded image. The command-line host saves
+when a vat asks through the image port, at which point every other vat has
+run until it has nothing to do or waits itself, and when the program is
+done. Saving after `skep_image_run` has stopped for fuel in the middle of
+a turn follows from the same reasoning and has no test, since this host
+never does it.
+
+**One state, one file.** Each vat is collected before it is written, which
+lays its objects out in an order that depends only on what refers to what.
+In the file a vat's own memory always claims to lie at one address and the
+shared objects at another. So the bytes depend on the state of the image
+and on nothing else: not on where the process had its memory, nor on when
+its collector ran. The tests run a program twice and compare the files,
+and load an image and save it at once and compare again. Replay from a
+journal (below) will be checked the same way: two runs came to the same
+place if they save the same file.
+
+**The shared objects are not in the file.** They come from the program
+that loads it, which must hold the same ones: the file carries the boot
+image's stamp joined with a sum over the boot image's bytes, and
+`skep_image_restore` refuses any other. A program that compiled its
+prelude and one that started from the boot image hold the same objects,
+and each loads what the other saved. A rebuilt program with a changed
+prelude does not: this is the price of keeping one copy of the built-in
+objects for every vat, and of keeping method source out of the heap. An
+owning vat (the first one, and any started with `startOwning:`) has its
+own copy of the built-in objects in its memory, so it is in the file: an
+empty top level saves as 136 KB, and each sharing vat adds what it made
+itself.
+
+**Ports** are objects in the image and keep their numbers. The host finds
+them again by the name the top level holds them under (`skep_port_find`).
+A vat that was waiting for a port is still waiting, and the host answers
+the request again: a method that a model was writing when the image was
+saved is asked for again from whatever answers `model` now. The first
+request may have reached the outside before the save, so a port that
+changes something is asked twice. The journal is what will remove that.
+
+**Who may save.** Saving is reached only through the image port, like
+every reach outside (invariant 6). The top level is handed `image`.
+Another vat can save only if it is handed the port, or a reference to
+`image`, which it then asks with `<-` so that the first vat does the
+saving. `image save: 'file'` answers `false` in the program that saved, which goes
+on, and `true` in a program started from the file, at the same send. The
+host does this with the number `skep_image_save` takes and
+`skep_image_restore` gives back: it names the vat that asked, and after a
+load the host answers that vat `resumed` where it answered `saved` before.
+Policy, such as when to save and what to do on resuming, is Skep code.
+
+**Not in the file**: anything of the host's. What was still to be read of
+a file of source, the prompt's history, the connection to a driver, and how
+far a recording had been played. A loaded image finishes what was under
+way and then reads the file or the prompt it is given.
+
+**Trust.** A saved image is trusted as a program is. Loading checks the
+shape of the file: lengths, that objects fill a vat's memory exactly, that
+every pointer leads into that vat or the shared objects. It does not check
+that the objects make sense, and a file changed by hand can stop the VM.
+
+**Cost.** Starting and leaving takes 1.3 ms; starting from a saved image of
+136 KB, 2.1 ms; from one of 918 KB with 20 000 objects, 2.5 ms. Loading
+first makes a new main vat and then replaces it, which is most of the
+difference and can go.
 
 ### Giving up exports
 
@@ -1071,7 +1172,12 @@ which will let the prelude be shared instead of copied and let records
 cross between vats without becoming far references. Quotas for memory and
 fuel. Telling a supervisor when a vat it supervises ends.
 
-**Persistence (M3).** Snapshot and journal per vat, deterministic replay.
+**Persistence, the rest of M3.** A journal of what each vat received from
+outside (answers of ports, messages from vats that are not in the image),
+and replay: a saved image plus its journal gives back the image as it was
+at any later turn, checked by comparing saved files. Starting straight
+from a saved image, without first making a main vat. Saving the image when
+the VM itself has to stop.
 
 **Lineages and remote vats (M4).** Versioned frozen traits with upgrade
 turns. A transport that carries the same eventual sends between machines,
@@ -1123,6 +1229,12 @@ and send, exposed over MCP as well, with a web or terminal front end.
     "nobody has asked" when the promise breaks is too early.
 
 ## 11. Known simplifications
+
+- A saved image is loaded only by the very program that saved it, and
+  holds each owning vat's copy of the built-in objects. There is no way
+  yet to carry an image over a change of the prelude.
+- A request to a port that was open when the image was saved is made
+  again after loading, so the outside may see it twice.
 
 - The prompt reads keys itself only while a line is being entered. What
   is typed while a statement runs is kept, but the terminal handles it in

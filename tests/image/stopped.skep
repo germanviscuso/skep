@@ -1,0 +1,10 @@
+"A turn that used all the fuel its vat allows a turn is stopped and kept.
+ Saved like that, it can be sent on its way in the image, under the limit
+ that was saved with it."
+looper := (| count: n = ( | i | i := 0. [ i < n ] whileTrue: [ i := i + 1 ]. ^ i ) |).
+me := traits vat current.
+me haltOnError: true.
+me turnLimit: 2000.
+(looper count: 5000) printLine.
+(debug context tempNamed: #i) printLine.
+(image save: 'skep-test.image') printLine.

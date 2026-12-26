@@ -1,0 +1,43 @@
+"An image saved from the top level, with what a later start must find in
+ it: objects and their state, a change to a built-in object, vats that
+ share and that own, one that has ended, a limit and a supervisor,
+ promises settled and not, an export given up but not yet heard of, and a
+ turn that an error stopped."
+counter := (| n := 0. bump = ( n := n + 1. ^ n ) |).
+counter bump.
+counter bump.
+traits integer addSlot: doubled = ( self * 2 ).
+boss := (|
+    failed: anError in: aVat = ( ('failed in ' , aVat id printString) printLine ).
+    ended: aVat = ( ('ended ' , aVat id printString) printLine ).
+|).
+worker := (|
+    numbers = traits integer.
+    total := 0.
+    held := nil.
+    add: k = ( total := total + k. ^ total ).
+    hold: anObject = ( held := anObject. ^ 'held' ).
+    drop = ( held := nil. ^ 'dropped' ).
+    extend = ( numbers addSlot: tripled = ( self * 3 ). ^ 3 tripled ).
+    boom = ( ^ nil nope ).
+|).
+w := traits vat start: worker supervisor: boss.
+w turnLimit: 5000.
+far := w root.
+first := far <- add: 5.
+gone := traits vat start: worker supervisor: boss.
+gone end.
+o := traits vat startOwning: worker.
+me := traits vat current.
+thing := (| name = ( ^ 'thing' ) |).
+far <- hold: thing.
+"Two: the supervisor, and the thing."
+me exports printLine.
+far <- drop.
+r := traits resolver new.
+later := r promise whenResolved: [ :v | v + 1 ].
+me haltOnError: true.
+broken := (| run = ( ^ self missing + 1 ) |).
+broken run printLine.
+(image save: 'skep-test.image') printLine.
+'saved' printLine.

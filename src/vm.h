@@ -655,6 +655,8 @@ void template_settle(Template *t);
 size_t template_save(const Template *t, uint64_t stamp, void **out);
 Template *template_load(const void *bytes, size_t n, uint64_t stamp);
 uint64_t prims_stamp(uint64_t h);
+uint64_t boot_stamp(void);
+void fars_rebuild(Vat *v); /* after its memory has been read back */
 
 static inline int is_shared(const Vat *v, Value x)
 {

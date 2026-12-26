@@ -23,8 +23,9 @@ Contents
 12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
 13. [Methods a model writes](#13-methods-a-model-writes)
 14. [Dates and times](#14-dates-and-times)
-15. [For Smalltalk developers](#15-for-smalltalk-developers)
-16. [What the built-in values understand](#16-what-the-built-in-values-understand)
+15. [Saving the image](#15-saving-the-image)
+16. [For Smalltalk developers](#16-for-smalltalk-developers)
+17. [What the built-in values understand](#17-what-the-built-in-values-understand)
 
 ## 1. Starting
 
@@ -33,6 +34,7 @@ make
 build/skep                 the prompt
 build/skep file.skep       run a file
 build/skep -e "3 + 4"      run one piece of code and print each result
+build/skep --load my.image start from a saved image (section 15)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -940,7 +942,136 @@ Things to know:
 
 `'42' asInteger` answers the number a string spells, or `nil`.
 
-## 15. For Smalltalk developers
+## 15. Saving the image
+
+What you make at the prompt lives in the image: your objects, the vats,
+the messages on their way, the turns the debugger keeps. `image` writes
+all of it to a file, and a later start goes on from there.
+
+```
+$ build/skep
+skep> counter := (| n := 0. bump = ( n := n + 1. ^ n ) |).
+skep> counter bump
+1
+skep> image save: 'work.image'
+false
+skep> exit
+$ build/skep --load work.image
+skep> counter bump
+2
+```
+
+`save:` answers twice. In the program that saved it answers `false`, and
+that program goes on. In a program started from the file it answers
+`true`, at the same send: the statement that asked is finished first, and
+then the prompt, or the file you named, is read. So a program can tell
+which of the two it is:
+
+```
+steps := 1.
+(image save: 'checkpoint.image')
+    ifTrue: [ 'back from the file' printLine ]
+    ifFalse: [ 'saved, going on' printLine ].
+steps := steps + 1.
+steps printLine.
+```
+
+```
+$ build/skep steps.skep
+saved, going on
+2
+$ build/skep --load checkpoint.image -e "steps"
+back from the file
+1
+```
+
+The image holds objects, not the rest of the file that was being read, so
+the second start did not add one to `steps` again.
+
+`--save` writes the image when the program is done:
+
+```
+$ build/skep --save done.image -e "x := 41"
+41
+$ build/skep --load done.image -e "x + 1"
+42
+```
+
+### What is in the file
+
+- Every vat, with its objects, its promises and the messages it has not
+  read yet, its limits and its supervisor. A vat that had ended has ended.
+- What you added to the built-in objects, such as a method on `traits
+  integer`.
+- The turns the debugger keeps. A problem found today can be looked at
+  tomorrow:
+
+```
+skep> me := traits vat current.
+skep> me haltOnError: true.
+skep> shape := (| area = ( ^ self width * 2 ) |).
+skep> shape area
+error: 'width' is not understood by an object
+  in area
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> image save: 'broken.image'
+false
+skep[1]> exit
+$ build/skep --load broken.image
+skep[1]> debug where
+'area could not send width to (| area |)'
+skep[1]> shape addSlot: width = ( 5 ).
+skep[1]> debug retry
+10
+skep>
+```
+
+- A question that was open. A vat that was waiting for a port when the
+  image was saved is still waiting in the image, and is answered again:
+  a method a model was writing is asked for again. The first request may
+  already have reached the model, so it can arrive twice.
+
+Not in the file: the prompt's history, the program that answers `model`,
+and how far a `--replay` recording had been read. An image is loaded only
+by the program that saved it. After `make` has built a changed Skep, an
+older image is refused:
+
+```
+skep: cannot load work.image: the image was saved by another version of this program
+```
+
+### Who can save
+
+`image` is handed to the top level, like `clock`. A method does not see
+it, and a vat you start cannot save unless you give it the means. Hand it
+`image`, which arrives as a far reference, and it asks with `<-`; the
+first vat then does the saving:
+
+```
+keeper := (|
+    disk := nil.
+    disk: anImage = ( disk := anImage ).
+    checkpoint = ( ^ disk <- save: 'kept.image' ).
+|).
+k := traits vat start: keeper.
+k root <- disk: image.
+(k root <- checkpoint) whenResolved: [ :resumed | resumed printLine ].
+```
+
+```
+$ build/skep keeper.skep
+false
+$ build/skep --load kept.image -e "k turns"
+true
+2
+```
+
+The image was saved in the middle of that exchange. The loaded program
+finished it, which is where `true` comes from, and the keeper has had its
+two turns.
+
+## 16. For Smalltalk developers
 
 Everything before this section is Skep under its own names. This one is
 for reading Skep with Smalltalk in your hands: what is the same, what is
@@ -965,6 +1096,7 @@ changed while it runs, and a debugger that keeps the failed computation.
 | `perform: #at: with: 1` | `perform: #at: with: { 1 }`: the arguments are an array |
 | `on: Error do:` | `onError:`, which catches every error |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
+| `Smalltalk snapshot: true andQuit: false` | `image save: 'file'`, which answers the same way: `true` in the image that was started from the file (section 15) |
 | Characters: `$a` | None. A one-character string |
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `traits mirror`; an environment is planned |
@@ -1075,7 +1207,7 @@ error: 'bye' is not understood by an object
 - `class`, `isKindOf:`, `inspect`.
 - `perform:with:` with one argument that is not an array.
 
-## 16. What the built-in values understand
+## 17. What the built-in values understand
 
 Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
@@ -1083,7 +1215,7 @@ Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `refuse:with:` `childMustImplement` `shouldNotImplement`.
 
 These lists are Skep's own names. Smalltalk's names for the same things
-are in section 15.
+are in section 16.
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
@@ -1091,7 +1223,8 @@ Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
-Dates, dateTimes and the clock: section 14.
+Dates, dateTimes and the clock: section 14. The image: `save:` `vats`
+(section 15).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
 `asSymbol`.

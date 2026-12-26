@@ -112,7 +112,7 @@ static Vat *vat_register(Image *img, Vat *v)
  */
 #define BOOT_FORMAT 1
 
-static uint64_t boot_stamp(void)
+uint64_t boot_stamp(void)
 {
     uint64_t h = 0xcbf29ce484222325u;
     for (size_t i = 0; i < skep_prelude_len; i++)
@@ -290,6 +290,23 @@ const char *skep_result_text(SkepVat *v, size_t *len)
 }
 
 /* ------------------------------------------------------------------ ports */
+
+int skep_port_find(SkepVat *v, const char *name)
+{
+    Lookup lk;
+    Value sym = sym_intern(v, name, strlen(name));
+    if (!vat_lookup(v, v->lobby, sym, &lk) || lk.kind != LK_READ)
+        return 0;
+    Value port = OBJ(lk.holder)->f[1 + lk.index];
+    return is_type(port, T_PORT) ? (int)INT_VAL(OBJ(port)->f[PORT_ID]) : 0;
+}
+
+int skep_vat_id(const SkepVat *vat) { return vat->id; }
+
+SkepVat *skep_image_vat(SkepImage *image, int id)
+{
+    return id >= 0 && id < image->nvats ? image->vats[id] : NULL;
+}
 
 int skep_port_add(SkepVat *v, const char *name)
 {

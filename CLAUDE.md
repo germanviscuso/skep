@@ -19,6 +19,7 @@ src/vat.c       vat creation, bootstrap, public API
 src/wire.c      values as bytes, for crossing between vats
 src/image.c     many vats: mailboxes, promises, the scheduler
 src/debug.c     halted turns: looking at their contexts, going on from one
+src/snap.c      a whole running image as bytes, and back
 src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 lib/smalltalk.skep  Smalltalk's names for it: wrappers only, loaded after
@@ -30,6 +31,8 @@ tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME
 tests/driver/   a test that runs a driver process on a pipe
 tests/repl/     the line editor, driven through a pseudo-terminal
+tests/image/    programs that save an image; NAME.next goes on from it in
+                another process
 bench/          benchmarks, each with a Python and a Lua version
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
@@ -49,6 +52,9 @@ bench/run.sh    time every benchmark against Python and Lua
 build/skep      REPL
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
+build/skep --save FILE ...     write the whole image to FILE when done
+build/skep --load FILE ...     start from an image (`image save: 'FILE'`
+                               writes one from inside)
 ```
 
 ## Invariants to protect
@@ -115,6 +121,12 @@ show real output: run each one you add or touch.
 
 A change to what a compiled prelude means that the boot image's stamp
 would not see (`boot_stamp` in `src/vat.c`) needs `BOOT_FORMAT` raised.
+
+A field added to `Vat` or to the image that outlasts a call of
+`skep_image_run` goes into `vat_record` or the header in `src/snap.c`, with
+`SNAP_FORMAT` raised and a line in a test under `tests/image/` that would
+fail without it. A field left out is lost when an image is saved, and
+nothing else will say so. Better: keep it in the vat's heap (invariant 4).
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.

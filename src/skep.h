@@ -98,6 +98,35 @@ SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen);
 size_t skep_boot_image(SkepImage *image, void **bytes);
 /* Whether the image started from the boot image it was given. */
 int skep_image_booted(const SkepImage *image);
+
+/*
+ * A running image as bytes, and back. To be called between calls of
+ * skep_image_run, never from inside one. Everything of the image is
+ * written, and a turn that is part of the way through (waiting for a
+ * port, halted, stopped) is written as it stands; nothing of the host is.
+ * `tag` is a number of the host's own that comes back from
+ * skep_image_restore.
+ *
+ * skep_image_save sets *bytes to memory the caller frees and answers its
+ * length, or 0 if the image cannot be saved now.
+ *
+ * skep_image_restore replaces the vats of `image` with the saved ones. It
+ * takes only what a program with the same built-in objects saved, and
+ * checks the shape of what it reads, not that it makes sense: a saved
+ * image is to be trusted as much as a program is. When it answers 0 the
+ * image may have lost its vats, and is good only for skep_image_free.
+ * Ports keep their numbers: find them again with skep_port_find. A vat
+ * that was waiting for a port is waiting still, and its request can be
+ * read again with skep_request.
+ */
+size_t skep_image_save(SkepImage *image, uint64_t tag, void **bytes);
+int skep_image_restore(SkepImage *image, const void *bytes, size_t len,
+                       uint64_t *tag, char *err, size_t errlen);
+/* The vat with this number, or NULL; and the number of a vat. */
+SkepVat *skep_image_vat(SkepImage *image, int id);
+int skep_vat_id(const SkepVat *vat);
+/* The number of the port the top level of `vat` holds under `name`, or 0. */
+int skep_port_find(SkepVat *vat, const char *name);
 void skep_image_free(SkepImage *image);
 SkepVat *skep_image_main(SkepImage *image);
 

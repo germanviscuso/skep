@@ -260,6 +260,55 @@ static char *clock_now(size_t *len)
     return body;
 }
 
+/* --------------------------------------------------------- the image port */
+
+/*
+ * The host offers the port `imagePort`, and the top level an object
+ * `image` that asks it. Asked "save FILE", it writes the whole image to
+ * that file, the asking turn included, and answers "saved". A program
+ * that is later started from the file goes on from the same place, and
+ * there the answer is "resumed": so code can tell which of the two it
+ * is. Saving is something done, not something learned, so it is done for
+ * real under --replay too.
+ */
+static SkepImage *image;
+static int image_port; /* its number, or 0 before it is added */
+#define NO_ASKER UINT64_MAX
+
+/* NULL, or what went wrong. */
+static const char *save_image(const char *path, uint64_t asker)
+{
+    void *bytes;
+    size_t n = skep_image_save(image, asker, &bytes);
+    if (!n)
+        return "the image cannot be saved at this point";
+    FILE *out = fopen(path, "wb");
+    int ok = out && fwrite(bytes, 1, n, out) == n;
+    if (out && fclose(out) != 0)
+        ok = 0;
+    free(bytes);
+    return ok ? NULL : "the file could not be written";
+}
+
+static void serve_image(SkepVat *vat, const char *text, size_t len)
+{
+    char path[1024];
+    if (len <= 5 || memcmp(text, "save ", 5) != 0) {
+        skep_reply_error(vat, "the image port is asked 'save FILE'");
+    } else if (len - 5 >= sizeof path) {
+        skep_reply_error(vat, "that file name is too long");
+    } else {
+        /* The request lies in the vat's memory, which saving moves. */
+        memcpy(path, text + 5, len - 5);
+        path[len - 5] = '\0';
+        const char *problem = save_image(path, (uint64_t)skep_vat_id(vat));
+        if (problem)
+            skep_reply_error(vat, problem);
+        else
+            skep_reply(vat, "saved", 5);
+    }
+}
+
 /* Answer the request a waiting vat has made. */
 static void serve(SkepVat *vat)
 {
@@ -276,6 +325,10 @@ static void serve(SkepVat *vat)
         if (len && text[len - 1] != '\n')
             fputc('\n', stdout);
         fputs("---\n", stdout);
+    }
+    if (port == image_port) {
+        serve_image(vat, text, len);
+        return;
     }
     if (model.replay) {
         body = read_frame(model.replay, &is_error, &blen);
@@ -1049,6 +1102,8 @@ static void usage(void)
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
+"  --save FILE    when done, write the whole image to FILE\n"
+"  --load FILE    start from an image written with --save or `image save:`\n"
 "  --no-boot      compile the prelude at the start; do not use the boot image\n"
 "  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
@@ -1068,7 +1123,7 @@ int main(int argc, char **argv)
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
-    const char *write_boot = NULL;
+    const char *write_boot = NULL, *save = NULL, *load = NULL;
     int no_boot = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -1090,6 +1145,10 @@ int main(int argc, char **argv)
             write_boot = argv[++i];
         } else if (!strcmp(argv[i], "--no-boot")) {
             no_boot = 1;
+        } else if (!strcmp(argv[i], "--save") && i + 1 < argc) {
+            save = argv[++i];
+        } else if (!strcmp(argv[i], "--load") && i + 1 < argc) {
+            load = argv[++i];
         } else if (!strcmp(argv[i], "--replay") && i + 1 < argc) {
             replay = argv[++i];
         } else if (!strcmp(argv[i], "--record") && i + 1 < argc) {
@@ -1131,6 +1190,32 @@ int main(int argc, char **argv)
             fprintf(stderr, "skep: cannot write %s\n", write_boot);
         return ok ? 0 : 1;
     }
+    uint64_t asker_id = NO_ASKER;
+    if (load) {
+        FILE *in = fopen(load, "rb");
+        char *bytes = NULL;
+        size_t n = 0, cap = 0, got;
+        if (in) {
+            do {
+                cap = cap ? cap * 2 : 1 << 20;
+                bytes = realloc(bytes, cap);
+                if (!bytes)
+                    break;
+                got = fread(bytes + n, 1, cap - n, in);
+                n += got;
+            } while (got > 0);
+            fclose(in);
+        }
+        if (!in || !bytes ||
+            !skep_image_restore(image, bytes, n, &asker_id, err, sizeof err)) {
+            fprintf(stderr, "skep: cannot load %s: %s\n", load,
+                    in && bytes ? err : "the file could not be read");
+            free(bytes);
+            skep_image_free(image);
+            return 1;
+        }
+        free(bytes);
+    }
     SkepVat *vat = skep_image_main(image);
 
     if (replay && !(model.replay = fopen(replay, "r"))) {
@@ -1145,15 +1230,43 @@ int main(int argc, char **argv)
         fprintf(stderr, "skep: cannot start the driver\n");
         return 1;
     }
-    if (driver || replay)
-        model.port = skep_port_add(vat, "model");
-    /* The top level holds a clock: an object that asks the port. */
-    clock_port = skep_port_add(vat, "clockPort");
-    {
+    /* An image read from a file has its ports already, under the numbers
+     * they had. A new one is given them, and the objects that ask them. */
+    if (driver || replay) {
+        model.port = skep_port_find(vat, "model");
+        if (!model.port)
+            model.port = skep_port_add(vat, "model");
+    }
+    clock_port = skep_port_find(vat, "clockPort");
+    image_port = skep_port_find(vat, "imagePort");
+    if (!clock_port) {
         static const char wrap[] = "clock := traits clock on: clockPort.";
         size_t pos = 0;
+        clock_port = skep_port_add(vat, "clockPort");
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
+    }
+    if (!image_port) {
+        static const char wrap[] = "image := traits image on: imagePort.";
+        size_t pos = 0;
+        image_port = skep_port_add(vat, "imagePort");
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
+    if (load) {
+        /* The turn that asked for the image to be saved is told that it
+         * is now going on from the file, and whatever was under way when
+         * the image was saved is brought to its end. */
+        SkepVat *asker =
+            asker_id == NO_ASKER ? NULL : skep_image_vat(image, (int)asker_id);
+        int port;
+        const char *text;
+        size_t len;
+        if (asker && skep_request(asker, &port, &text, &len) &&
+            port == image_port)
+            skep_reply(asker, "resumed", 7);
+        if (run_to_end(vat, fuel, 0) == SKEP_ERROR)
+            failed = 1;
     }
 
     if (code) {
@@ -1193,6 +1306,13 @@ int main(int argc, char **argv)
                 (unsigned long)st.heap_used, (unsigned long)st.heap_size,
                 (unsigned long long)st.vats, (unsigned long long)st.turns,
                 (unsigned long long)st.messages);
+    }
+    if (save) {
+        const char *problem = save_image(save, NO_ASKER);
+        if (problem) {
+            fprintf(stderr, "skep: cannot save %s: %s\n", save, problem);
+            failed = 1;
+        }
     }
     skep_image_free(image);
     stop_driver();

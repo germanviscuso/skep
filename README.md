@@ -10,7 +10,8 @@ to write a method it is missing.
 
 This repository is part way through milestone M2: agents in vats of their
 own that talk by messages and promises, methods that a model writes on
-first use, and a REPL. `docs/LANGUAGE.md` is a tutorial: how to write
+first use, and a REPL. The running image can be saved to a file and gone
+on with in another process, which is the first half of M3. `docs/LANGUAGE.md` is a tutorial: how to write
 Skep and how it behaves. `SPEC.md` has the design,
 `ROADMAP.md` the plan and `RESEARCH.md` the reading behind it.
 
@@ -99,6 +100,18 @@ skep> clock now
 2026-12-26T04:41:36.216252+01:00
 skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
 2027-02-26
+```
+
+The whole running system can be saved and gone on with later: objects,
+vats, messages on their way, and the turns the debugger keeps.
+
+```
+skep> image save: 'work.image'
+false
+skep> exit
+$ build/skep --load work.image
+skep> counter bump
+2
 ```
 
 ## Agents in vats of their own
