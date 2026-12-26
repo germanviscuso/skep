@@ -27,6 +27,13 @@ typedef struct SkepHost {
      */
     void (*unhandled)(void *ud, int vat, const char *message,
                       const char *trace, int is_result);
+    /*
+     * An error stopped a turn in a vat that halts, and the turn has been
+     * kept for a debugger. `host_turn` is set when it was a turn the host
+     * started, whose error skep_image_run is about to return. May be NULL.
+     */
+    void (*halted)(void *ud, int vat, const char *message, const char *trace,
+                   int host_turn);
     void *ud;
 } SkepHost;
 
@@ -127,6 +134,15 @@ void skep_reply(SkepVat *vat, const char *text, size_t len);
 void skep_reply_error(SkepVat *vat, const char *message);
 
 /* The error that ended the main vat's last turn. */
+/*
+ * Whether the vat keeps a turn that an error stops, so that it can be
+ * looked at and taken up again (`traits vat current halted`). Off unless
+ * asked for; Skep code changes it with `aVat haltOnError:`.
+ */
+void skep_halt_on_error(SkepVat *vat, int on);
+int skep_halts_on_error(SkepVat *vat);
+int skep_halted_count(SkepVat *vat); /* how many turns it is keeping */
+
 const char *skep_error(SkepVat *vat);
 const char *skep_trace(SkepVat *vat);
 void skep_image_stats(SkepImage *image, SkepStats *out);

@@ -1,0 +1,55 @@
+sent
+vat 0 halted: 'missing' is not understood by the integer 1
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 2
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 3
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 4
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 5
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 6
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 7
+  in go:
+  in deliver:to:with:
+vat 0 halted: 'missing' is not understood by the integer 8
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 9
+  in go:
+  in deliver:to:with:
+8
+{2. 2. 2. 2. 2. 2. 2. 2}
+unhandled error in vat 0: 'missing' is not understood by the integer 1
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 2
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 3
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 4
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 5
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 6
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 7
+  in go:
+  in deliver:to:with:
+unhandled error in vat 0: 'missing' is not understood by the integer 8
+  in go:
+  in deliver:to:with:
+0

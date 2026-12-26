@@ -238,6 +238,10 @@ Value vat_behavior(Vat *v, Value x)
         return v->wk[WK_PROMISE];
     case T_VAT:
         return v->wk[WK_VAT];
+    case T_CONTEXT:
+        return v->wk[WK_CONTEXT];
+    case T_HALT:
+        return v->wk[WK_HALT];
     default:
         return v->wk[WK_OBJECT];
     }
@@ -338,6 +342,12 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
         break;
     case T_VAT:
         snprintf(buf, n, "a vat");
+        break;
+    case T_CONTEXT:
+        snprintf(buf, n, "a context");
+        break;
+    case T_HALT:
+        snprintf(buf, n, "a halted turn");
         break;
     case T_SLOTS:
         snprintf(buf, n, "an object");

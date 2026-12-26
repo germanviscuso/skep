@@ -1,0 +1,76 @@
+"The less common ways for a turn to halt and to go on."
+me := traits vat current.
+me haltOnError: true.
+
+"A condition that is not true or false: go on with one that is."
+t := (| pick: x = ( x ifTrue: [ 'yes' ] ifFalse: [ 'no' ] ) |).
+(t pick: 3) printLine.
+debug canRetry printLine.
+debug proceed: false.
+
+"An assignment to something that is not a variable: the assignment is
+ given a value."
+u := (| set = ( | r | r := (nowhere := 4). r + 1 ) |).
+u set printLine.
+debug proceed: 9.
+
+"Answering for the first context of a turn ends the turn with that value."
+a := t <- pick: 3.
+debug return: 'done' from: (debug stack at: 2).
+a printLine.
+
+"A block's context can be started again."
+count := 0.
+b := (| run: aBlock = ( aBlock value ) |).
+(b run: [ count := count + 1. count < 2 ifTrue: [ nil oops ]. count ]) printLine.
+debug context isBlock printLine.
+debug restart.
+
+"A turn that fails again after going on is kept again, and still owes its
+ answer to whoever asked."
+s := (| go = ( self first + self second ) |).
+ans := s <- go.
+s addSlot: first = 1.
+debug retry.
+ans printLine.
+s addSlot: second = 2.
+debug retry.
+ans printLine.
+
+"An onError: given something that is not a block fails where it was sent.
+ Nothing is left to run again there, but it can be given a value."
+g := (| run = ( ([ nil foo ] onError: 3) printString ) |).
+g run printLine.
+debug canRetry printLine.
+debug retry.
+debug proceed: 7.
+
+"What is left of a turn that has been ended."
+(t pick: 3) printLine.
+h := debug.
+c := h context.
+h terminate.
+h printLine.
+h context printLine.
+h stack printLine.
+c isFinished printLine.
+c sender printLine.
+c selector printLine.
+h restart: c.
+
+"A context belongs to one halted turn."
+(t pick: 3) printLine.
+first := debug.
+(t pick: 4) printLine.
+debug restart: first context.
+me haltedCount printLine.
+first terminate.
+debug terminate.
+me haltedCount printLine.
+debug printLine.
+
+"In a vat that does not halt, halt ends the turn, and still no handler
+ takes it."
+me haltOnError: false.
+(| stop = ( [ self halt. 1 ] onError: [ :e | 2 ] ) |) stop printLine.
+me haltedCount printLine.

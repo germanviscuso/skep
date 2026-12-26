@@ -1,0 +1,13 @@
+"A vat keeps at most eight halted turns. With eight kept, a turn that fails
+ ends as it would in a vat that does not halt."
+me := traits vat current.
+me haltOnError: true.
+o := (| go: n = ( n missing ) |).
+tell := (| all: target = ( 1 to: 9 do: [ :i | target <- go: i ]. 'sent' ) |).
+(tell all: o) printLine.
+me haltedCount printLine.
+(me halted collect: [ :t | t stack size ]) printLine.
+
+"Ending them reports each error as it would have been reported then."
+me halted do: [ :t | t terminate ].
+me haltedCount printLine.

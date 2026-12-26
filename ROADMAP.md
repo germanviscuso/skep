@@ -74,8 +74,14 @@ What Skep code can see of the running system, and what it cannot yet.
       are not understood or not yet written
 - [x] Errors as objects: message, summary, trace as text
 - [ ] Defining and removing methods through a mirror, from source
-- [ ] The trace of an error as the contexts themselves, so that a failed
-      turn can be looked into, repaired and continued
+- [x] A failed turn as its contexts: receiver, selector, source, variables
+      (`aVat halted`, `traits context`)
+- [x] Going on from one: `retry`, `proceed:`, `restart:`, `return:from:`,
+      `terminate`; `halt`
+- [ ] Stepping a halted turn; evaluating an expression in a context; the
+      line a context is at
+- [ ] Who is waiting for a halted turn's outcome (the VM knows; Skep code
+      cannot ask)
 - [ ] `thisContext`: the running method as an object
 - [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one

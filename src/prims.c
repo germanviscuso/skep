@@ -555,6 +555,8 @@ static int prim_kind(Vat *v, Value *res)
         case T_FAR: k = "far"; break;
         case T_PROMISE: k = "promise"; break;
         case T_VAT: k = "vat"; break;
+        case T_CONTEXT: k = "context"; break;
+        case T_HALT: k = "halt"; break;
         default: break;
         }
     *res = intern(v, k);
@@ -925,6 +927,25 @@ const PrimDef skep_prims[] = {
     {"_VatResume", 0, vat_resume_prim},
     {"_VatEnd", 0, vat_end_prim},
     {"_VatSupervisor:", 1, vat_supervisor_prim},
+    {"_VatHalts:", 1, vat_halts_prim},
+    {"_VatHalted", 0, vat_halted_prim},
+    {"_Halt", 0, halt_request_prim},
+    {"_HaltInfo:", 1, halt_info_prim},
+    {"_HaltRetry", 0, halt_retry_prim},
+    {"_HaltProceed:", 1, halt_proceed_prim},
+    {"_HaltRestart:", 1, halt_restart_prim},
+    {"_HaltReturn:From:", 2, halt_return_prim},
+    {"_HaltEnd", 0, halt_end_prim},
+    {"_CtxSender", 0, ctx_sender_prim},
+    {"_CtxReceiver", 0, ctx_receiver_prim},
+    {"_CtxSelector", 0, ctx_selector_prim},
+    {"_CtxIsBlock", 0, ctx_is_block_prim},
+    {"_CtxFinished", 0, ctx_finished_prim},
+    {"_CtxSource", 0, ctx_source_prim},
+    {"_CtxNames", 0, ctx_names_prim},
+    {"_CtxArguments", 0, ctx_arguments_prim},
+    {"_CtxLocal:", 1, ctx_local_prim},
+    {"_CtxLocal:Put:", 2, ctx_set_local_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},

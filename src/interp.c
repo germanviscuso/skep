@@ -60,6 +60,23 @@ static const char *sym_text(Value s)
     return is_type(s, T_SYMBOL) ? bytes_ptr(OBJ(s)) : "?";
 }
 
+/*
+ * Whether the turn an error has just stopped is to be kept as a halted turn
+ * (debug.c). The vat must be one that halts, with room for another. A turn
+ * the host started is kept only if the error happened beneath its first
+ * context: a statement that fails on the spot has nothing in it to look at
+ * and can be given again.
+ */
+static int keeps_turn(Vat *v)
+{
+    if (!v->halts || v->ctx == V_NIL)
+        return 0;
+    if (v->halted != V_NIL && obj_size(OBJ(v->halted)) >= MAX_HALTED)
+        return 0;
+    return v->turn_queued || v->turn_extra != V_NIL ||
+           OBJ(v->ctx)->f[C_SENDER] != V_NIL;
+}
+
 static void build_trace(Vat *v)
 {
     size_t used = 0;
@@ -146,6 +163,8 @@ static int trap(Vat *v, int handler, Value what, int argc)
     v->trapping = 1; /* a handler that is itself unwritten is not asked */
     int r = do_send(v, v->wk[handler], 2, IC_NO_SITE);
     v->trapping = 0;
+    if (r < 0)
+        v->fail_dirty = 1; /* the original send can no longer be run again */
     return r < 0 ? -1 : 0;
 }
 
@@ -394,9 +413,14 @@ static int catch_error(Vat *v)
             x = next;
         }
         v->ctx = target;
+        /* From here an error is raised where onError: was sent. That
+         * context has given up its receiver and arguments and waits for a
+         * value, so going on means handing it one. */
+        v->fail_retry_pc = v->fail_retry_sp = -1;
+        v->fail_base = INT_VAL(OBJ(target)->f[C_SP]);
+        v->fail_next = INT_VAL(OBJ(target)->f[C_PC]);
         if (!is_type(handler, T_BLOCK) ||
             INT_VAL(OBJ(OBJ(handler)->f[B_METHOD])->f[M_NARGS]) > 1) {
-            /* This is an error too, raised where onError: was sent. */
             vat_error(v, "onError: needs a block that takes the error, or "
                          "nothing");
             continue;
@@ -529,12 +553,20 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
     } while (0)
 
     if (v->pending_error) {
-        /* The host answered a request with an error. */
+        /* The host answered a request with an error. The context that
+         * asked has nil where the reply would have gone. */
         v->pending_error = 0;
+        v->fail_retry_pc = v->fail_retry_sp = -1;
+        v->fail_base = INT_VAL(OBJ(v->ctx)->f[C_SP]) - 1;
+        v->fail_next = INT_VAL(OBJ(v->ctx)->f[C_PC]);
         if (!catch_error(v)) {
             build_trace(v);
-            v->ctx = V_NIL;
             v->nstack = 0;
+            if (keeps_turn(v)) {
+                v->halting = 1; /* the scheduler keeps the turn */
+                LEAVE(SKEP_ERROR);
+            }
+            v->ctx = V_NIL;
             LEAVE(SKEP_ERROR);
         }
     }
@@ -565,6 +597,16 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
     } while (0)
 #define BASE_SP() \
     (C_FIXED + INT_VAL(meth->f[M_NARGS]) + INT_VAL(meth->f[M_NTEMPS]))
+/* Before `goto error`: how the failed instruction could be run again (pc
+ * and sp, or -1), and where a value would go and the context continue if
+ * it were to go on as though the instruction had produced one. */
+#define FAILED(retry_pc, retry_sp, base, next) \
+    do {                                       \
+        v->fail_retry_pc = (retry_pc);         \
+        v->fail_retry_sp = (retry_sp);         \
+        v->fail_base = (base);                 \
+        v->fail_next = (next);                 \
+    } while (0)
 
 /* Fuel is spent at safepoints only: sends and loop back-edges. Every tier
  * of execution can count those the same way, which per-bytecode counting
@@ -635,8 +677,10 @@ run:
             int argc = code[pc + 1], site = code[pc + 2];
             pc += 3;
             SAVE();
-            if (do_send(v, sel, argc, site) < 0)
+            if (do_send(v, sel, argc, site) < 0) {
+                FAILED(v->fail_dirty ? -1 : pc - 4, sp, sp - argc - 1, pc);
                 goto error;
+            }
             LOAD();
             if (v->waiting)
                 LEAVE(SKEP_WAIT);
@@ -657,10 +701,13 @@ run:
             pc += 2;
             if (cond != V_TRUE && cond != V_FALSE) {
                 char what[96];
+                sp++; /* as it was, so that the test can be made again */
+                pc -= 3;
                 SAVE();
                 vat_describe(v, cond, what, sizeof what);
                 vat_error(v, "a condition must be true or false, not %s",
                           what);
+                FAILED(pc, sp, sp - 1, pc);
                 goto error;
             }
             if ((cond == V_TRUE) == (code[pc - 3] == OP_JUMP_IF_TRUE))
@@ -674,8 +721,10 @@ run:
             v->pargc = argc;
             Value res = V_NIL;
             int r = skep_prims[p].fn(v, &res);
-            if (r == PRIM_FAIL)
+            if (r == PRIM_FAIL) {
+                FAILED(pc - 3, sp, sp - argc - 1, pc);
                 goto error;
+            }
             LOAD();
             if (r == PRIM_OK) {
                 sp -= argc;
@@ -709,8 +758,18 @@ run:
                 f[sp - 1] = self;
                 sp++;
                 SAVE();
-                if (do_send(v, setter, 1, IC_NO_SITE) < 0)
+                if (do_send(v, setter, 1, IC_NO_SITE) < 0) {
+                    if (v->fail_dirty) {
+                        FAILED(-1, -1, sp - 2, pc);
+                    } else {
+                        /* Take self out from under the value again. */
+                        f = OBJ(v->ctx)->f;
+                        f[sp - 2] = f[sp - 1];
+                        f[C_SP] = MK_INT(sp - 1);
+                        FAILED(pc - 4, sp - 1, sp - 2, pc);
+                    }
                     goto error;
+                }
                 LOAD();
                 if (v->waiting)
                     LEAVE(SKEP_WAIT);
@@ -724,6 +783,7 @@ run:
                           "cannot assign to '%s': it is not a variable or "
                           "an assignable slot",
                           sym_text(name));
+                FAILED(pc - 4, sp, sp - 1, pc);
                 goto error;
             }
             break;
@@ -791,6 +851,7 @@ run:
             if (home == V_NIL || INT_VAL(OBJ(home)->f[C_PC]) < 0) {
                 vat_error(v, "a block tried to return from a method that "
                              "has already returned");
+                FAILED(-1, -1, -1, -1);
                 goto error;
             }
             for (c = v->ctx; c != V_NIL && c != home; c = OBJ(c)->f[C_SENDER])
@@ -798,6 +859,7 @@ run:
             if (c == V_NIL) {
                 vat_error(v, "a block tried to return from a method that "
                              "is not on its call chain");
+                FAILED(-1, -1, -1, -1);
                 goto error;
             }
             for (c = v->ctx; c != home;) {
@@ -822,17 +884,26 @@ run:
         default:
             SAVE();
             vat_error(v, "bad bytecode %d", code[pc - 1]);
+            FAILED(-1, -1, -1, -1);
             goto error;
         }
     }
 
 error:
-    if (catch_error(v)) {
+    v->fail_dirty = 0;
+    /* A halt is not an error to be handled: it stops the turn where it is,
+     * whoever is catching errors. */
+    if (!v->halt_request && catch_error(v)) {
         LOAD();
         goto run;
     }
+    v->halt_request = 0;
     build_trace(v);
-    v->ctx = V_NIL;
     v->nstack = 0;
+    if (keeps_turn(v)) {
+        v->halting = 1; /* the scheduler keeps the turn (debug.c) */
+        LEAVE(SKEP_ERROR);
+    }
+    v->ctx = V_NIL;
     LEAVE(SKEP_ERROR);
 }

@@ -51,6 +51,25 @@ static void host_unhandled(void *ud, int vat, const char *message,
     fprintf(stderr, "unhandled error in vat %d: %s\n%s", vat, message, trace);
 }
 
+/*
+ * A vat kept a turn that an error stopped: see SkepHost in skep.h. For the
+ * statement the host is running, the error itself is about to be reported;
+ * what is noted here is that there is a turn to look at.
+ */
+static int kept_statement;
+
+static void host_halted(void *ud, int vat, const char *message,
+                        const char *trace, int host_turn)
+{
+    (void)ud;
+    if (host_turn) {
+        kept_statement = 1;
+        return;
+    }
+    fflush(stdout);
+    fprintf(stderr, "vat %d halted: %s\n%s", vat, message, trace);
+}
+
 /* ------------------------------------------------------------ the model port */
 
 /*
@@ -227,6 +246,7 @@ static void serve(SkepVat *vat)
 }
 
 static SkepImage *image;
+static int hinting; /* at the prompt: say when a statement's turn is kept */
 
 /*
  * Run the image until nothing is left to do: the turn just prepared in the
@@ -246,6 +266,13 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
         } else if (st == SKEP_ERROR) {
             if (!quiet)
                 report(vat);
+            if (kept_statement && hinting) {
+                fflush(stdout);
+                fprintf(stderr, "halted: `debug` is this turn. Look with "
+                                "`debug stack`; go on with `debug retry` "
+                                "or drop it with `debug terminate`.\n");
+            }
+            kept_statement = 0;
             result = SKEP_ERROR;
         } else if (st == SKEP_DONE) {
             return result;
@@ -274,9 +301,13 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
         }
         if (!echo)
             continue;
+        /* An error in printing the result is not one to keep the turn of. */
+        int halts = skep_halts_on_error(vat);
+        skep_halt_on_error(vat, 0);
         SkepStatus st = skep_begin_print(vat);
         if (st == SKEP_YIELD)
             st = run_to_end(vat, fuel, 1);
+        skep_halt_on_error(vat, halts);
         if (st == SKEP_ERROR) {
             /* The result's printString failed. That is routine for an
              * object such as `traits integer`, which defines printString
@@ -838,8 +869,18 @@ static void repl(SkepVat *vat, int64_t fuel)
         return;
     }
     printf("Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n");
+    /* At the prompt a turn that fails is kept, to be looked at and taken
+     * up again; the prompt shows how many are being kept. */
+    skep_halt_on_error(vat, 1);
+    hinting = 1;
     for (;;) {
+        char counted[32];
+        int kept = skep_halted_count(vat);
         const char *prompt = n ? "  ... " : "skep> ";
+        if (!n && kept) {
+            snprintf(counted, sizeof counted, "skep[%d]> ", kept);
+            prompt = counted;
+        }
         if (editing) {
             int r = edit_line(prompt, line, LINE_MAX_BYTES - 1);
             if (r == LINE_EOF)
@@ -907,6 +948,7 @@ int main(int argc, char **argv)
     memset(&cfg, 0, sizeof cfg);
     cfg.host.write = host_write;
     cfg.host.unhandled = host_unhandled;
+    cfg.host.halted = host_halted;
     int64_t fuel = 100000;
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;

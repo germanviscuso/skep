@@ -73,9 +73,10 @@ fi
 
 # The same holds with several vats: which turn runs next must not depend
 # on the slicing, so the image as a whole executes the same bytecodes. That
-# includes vats being stopped and ended and errors going to supervisors.
+# includes vats being stopped and ended, errors going to supervisors, and
+# turns being halted and taken up again.
 strip() { echo "$1" | sed -e 's/, yields [0-9]*//' -e 's/allocated.*bytes, vats/vats/'; }
-for name in vats vats_objects; do
+for name in vats vats_objects debug debug_edges; do
     count=$((count + 1))
     port=""
     [ -f "$dir/$name.replies" ] && port="--replay $dir/$name.replies"
@@ -87,8 +88,8 @@ for name in vats vats_objects; do
         echo "  $a"; echo "  $b"; echo "  $c"
         fail=1
     fi
-    case $a in
-        *"vats 1,"*|*"messages 0") echo "FAIL the $name test did not use several vats: $a"; fail=1 ;;
+    case $name:$a in
+        vats*"vats 1,"*|vats*"messages 0") echo "FAIL the $name test did not use several vats: $a"; fail=1 ;;
     esac
 done
 

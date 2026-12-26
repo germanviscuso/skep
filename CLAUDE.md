@@ -18,6 +18,7 @@ src/compile.c   the bootstrap compiler
 src/vat.c       vat creation, bootstrap, public API
 src/wire.c      values as bytes, for crossing between vats
 src/image.c     many vats: mailboxes, promises, the scheduler
+src/debug.c     halted turns: looking at their contexts, going on from one
 src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 tools/embed.c   build tool that puts the prelude inside the binary

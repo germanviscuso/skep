@@ -26,7 +26,6 @@
 
 #define SPAWN_HEAP (192u << 10)
 #define VAT_ENDED "the vat that was asked has ended"
-#define SUPERVISING (-2) /* in place of a vat to reply to: see finish_turn */
 
 /* ------------------------------------------------------------------ image */
 
@@ -732,28 +731,12 @@ static int start_turn(Vat *v)
 }
 
 /*
- * A turn from the queue has ended. Its value, or the error that ended it,
- * settles the promise the turn was run for: one in this vat, or one in the
- * vat that sent the message.
+ * Hand a turn's outcome to one of those it is owed to: a promise of this
+ * vat, a vat that waits for a reply under `id`, or nobody. ST(0) is the
+ * value, or the error if `state` is PROMISE_BROKEN; it is popped.
  */
-static void finish_turn(Vat *v, SkepStatus st)
+static void deliver(Vat *v, int state, Value promise, int to, int64_t id)
 {
-    int state = PROMISE_RESOLVED;
-    PUSH(v->result);
-    v->result = v->held;
-    v->held = V_NIL;
-    if (st == SKEP_ERROR) {
-        ST(0) = error_object(v, v->err, v->trace, v->err_plain);
-        state = PROMISE_BROKEN;
-    }
-    Value promise = v->turn_promise;
-    int to = v->turn_reply_vat;
-    int64_t id = v->turn_reply_id;
-    v->turn_promise = v->turn_what = V_NIL;
-    v->turn_queued = 0;
-    v->turn_reply_vat = -1;
-    v->turn_reply_id = -1;
-
     if (promise != V_NIL) {
         Value value = ST(0);
         POPN(1);
@@ -761,7 +744,7 @@ static void finish_turn(Vat *v, SkepStatus st)
         PUSH(value);
         settle(v, state);
     } else if (id < 0) {
-        if (state == PROMISE_BROKEN) {
+        if (state == PROMISE_BROKEN && to != OWED_HOST) {
             /* Nobody was waiting for this turn's answer. An error in a
              * supervisor's handler goes to the host, so that two vats
              * supervising each other cannot pass one back and forth. */
@@ -785,6 +768,209 @@ static void finish_turn(Vat *v, SkepStatus st)
         }
         post_outcome(v, state, to, id);
     }
+}
+
+/*
+ * A turn that took up a halted one (debug.c) owes its outcome to everyone
+ * the halted turn owed. ST(0) is the outcome and stays.
+ */
+static void deliver_extra(Vat *v, int state)
+{
+    if (v->turn_extra == V_NIL)
+        return;
+    PUSH(v->turn_extra);
+    v->turn_extra = V_NIL;
+    size_t n = obj_size(OBJ(ST(0)));
+    for (size_t i = 0; i < n; i++) {
+        Obj *d = OBJ(OBJ(ST(0))->f[i]);
+        Value promise = d->f[0];
+        int to = (int)INT_VAL(d->f[1]);
+        int64_t id = INT_VAL(d->f[2]);
+        PUSH(ST(1));
+        deliver(v, state, promise, to, id);
+    }
+    POPN(1);
+}
+
+/*
+ * A turn from the queue has ended. Its value, or the error that ended it,
+ * settles the promise the turn was run for: one in this vat, or one in the
+ * vat that sent the message.
+ */
+static void finish_turn(Vat *v, SkepStatus st)
+{
+    int state = PROMISE_RESOLVED;
+    PUSH(v->result);
+    v->result = v->held;
+    v->held = V_NIL;
+    if (st == SKEP_ERROR) {
+        ST(0) = error_object(v, v->err, v->trace, v->err_plain);
+        state = PROMISE_BROKEN;
+    }
+    Value promise = v->turn_promise;
+    int to = v->turn_reply_vat;
+    int64_t id = v->turn_reply_id;
+    v->turn_promise = v->turn_what = V_NIL;
+    v->turn_queued = 0;
+    v->turn_reply_vat = -1;
+    v->turn_reply_id = -1;
+
+    PUSH(ST(0));
+    deliver(v, state, promise, to, id);
+    deliver_extra(v, state);
+    POPN(1);
+}
+
+/* The same for a turn the host started, whose own outcome the host reads. */
+static void finish_host_turn(Vat *v, SkepStatus st)
+{
+    int state = PROMISE_RESOLVED;
+    if (v->turn_extra == V_NIL)
+        return;
+    PUSH(v->result);
+    if (st == SKEP_ERROR) {
+        ST(0) = error_object(v, v->err, v->trace, v->err_plain);
+        state = PROMISE_BROKEN;
+    }
+    deliver_extra(v, state);
+    POPN(1);
+}
+
+/* ---------------------------------------------------------- halted turns */
+
+/* A new array with the items of `array` but `item`; nil if none are left. */
+Value array_without(Vat *v, Value array, Value item)
+{
+    size_t n = array == V_NIL ? 0 : obj_size(OBJ(array)), at = n;
+    for (size_t i = 0; i < n; i++)
+        if (OBJ(array)->f[i] == item)
+            at = i;
+    if (at == n)
+        return array;
+    if (n == 1)
+        return V_NIL;
+    PUSH(array);
+    Obj *o = vat_alloc_values(v, T_ARRAY, n - 1);
+    Obj *a = OBJ(ST(0));
+    for (size_t i = 0; i + 1 < n; i++)
+        o->f[i] = a->f[i < at ? i : i + 1];
+    POPN(1);
+    return VAL(o);
+}
+
+/*
+ * End a halted turn: it will not go on. Everyone owed its outcome gets the
+ * error that stopped it, as they would have then had the vat not halted.
+ * ST(0) is the halted turn; it is popped. This may be called inside a turn,
+ * so promises of this vat are settled from the queue and not here.
+ */
+static void halt_end(Vat *v)
+{
+    Obj *h = OBJ(ST(0));
+    if (INT_VAL(h->f[H_STATE]) != HALT_HALTED) {
+        POPN(1);
+        return;
+    }
+    h->f[H_STATE] = MK_INT(HALT_ENDED);
+    /* Its contexts are finished, as a return would leave them, so that a
+     * block made in one of them cannot return into it. */
+    for (Value c = h->f[H_CONTEXT]; c != V_NIL;) {
+        Obj *o = OBJ(c);
+        c = o->f[C_SENDER];
+        o->f[C_PC] = MK_INT(-1);
+        o->f[C_SENDER] = V_NIL;
+    }
+    h->f[H_CONTEXT] = V_NIL;
+    Value rest = array_without(v, v->halted, ST(0));
+    v->halted = rest;
+
+    h = OBJ(ST(0));
+    PUSH(h->f[H_MESSAGE]);
+    PUSH(h->f[H_TRACE]);
+    PUSH(h->f[H_SUMMARY]);
+    Value error = error_from_strings(v);
+    PUSH(error);
+    PUSH(OBJ(ST(1))->f[H_OWED]); /* ST(0) owed, ST(1) the error, ST(2) it */
+    OBJ(ST(2))->f[H_OWED] = V_NIL;
+    size_t n = ST(0) == V_NIL ? 0 : obj_size(OBJ(ST(0)));
+    for (size_t i = 0; i < n; i++) {
+        Obj *d = OBJ(OBJ(ST(0))->f[i]);
+        Value promise = d->f[0];
+        int to = (int)INT_VAL(d->f[1]);
+        int64_t id = INT_VAL(d->f[2]);
+        if (promise != V_NIL) {
+            queue_settle(v, promise, PROMISE_BROKEN, ST(1));
+        } else if (id >= 0) {
+            PUSH(ST(1));
+            post_outcome(v, PROMISE_BROKEN, to, id);
+        } else if (to != OWED_HOST) {
+            ErrText text;
+            err_text_of(ST(1), &text);
+            unhandled(v, &text, 0, to == SUPERVISING);
+        }
+    }
+    POPN(3);
+}
+
+/*
+ * A turn failed in a vat that halts, and vat_run left its contexts in
+ * place. Keep it as a halted turn: the contexts, the error, how the failed
+ * instruction could be continued, and who is owed the outcome. They go on
+ * waiting until the turn is taken up again or ended.
+ */
+static void park(Vat *v)
+{
+    int queued = v->turn_queued;
+    size_t extra = v->turn_extra == V_NIL ? 0 : obj_size(OBJ(v->turn_extra));
+    v->halting = 0;
+
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, 1 + extra)));
+    Obj *d = vat_alloc_values(v, T_ARRAY, 3);
+    d->f[0] = queued ? v->turn_promise : V_NIL;
+    d->f[1] = MK_INT(queued ? v->turn_reply_vat : OWED_HOST);
+    d->f[2] = MK_INT(queued ? v->turn_reply_id : -1);
+    OBJ(ST(0))->f[0] = VAL(d);
+    for (size_t i = 0; i < extra; i++)
+        OBJ(ST(0))->f[1 + i] = OBJ(v->turn_extra)->f[i];
+    v->turn_extra = V_NIL;
+
+    PUSH(str_new(v, v->err, strlen(v->err)));
+    PUSH(str_new(v, v->trace, strlen(v->trace)));
+    PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
+    Obj *h = vat_alloc_values(v, T_HALT, H_SIZE);
+    h->f[H_MESSAGE] = ST(2);
+    h->f[H_TRACE] = ST(1);
+    h->f[H_SUMMARY] = ST(0);
+    h->f[H_OWED] = ST(3);
+    h->f[H_CONTEXT] = v->ctx;
+    h->f[H_STATE] = MK_INT(HALT_HALTED);
+    h->f[H_RETRY_PC] = MK_INT(v->fail_retry_pc);
+    h->f[H_RETRY_SP] = MK_INT(v->fail_retry_sp);
+    h->f[H_BASE] = MK_INT(v->fail_base);
+    h->f[H_NEXT] = MK_INT(v->fail_next);
+    POPN(4);
+    v->ctx = V_NIL;
+
+    PUSH(VAL(h));
+    size_t n = v->halted == V_NIL ? 0 : obj_size(OBJ(v->halted));
+    Obj *list = vat_alloc_values(v, T_ARRAY, n + 1);
+    for (size_t i = 0; i < n; i++)
+        list->f[i] = OBJ(v->halted)->f[i];
+    list->f[n] = ST(0);
+    v->halted = VAL(list);
+    POPN(1);
+
+    if (queued) {
+        v->result = v->held;
+        v->held = V_NIL;
+        v->turn_promise = v->turn_what = V_NIL;
+        v->turn_queued = 0;
+        v->turn_reply_vat = -1;
+        v->turn_reply_id = -1;
+    }
+    if (v->image->cfg.host.halted)
+        v->image->cfg.host.halted(v->image->cfg.host.ud, v->id, v->err,
+                                  v->trace, !queued);
 }
 
 static int runnable(const Vat *v)
@@ -843,10 +1029,21 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
         img->current = -1;
         if (st == SKEP_WAIT)
             continue; /* others can run while this one waits */
-        if (v->turn_queued)
+        if (v->halting) {
+            /* The turn is kept, and what it owes waits with it. */
+            int queued = v->turn_queued;
+            park(v);
+            if (!queued)
+                return SKEP_ERROR;
+            continue;
+        }
+        if (v->turn_queued) {
             finish_turn(v, st);
-        else if (st == SKEP_ERROR)
-            return SKEP_ERROR; /* a turn the host started; it reports it */
+        } else {
+            finish_host_turn(v, st);
+            if (st == SKEP_ERROR)
+                return SKEP_ERROR; /* a turn the host started; it reports it */
+        }
     }
 }
 
@@ -1153,6 +1350,8 @@ static Value intern_copy(Vat *v, Value sym)
  *   exports    how many of its objects other vats can refer to
  *   pending    how many of its promises wait on another vat
  *   supervisor who is told of its errors, or nil for the host
+ *   halts      whether it keeps a turn that an error stops
+ *   halted     how many such turns it is keeping
  */
 int vat_info_prim(Vat *v, Value *res)
 {
@@ -1230,6 +1429,12 @@ int vat_info_prim(Vat *v, Value *res)
             far->f[FAR_ID] = MK_INT(t->sup_id);
             *res = VAL(far);
         }
+    } else if (IS("halts")) {
+        *res = t->halts ? V_TRUE : V_FALSE;
+    } else if (IS("halted")) {
+        *res = MK_INT(t->ended || t->halted == V_NIL
+                          ? 0
+                          : (int64_t)obj_size(OBJ(t->halted)));
     } else {
         vat_error(v, "a vat cannot be asked for '%.60s'", what);
         return PRIM_FAIL;
@@ -1307,5 +1512,58 @@ int vat_supervisor_prim(Vat *v, Value *res)
         POPN(1);
     }
     *res = P_RECV;
+    return PRIM_OK;
+}
+
+/* `aVat _VatHalts: aBoolean`: whether it keeps a turn an error stops. */
+int vat_halts_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (P_ARG(0) != V_TRUE && P_ARG(0) != V_FALSE) {
+        vat_error(v, "haltOnError: takes true or false");
+        return PRIM_FAIL;
+    }
+    if (!t->ended)
+        t->halts = P_ARG(0) == V_TRUE;
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/*
+ * `aVat _VatHalted`: its halted turns, oldest first. They are objects of
+ * that vat's heap, so only code running in it can be handed them; from
+ * outside, ask an object that lives there.
+ */
+int vat_halted_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (t != v) {
+        vat_error(v, "a vat's halted turns can be held only by code running "
+                     "in it: ask an object there for them");
+        return PRIM_FAIL;
+    }
+    size_t n = v->halted == V_NIL ? 0 : obj_size(OBJ(v->halted));
+    Obj *copy = vat_alloc_values(v, T_ARRAY, n);
+    for (size_t i = 0; i < n; i++)
+        copy->f[i] = OBJ(v->halted)->f[i];
+    *res = VAL(copy);
+    return PRIM_OK;
+}
+
+/* `aHaltedTurn _HaltEnd`: it will not go on; see halt_end. */
+int halt_end_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_HALT) ||
+        INT_VAL(OBJ(P_RECV)->f[H_STATE]) != HALT_HALTED) {
+        vat_error(v, "this is not a turn that is halted");
+        return PRIM_FAIL;
+    }
+    PUSH(P_RECV);
+    halt_end(v);
+    *res = V_NIL;
     return PRIM_OK;
 }

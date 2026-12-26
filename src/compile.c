@@ -118,6 +118,10 @@ struct Proto {
     char *names[MAX_LOCALS];
     size_t name_lens[MAX_LOCALS];
     uint8_t inl[MAX_LOCALS]; /* nonzero: a local of an inlined block */
+    /* For a debugger: the first name each place was given. Inlined blocks
+     * that follow one another share places, so a later name is not kept. */
+    char *seen[MAX_LOCALS];
+    size_t seen_lens[MAX_LOCALS];
     int nargs, ntemps, maxtemps;
     int nsites; /* send sites, each with an inline cache */
     uint8_t *code;
@@ -543,6 +547,10 @@ static void add_local(Comp *c, const char *s, size_t n, int is_arg)
     p->names[count] = adup(c, s, n);
     p->name_lens[count] = n;
     p->inl[count] = 0;
+    if (!p->seen[count]) {
+        p->seen[count] = p->names[count];
+        p->seen_lens[count] = n;
+    }
     if (is_arg)
         p->nargs++;
     else
@@ -566,6 +574,10 @@ static int add_inline_local(Comp *c, const char *s, size_t n)
     p->names[count] = adup(c, s, n);
     p->name_lens[count] = n;
     p->inl[count] = n ? (uint8_t)c->inline_depth : 0;
+    if (!p->seen[count] && n) {
+        p->seen[count] = p->names[count];
+        p->seen_lens[count] = n;
+    }
     p->ntemps++;
     if (p->ntemps > p->maxtemps)
         p->maxtemps = p->ntemps;
@@ -1189,6 +1201,7 @@ typedef struct Checkpoint {
     size_t pos;
     Tok tok;
     int ncode, nlits, nsites, depth, ntemps, nesting;
+    uint64_t seen; /* which places had a name for the debugger */
 } Checkpoint;
 
 static void inline_begin(Comp *c, Checkpoint *cp)
@@ -1202,6 +1215,10 @@ static void inline_begin(Comp *c, Checkpoint *cp)
     cp->depth = p->depth;
     cp->ntemps = p->ntemps;
     cp->nesting = c->nesting;
+    cp->seen = 0;
+    for (int i = 0; i < MAX_LOCALS; i++)
+        if (p->seen[i])
+            cp->seen |= (uint64_t)1 << i;
     c->viol[c->inline_depth++] = 0;
 }
 
@@ -1213,6 +1230,9 @@ static int inline_end(Comp *c, Checkpoint *cp)
     if (!c->viol[--c->inline_depth])
         return 1;
     c->tell_fn = NULL; /* the code it pointed into is being taken back */
+    for (int i = 0; i < MAX_LOCALS; i++)
+        if (!(cp->seen >> i & 1))
+            p->seen[i] = NULL;
     c->pos = cp->pos;
     c->tok = cp->tok;
     p->ncode = cp->ncode;
@@ -1853,26 +1873,38 @@ static Value materialise(Vat *v, Proto *p)
     } else {
         PUSH(V_NIL);
     }
-    /* ST(0) examples, ST(1) intent, ST(2) caches, ST(3) source, ST(4) name,
-     * ST(5) code, ST(6) literals */
+    int nlocals = p->nargs + p->maxtemps;
+    if (nlocals) {
+        PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)nlocals)));
+        for (int i = 0; i < nlocals; i++)
+            if (p->seen[i]) {
+                Value x = sym_intern(v, p->seen[i], p->seen_lens[i]);
+                OBJ(ST(0))->f[i] = x;
+            }
+    } else {
+        PUSH(V_NIL);
+    }
+    /* ST(0) names, ST(1) examples, ST(2) intent, ST(3) caches, ST(4) source,
+     * ST(5) name, ST(6) code, ST(7) literals */
     int prim = p->is_unwritten ? -1 : wrapped_primitive(p);
     Obj *m = vat_alloc_values(v, T_METHOD, M_SIZE);
-    m->f[M_CODE] = ST(5);
-    m->f[M_LITS] = ST(6);
+    m->f[M_CODE] = ST(6);
+    m->f[M_LITS] = ST(7);
     m->f[M_NARGS] = MK_INT(p->nargs);
     m->f[M_NTEMPS] = MK_INT(p->maxtemps);
     /* One word of slack, and two so that a send can be turned into a
      * call of notUnderstood:with: or unwritten:with: in place. */
     m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 3);
-    m->f[M_NAME] = ST(4);
+    m->f[M_NAME] = ST(5);
     m->f[M_FLAGS] = MK_INT((p->is_block ? METHOD_BLOCK : 0) |
                            (p->is_unwritten ? METHOD_UNWRITTEN : 0));
-    m->f[M_SOURCE] = ST(3);
+    m->f[M_SOURCE] = ST(4);
     m->f[M_PRIM] = prim < 0 ? V_NIL : MK_INT(prim);
-    m->f[M_CACHES] = ST(2);
-    m->f[M_INTENT] = ST(1);
-    m->f[M_EXAMPLES] = ST(0);
-    POPN(7);
+    m->f[M_CACHES] = ST(3);
+    m->f[M_INTENT] = ST(2);
+    m->f[M_EXAMPLES] = ST(1);
+    m->f[M_NAMES] = ST(0);
+    POPN(8);
     return VAL(m);
 }
 

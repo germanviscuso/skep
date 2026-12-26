@@ -1,0 +1,90 @@
+false
+true
+nil
+error: 'withTax' is not understood by the integer 100
+  in add:
+  in <top>
+1
+a halted turn: 'withTax' is not understood by the integer 100
+'withTax' is not understood by the integer 100
+halted
+true
+true
+{add:. <top>}
+add:
+false
+(| total. add: |)
+{#price. #gross}
+{100}
+100
+nil
+add: price = ( | gross | gross := price withTax. total := total + gross. total )
+<top>
+nil
+110
+110
+0
+error: 'withTax' is not understood by nil
+  in add:
+  in <top>
+115
+error: 'withTax' is not understood by nil
+  in add:
+  in <top>
+170
+error: 'halve' is not understood by the integer 10
+  in half:
+  in twice:
+  in <top>
+{half:. twice:. <top>}
+20
+error: 'halve' is not understood by the integer 10
+  in half:
+  in twice:
+  in <top>
+20
+vat 0 halted: 'withTax' is not understood by nil
+  in add:
+  in deliver:to:with:
+a promise
+{add:. deliver:to:with:}
+broken: 'withTax' is not understood by nil
+a broken promise: 'withTax' is not understood by nil
+0
+vat 0 halted: 'withTax' is not understood by nil
+  in add:
+  in deliver:to:with:
+answer: 171
+a promise for 171
+error: 'withTax' is not understood by nil
+  in add:
+  in <top>
+173
+a turn that halted and has gone on
+resumed
+error: this is not a turn that is halted
+  in retry
+  in <top>
+error: halt
+  in halt
+  in a block in run
+  in onError:
+  in run
+  in <top>
+8
+caught
+error: 'foo' is not understood by nil
+  in <top>
+0
+vat 1 halted: 'withVat' is not understood by the integer 3
+  in price:
+  in deliver:to:with:
+a promise
+1
+idle
+error: a vat's halted turns can be held only by code running in it: ask an object there for them
+  in halted
+  in <top>
+a promise for 30
+a promise for 30
+0

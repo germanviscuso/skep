@@ -1,0 +1,121 @@
+"A vat that halts keeps a turn that an error stops, so that it can be looked
+ at, put right and taken up again."
+me := traits vat current.
+me haltsOnError printLine.
+me haltOnError: true.
+me haltsOnError printLine.
+debug printLine.
+
+"An error two sends down. It is reported as always, and the turn is kept."
+shop := (|
+    total := 0.
+    add: price = ( | gross | gross := price withTax. total := total + gross. total ).
+|).
+(shop add: 100) printLine.
+me haltedCount printLine.
+debug printLine.
+debug message printLine.
+debug state printLine.
+debug canRetry printLine.
+debug canProceed printLine.
+
+"Its contexts, newest first, and what one of them holds."
+debug stack printLine.
+debug context selector printLine.
+debug context isBlock printLine.
+debug context receiver printLine.
+debug context names printLine.
+debug context arguments printLine.
+(debug context tempNamed: #price) printLine.
+(debug context tempNamed: #gross) printLine.
+debug context source printLine.
+debug context sender selector printLine.
+debug context sender sender printLine.
+
+"Put right what was wrong and run what failed again. The statement that
+ halted finishes: it prints the total."
+traits integer addSlot: withTax = ( self + (self // 10) ).
+debug retry.
+shop total printLine.
+me haltedCount printLine.
+
+"Go on with a value in place of what failed."
+(shop add: nil) printLine.
+debug proceed: 5.
+
+"A variable can be changed, and the message of a context sent again, which
+ starts it from the top with its arguments as they are now."
+(shop add: nil) printLine.
+debug context tempNamed: #price put: 50.
+debug restart.
+
+"Go on as if a context had answered a value."
+calc := (|
+    half: n = ( n halve ).
+    twice: n = ( (self half: n) * 4 ).
+|).
+(calc twice: 10) printLine.
+debug stack printLine.
+debug return: 5 from: debug context.
+
+"Sending the message again finds the method as it is now."
+(calc twice: 10) printLine.
+calc addSlot: half: n = ( n // 2 ).
+debug restart: debug context.
+
+"A halted turn that was a message keeps its asker waiting. Ending it breaks
+ the promise with the error that stopped it."
+p := shop <- add: nil.
+p whenBroken: [ :e | ('broken: ' , e message) printLine ].
+p printLine.
+debug stack printLine.
+debug terminate.
+p printLine.
+me haltedCount printLine.
+
+"Taking it up again gives the asker its answer."
+q := shop <- add: nil.
+q whenResolved: [ :v | ('answer: ' , v printString) printLine ].
+debug proceed: 1.
+q printLine.
+
+"A turn that has gone on cannot be taken up again."
+(shop add: nil) printLine.
+h := debug.
+h proceed: 2.
+h printLine.
+h state printLine.
+h retry.
+
+"halt stops a turn on purpose, and no onError: takes it."
+probe := (| run = ( | r | r := [ self halt. 7 ] onError: [ :e | 0 ]. r + 1 ) |).
+probe run printLine.
+debug proceed.
+
+"An error that a handler takes is not kept, and neither is a statement
+ that fails on the spot, which has nothing in it to look at."
+([ nil foo ] onError: [ :e | 'caught' ]) printLine.
+nil foo.
+me haltedCount printLine.
+
+"A vat is debugged from outside through an object that lives in it: halted
+ turns belong to its heap."
+worker := (|
+    me := nil.
+    vat: aVat = ( me := aVat. self ).
+    price: n = ( n withVat ).
+    repair: value = ( (me halted at: 1) proceed: value ).
+|).
+w := traits vat start: worker.
+w haltOnError: true.
+far := w root.
+far <- vat: w.
+r := far <- price: 3.
+r printLine.
+w haltedCount printLine.
+w state printLine.
+w halted.
+fixed := far <- repair: 30.
+r printLine.
+fixed printLine.
+w haltedCount printLine.

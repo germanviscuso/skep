@@ -124,6 +124,24 @@ def main():
     keys(UP + "\r")
     read_until(result(3), "the same string from history")
 
+    # A statement that fails beneath its first send is kept. The prompt
+    # counts the turns being kept; one is put right and run again, and the
+    # statement finishes with the value it would have had.
+    keys("o := (| inc: x = ( x succ ) |)\r")
+    read_until(r"\(\| inc: \|\)\r\n", "an object to fail in")
+    keys("(o inc: 4) + 100\r")
+    read_until(r"error: 'succ' is not understood by the integer 4\r\n"
+               r"  in inc:\r\n  in <top>\r\nhalted: `debug` is this turn",
+               "an error keeps the turn")
+    read_until(r"skep\[1\]> ", "the prompt counts the halted turns")
+    keys("debug stack\r")
+    read_until(r"\{inc:\. <top>\}\r\n", "the contexts of the halted turn")
+    keys("traits integer addSlot: succ = ( self + 1 )\r")
+    read_until(r"succ \|\)\r\n", "a method added while the turn is halted")
+    keys("debug retry\r")
+    read_until(result(105), "the halted statement finishes with its value")
+    read_until(r"\rskep> ", "nothing is kept any more")
+
     keys("exit\r")
     _, status = os.waitpid(pid, 0)
     if status != 0:

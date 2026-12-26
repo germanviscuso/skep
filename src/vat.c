@@ -38,6 +38,7 @@ static void bootstrap(Vat *v)
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
         {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
         {"promise", WK_PROMISE}, {"vat", WK_VAT},       {"image", WK_IMAGE},
+        {"context", WK_CONTEXT}, {"halt", WK_HALT},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -128,6 +129,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
     v->exports = v->pending = v->turn_promise = V_NIL;
     v->turn_what = v->wait_name = V_NIL;
+    v->halted = v->turn_extra = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
     v->turn_reply_vat = v->sup_vat = -1;
     v->ends_seen = img->ends;
@@ -158,13 +160,24 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
         vat_error(v, "traits vat does not define deliver:to:with:");
         ok = 0;
     }
+    if (ok)
+        v->wk[WK_TURN] = lk.value;
+    /* What a halted turn goes on from when a context is to answer a
+     * value: a method that answers its argument (debug.c). */
+    if (ok && (!vat_lookup(v, v->wk[WK_HALT], sym_intern(v, "answer:", 7),
+                           &lk) ||
+               !is_type(lk.value, T_METHOD))) {
+        vat_error(v, "traits halt does not define answer:");
+        ok = 0;
+    }
+    if (ok)
+        v->wk[WK_ANSWER] = lk.value;
     if (!ok) {
         if (err)
             snprintf(err, errlen, "prelude: %s\n%s", v->err, v->trace);
         vat_destroy(v);
         return NULL;
     }
-    v->wk[WK_TURN] = lk.value;
     v->result = V_NIL;
     img->prelude = vat_capture(v);
     return vat_register(img, v);
@@ -267,6 +280,13 @@ void skep_reply_error(SkepVat *v, const char *message)
     v->waiting = 0;
     v->wait_request = V_NIL;
     v->pending_error = 1;
+}
+
+void skep_halt_on_error(SkepVat *v, int on) { v->halts = on != 0; }
+int skep_halts_on_error(SkepVat *v) { return v->halts; }
+int skep_halted_count(SkepVat *v)
+{
+    return v->halted == V_NIL ? 0 : (int)obj_size(OBJ(v->halted));
 }
 
 const char *skep_error(SkepVat *v) { return v->err; }

@@ -25,6 +25,9 @@ traits object _AddSlots: (|
     print = ( self asString _StrPrint. self ).
     printLine = ( (self asString , '\n') _StrPrint. self ).
     error: message = ( _Error: message ).
+    "Stop the turn here for a debugger. Unlike an error, no onError: takes
+     it. In a vat that does not halt on errors it ends the turn."
+    halt = ( _Halt ).
     slotNames = ( _SlotNames ).
     addSlots: anObject = ( _AddSlots: anObject ).
     perform: selector with: arguments = ( _Perform: selector With: arguments ).
@@ -273,6 +276,85 @@ traits vat _AddSlots: (|
 traits image _AddSlots: (|
     vats = ( _ImageVats ).
     printString = ( 'the image' ).
+|).
+
+"A vat that halts keeps a turn that an error stops. `halted` answers those
+ turns, oldest first, to code running in the vat."
+traits vat _AddSlots: (|
+    haltsOnError = ( _VatInfo: #halts ).
+    haltOnError: aBoolean = ( _VatHalts: aBoolean ).
+    halted = ( _VatHalted ).
+    haltedCount = ( _VatInfo: #halted ).
+|).
+
+"One activation of a method or a block in a halted turn. Its variables are
+ its arguments and then its temporaries; `names` lists them in that order."
+traits context _AddSlots: (|
+    sender = ( _CtxSender ).
+    receiver = ( _CtxReceiver ).
+    selector = ( _CtxSelector ).
+    isBlock = ( _CtxIsBlock ).
+    isFinished = ( _CtxFinished ).
+    source = ( _CtxSource ).
+    names = ( _CtxNames ).
+    arguments = ( _CtxArguments ).
+    placeOf: name = ( | all |
+        all := _CtxNames.
+        1 to: all size do: [ :i | (all at: i) == name ifTrue: [ ^ i ] ].
+        _ErrorShown: 'this context has no variable named ' , name asString ).
+    tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
+    tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
+    printString = (
+        _Kind == #context ifFalse: [ ^ 'the behaviour of contexts' ].
+        self isBlock
+            ifTrue: [ 'a block in ' , self selector asString ]
+            ifFalse: [ self selector asString ] ).
+|).
+
+"A turn that an error stopped and the vat kept. It can be looked at, and it
+ can go on, in one of four ways. Whichever is used, the turn that asks is
+ over at that point and continues as the halted one.
+
+   retry               run what failed again, after putting right why
+   proceed: value      go on as if what failed had answered value
+   restart: aContext   send the message that made aContext again
+   return: value from: aContext   go on as if aContext had answered value
+
+ terminate gives it up: everyone waiting for it gets its error."
+traits halt _AddSlots: (|
+    message = ( _HaltInfo: #message ).
+    trace = ( _HaltInfo: #trace ).
+    summary = ( _HaltInfo: #summary ).
+    context = ( _HaltInfo: #context ).
+    stack = ( _HaltInfo: #stack ).
+    state = ( _HaltInfo: #state ).
+    isHalted = ( (_HaltInfo: #state) == #halted ).
+    canRetry = ( _HaltInfo: #canRetry ).
+    canProceed = ( _HaltInfo: #canProceed ).
+    retry = ( _HaltRetry ).
+    proceed = ( _HaltProceed: nil ).
+    proceed: value = ( _HaltProceed: value ).
+    restart = ( _HaltRestart: (_HaltInfo: #context) ).
+    restart: aContext = ( _HaltRestart: aContext ).
+    return: value = ( _HaltReturn: value From: (_HaltInfo: #context) ).
+    return: value from: aContext = ( _HaltReturn: value From: aContext ).
+    terminate = ( _HaltEnd ).
+    answer: value = ( value ).
+    printString = ( | state |
+        _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].
+        state := _HaltInfo: #state.
+        state == #halted ifTrue: [ ^ 'a halted turn: ' , (_HaltInfo: #message) ].
+        state == #resumed
+            ifTrue: [ 'a turn that halted and has gone on' ]
+            ifFalse: [ 'a turn that halted and was ended' ] ).
+|).
+
+"At the top level, `debug` is the turn that halted last, or nil."
+lobby _AddSlots: (|
+    debug = ( | all |
+        all := traits vat current halted.
+        all size = 0 ifTrue: [ ^ nil ].
+        all at: all size ).
 |).
 
 traits far _AddSlots: (|

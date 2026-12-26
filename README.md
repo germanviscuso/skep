@@ -51,6 +51,31 @@ skep> 49 isSquare
 true
 ```
 
+When a statement fails beneath its first send, the prompt keeps the turn,
+as a Smalltalk debugger keeps a process. It can be looked at, put right
+and run on from where it stopped:
+
+```
+skep> shop := (| total := 0. add: price = ( total := total + price withTax ) |).
+skep> shop add: 100
+error: 'withTax' is not understood by the integer 100
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> debug stack
+{add:. <top>}
+skep[1]> debug context tempNamed: #price
+100
+skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
+(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. timesRepeat:. withTax |)
+skep[1]> debug retry
+110
+```
+
+`debug proceed: 5` goes on with a value in place of what failed,
+`debug restart` runs the failing method again from its top, and
+`debug terminate` drops the turn. `self halt` stops a turn on purpose.
+
 There are no classes. An object is written out, or made from another with
 `clone`. `new` is `clone` followed by `initialize`, for an object that
 plays the part a class would:

@@ -79,7 +79,8 @@ enum {
     T_PORT,      /* see PORT_* below                                      */
     T_FAR,       /* see FAR_* below                                       */
     T_PROMISE,   /* see PR_* below                                        */
-    T_VAT        /* see VAT_* below                                       */
+    T_VAT,       /* see VAT_* below                                       */
+    T_HALT       /* see H_* below                                         */
 };
 
 static inline int obj_type(const Obj *o) { return (int)((o->hdr >> 8) & 0xFF); }
@@ -116,6 +117,8 @@ enum {
     M_ORIGIN, /* nil for code written by hand, else a symbol */
     M_STATUS, /* nil, or a symbol such as #probation */
     M_EXAMPLES, /* nil, or an array of methods that must each answer true */
+    M_NAMES,  /* nil, or the names of the arguments and temporaries, as
+                 symbols in the order of their places in a context */
     M_SIZE
 };
 /* METHOD_UNWRITTEN: declared with `?`; it has a description and no body.
@@ -206,6 +209,43 @@ enum {
     C_FIXED  /* arguments, then temporaries, then the evaluation stack */
 };
 
+/*
+ * A halted turn: one that an error stopped in a vat that keeps such turns
+ * (debug.c). It holds the turn's contexts as they stood, the error, and who
+ * is still owed the turn's outcome. Skep code sees it as an object with the
+ * behaviour of `traits halt` and cannot read or write these fields except
+ * through primitives, which is what lets the numbers here be trusted.
+ *
+ * H_RETRY_PC and H_RETRY_SP put the top context back as it was before the
+ * instruction that failed, or are -1 when that state is gone. H_BASE and
+ * H_NEXT say how to go on as if the failed expression had produced a
+ * value: the value goes at stack index H_BASE and the context continues at
+ * H_NEXT. H_BASE is -1 when there is no such way.
+ *
+ * H_OWED is an array of destinations, each an array of three: a promise of
+ * this vat or nil, the vat to reply to, and the id it waits under.
+ */
+enum {
+    H_MESSAGE,
+    H_TRACE,
+    H_SUMMARY,
+    H_CONTEXT, /* the context that failed; nil once the turn has gone on */
+    H_STATE,
+    H_RETRY_PC,
+    H_RETRY_SP,
+    H_BASE,
+    H_NEXT,
+    H_OWED,
+    H_SIZE
+};
+enum { HALT_HALTED, HALT_RESUMED, HALT_ENDED };
+#define MAX_HALTED 8 /* per vat; with that many kept, a turn that fails ends */
+/* Reply addresses that are not a vat: no one (a tell), a supervisor's own
+ * handler, and the host. */
+#define OWED_NOBODY (-1)
+#define SUPERVISING (-2)
+#define OWED_HOST (-3)
+
 /* ---------------------------------------------------------------- bytecode */
 
 enum {
@@ -280,6 +320,27 @@ int vat_resume_prim(Vat *v, Value *res);
 int vat_end_prim(Vat *v, Value *res);
 int vat_supervisor_prim(Vat *v, Value *res);
 int vat_root_prim(Vat *v, Value *res);
+int vat_halts_prim(Vat *v, Value *res);
+int vat_halted_prim(Vat *v, Value *res);
+int halt_end_prim(Vat *v, Value *res);
+/* debug.c */
+int ctx_sender_prim(Vat *v, Value *res);
+int ctx_receiver_prim(Vat *v, Value *res);
+int ctx_selector_prim(Vat *v, Value *res);
+int ctx_is_block_prim(Vat *v, Value *res);
+int ctx_source_prim(Vat *v, Value *res);
+int ctx_names_prim(Vat *v, Value *res);
+int ctx_arguments_prim(Vat *v, Value *res);
+int ctx_local_prim(Vat *v, Value *res);
+int ctx_set_local_prim(Vat *v, Value *res);
+int ctx_finished_prim(Vat *v, Value *res);
+int halt_info_prim(Vat *v, Value *res);
+int halt_retry_prim(Vat *v, Value *res);
+int halt_proceed_prim(Vat *v, Value *res);
+int halt_restart_prim(Vat *v, Value *res);
+int halt_return_prim(Vat *v, Value *res);
+int halt_request_prim(Vat *v, Value *res);
+Value array_without(Vat *v, Value array, Value item);
 
 Value vat_plain_string(Vat *v, Value x);
 int obj_remove_slot(Vat *v, Value obj, Value name);
@@ -305,6 +366,8 @@ enum {
     WK_PROMISE,
     WK_VAT,
     WK_IMAGE,
+    WK_CONTEXT,
+    WK_HALT,
     WK_ERROR_PROTO, /* (| parent* = traits error. message. trace. summary |) */
     WK_TRAITS,
     WK_EMPTY_MAP,
@@ -313,6 +376,7 @@ enum {
     WK_SYM_UNWRITTEN,      /* unwritten:with:     */
     WK_SYM_FAILED,         /* failed:in:          */
     WK_TURN, /* the prelude method every delivered message starts in */
+    WK_ANSWER, /* the prelude method that answers its argument (debug.c) */
     WK_COUNT
 };
 
@@ -440,6 +504,21 @@ struct SkepVat {
     char err[512];
     char err_plain[512]; /* the same message with every value left out */
     char trace[2048];
+
+    /*
+     * Debugging (debug.c). A vat that halts keeps a turn an error stopped
+     * instead of ending it. vat_run then leaves the turn's contexts in ctx
+     * and sets `halting`; the scheduler makes the halted turn from them.
+     * The fail_* fields describe the instruction that failed, for H_RETRY_*
+     * and H_BASE, H_NEXT; whoever raises an error in vat_run sets them.
+     */
+    Value halted;      /* the halted turns, oldest first: an array, or nil */
+    Value turn_extra;  /* others the running turn's outcome is owed to */
+    int halts;         /* keep a turn that fails */
+    int halting;       /* ctx holds a failed turn to be kept */
+    int halt_request;  /* the error is a halt: no handler takes it */
+    int fail_dirty;    /* the failed send's operands were rearranged */
+    int64_t fail_retry_pc, fail_retry_sp, fail_base, fail_next;
 };
 
 /* Values held by C code across an allocation must live on this stack. */

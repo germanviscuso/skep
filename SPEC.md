@@ -309,8 +309,10 @@ one, and every reference is redirected in one collection.
 ## 6. The host interface (implemented)
 
 `src/skep.h` is the whole embedding API. The VM asks the host for a text
-output function, and optionally for a function to tell about errors that
-nobody inside the image took (section 8). `src/main.c` is one host: a REPL and a
+output function, and optionally for two more: one to tell about errors
+that nobody inside the image took, and one to tell that a vat has kept a
+turn for a debugger (section 8). `skep_halt_on_error` makes a vat keep
+them. `src/main.c` is one host: a REPL and a
 file runner.
 
 The host makes an image, compiles a statement into its main vat, and calls
@@ -697,6 +699,101 @@ attached later, in another turn, comes too late to stop the report, though
 it still runs. At the prompt, a broken promise that is itself the result
 of what was typed is not reported, since it is about to be printed.
 
+### Halted turns: the debugger
+
+In Smalltalk an error does not end the process it happens in. The process
+stops where it is, and a debugger opens on it: its contexts can be read,
+the method at fault corrected, and the process sent on its way. Skep has
+the same, for a turn.
+
+A vat **halts** when it has been told to: `aVat haltOnError: true`. The
+prompt does that for the main vat; nothing else halts unless asked. In a
+vat that halts, an error that no `onError:` takes does not end the turn.
+The turn is kept as a **halted turn**: its contexts as they stood, the
+error, and whoever is waiting for its outcome, who goes on waiting. The
+error is still reported where it always was (the prompt prints it; the
+host is told of one in any other turn), and the vat carries on with other
+turns.
+
+```
+skep> shop add: 100
+error: 'withTax' is not understood by the integer 100
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> debug stack
+{add:. <top>}
+skep[1]> debug context tempNamed: #price
+100
+skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
+(| parent*. //. %. \\. asFloat. isEven. printString. to:do:. timesRepeat:. withTax |)
+skep[1]> debug retry
+110
+```
+
+`aVat halted` answers the vat's halted turns, oldest first, and at the top
+level `debug` is the newest, or `nil`. The prompt shows how many there are.
+
+| A halted turn answers | |
+|---|---|
+| `message`, `trace`, `summary` | the error, as an error object gives it |
+| `context` | the context the error happened in |
+| `stack` | that context and its senders, newest first |
+| `state` | `#halted`, `#resumed` (it went on) or `#ended` |
+| `canRetry`, `canProceed` | whether those two ways of going on are open |
+
+| A context answers | |
+|---|---|
+| `receiver`, `selector`, `isBlock`, `source` | what is running |
+| `sender` | the context that called it, or `nil` |
+| `names`, `arguments` | its variables' names, arguments first; the arguments' values |
+| `tempNamed: #x`, `tempNamed: #x put: v` | read or change a variable |
+
+There are four ways for a halted turn to go on, and one to give it up:
+
+| | |
+|---|---|
+| `retry` | run the instruction that failed again. This is the one to use after writing a missing method or correcting an object. |
+| `proceed: value` | go on as if the expression that failed had answered `value`. `proceed` is `proceed: nil`. |
+| `restart: aContext` | send the message that made that context again, with its receiver and its arguments as they are now. The method is looked up afresh, so one written or changed since is the one that runs. `restart` restarts the newest. |
+| `return: value from: aContext` | go on as if that context had answered `value`. |
+| `terminate` | it will not go on. Everyone waiting for it gets the error that stopped it. |
+
+`retry` repeats one instruction; `restart:` repeats a whole method from its
+top, including whatever that method had already done. `retry` runs the
+instruction with the receiver and arguments it had, so a variable changed
+with `tempNamed:put:` takes effect through `restart:`.
+
+Going on does not start anything new. The turn that asks is over at that
+point, and its contexts are replaced by the halted turn's: it continues as
+the halted turn. When it ends, its outcome goes to whoever was waiting for
+the turn that asked and to whoever has been waiting for the halted one. So
+`debug retry` at the prompt prints what the halted statement would have
+printed, and a promise held in another vat for a message that halted is
+resolved as if nothing had happened. If the turn fails again it is kept
+again, still owing the same.
+
+`self halt` stops a turn on purpose. No `onError:` takes it, and
+`proceed` carries on after it. In a vat that does not halt it ends the
+turn with the error `halt`.
+
+What is kept, and what is not:
+
+- A turn the host started is kept only if the error happened beneath its
+  first context. A statement that fails on the spot has nothing in it to
+  look at, and can be given again.
+- A vat keeps eight halted turns. With eight kept, a turn that fails ends
+  as it would in a vat that does not halt.
+- Halted turns are objects of their vat's heap. Another vat can count them
+  (`aVat haltedCount`) but only code running in the vat can hold them, so
+  a vat is debugged from outside through an object that lives in it.
+
+Authority. A context shows the receiver of every activation in the turn,
+so a halted turn reaches objects its holder was never given. It is handed
+out only by the vat object, which already carries the right to see and
+stop everything the vat does. An error object, which any `onError:` block
+gets, carries text and no contexts.
+
 ### Order
 
 The scheduler uses one thread. It lets a turn finish before another vat
@@ -719,14 +816,25 @@ same bytecodes, turns and messages in all three modes.
   declared method of an agent in another vat is written on first use there.
 - The first vat compiles the prelude. Every later one starts from a copy
   of the first one's memory taken just after, with the pointers moved.
-  Starting a vat takes about 37 microseconds. Its heap starts at 192 KB,
-  of which the prelude fills 87 KB.
+  Starting a vat takes about 50 microseconds. Its heap starts at 234 KB,
+  of which the prelude fills 117 KB.
+- A halted turn costs nothing to make: the turn's state was already a
+  chain of contexts in the heap, and keeping it is keeping a pointer. The
+  interpreter records, where an error is raised, how the instruction could
+  be run again and where a value would go in its place. Going on is a
+  change of the running context inside a primitive; no primitive runs the
+  interpreter (`src/debug.c`).
 - The messages a vat object answers read the other vat's record and queue
   directly. That is sound while one thread runs every vat, since the other
   vat is then between turns or waiting. With several threads they become
   requests to that vat.
 
 ## 9. Planned, not built
+
+**The debugger, the rest.** Stepping a halted turn one send at a time,
+into and over. Evaluating an expression in a context. The line a context
+is at. `thisContext`. A halted turn reachable from another vat as a far
+reference. Telling a supervisor that a vat it supervises has halted.
 
 **Vats, the rest of M2.** A scheduler with several threads, one vat on at
 most one of them. `freeze` and a space of frozen objects all vats can read,
@@ -784,6 +892,16 @@ and send, exposed over MCP as well, with a web or terminal front end.
 
 ## 11. Known simplifications
 
+- The debugger has no stepping yet: a halted turn goes on until it ends
+  or fails again. It cannot evaluate an expression inside a context, and
+  a context does not say which line it is at.
+- A context's variable names are the first given to each place. Blocks
+  compiled in line that follow one another share places, so the second
+  one's variables show under the first one's names.
+- A halted turn shows the contexts of prelude methods along with the
+  program's own.
+- While a turn is halted the vat runs other turns, which see whatever the
+  halted one left half done.
 - Inline caches hold one entry. A send site that sees several kinds of
   receiver keeps refilling it.
 - One epoch for the whole vat: any change to any object's slots, or to any
@@ -813,7 +931,7 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A supervisor is not told when a vat it supervises ends.
 - Finding whether an object is already exported is a search of the export
   table.
-- Each vat has its own copy of the prelude, about 87 KB, until frozen
+- Each vat has its own copy of the prelude, about 117 KB, until frozen
   objects can be shared.
 - A value nested more than 4,000 levels deep (a long linked list held
   through slots, say) cannot be copied into another vat.

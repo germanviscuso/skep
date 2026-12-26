@@ -35,3 +35,22 @@ way. Nothing in the interpreter's loop had changed between the two: the
 compiler had only placed it differently. The Makefile now pins the
 alignment of functions and loops so that a comparison between two commits
 shows the code and not where it happened to land.
+
+Later, with halted turns (the debugger): the commit before and after,
+built alike and run in turn eleven times each, best times.
+
+             before   after
+  fib        0.262    0.265
+  sends      0.234    0.237
+  loop       0.271    0.271
+  blocks     0.111    0.110
+  objects    0.131    0.132
+  arrays     0.394    0.379
+  ring       0.285    0.264
+  asks       0.083    0.082
+
+No change that the machine's noise does not cover: what the interpreter
+does for the debugger it does only where an error is raised. Starting a
+vat went from 42 to 49 microseconds and from 96 to 117 KB in use, because
+every method now carries the names of its variables and the prelude has
+the debugger's behaviour in it.

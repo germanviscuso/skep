@@ -1,0 +1,66 @@
+error: a condition must be true or false, not the integer 3
+  in pick:
+  in <top>
+true
+no
+error: cannot assign to 'nowhere': it is not a variable or an assignable slot
+  in set
+  in <top>
+10
+vat 0 halted: a condition must be true or false, not the integer 3
+  in pick:
+  in deliver:to:with:
+a promise for 'done'
+error: 'oops' is not understood by nil
+  in a block in <top>
+  in run:
+  in <top>
+true
+2
+vat 0 halted: 'first' is not understood by an object
+  in go
+  in deliver:to:with:
+error: 'second' is not understood by an object
+  in go
+  in deliver:to:with:
+a promise
+a promise for 3
+error: onError: needs a block that takes the error, or nothing
+  in run
+  in <top>
+false
+error: what failed in this turn cannot be run again; use proceed:, restart: or return:from:
+  in retry
+  in <top>
+7
+error: a condition must be true or false, not the integer 3
+  in pick:
+  in <top>
+a turn that halted and was ended
+nil
+{}
+true
+nil
+pick:
+error: this is not a turn that is halted
+  in restart:
+  in <top>
+error: a condition must be true or false, not the integer 3
+  in pick:
+  in <top>
+error: a condition must be true or false, not the integer 4
+  in pick:
+  in <top>
+error: that context is not part of this halted turn
+  in restart:
+  in <top>
+2
+0
+nil
+error: halt
+  in halt
+  in a block in stop
+  in onError:
+  in stop
+  in <top>
+0
