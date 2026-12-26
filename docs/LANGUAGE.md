@@ -163,6 +163,16 @@ skep> n
 128
 ```
 
+`to:do:` counts up only. When the end is below the start it does nothing.
+To count down, or by more than one, give a step:
+
+```
+skep> out := ''.
+skep> 5 to: 1 by: -1 do: [ :i | out := out , i printString ].
+skep> out
+'54321'
+```
+
 A condition must be `true` or `false`; anything else is an error.
 
 A keyword message cannot be followed directly by another. Put the first
@@ -695,7 +705,7 @@ Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
-`to:do:` `timesRepeat:`. Floats also: `truncated`.
+`to:do:` `to:by:do:` `timesRepeat:`. Floats also: `truncated`.
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 

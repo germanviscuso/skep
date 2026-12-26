@@ -100,8 +100,12 @@ Control flow, where every condition must be true or false:
     cond ifTrue: [ ... ] ifFalse: [ ... ]      either branch may be left out
     [ cond ] whileTrue: [ ... ]
     1 to: n do: [ :i | ... ]                   the block is given the index
+    n to: 1 by: -1 do: [ :i | ... ]            the same, counting down
     n timesRepeat: [ ... ]                     the block is given nothing
     a and: [ b ]        a or: [ b ]
+
+`to:do:` counts up only: when the end is below the start it runs the block
+no times, so to go backwards use `to:by:do:` with a negative step.
 
 A keyword message cannot be followed directly by another one. Put the
 first in parentheses: `(a and: [ b ]) ifTrue: [ ... ]`. Written without

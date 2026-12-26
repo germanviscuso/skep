@@ -106,6 +106,16 @@ traits integer _AddSlots: (|
         i := self.
         [ i <= end ] whileTrue: [ aBlock value: i. i := i + 1 ].
         ^ self ).
+    "Counting by a step, which may be negative: 5 to: 1 by: -1 do: [...].
+     to:do: counts up only, and does nothing when the end is below the
+     start."
+    to: end by: step do: aBlock = ( | i |
+        step = 0 ifTrue: [ ^ _ErrorShown: 'to:by:do: needs a step that is not zero' ].
+        i := self.
+        step > 0
+            ifTrue: [ [ i <= end ] whileTrue: [ aBlock value: i. i := i + step ] ]
+            ifFalse: [ [ i >= end ] whileTrue: [ aBlock value: i. i := i + step ] ].
+        ^ self ).
     timesRepeat: aBlock = ( | i |
         i := 0.
         [ i < self ] whileTrue: [ aBlock value. i := i + 1 ].

@@ -1,0 +1,25 @@
+"to:do: counts up. to:by:do: counts by a step, which may be negative."
+5 to: 1 by: -1 do: [ :i | i print ].
+'' printLine.
+1 to: 10 by: 3 do: [ :i | i print. ' ' print ].
+'' printLine.
+
+"Counting up to something below the start does nothing."
+4 to: 1 do: [ :i | i print ].
+'nothing' printLine.
+1 to: 4 by: -1 do: [ :i | i print ].
+'nothing again' printLine.
+
+"It answers the number it was sent to, as to:do: does."
+(3 to: 1 by: -1 do: [ :i | i ]) printLine.
+
+"A string backwards."
+r := (| reverse: text = ( | out |
+    out := ''.
+    text size to: 1 by: -1 do: [ :i | out := out , (text at: i) ].
+    ^ out ) |).
+(r reverse: 'skep') printLine.
+(r reverse: '') size printLine.
+
+"A step of zero would never end."
+1 to: 3 by: 0 do: [ :i | i print ].
