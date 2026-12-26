@@ -17,7 +17,7 @@
  *
  *   statement  = ["^"] expr
  *   expr       = IDENT ":=" expr | eventual
- *   eventual   = keyword { "<-" message }
+ *   eventual   = keyword { "<-" message | ">>" slot }
  *   message    = IDENT | BINOP unary | KEYWORD binary { KEYWORD binary }
  *   keyword    = [binary] { KEYWORD binary }
  *   binary     = unary { BINOP unary }
@@ -880,10 +880,24 @@ static void parse_slot(Comp *c, MapTmpl *m)
     add_slot(c, m, sel, n, 0);
 }
 
+/* The slot values are on the stack: make the object that holds them. */
+static void make_object(Comp *c, MapTmpl *m)
+{
+    Lit lit;
+    memset(&lit, 0, sizeof lit);
+    lit.kind = L_MAP;
+    lit.map = m;
+    int k = add_lit(c, lit);
+    emit(c, OP_MAKE_OBJECT);
+    emit(c, k);
+    adjust(c, 1 - m->n);
+}
+
 static void parse_object(Comp *c)
 {
     if (paren_bar_is_method(c))
-        cerror(c, "a method can only be written as the value of a slot");
+        cerror(c, "a method body must come straight after a slot's name "
+                  "and '=', as in 'name = ( ... )' or 'name: x = ( ... )'");
     next(c); /* ( */
     next(c); /* | */
     MapTmpl *m = aalloc(c, sizeof *m);
@@ -897,15 +911,27 @@ static void parse_object(Comp *c)
     }
     expect(c, TK_BAR, "'.' between slots or '|' to close the slot list");
     expect(c, TK_RPAREN, "')' after '|'");
+    make_object(c, m);
+}
 
-    Lit lit;
-    memset(&lit, 0, sizeof lit);
-    lit.kind = L_MAP;
-    lit.map = m;
-    int k = add_lit(c, lit);
-    emit(c, OP_MAKE_OBJECT);
-    emit(c, k);
-    adjust(c, 1 - m->n);
+/*
+ * A definition: `target >> slot`. The target has been compiled. It means
+ * `target addSlots: (| slot |)` and compiles to exactly that, so it is a
+ * message like any other: it needs no more authority than holding the
+ * target, and an object can answer `addSlots:` in its own way.
+ */
+static void parse_define(Comp *c)
+{
+    next(c); /* >> */
+    if (c->tok.type != TK_IDENT && c->tok.type != TK_KEYWORD &&
+        (c->tok.type != TK_BINOP || tok_is_binop(c, "<-") ||
+         tok_is_binop(c, ">>")))
+        cerror(c, "expected a slot after '>>', as in "
+                  "'target >> name = ( ... )'");
+    MapTmpl *m = aalloc(c, sizeof *m);
+    parse_slot(c, m);
+    make_object(c, m);
+    emit_send(c, "addSlots:", 9, 1);
 }
 
 static void push_lit(Comp *c, Lit lit)
@@ -1136,7 +1162,8 @@ static void parse_unary(Comp *c)
 static void parse_binary(Comp *c)
 {
     parse_unary(c);
-    while (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
+    while (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-") &&
+           !tok_is_binop(c, ">>")) {
         Tok t = c->tok;
         next(c);
         parse_unary(c);
@@ -1604,7 +1631,8 @@ static void parse_eventual(Comp *c)
             cerror(c, "selector is too long");
         memcpy(sel, tok_text(c), n);
         next(c);
-    } else if (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-")) {
+    } else if (c->tok.type == TK_BINOP && !tok_is_binop(c, "<-") &&
+               !tok_is_binop(c, ">>")) {
         n = c->tok.len;
         if (n >= sizeof sel)
             cerror(c, "selector is too long");
@@ -1690,8 +1718,14 @@ static void parse_expr_inner(Comp *c)
         return;
     }
     parse_keyword(c);
-    while (tok_is_binop(c, "<-"))
-        parse_eventual(c);
+    for (;;) {
+        if (tok_is_binop(c, "<-"))
+            parse_eventual(c);
+        else if (tok_is_binop(c, ">>"))
+            parse_define(c);
+        else
+            break;
+    }
 }
 
 /* Statements up to `terminator`; the value of the last one is returned. */

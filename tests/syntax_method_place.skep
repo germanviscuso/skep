@@ -1,0 +1,5 @@
+traits integer addSlots: (|
+isPrime = n = ( | i limit |
+    n <= 1 ifTrue: [ ^ false ].
+    true ) 
+|)

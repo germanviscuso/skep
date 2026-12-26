@@ -1,0 +1,3 @@
+'before' printLine.
+3 >> .
+'after' printLine.

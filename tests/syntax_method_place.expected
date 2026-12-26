@@ -1,0 +1,1 @@
+error: line 2: a method body must come straight after a slot's name and '=', as in 'name = ( ... )' or 'name: x = ( ... )'

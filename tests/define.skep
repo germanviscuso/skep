@@ -1,0 +1,66 @@
+"`target >> slot` adds one slot to an object. It is another way to write
+ target addSlots: (| slot |)."
+
+traits integer >> isPrime = ( | i limit |
+    self <= 1 ifTrue: [ ^ false ].
+    self = 2 ifTrue: [ ^ true ].
+    (self % 2) = 0 ifTrue: [ ^ false ].
+    limit := self sqrt truncated.
+    i := 3.
+    [ i <= limit ] whileTrue: [
+        (self % i) = 0 ifTrue: [ ^ false ].
+        i := i + 2 ].
+    true ).
+97 isPrime printLine.
+91 isPrime printLine.
+1 isPrime printLine.
+2 isPrime printLine.
+
+"Every kind of slot can be added this way."
+o := (| n := 1 |).
+o >> double = ( n * 2 ).
+o >> add: k = ( n + k ).
+o >> add: a and: b = ( n + a + b ).
+o >> + k = ( n + k ).
+o >> limit = 10.
+o >> seen := 0.
+o >> spare.
+o double printLine.
+(o add: 4) printLine.
+(o add: 4 and: 5) printLine.
+(o + 5) printLine.
+o limit printLine.
+o seen: 3.
+o seen printLine.
+o spare printLine.
+o printLine.
+
+"Its value is the target, so one definition can follow another."
+((o >> a = ( 1 )) == o) printLine.
+(o >> b = ( 2 ) >> c = ( 3 )) c printLine.
+
+"Defining a slot again replaces it."
+o >> double = ( n * 3 ).
+o double printLine.
+
+"Everything to the left of >> is the target."
+p := (| make = ( (| |) ) |).
+(p make >> k = 7) k printLine.
+
+"A value takes the rest of the expression."
+q := (| |).
+q >> total = 3 + 4.
+q total printLine.
+
+"A parent can be added too."
+q >> base* = o.
+q limit printLine.
+
+"Inside a method it can add to self."
+r := (| grow = ( self >> extra = ( 'more' ) ) |).
+r grow.
+r extra printLine.
+
+"It is the message addSlots:, which an object may answer in its own way."
+s := (| addSlots: slots = ( 'refused' ) |).
+(s >> y = 1) printLine.
