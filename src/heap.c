@@ -266,7 +266,7 @@ void vat_adopt(Vat *v, const Template *t)
 /*
  * Make the copy refer to itself: the pointers in it, which still say where
  * the objects were in the vat they were copied from, now say where they
- * are in the copy. From then on the copy is a prelude in its own right. A
+ * are in the copy. From then on the copy is a kernel in its own right. A
  * vat that shares it points straight into it (vat_share); a vat that is to
  * have its own copies it again (vat_adopt).
  *
@@ -317,7 +317,7 @@ void template_settle(Template *t)
  * symbol table. The pointers in it say where the objects were when it was
  * written, and loading it moves them to where they are now, which is the
  * pass that settles a copy and nothing more. It is good only for the VM
- * that wrote it: `stamp` stands for the prelude's text, the primitives
+ * that wrote it: `stamp` stands for the kernel's text, the primitives
  * and the layouts, and an image with another stamp is not loaded.
  */
 typedef struct BootHeader {
@@ -338,7 +338,7 @@ size_t template_save(const Template *t, uint64_t stamp, void **out)
         vat_fatal("out of memory");
     BootHeader h;
     /* A copy in the buffer, made to say it lies at BOOT_BASE, so that the
-     * same prelude gives the same bytes whatever address it was built at. */
+     * same kernel gives the same bytes whatever address it was built at. */
     Template copy = *t;
     copy.bytes = b + sizeof h;
     copy.symtab = (Value *)malloc(symbytes ? symbytes : 1);
@@ -395,8 +395,8 @@ Template *template_load(const void *bytes, size_t n, uint64_t stamp)
     return t;
 }
 
-/* Start an empty vat on the shared prelude. It has a lobby of its own,
- * which is the one object of the prelude that every vat changes. */
+/* Start an empty vat on the shared kernel. It has a lobby of its own,
+ * which is the one object of the kernel that every vat changes. */
 void vat_share(Vat *v, const Template *t)
 {
     v->shared_lo = (uintptr_t)t->bytes;

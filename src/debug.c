@@ -176,7 +176,7 @@ int ctx_set_local_prim(Vat *v, Value *res)
  * What follows shows a context as the VM has it: where in its method's
  * code it stands, the code and literals there, and its evaluation stack.
  * Nothing here interprets them. Working out what a context is about to do
- * is done in Skep (traits context in the prelude), from these and from
+ * is done in Skep (traits context in the kernel), from these and from
  * `_Opcodes`, which is the VM's own account of its instructions.
  */
 

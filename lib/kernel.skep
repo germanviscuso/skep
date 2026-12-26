@@ -1,4 +1,4 @@
-"The Skep prelude.
+"The Skep kernel.
 
  The VM creates one empty object for each built-in kind of value and names
  them in `traits`. This file gives them their behaviour. Names starting with

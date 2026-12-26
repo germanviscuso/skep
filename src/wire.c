@@ -14,7 +14,7 @@
  *
  *   WIRE_COPY, for the object a new vat is started from. Everything
  *   reachable is copied, methods and maps included, so the new vat depends
- *   on nothing in the old one. The exceptions are the prelude's own objects,
+ *   on nothing in the old one. The exceptions are the kernel's own objects,
  *   which are written by name and resolve to the new vat's own; and blocks
  *   and promises, which cannot leave the turn they belong to and arrive as
  *   far references.
@@ -400,7 +400,7 @@ static int put_far(Vat *v, Wire *w, Value x)
     return 0;
 }
 
-/* The prelude's objects are the same in every vat, so they go by name. */
+/* The kernel's objects are the same in every vat, so they go by name. */
 static int put_well_known(Vat *v, Wire *w, Value x)
 {
     if (x == v->lobby) {

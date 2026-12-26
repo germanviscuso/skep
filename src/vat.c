@@ -3,7 +3,7 @@
  *
  * A vat is one agent's world: a heap, a root object (the lobby) and at most
  * one thread of control. An image holds many (image.c), and they share
- * nothing: each one compiles its own copy of the prelude.
+ * nothing: each one compiles its own copy of the kernel.
  */
 #include "vm.h"
 
@@ -24,7 +24,7 @@ static Value new_slot_object(Vat *v, size_t capacity)
 /*
  * Build the handful of objects that must exist before any Skep code can run:
  * an empty object for each built-in kind of value, the `traits` object that
- * names them, and the lobby. Everything else is defined by the prelude.
+ * names them, and the lobby. Everything else is defined by the kernel.
  */
 static void bootstrap(Vat *v)
 {
@@ -100,23 +100,23 @@ static Vat *vat_register(Image *img, Vat *v)
 
 /*
  * The first vat of an image builds its world from nothing: the bootstrap
- * objects, then the prelude, compiled and run. A copy of the result is kept,
+ * objects, then the kernel, compiled and run. A copy of the result is kept,
  * and every later vat starts as that copy (vat_adopt), which takes a memcpy
  * and one pass over the objects.
  */
 /*
- * What a boot image has to agree with to be loaded: the prelude's text,
+ * What a boot image has to agree with to be loaded: the kernel's text,
  * the table of primitives, and the numbers that say how objects and code
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
- * compiled prelude means in a way none of those shows.
+ * compiled kernel means in a way none of those shows.
  */
 #define BOOT_FORMAT 1
 
 uint64_t boot_stamp(void)
 {
     uint64_t h = 0xcbf29ce484222325u;
-    for (size_t i = 0; i < skep_prelude_len; i++)
-        h = (h ^ (uint8_t)skep_prelude[i]) * 0x100000001b3u;
+    for (size_t i = 0; i < skep_kernel_len; i++)
+        h = (h ^ (uint8_t)skep_kernel[i]) * 0x100000001b3u;
     h = prims_stamp(h);
     const uint64_t shape[] = {BOOT_FORMAT, sizeof(Value), sizeof(void *),
                               WK_COUNT, M_SIZE, C_FIXED, IC_WORDS,
@@ -131,16 +131,16 @@ uint64_t boot_stamp(void)
 
 size_t skep_boot_image(SkepImage *image, void **bytes)
 {
-    return template_save(image->prelude, boot_stamp(), bytes);
+    return template_save(image->kernel, boot_stamp(), bytes);
 }
 
 int skep_image_booted(const SkepImage *image) { return image->booted; }
 
-static void prelude_ready(Image *img)
+static void kernel_ready(Image *img)
 {
     if (img->cfg.host.seal)
-        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
-                           img->prelude->sealed, 1);
+        img->cfg.host.seal(img->cfg.host.ud, img->kernel->bytes,
+                           img->kernel->sealed, 1);
 }
 
 Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
@@ -151,19 +151,19 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
         return NULL;
     /* The first vat of an image that was given a boot image starts from
      * it, as every later vat starts from the copy the first one leaves. */
-    if (!img->prelude && img->cfg.boot) {
-        img->prelude =
+    if (!img->kernel && img->cfg.boot) {
+        img->kernel =
             template_load(img->cfg.boot, img->cfg.boot_len, boot_stamp());
-        if (img->prelude) {
+        if (img->kernel) {
             img->booted = 1;
-            prelude_ready(img);
+            kernel_ready(img);
         }
     }
     size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
     if (size < MIN_HEAP)
         size = MIN_HEAP;
-    if (img->prelude && owning && size < img->prelude->len * 2)
-        size = img->prelude->len * 2;
+    if (img->kernel && owning && size < img->kernel->len * 2)
+        size = img->kernel->len * 2;
     size = (size + 7) & ~(size_t)7;
     v->space = malloc(size);
     if (!v->space) {
@@ -188,11 +188,11 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
 
-    if (img->prelude) {
+    if (img->kernel) {
         if (owning)
-            vat_adopt(v, img->prelude);
+            vat_adopt(v, img->kernel);
         else
-            vat_share(v, img->prelude);
+            vat_share(v, img->kernel);
         return vat_register(img, v);
     }
 
@@ -202,7 +202,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     int ok = 1;
     while (ok) {
         int64_t fuel = INT64_MAX;
-        int r = skep_compile_next(v, skep_prelude, skep_prelude_len, &pos);
+        int r = skep_compile_next(v, skep_kernel, skep_kernel_len, &pos);
         if (r == 0)
             break;
         ok = r > 0 && vat_run(v, &fuel) != SKEP_ERROR;
@@ -229,16 +229,16 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
         v->wk[WK_ANSWER] = lk.value;
     if (!ok) {
         if (err)
-            snprintf(err, errlen, "prelude: %s\n%s", v->err, v->trace);
+            snprintf(err, errlen, "kernel: %s\n%s", v->err, v->trace);
         vat_destroy(v);
         return NULL;
     }
     v->result = V_NIL;
     /* The first vat keeps what it built, to change as it likes. The copy
      * is what the vats started later share, and nothing changes it. */
-    img->prelude = vat_capture(v);
-    template_settle(img->prelude);
-    prelude_ready(img);
+    img->kernel = vat_capture(v);
+    template_settle(img->kernel);
+    kernel_ready(img);
     return vat_register(img, v);
 }
 
@@ -404,9 +404,9 @@ Value method_source(Vat *v, Value method)
     if (!IS_INT(s))
         return s;
     size_t off = (size_t)(INT_VAL(s) >> 24), len = (size_t)(INT_VAL(s) & 0xFFFFFF);
-    if (off + len > skep_prelude_len)
+    if (off + len > skep_kernel_len)
         return V_NIL;
-    return str_new(v, skep_prelude + off, len);
+    return str_new(v, skep_kernel + off, len);
 }
 
 int skep_halts_on_error(SkepVat *v) { return v->halts; }

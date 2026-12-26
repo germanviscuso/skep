@@ -42,4 +42,4 @@ question and its answer together in asks.
 
 Starting a vat takes about 37 microseconds (4,000 vats in 0.15 s) and
 87 KB of memory in use, because each vat still holds its own copy of the
-prelude.
+kernel.

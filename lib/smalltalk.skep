@@ -1,10 +1,10 @@
 "Smalltalk's names for what Skep already does.
 
  Skep has no classes, and nothing here adds any. Each method below gives a
- name from Smalltalk to something the prelude does under a name of its own,
+ name from Smalltalk to something the kernel does under a name of its own,
  and is written as a send of that name, so an object that redefines the
  Skep message changes what the Smalltalk one does as well. Nothing in the
- prelude depends on this file. It is loaded straight after the prelude and
+ kernel depends on this file. It is loaded straight after the kernel and
  is part of the same embedded source."
 
 traits object _AddSlots: (|
@@ -32,7 +32,7 @@ traits object _AddSlots: (|
     "A message nobody answers reaches its receiver as doesNotUnderstand:
      with the message as an object, which answers selector and arguments
      and can be sent on to another object. What the VM calls is
-     notUnderstood:with: (see the prelude); an object may define either.
+     notUnderstood:with: (see the kernel); an object may define either.
      With neither, the message is refused, which is the usual error."
     notUnderstood: name with: values = (
         self doesNotUnderstand: (|

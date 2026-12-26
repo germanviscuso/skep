@@ -60,9 +60,9 @@ typedef struct SkepConfig {
     SkepHost host;
     /*
      * A boot image: the built-in objects as skep_boot_image wrote them.
-     * An image starts from it instead of compiling the prelude, if it was
+     * An image starts from it instead of compiling the kernel, if it was
      * written by this same VM; if it was not, or there is none, the
-     * prelude is compiled as before. The bytes are only read, and only
+     * kernel is compiled as before. The bytes are only read, and only
      * during skep_image_new.
      */
     const void *boot;

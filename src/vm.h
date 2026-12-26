@@ -401,8 +401,8 @@ enum {
     WK_SYM_UNWRITTEN,      /* unwritten:with:     */
     WK_SYM_FAILED,         /* failed:in:          */
     WK_SYM_ENDED,          /* ended:              */
-    WK_TURN, /* the prelude method every delivered message starts in */
-    WK_ANSWER, /* the prelude method that answers its argument (debug.c) */
+    WK_TURN, /* the kernel method every delivered message starts in */
+    WK_ANSWER, /* the kernel method that answers its argument (debug.c) */
     WK_COUNT
 };
 
@@ -433,7 +433,7 @@ enum {
 };
 
 /*
- * A copy of a vat's memory taken just after it loaded the prelude. Every
+ * A copy of a vat's memory taken just after it loaded the kernel. Every
  * later vat starts as this copy with its pointers moved to the new address,
  * so starting a vat compiles nothing and runs no code.
  */
@@ -452,8 +452,8 @@ typedef struct Template {
 } Template;
 
 struct SkepImage {
-    Template *prelude;
-    int booted; /* the prelude came from a boot image, not from source */
+    Template *kernel;
+    int booted; /* the kernel came from a boot image, not from source */
     Vat **vats;
     int nvats, cap;
     int current; /* the vat whose turn is in progress, or -1 */
@@ -516,7 +516,7 @@ struct SkepVat {
     Value wait_name;    /* and that port's name */
     Value held;         /* the host's last result, while another turn runs */
     /* What this vat shares with others and may not change: the image's
-     * copy of the prelude, if it does not have one of its own. Nothing in
+     * copy of the kernel, if it does not have one of its own. Nothing in
      * there points into any vat's memory, and the collector neither
      * copies it nor looks inside. */
     uintptr_t shared_lo;
@@ -711,7 +711,7 @@ void vat_destroy(Vat *v);
  * where it is and arrives as a far reference to it.
  *
  * WIRE_COPY is how a new vat gets its first object: everything reachable is
- * copied, methods included, except that the prelude's own objects are named
+ * copied, methods included, except that the kernel's own objects are named
  * instead, and blocks and promises still arrive as far references.
  */
 typedef struct Wire {
@@ -745,11 +745,11 @@ enum {
 int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
                  int mode);
 
-/* prelude_data.c (generated) */
-extern const char skep_prelude[];
-extern const size_t skep_prelude_len;
+/* kernel_data.c (generated) */
+extern const char skep_kernel[];
+extern const size_t skep_kernel_len;
 
-/* M_SOURCE is a string, nil, or, for a method of the embedded prelude, an
+/* M_SOURCE is a string, nil, or, for a method of the embedded kernel, an
  * integer saying where in that text it is written. method_source answers
  * the text either way, making the string when it has to. */
 #define SOURCE_REF_LIMIT ((size_t)1 << 24)

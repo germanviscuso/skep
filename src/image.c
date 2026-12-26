@@ -32,9 +32,9 @@
 /* What was sealed has to be writable again before it is given back. */
 static void template_unseal(SkepImage *img)
 {
-    if (img->prelude && img->cfg.host.seal)
-        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
-                           img->prelude->sealed, 0);
+    if (img->kernel && img->cfg.host.seal)
+        img->cfg.host.seal(img->cfg.host.ud, img->kernel->bytes,
+                           img->kernel->sealed, 0);
 }
 
 SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen)
@@ -47,7 +47,7 @@ SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen)
     img->current = img->last = -1;
     if (!vat_create(img, img->cfg.heap_bytes, 1, err, errlen)) {
         template_unseal(img);
-        template_free(img->prelude);
+        template_free(img->kernel);
         free(img->vats);
         free(img);
         return NULL;
@@ -62,7 +62,7 @@ void skep_image_free(SkepImage *img)
     for (int i = 0; i < img->nvats; i++)
         vat_destroy(img->vats[i]);
     template_unseal(img);
-    template_free(img->prelude);
+    template_free(img->kernel);
     free(img->vats);
     free(img);
 }
@@ -738,7 +738,7 @@ static void break_orphans(Vat *v)
  * Take the next thing off the vat's queue and set up a context for it.
  * Returns 0 if there was nothing that needs code to run.
  *
- * A message is delivered by `traits vat deliver:to:with:`, a prelude method
+ * A message is delivered by `traits vat deliver:to:with:`, a kernel method
  * that performs it, so a delivered message goes through exactly the lookup
  * and the hooks an ordinary send does.
  */

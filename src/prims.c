@@ -3,7 +3,7 @@
  *
  * Skep code reaches a primitive by sending a message whose name starts with
  * an underscore (`_NumAdd: n`). The compiler turns that into OP_PRIM. The
- * prelude wraps each primitive in an ordinary method, so user code never
+ * kernel wraps each primitive in an ordinary method, so user code never
  * needs the underscore names.
  *
  * A primitive finds its receiver and arguments in the calling context
@@ -484,7 +484,7 @@ static int prim_obj_print_string(Vat *v, Value *res)
  * `error:` raises an error with a message of the program's own making. The
  * message may be built from the values the program holds, so the error's
  * summary, which can be sent to a model, does not include it.
- * `_ErrorShown:` is for the prelude's own messages, which name only
+ * `_ErrorShown:` is for the kernel's own messages, which name only
  * selectors and source code, and are kept in the summary.
  */
 static int raise(Vat *v, int shown)
@@ -530,7 +530,7 @@ static int prim_restart(Vat *v, Value *res)
 /* ------------------------------------------------------------ reflection */
 
 /*
- * These let the prelude's mirrors look at an object's structure without
+ * These let the kernel's mirrors look at an object's structure without
  * sending it messages. _SlotAt: hands back whatever is in a slot, a method
  * included, without running it.
  */

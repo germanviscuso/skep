@@ -33,7 +33,7 @@
 
 #define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
 /* Raise this when the file is laid out differently or vat_record changes:
- * the stamp below sees the prelude and the primitives, not this file. */
+ * the stamp below sees the kernel and the primitives, not this file. */
 #define SNAP_FORMAT 2
 #define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
 #define AT_OWN ((uint64_t)1 << 40)
@@ -263,7 +263,7 @@ static int save_vat(IO *io, Vat *v)
 static uint64_t shared_sum(const Image *img)
 {
     void *bytes;
-    size_t n = template_save(img->prelude, 0, &bytes);
+    size_t n = template_save(img->kernel, 0, &bytes);
     uint64_t h = 1469598103934665603u;
     for (size_t i = 0; i < n; i++)
         h = (h ^ ((const uint8_t *)bytes)[i]) * 1099511628211u;
@@ -312,14 +312,14 @@ size_t snap_write(Image *img, uint64_t tag, void **bytes)
             vat_settle(img->vats[i]);
     IO io;
     memset(&io, 0, sizeof io);
-    io.shared_from = (uint64_t)(uintptr_t)img->prelude->bytes;
-    io.shared_len = img->prelude->len;
+    io.shared_from = (uint64_t)(uintptr_t)img->kernel->bytes;
+    io.shared_len = img->kernel->len;
     io.shared_to = AT_SHARED;
     io.own_to = AT_OWN;
     uint64_t head[HEAD] = {SNAP_MAGIC,
                            boot_stamp() ^ shared_sum(img),
                            tag,
-                           img->prelude->len,
+                           img->kernel->len,
                            (uint64_t)img->nvats,
                            (uint64_t)img->current,
                            (uint64_t)img->last,
@@ -453,7 +453,7 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
         snprintf(err, errlen, "that is not a saved image");
         return 0;
     }
-    if (head[3] != img->prelude->len ||
+    if (head[3] != img->kernel->len ||
         head[1] != (boot_stamp() ^ shared_sum(img))) {
         snprintf(err, errlen, "the image was saved by another version of "
                               "this program");
@@ -466,7 +466,7 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
     io.own_from = AT_OWN;
     io.shared_from = AT_SHARED;
     io.shared_len = head[3];
-    io.shared_to = (uint64_t)(uintptr_t)img->prelude->bytes;
+    io.shared_to = (uint64_t)(uintptr_t)img->kernel->bytes;
 
     /* From here the image holds the saved vats or nothing that can run. */
     for (int i = 0; i < img->nvats; i++)

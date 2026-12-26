@@ -24,7 +24,7 @@
 /*
  * An error message exists in two forms. `err` is for people. `err_plain`
  * leaves out every value the program was working with, and is the form that
- * may be shown to a model (see the synthesiser in the prelude).
+ * may be shown to a model (see the synthesiser in the kernel).
  *
  * Text that differs between the two is written as
  *     \001 plain \002 full \003
@@ -121,7 +121,7 @@ static void make_caches(Vat *v)
     int64_t number = note >> 8;
     if (v->method_caches == V_NIL) {
         Obj *all = vat_alloc_values(
-            v, T_ARRAY, (size_t)v->image->prelude->nmethods);
+            v, T_ARRAY, (size_t)v->image->kernel->nmethods);
         v->method_caches = VAL(all);
     }
     if (OBJ(v->method_caches)->f[number - 1] == V_NIL) {
@@ -270,7 +270,7 @@ static int activate(Vat *v, Value method, int argc)
     /*
      * A method that does nothing but pass its receiver and arguments to a
      * primitive is run without a context of its own: the primitive works
-     * directly on the caller's stack. Most of the prelude is such methods.
+     * directly on the caller's stack. Most of the kernel is such methods.
      */
     if (m->f[M_PRIM] != V_NIL) {
         v->pbase = sp - argc - 1;
@@ -453,7 +453,7 @@ SkepStatus skep_begin_print(SkepVat *v)
  * the value of `handler value: anError` becomes the value of the onError:
  * send. Otherwise the error ends the turn, as it always did.
  *
- * onError: is an ordinary method in the prelude whose body starts with
+ * onError: is an ordinary method in the kernel whose body starts with
  * _Protect. Catching is a walk up the context chain to the nearest context
  * running such a method. The contexts below it are marked finished, the way
  * a return marks them, so a block that outlives them cannot return into

@@ -20,9 +20,9 @@ is still open. `ROADMAP.md` tracks progress.
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
-| Kernel | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small kernel is also the part that has to be right. |
+| A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (`lib/kernel.skep`), in Smalltalk's sense of the word; making an image from it is the bootstrap. |
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
-| Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the prelude does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
+| Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the kernel does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A saved image of every vat, plus a journal of what entered the image from outside since: statements, answers of ports. What vats in the image send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, or with vats on other machines, the order of turns and the messages from outside the image become entries too (section 8, The journal). |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
@@ -157,7 +157,7 @@ Rules worth knowing:
   `( | a b | ... )` with code after it is a method with temporaries.
 - Slot values are computed where the literal is written, each time it runs.
 - Write a space before the parent marker's `=`: `parent* = traits object`.
-- Names starting with `_` are primitives and are for the prelude.
+- Names starting with `_` are primitives and are for the kernel.
 - Strings accept `''` for a quote and the escapes `\n`, `\t`, `\r`, `\\`.
 - Indexing is 1-based.
 - There is no character type. `'hello' at: 1` is the string `'h'`;
@@ -222,10 +222,10 @@ where a slot is, never its value, so data slots are read afresh.
 
 A method's cache array is made when it first runs in a vat, not when the
 method is compiled. Until then the method holds only the number of its
-send sites. Most methods of the prelude never run in a given vat, and
+send sites. Most methods of the kernel never run in a given vat, and
 their caches were a fifth of what a fresh vat held.
 
-A method of the embedded prelude does not hold its source text either. It
+A method of the embedded kernel does not hold its source text either. It
 holds where in that text it is written, and the string is made when
 someone asks for it (`method_source`). The text is in the binary once,
 for every vat. A saved image therefore carries the identity of the program
@@ -268,7 +268,7 @@ can still answer `ifTrue:`, but only when the argument is not a literal
 block. This is the rule Smalltalk has. It is listed among the open
 decisions.
 
-In every other case the prelude's definitions are used. They loop with
+In every other case the kernel's definitions are used. They loop with
 `_Restart`, which runs the current method again from its first instruction,
 so they do not recurse either.
 
@@ -460,7 +460,7 @@ models.
 
 An agent can have methods that a model writes. The VM's part in this is
 small: the two hooks of section 4, ports, a compiler that can be called at
-run time, and mirrors. Everything else is Skep code in the prelude, and can
+run time, and mirrors. Everything else is Skep code in the kernel, and can
 be read and changed from inside the image.
 
 ### Declared methods
@@ -620,14 +620,14 @@ everything the object is made of: the objects in its slots, its parents,
 its methods. Shared parts stay shared and an object that refers to itself
 still does. Three things are not copied:
 
-- the prelude's own objects (`traits integer`, `traits agent` and so on),
+- the kernel's own objects (`traits integer`, `traits agent` and so on),
   which become the new vat's own;
 - blocks and promises, which belong to the turn that made them and arrive
   as far references;
 - far references, which go on pointing where they pointed.
 
 After that the two vats share nothing: changing the original changes
-nothing in the copy. A new vat starts from the prelude as shipped, so slots
+nothing in the copy. A new vat starts from the kernel as shipped, so slots
 added to `traits` objects in one vat are not seen by another.
 
 `spawn:` answers a **far reference** to the copy. Holding `traits vat` is
@@ -747,8 +747,8 @@ level, so anything else has it only if it was handed it.
 
 The first vat builds the built-in objects and keeps them as its own: at
 the prompt, `traits integer addSlot: ...` goes on working. A copy of them,
-taken when the prelude has loaded, belongs to the image. A vat started
-later points straight into that copy and has nothing of the prelude in
+taken when the kernel has loaded, belongs to the image. A vat started
+later points straight into that copy and has nothing of the kernel in
 its own memory but a lobby.
 
 - Nothing changes the copy. A write to an object in it is an error in the
@@ -772,10 +772,10 @@ their memory and their copying at every collection. `aVat isOwning` says
 which a vat is.
 
 This is the first form of `freeze`, and coarser than the one planned. A
-vat owns all of the prelude or none of it. Owning one object of it, with
+vat owns all of the kernel or none of it. Owning one object of it, with
 the rest shared, needs every reference to a trait to go through a table
 the vat can change, which is what named, versioned lineages will bring
-(M4). And only the prelude is shared so far: there is not yet a `freeze`
+(M4). And only the kernel is shared so far: there is not yet a `freeze`
 that Skep code applies to objects of its own.
 
 **Threads.** Decided: with more than one thread, which vat's turn runs
@@ -791,19 +791,19 @@ read back (`skep_boot_image`, `SkepConfig.boot`). It is a header, the
 objects, and the symbol table. The pointers in it say where the objects
 believed they were; reading it moves them to where they are, in one pass
 over the objects, which is the pass that settles a fresh copy. A written
-image always says it lies at the same address, so the same prelude gives
+image always says it lies at the same address, so the same kernel gives
 the same bytes from any build.
 
 The command-line program is built twice. The first build has no image and
-compiles the prelude; it is run once, by the Makefile, to write the image.
+compiles the kernel; it is run once, by the Makefile, to write the image.
 The second build has the image inside it and starts from it: its first vat
 takes a copy, as `startOwning:` does. Starting and leaving takes 1.2 ms
-where compiling the prelude takes 3.5.
+where compiling the kernel takes 3.5.
 
 An image is loaded only by the VM that wrote it. It carries a stamp made
-from the prelude's text, the table of primitives (compiled code names a
+from the kernel's text, the table of primitives (compiled code names a
 primitive by its place in it), and the numbers that lay out objects and
-code. An image with another stamp is ignored and the prelude is compiled
+code. An image with another stamp is ignored and the kernel is compiled
 instead, so the worst a stale image can do is cost the time it was meant
 to save. `--no-boot` asks for that; `--stats` says which happened.
 
@@ -869,9 +869,9 @@ from there the same allocations fill the same space.
 that loads it, which must hold the same ones: the file carries the boot
 image's stamp joined with a sum over the boot image's bytes, and
 `skep_image_restore` refuses any other. A program that compiled its
-prelude and one that started from the boot image hold the same objects,
+kernel and one that started from the boot image hold the same objects,
 and each loads what the other saved. A rebuilt program with a changed
-prelude does not: this is the price of keeping one copy of the built-in
+kernel does not: this is the price of keeping one copy of the built-in
 objects for every vat, and of keeping method source out of the heap. An
 owning vat (the first one, and any started with `startOwning:`) has its
 own copy of the built-in objects in its memory, so it is in the file: an
@@ -1193,7 +1193,7 @@ can be told a depth; the scheduler then runs it one unit of fuel at a
 time, which is the slicing the interpreter already does, and keeps it
 again at the first safepoint where the running context is no deeper than
 that. Into, over and out are three choices of depth, and they are made in
-the prelude. So is `pending`: a context shows where it stands as the VM
+the kernel. So is `pending`: a context shows where it stands as the VM
 has it (`pc`, `depth`, and through primitives the code, literals and
 stack at that point), the VM describes its instructions with `_Opcodes`,
 and working out from those that the next instruction is a send, and of
@@ -1229,6 +1229,82 @@ does not depend on how the host slices fuel or on when a collector runs,
 and the test suite checks that an image with several vats executes the
 same bytecodes, turns and messages in all three modes.
 
+### Defining Skep in itself
+
+The aim is a system defined in itself: the compiler, the bootstrap and the
+environment as Skep code in the image, which the image can read and
+change. "Bootstrapping a Smalltalk" (Casaccio, Ducasse, Fabresse, Arnaud
+and van Ryseghem, Smalltalks 2011) sorts out how Smalltalks get there, and
+its terms are used here.
+
+**Words.** The *kernel* is the least set of objects, written in the
+language, from which the rest can be defined: for Skep, `lib/kernel.skep`.
+The *bootstrap* is the process that makes a kernel from its description.
+It has three parts: the *specification* (the kernel's source), a *loader*
+(a compiler), and a *computing kernel*, which is whatever runs the loader
+and need not be the thing being built. The VM is none of these.
+
+Today the three files of `lib/` are compiled together into what every
+vat starts with, and "the kernel" elsewhere in this document often means
+all of it. Only `lib/kernel.skep` is the kernel proper; the other two are
+libraries, and building the kernel without them is the first step
+(`ROADMAP.md`).
+
+**Where Skep stands.** It is built from source at every build, which the
+paper counts as the important property: the starting state is known, the
+code that sets the system up runs every time and cannot rot, and a deep
+change (the layout of an object, the bytecodes) is made by building again
+and not by operating on a live image. Of the Smalltalks the paper
+surveys only GNU Smalltalk does this, and Skep does it the way GNU
+Smalltalk does: the loader is a compiler written in C. The paper's
+complaint about that is Skep's too. Changing the language means changing
+C, and the process cannot be read or changed from inside.
+
+**What to keep.** A Smalltalk traditionally grows by changing an image
+and saving it, and after some years nobody can make that image from
+nothing. Skep can now save images and must not go that way: the source
+of the kernel stays the definition, and an image is something made from
+it. That a saved image is refused once the kernel has changed
+(Saving a running image) is a limit, and it is also what keeps this true.
+What carries a running system over a change of the kernel should be the
+journal, put into an image built from the new source, and not surgery on
+the old image. That needs a replay that is placed by where the image
+comes to rest, not by fuel, since new code uses other amounts of it.
+
+**What the VM asks of the kernel.** The paper's Smalltalks keep an array
+of the objects the VM knows by name, and say that filling it is where
+hidden agreements come out. Skep's is `wk` in `src/vm.h`. The VM makes
+the empty objects under `traits` (`object`, `number`, `integer`, `float`,
+`string`, `symbol`, `array`, `block`, `nil`, `boolean`, `true`, `false`,
+`port`, `error`, `far`, `promise`, `vat`, `image`, `context`, `halt`), the
+top level with `traits` in it, and the shape of an error (`message`,
+`trace`, `summary`); the kernel fills them and makes every other object
+itself. Once the kernel has loaded, the VM looks up two
+methods in it and refuses to start without them: `traits vat
+deliver:to:with:`, in which every delivered message starts, and `traits
+halt answer:`. It sends five messages by name: `printString`,
+`notUnderstood:with:`, `unwritten:with:`, `failed:in:`, `ended:`. The
+command-line host sends one more, `haltedReport`. The other direction is
+the table of primitives, which only the kernel may name. This list is the
+whole agreement, and it is what a kernel written from nothing would have
+to meet.
+
+**The loop that makes it sound.** The paper's bootstrap creates stubs for
+`nil`, `true`, `false` and the classes, fills them, compiles the methods,
+and writes the image. Skep has fewer knots to untie, having no classes
+or metaclasses, and it has one thing those systems lacked: a written
+image is the same bytes from any build. So when the compiler is Skep
+code, the test that it is right is a comparison of files. The image
+whose kernel it compiled compiles the kernel again and must write the
+same image.
+
+**Not taken.** The paper also describes images grown by running: a small
+image that fetches from a full one whatever it finds missing (Spoon). The
+hook exists here, since a message that is not understood can already be
+answered by a model writing the method. Fetching the method from another
+image instead is a use for remote vats (M4), and would suit a small board
+beside a full system. It is not a way to define the kernel.
+
 ### How it is built
 
 - A message between vats is bytes (`src/wire.c`): the sender writes its
@@ -1237,13 +1313,13 @@ same bytecodes, turns and messages in all three modes.
   copies the object a vat is started from.
 - A vat's queue and its promises are ordinary objects in its heap. A
   mailbox of bytes is the only thing two vats both touch.
-- A delivered message starts in a prelude method that performs it, so it
+- A delivered message starts in a kernel method that performs it, so it
   goes through the same lookup and the same hooks as an ordinary send. A
   declared method of an agent in another vat is written on first use there.
-- The first vat compiles the prelude. Every later one starts from a copy
+- The first vat compiles the kernel. Every later one starts from a copy
   of the first one's memory taken just after, with the pointers moved.
   Starting a vat takes about 50 microseconds. Its heap starts at 234 KB,
-  of which the prelude fills 117 KB.
+  of which the kernel fills 117 KB.
 - A halted turn costs nothing to make: the turn's state was already a
   chain of contexts in the heap, and keeping it is keeping a pointer. The
   interpreter records, where an error is raised, how the instruction could
@@ -1263,7 +1339,7 @@ reference. Telling a supervisor that a vat it supervises has halted.
 
 **Vats, the rest of M2.** A scheduler with several threads, one vat on at
 most one of them. `freeze` and a space of frozen objects all vats can read,
-which will let the prelude be shared instead of copied and let records
+which will let the kernel be shared instead of copied and let records
 cross between vats without becoming far references. Quotas for memory and
 fuel. Telling a supervisor when a vat it supervises ends.
 
@@ -1326,7 +1402,7 @@ and send, exposed over MCP as well, with a web or terminal front end.
 
 - A saved image is loaded only by the very program that saved it, and
   holds each owning vat's copy of the built-in objects. There is no way
-  yet to carry an image over a change of the prelude.
+  yet to carry an image over a change of the kernel.
 - A request to a port that was open when the image was saved, or when a
   journaled program stopped, is made again, so the outside may see it
   twice.
@@ -1341,11 +1417,11 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - The debugger cannot evaluate an expression inside a context, and a
   context does not say which line it is at. Stepping stops at sends and at
   turns of a loop, which includes reading a slot and every send inside the
-  prelude's own methods.
+  kernel's own methods.
 - A context's variable names are the first given to each place. Blocks
   compiled in line that follow one another share places, so the second
   one's variables show under the first one's names.
-- A halted turn shows the contexts of prelude methods along with the
+- A halted turn shows the contexts of kernel methods along with the
   program's own.
 - While a turn is halted the vat runs other turns, which see whatever the
   halted one left half done.
@@ -1378,7 +1454,7 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A supervisor is not told when a vat it supervises ends.
 - Finding whether an object is already exported is a search of the export
   table.
-- Each vat has its own copy of the prelude, about 117 KB, until frozen
+- Each vat has its own copy of the kernel, about 117 KB, until frozen
   objects can be shared.
 - A value nested more than 4,000 levels deep (a long linked list held
   through slots, say) cannot be copied into another vat.

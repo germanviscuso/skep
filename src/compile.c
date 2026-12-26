@@ -134,7 +134,7 @@ struct Proto {
     char *src;
     size_t srclen;
     int protects;     /* calls _Protect: it catches errors (METHOD_PROTECTS) */
-    int src_embedded; /* the text is in the embedded prelude, at src_off */
+    int src_embedded; /* the text is in the embedded kernel, at src_off */
     size_t src_off;
 };
 
@@ -432,12 +432,12 @@ static int peek_type(Comp *c)
 
 static const char *tok_text(Comp *c) { return c->src + c->tok.start; }
 
-/* Remember a method's text. What is compiled from the embedded prelude is
+/* Remember a method's text. What is compiled from the embedded kernel is
  * not copied: the method will refer to it where it lies in the binary. */
 static void set_source(Comp *c, Proto *m, size_t start, size_t len)
 {
     m->srclen = len;
-    if (c->src == skep_prelude && start < SOURCE_REF_LIMIT &&
+    if (c->src == skep_kernel && start < SOURCE_REF_LIMIT &&
         len < SOURCE_REF_LIMIT) {
         m->src_embedded = 1;
         m->src_off = start;
@@ -2003,7 +2003,7 @@ static Value materialise(Vat *v, Proto *p)
     PUSH(p->src_embedded ? SOURCE_REF(p->src_off, p->srclen)
          : p->src ? str_new(v, p->src, p->srclen) : V_NIL);
     /* The caches are made when the method first runs (vat_new_context):
-     * most methods of the prelude never run in a given vat. */
+     * most methods of the kernel never run in a given vat. */
     PUSH(p->nsites ? MK_INT(p->nsites) : V_NIL);
     PUSH(p->is_unwritten ? str_new(v, p->intent, p->intentlen) : V_NIL);
     if (p->nexamples) {

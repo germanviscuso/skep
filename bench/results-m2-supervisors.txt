@@ -52,7 +52,7 @@ built alike and run in turn eleven times each, best times.
 No change that the machine's noise does not cover: what the interpreter
 does for the debugger it does only where an error is raised. Starting a
 vat went from 42 to 49 microseconds and from 96 to 117 KB in use, because
-every method now carries the names of its variables and the prelude has
+every method now carries the names of its variables and the kernel has
 the debugger's behaviour in it.
 
 Later still, with stepping: the commit before and after, built alike and
@@ -71,7 +71,7 @@ run in turn eleven times each, best times.
 No change. A turn that is being stepped is run by the scheduler one unit
 of fuel at a time; a turn that is not takes the path it took before, and
 the interpreter has no instruction that asks whether anyone is stepping.
-The prelude grew by the debugger's stepping and reporting, `copy` and two
+The kernel grew by the debugger's stepping and reporting, `copy` and two
 mirror methods: a fresh vat has 129 KB in use, up from 117.
 
 With refusing a message and Smalltalk's names: the commit before and
@@ -117,9 +117,9 @@ So a library that every vat carries is paid for at every collection, in
 every vat. The remedy is for what the bootstrap builds not to be copied:
 a part of the heap the collector leaves where it is, or, with M3, frozen
 objects that vats share. Until one of those exists, each method added to
-the prelude costs all running code a little.
+the kernel costs all running code a little.
 
-With the prelude's source left in the binary and inline caches made when
+With the kernel's source left in the binary and inline caches made when
 a method first runs: the commit before and after, built alike and run in
 turn fifteen times each, best times.
 
@@ -156,13 +156,13 @@ after, built alike and run in turn fifteen times each, best times.
 fib and sends run in the first vat, which owns its objects: a context is
 one word longer, and the collector asks of each object it is about to
 copy whether it is shared. ring and asks run mostly in vats that share,
-which no longer copy the prelude when they collect.
+which no longer copy the kernel when they collect.
 
 Starting 2000 vats took 112 ms and 298 MB at its peak; it takes 23 ms
 and 44 MB.
 
 With the boot image: starting and leaving takes 1.2 ms where compiling the
-prelude takes 3.5. The benchmarks are the same within noise, less those
+kernel takes 3.5. The benchmarks are the same within noise, less those
 two milliseconds. (The machine these run on changed between this entry
 and the ones above: fib is now 0.19 s on it, before and after alike.)
 
@@ -183,3 +183,5 @@ after, built alike and run in turn eleven times each, best times.
 No difference outside the noise. No journal was being kept in these
 runs; one costs a write for each thing that enters the image and nothing
 while the image runs.
+
+What these notes call the prelude is `lib/kernel.skep` from here on.

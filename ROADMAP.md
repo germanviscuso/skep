@@ -13,7 +13,7 @@ The design behind each item is in `SPEC.md`.
 - [x] Fuel: run in slices, resume exactly
 - [x] Blocks, closures, non-local return
 - [x] Bootstrap compiler in C
-- [x] Prelude in Skep: numbers, strings, symbols, arrays, booleans, blocks
+- [x] Kernel in Skep: numbers, strings, symbols, arrays, booleans, blocks
 - [x] REPL and file runner
 - [x] Test suite run three ways, plus ASan and UBSan
 
@@ -37,7 +37,7 @@ The design behind each item is in `SPEC.md`.
 - [x] Mirrors: slot names and kinds, method source, intent, origin, status
 - [x] Declared methods: `selector = ? 'description'`
 - [x] Open agents, with a misspelling check before anything is written
-- [x] Synthesiser in the prelude: request, check, retry, install on
+- [x] Synthesiser in the kernel: request, check, retry, install on
       probation, memory of accepted replies
 - [x] Command-line host: `--driver`, `--record`, `--replay`,
       `--show-requests`; `tools/skep-driver.py` for OpenAI-compatible
@@ -102,9 +102,10 @@ What Skep code can see of the running system, and what it cannot yet.
       (`image save:`), which also says whether this is the saved image
       going on
 - [ ] What a vat is besides its objects (the record `src/snap.c` writes):
-      a vat object shows its state, limits, supervisor and counts; which
-      port it waits for, the turn under way and the stepping state can be
-      seen only in C
+      a vat object shows its state, limits, supervisor, counts, what it
+      is doing and which port it waits for (`doing`, `waitingOn`); the
+      stepping state, and an error answer not yet raised, can be seen
+      only in C
 - [ ] Loading an image from Skep code, and the images there are as
       objects
 - [ ] The journal as objects: its entries, where the image is in it, and
@@ -124,7 +125,7 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] Smalltalk's names as wrappers (`lib/smalltalk.skep`)
 - [ ] Time zones by name; durations as values; a clock that only counts
       forward, for measuring
-- [x] The prelude's source text is not in the heap: a method refers to
+- [x] The kernel's source text is not in the heap: a method refers to
       it where it lies in the binary. Inline caches are made at a
       method's first send. A fresh vat has 125 KB in use, where it had
       209.
@@ -140,11 +141,14 @@ What Skep code can see of the running system, and what it cannot yet.
 
 ## Out of C
 
-The aim is a VM that is a kernel, with the language and its environment
-written in Skep and loaded by a bootstrap that does as little as possible.
-What is in C today, and where it belongs:
+The aim is a small VM, with the language and its environment written in
+Skep and loaded by a bootstrap that does as little as possible. Three
+words, used as Smalltalk uses them: the kernel is the Skep code that
+defines the built-in objects (`lib/kernel.skep`); the bootstrap is what
+makes an image from it; the VM is the C underneath. What is in C today,
+and where it belongs:
 
-Stays in the kernel
+Stays in the VM
 - Memory and the collector (`heap.c`), the interpreter (`interp.c`),
   objects, strings and lookup (`object.c`)
 - Values as bytes between heaps (`wire.c`)
@@ -160,19 +164,38 @@ Moves into Skep
 - [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
       compiler by intent. A compiler in Skep needed the image to be saved
       and loaded first, which it now is, so that the system starts from
-      an image and not from source; the C compiler then goes, and the
-      bootstrap is "load an image".
+      an image and not from source. The steps, after "Bootstrapping a
+      Smalltalk" (Casaccio and others, 2011; see `SPEC.md`, Defining Skep
+      in itself):
+  - [ ] The kernel by itself: `lib/kernel.skep` builds and runs with no
+        library after it, and `make test` says so. The host's `clock` is
+        the one thing that needs `lib/time.skep` today
+  - [ ] The kernel in several files, one for each kind of object, and
+        the order they need written down once
+  - [ ] A compiler in Skep, in the image, written in what the C compiler
+        can compile. Code compiled at run time goes through it; that a
+        method made at run time cannot name a primitive (invariant 6)
+        becomes something the compiler is handed or not
+  - [ ] The fixed point: the image whose kernel the Skep compiler
+        compiled, compiling the kernel again, writes the same boot image
+        byte for byte. The C compiler then compiles the compiler and
+        nothing else, and stops growing
+  - [ ] The bootstrap in Skep: a program that reads the kernel's source
+        and writes an image as bytes, run by the stage before
+  - [ ] Decide whether the C compiler goes altogether. Without it a build
+        starts from an image somebody made earlier, which is what the
+        paper warns against; with it there are two compilers to keep
 - [ ] The prompt: line editing, history, pastes, the multi-line rule
       (half of `main.c`). Needs a port for keys and a port for output.
 - [ ] Promises: waiters, pipelining, following (about half of `image.c`).
-      The kernel keeps delivery between vats.
+      The VM keeps delivery between vats.
 - [ ] Who is told of an error nobody took (the supervisor rule, in
       `image.c`)
 - [x] What happens to a message nobody answers: the default is Skep code
       (`lib/smalltalk.skep`) on top of one mechanism, refusing
 - [x] What the debugger does: into, over and out, what a context is about
-      to do, and what the prompt shows when a turn is kept (prelude)
-- [x] Asking a model for a method, and checking what comes back (prelude)
+      to do, and what the prompt shows when a turn is kept (kernel)
+- [x] Asking a model for a method, and checking what comes back (kernel)
 
 ## M2: many vats
 
@@ -230,7 +253,7 @@ Moves into Skep
 - [ ] A check that a replay under other collector settings gives the same
       answers, where it cannot give the same bytes
 - [ ] With threads: the order of turns as an entry
-- [ ] An image that outlives a change of the prelude (with lineages, M4)
+- [ ] An image that outlives a change of the kernel (with lineages, M4)
 
 ## M4: lineages and remote vats
 

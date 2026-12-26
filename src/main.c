@@ -465,7 +465,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 /*
  * A statement's turn has been kept, by an error or at the end of a step.
  * What the prompt says about it is not decided here: the image is asked,
- * with `haltedReport`, which the prelude defines and anyone at the prompt
+ * with `haltedReport`, which the kernel defines and anyone at the prompt
  * can redefine. If that cannot be had, the error is reported the plain way.
  */
 static void show_halted(SkepVat *vat, int64_t fuel, int how)
@@ -623,7 +623,7 @@ static void out(const char *s, size_t n);
  * input alone. Waiting for output to drain would hold the terminal in line
  * mode until whoever is on the other side has read it, and on a
  * pseudo-terminal on BSD and macOS that can be long enough for the next
- * keys to arrive first and be edited by the kernel instead of by us.
+ * keys to arrive first and be edited by the terminal driver instead of by us.
  */
 static void raw_off(void)
 {
@@ -1178,7 +1178,7 @@ static void usage(void)
 "  --rerun FILE   apply a journal first, without adding to it\n"
 "  --until N      with --rerun: stop after entry N\n"
 "  --show-journal FILE  list a journal's entries\n"
-"  --no-boot      compile the prelude at the start; do not use the boot image\n"
+"  --no-boot      compile the kernel at the start; do not use the boot image\n"
 "  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
             "  --show-requests  print what is asked of the port\n"
@@ -1421,7 +1421,7 @@ int main(int argc, char **argv)
         fflush(stdout);
         fprintf(stderr, "started %s\n",
                 skep_image_booted(image) ? "from the boot image"
-                                         : "by compiling the prelude");
+                                         : "by compiling the kernel");
         fprintf(stderr,
                 "collections %llu, sends %llu, cache hits %llu, "
                 "bytecodes %llu, yields %llu, "
