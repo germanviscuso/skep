@@ -1,0 +1,717 @@
+# Programming in Skep
+
+A tutorial: how to write Skep and how it behaves. Every example here was
+run, and what it prints is shown as it came out. `SPEC.md` has the design
+and the reasons for it; this document is for writing programs.
+
+The syntax is a placeholder and will change. The behaviour described here
+is what the system does today.
+
+Contents
+
+1. [Starting](#1-starting)
+2. [Values and messages](#2-values-and-messages)
+3. [Names and statements](#3-names-and-statements)
+4. [Blocks and control flow](#4-blocks-and-control-flow)
+5. [Objects](#5-objects)
+6. [Methods, and what they answer](#6-methods-and-what-they-answer)
+7. [More objects from one: clone, new, parents](#7-more-objects-from-one-clone-new-parents)
+8. [Changing objects that exist](#8-changing-objects-that-exist)
+9. [What a method can see](#9-what-a-method-can-see)
+10. [Errors](#10-errors)
+11. [The debugger](#11-the-debugger)
+12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
+13. [Methods a model writes](#13-methods-a-model-writes)
+14. [Coming from Smalltalk](#14-coming-from-smalltalk)
+15. [What the built-in values understand](#15-what-the-built-in-values-understand)
+
+## 1. Starting
+
+```
+make
+build/skep                 the prompt
+build/skep file.skep       run a file
+build/skep -e "3 + 4"      run one piece of code and print each result
+```
+
+At the prompt, type an expression and its value is printed.
+
+```
+skep> 3 + 4
+7
+```
+
+- The arrow keys edit the line and bring back earlier ones.
+- A statement can take several lines: the prompt waits until its brackets
+  are closed. Pasted text is run as a whole.
+- `exit`, `quit` or Ctrl-D leaves.
+- A comment is written between double quotes: `"like this"`.
+
+The prompt prints the value of every statement. In the examples below that
+line is left out where it only shows the object just made or changed, and
+notes to the right of a line are not part of what is typed.
+
+In a file, statements are separated by full stops, and nothing is printed
+unless the program prints it:
+
+```
+total := 3 + 4.
+total printLine.
+```
+
+## 2. Values and messages
+
+Everything is an object, and everything that happens is a message sent to
+one. There are three shapes of message.
+
+```
+skep> 'hello' size                  unary: a name after the receiver
+5
+skep> 3 + 4                         binary: an operator and one argument
+7
+skep> 3 max: 9                      keyword: one or more name: argument pairs
+9
+skep> 7 between: 1 and: 10          this is one message, between:and:
+true
+```
+
+Unary messages are sent first, then binary, then keyword. Binary messages
+run left to right, with no arithmetic precedence. Use parentheses.
+
+```
+skep> 2 + 3 * 4
+20
+skep> 2 + (3 * 4)
+14
+skep> 3 printString , ' apples'     printString first, then ,
+'3 apples'
+```
+
+The values you can write down:
+
+```
+42   3.14                 numbers
+'hello'                   a string; write '' for a quote inside one
+#name                     a symbol: a name as a value, compared with ==
+true   false   nil
+{ 1. 2 + 3. 'three' }     an array of expressions, full stops between them
+#(1 2 3)                  an array of literals
+[ :n | n * n ]            a block: code to run later
+(| x := 3. y := 4 |)      an object
+```
+
+```
+skep> { 1. 2 + 3. 'three' }
+{1. 5. 'three'}
+skep> 10 / 4
+2.5
+skep> 10 // 4                       integer division; % is the remainder
+2
+skep> 'hello' at: 1                 positions start at 1
+'h'
+skep> 'hello' copyFrom: 2 to: 4
+'ell'
+```
+
+There is no character type: `'hello' at: 1` is the string `'h'`.
+
+## 3. Names and statements
+
+`name := expression` gives a name a value. At the top level the name is
+made if it does not exist.
+
+```
+skep> x := 10.
+10
+skep> x := x + 1.
+11
+```
+
+Inside a method, temporaries are declared between bars at the very start
+of the body, and `:=` assigns to a temporary or to a slot of the receiver.
+It cannot make a new name there.
+
+## 4. Blocks and control flow
+
+A block is code in square brackets. It runs when it is sent `value`, and
+it answers the value of its last statement.
+
+```
+skep> sq := [ :n | n * n ].
+a block
+skep> sq value: 7
+49
+skep> [ :a :b | a + b ] value: 3 value: 4
+7
+```
+
+There are no control structures in the syntax. Conditions and loops are
+messages that take blocks.
+
+```
+skep> 3 > 2 ifTrue: [ 'yes' ] ifFalse: [ 'no' ]
+'yes'
+skep> (3 > 2) and: [ 1 > 2 ]
+false
+skep> total := 0.
+skep> 1 to: 5 do: [ :i | total := total + i ].
+skep> total
+15
+skep> n := 1.
+skep> [ n < 100 ] whileTrue: [ n := n * 2 ].
+skep> n
+128
+```
+
+A condition must be `true` or `false`; anything else is an error.
+
+A keyword message cannot be followed directly by another. Put the first
+in parentheses: `(a and: [ b ]) ifTrue: [ ... ]`.
+
+Collections take blocks too:
+
+```
+skep> #(1 2 3) collect: [ :n | n * n ]
+{1. 4. 9}
+skep> #(1 2 3 4) select: [ :n | n isEven ]
+{2. 4}
+skep> #(1 2 3 4) inject: 0 into: [ :sum :n | sum + n ]
+10
+```
+
+## 5. Objects
+
+An object is a list of slots between `(|` and `|)`, with full stops
+between them. There are no classes.
+
+```
+skep> rect := (| width := 3. height := 4. area = ( width * height ) |).
+(| width. height. area |)
+skep> rect area
+12
+skep> rect width: 10.
+skep> rect area
+40
+```
+
+A slot is written in one of three ways, and the difference matters.
+
+| Written | What it is | When the right side runs | Can be set |
+|---|---|---|---|
+| `width := 3` | data that can change | once, when the object is made | yes, with `width: 10` |
+| `sides = 4` | a constant | once, when the object is made | no |
+| `area = ( width * height )` | a method | every time `area` is sent | no |
+
+After `=`, a parenthesis that holds code is a method. `x = ( 3 + 4 )` is a
+method that computes 7 each time; `x = 7` and `x := 3 + 4` hold 7.
+
+A slot is read by sending its name, and an assignable slot is set by
+sending its name with a colon. From outside there is no other way in:
+
+```
+skep> rect area: 5
+error: 'area:' is not understood by an object
+  in <top>
+```
+
+Inside a method, a bare name is a temporary, an argument, or a message to
+the receiver. So `width` in `area` reads the receiver's slot. `self` is
+the receiver.
+
+## 6. Methods, and what they answer
+
+A method is a slot whose value is code. Its name can take any of the three
+message shapes:
+
+```
+describe = ( ... )                       unary
++ other = ( ... )                        binary
+at: index put: value = ( ... )           keyword
+sum: items = ( | total | ... )           with a temporary
+```
+
+**A method answers only what it says it answers.** This is the rule to
+learn first, because it differs from both Smalltalk and Self.
+
+| The body | It answers |
+|---|---|
+| is one expression: `area = ( width * height )` | that expression |
+| has `^ expression` | that expression, and the method ends there |
+| is several statements with no `^` | `nil` |
+| is one assignment: `reset = ( balance := 0 )` | `nil` |
+| is one eventual send: `notify = ( far <- changed )` | `nil` |
+| is empty | `nil` |
+
+```
+skep> acc := (|
+  ...     balance := 0.
+  ...     deposit: n = ( balance := balance + n. ^ balance ).
+  ...     isEmpty = ( balance = 0 ).
+  ...     reset = ( balance := 0 ).
+  ... |).
+skep> acc deposit: 50          two statements and a ^
+50
+skep> acc isEmpty              one expression
+false
+skep> acc reset                one assignment: something done, not a value
+nil
+```
+
+So a method that computes something in steps ends with `^`:
+
+```
+mean: items = ( | sum |
+    sum := items inject: 0 into: [ :a :b | a + b ].
+    ^ sum / items size )
+```
+
+`^` returns from anywhere, including from inside a block, where it returns
+from the method the block was written in:
+
+```
+sign: n = (
+    n < 0 ifTrue: [ ^ 'negative' ].
+    n = 0 ifTrue: [ ^ 'zero' ].
+    ^ 'positive' )
+
+firstOver: limit in: items = (
+    items do: [ :each | each > limit ifTrue: [ ^ each ] ].
+    ^ nil )
+```
+
+A method that should answer its receiver says so: `^ self`. Storing into a
+slot by its message, `width: 10`, answers the receiver.
+
+Blocks are not methods: a block answers its last statement.
+
+### Why
+
+What a method answers is handed to whoever called it. Inside one program
+that is harmless. Between vats (section 12) it is a grant: data is copied
+to the caller, and any other object becomes a reference the caller can
+use. If the last statement were the answer, a method that only meant to
+append to a journal would hand the journal to every caller.
+
+Answering the receiver by default, as Smalltalk does, has its own leak. An
+object is often handed out through a smaller object that passes on only
+some of its messages:
+
+```
+vault := (|
+    gold := 100.
+    deposit: n = ( gold := gold + n ).
+    withdraw: n = ( gold := gold - n. ^ n ).
+|).
+depositOnly := (|
+    target := nil.
+    on: t = ( target := t. ^ self ).
+    deposit: n = ( target deposit: n ).
+|).
+facet := depositOnly clone on: vault.
+```
+
+```
+skep> facet deposit: 1
+nil
+skep> vault gold
+101
+```
+
+Whoever holds `facet` can deposit and nothing else. If `deposit:` answered
+the vault, as it would under "answer self", the first deposit would hand
+over the vault itself, `withdraw:` and all.
+
+## 7. More objects from one: clone, new, parents
+
+`clone` copies an object: the copy has its own data and shares the
+methods.
+
+```
+skep> p1 := (| x := 0. y := 0. moveBy: d = ( x := x + d. y := y + d ) |).
+skep> p2 := p1 clone.
+skep> p2 moveBy: 5.
+skep> p2 x
+5
+skep> p1 x
+0
+```
+
+`new` is `clone` followed by `initialize`. It is for an object that plays
+the part a class would: `initialize` gives each new object what it must
+not share with the others.
+
+```
+skep> todo := (| items := nil. initialize = ( items := { } ). count = ( items size ) |).
+skep> mine := todo new.
+skep> mine count
+0
+```
+
+Without `initialize`, every clone would hold the same `items` array.
+
+A **parent slot**, marked with `*`, is where an object looks for what it
+does not have itself. That is all inheritance is.
+
+```
+skep> animal := (| name := 'animal'. speak = ( name , ' makes a sound' ). describe = ( 'I am ' , name ) |).
+skep> dog := (| parent* = animal. name := 'Rex'. speak = ( name , ' barks' ) |).
+skep> dog speak
+'Rex barks'
+skep> dog describe                 found in the parent, run with dog as self
+'I am Rex'
+```
+
+Write a space before the `=` of a parent slot.
+
+Every lookup that finds nothing else ends at `traits object`. The
+built-in values get their behaviour from objects in `traits`:
+`traits integer`, `traits string`, `traits array` and so on.
+
+## 8. Changing objects that exist
+
+The system is live: an object can be given new slots while the program
+runs. `addSlot:` takes a slot written exactly as it would be inside an
+object.
+
+```
+skep> traits integer addSlot: double = ( self * 2 )
+skep> 21 double
+42
+skep> dog addSlot: fetch = ( name , ' fetches' )
+skep> dog fetch
+'Rex fetches'
+skep> dog addSlot: age := 3
+skep> dog age
+3
+```
+
+Every integer understands `double` from that moment. `addSlots:` takes a
+whole object and adds all its slots.
+
+`traits mirror` looks at an object from outside:
+
+```
+skep> (traits mirror on: rect) describe
+'  width := <integer>
+  height := <integer>
+  area = ( width * height )
+'
+```
+
+## 9. What a method can see
+
+A method sees its arguments, its temporaries, its receiver and literals.
+There are no global names. `traits` and the names made at the top level
+belong to the top level, and a method cannot reach them:
+
+```
+skep> helper := (| make = ( traits array new: 3 ) |).
+skep> helper make
+error: 'traits' is not understood by an object
+  in make
+  in <top>
+```
+
+What a method needs, it is given, as an argument or in a slot:
+
+```
+skep> helper := (| makeWith: arrays = ( arrays new: 3 ) |).
+skep> helper makeWith: traits array
+{nil. nil. nil}
+```
+
+This is deliberate. An object can do only what the references it holds
+let it do, so what a piece of code can affect is visible from what it was
+handed. Inside a method, `{ }` and `#( )` make arrays without needing
+anything.
+
+## 10. Errors
+
+A message nothing answers is an error, and so is `error:`. An error ends
+the turn unless something catches it.
+
+```
+skep> 5 foo
+error: 'foo' is not understood by the integer 5
+  in <top>
+```
+
+`onError:` runs a block and, if an error happens inside it, runs the
+handler with the error instead:
+
+```
+skep> [ 10 foo ] onError: [ :e | e message ]
+'''foo'' is not understood by the integer 10'
+skep> [ nil error: 'out of stock' ] onError: [ :e | 'caught: ' , e message ]
+'caught: out of stock'
+```
+
+The error object answers `message`, `trace` and `summary`.
+
+An object can answer messages it has no slot for by defining
+`notUnderstood:with:`:
+
+```
+skep> ghost := (| notUnderstood: selector with: arguments = ( 'you said ' , selector asString ) |).
+skep> ghost hello
+'you said hello'
+```
+
+## 11. The debugger
+
+At the prompt, a statement that fails beneath its first send is not thrown
+away. The turn is kept as it stood, and the prompt shows how many are
+being kept.
+
+```
+skep> shop := (| total := 0. add: price = ( total := total + price withTax. ^ total ) |).
+skep> shop add: 100
+error: 'withTax' is not understood by the integer 100
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> debug stack
+{add:. <top>}
+skep[1]> debug context receiver
+(| total. add: |)
+skep[1]> debug context names
+{#price}
+skep[1]> debug context tempNamed: #price
+100
+skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
+skep[1]> debug retry
+110
+skep> shop total
+110
+```
+
+`debug` is the turn that halted last. It can go on in four ways:
+
+| | |
+|---|---|
+| `debug retry` | run what failed again, after putting right why it failed |
+| `debug proceed: value` | go on as if what failed had answered `value` |
+| `debug restart` | run the failing method again from its top, looked up afresh |
+| `debug return: value from: aContext` | go on as if that context had answered `value` |
+
+and `debug terminate` drops it. The statement that was halted finishes
+with the value it would have had, which is why `debug retry` printed 110.
+
+`self halt` stops a turn on purpose, and `debug proceed` carries on after
+it:
+
+```
+skep> (| stop = ( self halt. ^ 'after' ) |) stop
+error: halt
+  in halt
+  in stop
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> debug proceed
+'after'
+```
+
+A context answers `receiver`, `selector`, `source`, `sender`, `names`,
+`arguments`, `tempNamed:` and `tempNamed:put:`. A changed variable takes
+effect through `debug restart`, which starts the method over.
+
+In a file nothing is kept unless the program asks:
+`traits vat current haltOnError: true`.
+
+## 12. Vats: objects that run on their own
+
+A **vat** is a separate world: its own memory, and one thing happening in
+it at a time. An agent is an object in a vat of its own. Vats share
+nothing.
+
+```
+skep> counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. ^ count ) |).
+a far reference
+```
+
+`spawn:` copies the object into a new vat and answers a **far reference**
+to the copy. A far reference cannot be sent ordinary messages:
+
+```
+skep> counter add: 1
+error: 'add:' is not understood by a far reference; send to it with <-
+  in <top>
+```
+
+### The eventual send
+
+`<-` sends a message without waiting. It puts the message on the other
+vat's queue and answers a **promise** at once. The promise gets its value
+later, when the other vat has run the method.
+
+```
+skep> p := counter <- add: 5.
+a promise for 5
+skep> p whenResolved: [ :v | ('the count is ' , v printString) printLine ].
+the count is 5
+```
+
+If the method fails, the promise is broken, with the error:
+
+```
+skep> q := counter <- add: 'x'.
+a broken promise: arithmetic needs two numbers
+skep> q whenBroken: [ :e | ('it failed: ' , e message) printLine ].
+it failed: arithmetic needs two numbers
+```
+
+A message can be sent to a promise before it has its value. It is passed
+on when the value arrives:
+
+```
+skep> r := (counter <- add: 1) <- + 100.
+a promise for 107
+```
+
+`<-` binds loosest of all: everything to its left is the receiver.
+
+### Asking and telling
+
+Inside a method, an eventual send with no `^` in front is a **tell**. No
+promise is made and no reply comes back. With `^`, the method answers the
+promise, and its caller hears how it came out.
+
+```
+kick = ( self <- trip ).            a tell
+ask  = ( ^ self <- trip ).          the caller gets the promise
+```
+
+At the top level, a statement's value is kept, so a send typed at the
+prompt is a question.
+
+### What crosses
+
+Numbers, strings, symbols, `nil`, `true`, `false` and arrays of these are
+copied. Any other object stays where it is, and the other side gets a far
+reference to it. This is why a method's answer matters (section 6): to
+answer an object is to hand out a reference to it.
+
+### When nobody is listening
+
+A vat can have a **supervisor**, which is told of errors that had nowhere
+else to go: a tell that failed, or a promise that broke with nobody
+waiting.
+
+```
+skep> boss := (| failed: anError in: aVat = ( ('boss heard: ' , anError message) printLine ) |).
+skep> worker := traits vat spawn: (| trip = ( self fall ). kick = ( self <- trip ). ask = ( ^ self <- trip ) |) supervisor: boss.
+skep> k := worker <- kick.
+boss heard: 'fall' is not understood by an object
+a promise for nil
+skep> a := worker <- ask.
+a broken promise: 'fall' is not understood by an object
+```
+
+`kick` told, so the error went to the supervisor and `kick` itself
+answered `nil`. `ask` answered the promise, so the error came back to the
+caller and the supervisor heard nothing.
+
+### A vat as an object
+
+`traits vat start:` answers the vat itself instead of a reference into it.
+Whoever holds it can see what the vat is doing and stop or end it.
+
+```
+skep> v := traits vat start: (| ping = ( 'pong' ) |).
+vat 2 (idle)
+skep> v state
+#idle
+skep> traits image vats
+{vat 0 (running). vat 1 (idle). vat 2 (idle)}
+skep> v end.
+skep> v
+vat 2 (ended)
+```
+
+`v root` is the far reference to its first object. `v stop`, `v resume`,
+`v queue`, `v doing` and `v turns` do what they say.
+
+## 13. Methods a model writes
+
+A method can be declared with a description and no body. The first time
+it is called, a model is asked to write it; the answer is checked,
+installed and run.
+
+```
+synth := traits synthesiser on: model.
+bot := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    greeting := 'Hello'.
+    greet: name = ? 'Greet the person by name, using greeting'.
+|).
+(bot greet: 'Ada') printLine.
+((traits mirror on: bot) sourceOf: #greet:) printLine.
+```
+
+```
+Hello, Ada!
+greet: name = ( greeting , ', ' , name , '!' )
+```
+
+A declaration can carry examples the written method must satisfy:
+
+```
+double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
+```
+
+`model` is a port the host provides when it is started with `--driver` or
+`--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
+section 7 has what the model is shown and how its answers are checked.
+
+## 14. Coming from Smalltalk
+
+Much is the same: messages and their three shapes, precedence, blocks,
+`:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
+changed while it runs, and a debugger that keeps the failed computation.
+
+What is different:
+
+| Smalltalk | Skep |
+|---|---|
+| Classes and instances | Objects only. `clone` and `new` copy one; a parent slot shares behaviour |
+| `Object subclass: #Point ...` | `point := (| x := 0. y := 0 |)` |
+| A method with no `^` answers `self` | It answers its one expression, or `nil` (section 6) |
+| Instance variables are private | Slots are read and set by messages; `=` slots cannot be set |
+| Globals: `Transcript`, class names | None. A method sees only what it is handed (section 9) |
+| `Transcript show:` | `printLine`, `print` |
+| `doesNotUnderstand:` | `notUnderstood:with:` |
+| `on: Error do:` | `onError:` |
+| Processes and semaphores | Vats, `<-` and promises (section 12) |
+| Characters: `$a` | None. A one-character string |
+| Cascades: `a foo; bar` | Not yet |
+| Method categories, a browser | `traits mirror`; an environment is planned |
+
+## 15. What the built-in values understand
+
+Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
+`printString` `asString` `print` `printLine` `clone` `new` `yourself`
+`error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`.
+
+Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
+`max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
+`to:do:` `timesRepeat:`. Floats also: `truncated`.
+
+Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
+
+Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
+`asSymbol`.
+
+Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
+`select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.
+Arrays cannot grow.
+
+Blocks: `value` `value:` and so on up to four arguments, `whileTrue:`
+`whileFalse:` `whileTrue` `loop` `onError:`.
+
+Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:` `state`
+`isPending` `isResolved` `isBroken`.
+
+Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
+`state` `doing` `waitingOn` `queue` `turns` `heapUsed`, `stop` `resume`
+`end`, `haltOnError:` `halted`.
