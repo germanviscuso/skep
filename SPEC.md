@@ -730,6 +730,43 @@ run. The main vat cannot be ended.
 `traits vat`, it can be named only where `traits` can, which is at the top
 level, so anything else has it only if it was handed it.
 
+### Giving up exports
+
+An object that another vat refers to is held in its vat's export table,
+which keeps it alive. It is given up when no reference to it is left
+anywhere, by counting:
+
+- The vat that owns an object counts one more reference each time it
+  writes one into a message.
+- A vat holds one far-reference object for each thing it refers to,
+  however often it was handed the reference, and that object counts the
+  times (`FAR_WEIGHT`). The table that finds it does not keep it alive.
+  When a collection finds it dead, the owner is told that so many
+  references are gone.
+- A vat that passes a reference on to a third tells the owner "one more"
+  as it does so, which is before the third can possibly let go.
+- A reference that comes home is the object itself, and counts as one
+  given up.
+- A vat that ends gives up everything it referred to.
+
+The owner gives the export up when its count reaches nothing, and the
+place in the table is used again.
+
+What vats tell an owner goes in a list of its own beside the mailbox, kept
+in order. The owner reads it each time it has read its mailbox, and not
+before, so a message sent to an export just before its last reference
+went has already been turned into a turn that holds the object. The list
+wakes nobody: when a collector happens to run must not change which turn
+comes next (invariant 5). It can change how soon `aVat exports` falls,
+as it can change `heapUsed`.
+
+Exports that C code refers to by number are never given up: a vat's first
+object and a supervisor. `aVat collectGarbage` collects a vat now.
+
+Not covered: two vats that refer to each other's objects in a ring keep
+each other's exports for ever. Counting cannot see that; it needs the
+collectors to cooperate, and is left for later.
+
 ### Limits
 
 A vat can be limited in two ways, both set and read through the vat object

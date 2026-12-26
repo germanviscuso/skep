@@ -305,6 +305,8 @@ traits vat _AddSlots: (|
     turnLimit: count = ( _VatLimit: #turn To: count ).
     memoryLimit = ( _VatInfo: #memoryLimit ).
     memoryLimit: bytes = ( _VatLimit: #memory To: bytes ).
+    "Collect its memory now. Answers how many bytes are then in use."
+    collectGarbage = ( _VatCollect ).
     stop = ( _VatStop ).
     resume = ( _VatResume ).
     end = ( _VatEnd ).

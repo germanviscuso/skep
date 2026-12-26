@@ -798,6 +798,10 @@ of an error. Both limits are `nil` for none.
 A supervisor that defines `ended:` is also sent `ended: aVat` when a vat
 it supervises ends.
 
+An object you hand to another vat is kept alive for it, and let go once
+no vat refers to it any more. `v exports` says how many a vat is keeping,
+and `v collectGarbage` collects its memory now.
+
 ### Promises you make
 
 `<-` answers a promise that the system settles. A resolver makes one that

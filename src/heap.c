@@ -62,6 +62,7 @@ static void collect(Vat *v, size_t newsize)
     v->q_head = forward(v, v->q_head);
     v->q_tail = forward(v, v->q_tail);
     v->exports = forward(v, v->exports);
+    v->export_refs = forward(v, v->export_refs);
     v->pending = forward(v, v->pending);
     v->turn_promise = forward(v, v->turn_promise);
     v->turn_what = forward(v, v->turn_what);
@@ -100,6 +101,7 @@ static void collect(Vat *v, size_t newsize)
         scan += 8 * (1 + n);
     }
 
+    fars_sweep(v);
     free(v->space);
     v->space = to;
     v->top = v->to_top;

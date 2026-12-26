@@ -82,6 +82,14 @@ static void vat_finalize(Vat *t)
         free(m);
     }
     t->in_tail = NULL;
+    fars_release(t);
+    while (t->refs_head) {
+        RefNote *n = t->refs_head;
+        t->refs_head = n->next;
+        free(n);
+    }
+    t->refs_tail = NULL;
+    t->export_refs = V_NIL;
     free(t->space);
     free(t->symtab);
     t->space = t->top = t->limit = NULL;
@@ -668,6 +676,27 @@ static void drain(Vat *v)
         }
         free(m);
     }
+    /* Only now: a message that was sent to an export before its last
+     * reference went has been read above, and holds the object itself. */
+    refs_apply(v);
+}
+
+void refs_post(Image *img, int vat, int64_t id, int64_t delta)
+{
+    if (!img || vat < 0 || vat >= img->nvats || img->vats[vat]->ended)
+        return;
+    Vat *t = img->vats[vat];
+    RefNote *n = malloc(sizeof *n);
+    if (!n)
+        vat_fatal("out of memory");
+    n->next = NULL;
+    n->id = id;
+    n->delta = delta;
+    if (t->refs_tail)
+        t->refs_tail->next = n;
+    else
+        t->refs_head = n;
+    t->refs_tail = n;
 }
 
 /*
@@ -1435,6 +1464,8 @@ int vat_start_prim(Vat *v, Value *res)
     if (is_type(sup, T_FAR)) {
         nv->sup_vat = (int)INT_VAL(OBJ(sup)->f[FAR_VAT]);
         nv->sup_id = INT_VAL(OBJ(sup)->f[FAR_ID]);
+        /* The record now refers to it by number: never to be given up. */
+        refs_post(v->image, nv->sup_vat, nv->sup_id, REF_PIN);
     } else if (sup != V_NIL) {
         PUSH(sup);
         nv->sup_id = vat_export(v);
@@ -1483,10 +1514,7 @@ int vat_root_prim(Vat *v, Value *res)
     } else if (t == v) {
         *res = OBJ(v->exports)->f[0];
     } else {
-        Obj *far = vat_alloc_values(v, T_FAR, FAR_SIZE);
-        far->f[FAR_VAT] = MK_INT(t->id);
-        far->f[FAR_ID] = MK_INT(1);
-        *res = VAL(far);
+        *res = far_make(v, t->id, 1, 0); /* its first export is never given up */
     }
     return PRIM_OK;
 }
@@ -1629,7 +1657,7 @@ int vat_info_prim(Vat *v, Value *res)
     } else if (IS("heapSize")) {
         *res = MK_INT((int64_t)t->space_size);
     } else if (IS("exports")) {
-        *res = MK_INT(t->nexports);
+        *res = MK_INT(t->ended ? 0 : exports_live(t));
     } else if (IS("pending")) {
         int64_t n = 0;
         size_t cap = t->pending == V_NIL ? 0 : obj_size(OBJ(t->pending)) / 2;
@@ -1642,10 +1670,7 @@ int vat_info_prim(Vat *v, Value *res)
         } else if (t->sup_vat == v->id) {
             *res = OBJ(v->exports)->f[t->sup_id - 1];
         } else {
-            Obj *far = vat_alloc_values(v, T_FAR, FAR_SIZE);
-            far->f[FAR_VAT] = MK_INT(t->sup_vat);
-            far->f[FAR_ID] = MK_INT(t->sup_id);
-            *res = VAL(far);
+            *res = far_make(v, t->sup_vat, t->sup_id, 0);
         }
     } else if (IS("halts")) {
         *res = t->halts ? V_TRUE : V_FALSE;
@@ -1686,6 +1711,18 @@ int vat_limit_prim(Vat *v, Value *res)
         t->memory_checked = t->alloc_bytes;
     }
     *res = P_RECV;
+    return PRIM_OK;
+}
+
+/* `aVat _VatCollect`: collect its memory now; answers what is then in use. */
+int vat_collect_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (!t->ended)
+        vat_gc(t, 0);
+    *res = MK_INT(t->ended ? 0 : (int64_t)(t->top - t->space));
     return PRIM_OK;
 }
 
@@ -1751,6 +1788,7 @@ int vat_supervisor_prim(Vat *v, Value *res)
     } else if (is_type(sup, T_FAR)) {
         t->sup_vat = (int)INT_VAL(OBJ(sup)->f[FAR_VAT]);
         t->sup_id = INT_VAL(OBJ(sup)->f[FAR_ID]);
+        refs_post(v->image, t->sup_vat, t->sup_id, REF_PIN);
     } else {
         PUSH(sup);
         t->sup_id = vat_export(v);

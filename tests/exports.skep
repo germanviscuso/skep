@@ -1,0 +1,77 @@
+"An object that another vat refers to is kept for it, and given up when
+ the last reference to it has gone. `exports` counts what a vat keeps."
+keeper := (|
+    held := nil.
+    me := nil.
+    vat: aVat = ( me := aVat ).
+    take: anObject = ( held := anObject. ^ 'taken' ).
+    drop = ( held := nil. ^ 'dropped' ).
+    tidy = ( me collectGarbage. ^ 'tidy' ).
+    passTo: another = ( another <- take: held. ^ 'passed' ).
+    giveBackTo: owner = ( ^ owner <- same: held ).
+    lastWords = ( held <- name. held := nil. me collectGarbage. ^ 'said' ).
+|).
+me := traits vat current.
+b := traits vat start: keeper.
+c := traits vat start: keeper.
+b root <- vat: b.
+c root <- vat: c.
+me exports printLine.
+
+"Kept while it is referred to; given up when the reference dies."
+thing := (| name = ( 'named' printLine. ^ 'thing' ) |).
+b root <- take: thing.
+me exports printLine.
+b root <- drop.
+b root <- tidy.
+me exports printLine.
+
+"Handed over twice, it is still one export and one reference object."
+b root <- take: thing.
+b root <- take: thing.
+me exports printLine.
+b root <- drop.
+b root <- tidy.
+me exports printLine.
+
+"Passed on to a third vat, it is kept until that one lets go as well."
+b root <- take: thing.
+b root <- passTo: c root.
+b root <- drop.
+b root <- tidy.
+me exports printLine.
+c root <- drop.
+c root <- tidy.
+me exports printLine.
+
+"A reference that comes home is the object itself."
+home := (| mine = thing. same: anObject = ( ^ anObject == mine ) |).
+b root <- take: thing.
+answer := b root <- giveBackTo: home.
+answer printLine.
+b root <- tidy.
+me exports printLine.
+b root <- drop.
+b root <- tidy.
+me exports printLine.
+
+"A message sent just before the last reference went still arrives."
+b root <- take: thing.
+b root <- lastWords.
+me exports printLine.
+
+"A place that was given up is used again."
+other := (| name = ( ^ 'other' ) |).
+b root <- take: other.
+me exports printLine.
+named := b root <- giveBackTo: (| same: anObject = ( ^ anObject name ) |).
+named printLine.
+b root <- tidy.
+
+"A vat that ends lets go of everything it referred to."
+c root <- take: thing.
+me exports printLine.
+c end.
+b root <- tidy.
+me exports printLine.
+b exports printLine.

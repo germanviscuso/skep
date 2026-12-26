@@ -171,35 +171,203 @@ static int seen_before(Wire *w, const Obj *o)
     return 0;
 }
 
-/* The export id of `x`, adding it if there is room; 0 if there is not. */
+/* The export id of `x`, adding it if there is room; 0 if there is not. A
+ * place given up earlier is used again before the table grows. */
 static int64_t export_find(Vat *v, Value x)
 {
     Obj *t = v->exports == V_NIL ? NULL : OBJ(v->exports);
-    for (int64_t i = 0; i < v->nexports; i++)
+    int64_t spare = -1;
+    for (int64_t i = 0; i < v->nexports; i++) {
         if (t->f[i] == x)
             return i + 1;
-    if (!t || (size_t)v->nexports == obj_size(t))
-        return 0;
-    t->f[v->nexports] = x;
-    return ++v->nexports;
+        if (t->f[i] == V_NIL && spare < 0)
+            spare = i;
+    }
+    if (spare < 0) {
+        if (!t || (size_t)v->nexports == obj_size(t))
+            return 0;
+        spare = v->nexports++;
+    }
+    t->f[spare] = x;
+    OBJ(v->export_refs)->f[spare] = MK_INT(0);
+    return spare + 1;
 }
 
 static void exports_grow(Vat *v)
 {
     size_t old = v->exports == V_NIL ? 0 : obj_size(OBJ(v->exports));
-    Obj *t = vat_alloc_values(v, T_ARRAY, old ? old * 2 : 8);
+    size_t cap = old ? old * 2 : 8;
+    Obj *t = vat_alloc_values(v, T_ARRAY, cap);
     if (old)
         memcpy(t->f, OBJ(v->exports)->f, old * sizeof(Value));
     v->exports = VAL(t);
+    Obj *r = vat_alloc_values(v, T_ARRAY, cap);
+    if (old)
+        memcpy(r->f, OBJ(v->export_refs)->f, old * sizeof(Value));
+    v->export_refs = VAL(r);
 }
 
+/* An export that C code refers to by number: the first object of a vat, a
+ * supervisor. Nothing counts those references, so it is never given up. */
 int64_t vat_export(Vat *v)
 {
     for (;;) {
         int64_t id = export_find(v, ST(0));
-        if (id)
+        if (id) {
+            OBJ(v->export_refs)->f[id - 1] = MK_INT(-1);
             return id;
+        }
         exports_grow(v);
+    }
+}
+
+int64_t exports_live(const Vat *v)
+{
+    int64_t n = 0;
+    for (int64_t i = 0; i < v->nexports; i++)
+        n += OBJ(v->exports)->f[i] != V_NIL;
+    return n;
+}
+
+/* ------------------------------------------- far references a vat holds */
+
+/*
+ * A vat has one T_FAR object for each thing in another vat that it refers
+ * to, however many times it was handed the reference. The table below
+ * finds that object. It does not keep it alive: after a collection the
+ * table is rebuilt from the objects that survived, and for each that did
+ * not, the vat it pointed into is told how many references are gone.
+ */
+static size_t far_slot(const Value *tab, size_t cap, int64_t vat, int64_t id)
+{
+    size_t i = (size_t)(((uint64_t)vat * 0x9E3779B97F4A7C15u) ^
+                        ((uint64_t)id * 0xC2B2AE3D27D4EB4Fu)) &
+               (cap - 1);
+    while (tab[i]) {
+        const Obj *o = OBJ(tab[i]);
+        if (INT_VAL(o->f[FAR_VAT]) == vat && INT_VAL(o->f[FAR_ID]) == id)
+            break;
+        i = (i + 1) & (cap - 1);
+    }
+    return i;
+}
+
+static void fars_put(Vat *v, Value far)
+{
+    if ((v->nfars + 1) * 2 > v->capfars) {
+        size_t cap = v->capfars ? v->capfars * 2 : 16;
+        Value *tab = calloc(cap, sizeof *tab);
+        if (!tab)
+            vat_fatal("out of memory");
+        for (size_t i = 0; i < v->capfars; i++)
+            if (v->fars[i]) {
+                const Obj *o = OBJ(v->fars[i]);
+                tab[far_slot(tab, cap, INT_VAL(o->f[FAR_VAT]),
+                             INT_VAL(o->f[FAR_ID]))] = v->fars[i];
+            }
+        free(v->fars);
+        v->fars = tab;
+        v->capfars = cap;
+    }
+    const Obj *o = OBJ(far);
+    v->fars[far_slot(v->fars, v->capfars, INT_VAL(o->f[FAR_VAT]),
+                     INT_VAL(o->f[FAR_ID]))] = far;
+    v->nfars++;
+}
+
+/* The far reference to export `id` of `vat`, having been handed it `weight`
+ * more times. */
+Value far_make(Vat *v, int vat, int64_t id, int weight)
+{
+    if (v->capfars) {
+        Value found = v->fars[far_slot(v->fars, v->capfars, vat, id)];
+        if (found) {
+            Obj *o = OBJ(found);
+            o->f[FAR_WEIGHT] = MK_INT(INT_VAL(o->f[FAR_WEIGHT]) + weight);
+            return found;
+        }
+    }
+    Obj *o = vat_alloc_values(v, T_FAR, FAR_SIZE);
+    o->f[FAR_VAT] = MK_INT(vat);
+    o->f[FAR_ID] = MK_INT(id);
+    o->f[FAR_WEIGHT] = MK_INT(weight);
+    fars_put(v, VAL(o));
+    return VAL(o);
+}
+
+/* Called by the collector once everything reachable has been copied and
+ * before the old space is given back. A header whose low bits are clear
+ * is the address the object was copied to; any other object is dead, and
+ * can still be read. */
+void fars_sweep(Vat *v)
+{
+    if (!v->capfars)
+        return;
+    Value *tab = calloc(v->capfars, sizeof *tab);
+    if (!tab)
+        vat_fatal("out of memory");
+    size_t n = 0;
+    for (size_t i = 0; i < v->capfars; i++) {
+        if (!v->fars[i])
+            continue;
+        const Obj *o = OBJ(v->fars[i]);
+        if ((o->hdr & 7u) == 0) {
+            Value moved = (Value)o->hdr;
+            const Obj *m = OBJ(moved);
+            tab[far_slot(tab, v->capfars, INT_VAL(m->f[FAR_VAT]),
+                         INT_VAL(m->f[FAR_ID]))] = moved;
+            n++;
+        } else if (INT_VAL(o->f[FAR_WEIGHT]) > 0) {
+            refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+                      INT_VAL(o->f[FAR_ID]), -INT_VAL(o->f[FAR_WEIGHT]));
+        }
+    }
+    free(v->fars);
+    v->fars = tab;
+    v->nfars = n;
+}
+
+/* A vat that is ending gives up everything it referred to. */
+void fars_release(Vat *v)
+{
+    for (size_t i = 0; i < v->capfars; i++)
+        if (v->fars[i]) {
+            const Obj *o = OBJ(v->fars[i]);
+            if (INT_VAL(o->f[FAR_WEIGHT]) > 0)
+                refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+                          INT_VAL(o->f[FAR_ID]), -INT_VAL(o->f[FAR_WEIGHT]));
+        }
+    free(v->fars);
+    v->fars = NULL;
+    v->nfars = v->capfars = 0;
+}
+
+/* Carry out what other vats have said about this one's exports. An export
+ * with no reference left is given up: the object is no longer held for
+ * anyone outside, and its place in the table can be used again. */
+void refs_apply(Vat *v)
+{
+    while (v->refs_head) {
+        RefNote *n = v->refs_head;
+        v->refs_head = n->next;
+        if (!v->refs_head)
+            v->refs_tail = NULL;
+        if (n->id >= 1 && n->id <= v->nexports) {
+            Obj *e = OBJ(v->exports), *r = OBJ(v->export_refs);
+            int64_t i = n->id - 1;
+            int64_t count = IS_INT(r->f[i]) ? INT_VAL(r->f[i]) : 0;
+            if (e->f[i] == V_NIL || count < 0) {
+                /* given up already, or never to be */
+            } else if (n->delta == REF_PIN) {
+                r->f[i] = MK_INT(-1);
+            } else if (count + n->delta > 0) {
+                r->f[i] = MK_INT(count + n->delta);
+            } else {
+                e->f[i] = V_NIL;
+                r->f[i] = MK_INT(0);
+            }
+        }
+        free(n);
     }
 }
 
@@ -208,6 +376,10 @@ static int put_far(Vat *v, Wire *w, Value x)
     int64_t id = export_find(v, x);
     if (!id)
         return NEED_ROOM;
+    /* One more reference to it is on its way to someone. */
+    Obj *r = OBJ(v->export_refs);
+    if (INT_VAL(r->f[id - 1]) >= 0)
+        r->f[id - 1] = MK_INT(INT_VAL(r->f[id - 1]) + 1);
     put8(w, 'r');
     put32(w, (uint32_t)v->id);
     put64(w, (uint64_t)id);
@@ -285,6 +457,11 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
         put32(w, (uint32_t)INT_VAL(o->f[VAT_ID]));
         return 0;
     case T_FAR:
+        /* Passing on a reference to something in a third vat: that vat
+         * is told there is one more, before the one it goes to can
+         * possibly give it up. */
+        refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+                  INT_VAL(o->f[FAR_ID]), 1);
         put8(w, 'r');
         put32(w, (uint32_t)INT_VAL(o->f[FAR_VAT]));
         put64(w, (uint64_t)INT_VAL(o->f[FAR_ID]));
@@ -468,13 +645,17 @@ static Value dec(Reader *r)
     case 'r': {
         int vat = (int)get32(r);
         int64_t id = (int64_t)get64(r);
-        if (vat == v->id)
-            return id >= 1 && id <= v->nexports ? OBJ(v->exports)->f[id - 1]
-                                                : V_NIL;
-        Obj *o = vat_alloc_values(v, T_FAR, FAR_SIZE);
-        o->f[FAR_VAT] = MK_INT(vat);
-        o->f[FAR_ID] = MK_INT(id);
-        return VAL(o);
+        if (vat == v->id) {
+            /* A reference come home is the object itself, and one
+             * reference fewer is out. That is noted in order with what
+             * the other vats say, not at once: the vat that passed it
+             * here may have said "one more" and not yet been heard. */
+            if (id < 1 || id > v->nexports)
+                return V_NIL;
+            refs_post(v->image, v->id, id, -1);
+            return OBJ(v->exports)->f[id - 1];
+        }
+        return far_make(v, vat, id, 1);
     }
     case 'P': {
         s = get_text(r, &len);

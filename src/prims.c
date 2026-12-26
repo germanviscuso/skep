@@ -950,6 +950,7 @@ const PrimDef skep_prims[] = {
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},
     {"_VatStop", 0, vat_stop_prim},
+    {"_VatCollect", 0, vat_collect_prim},
     {"_VatLimit:To:", 2, vat_limit_prim},
     {"_ResolverPromise", 0, resolver_promise_prim},
     {"_Resolver:Settle:With:", 3, resolver_settle_prim},

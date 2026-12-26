@@ -182,7 +182,8 @@ Moves into Skep
 - [x] Supervisors: an error nobody took is sent to the vat's supervisor as
       `failed:in:`, or to the host
 - [x] Telling a supervisor when a vat it supervises ends (`ended:`)
-- [ ] Releasing exported objects no vat refers to any more
+- [x] Giving up exports no vat refers to any more, by counting
+- [ ] The same for rings: objects in two vats that refer to each other
 - [x] Promises Skep code can make and settle itself (`traits resolver`)
 
 ## M3: persistence

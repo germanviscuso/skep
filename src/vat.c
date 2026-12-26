@@ -128,7 +128,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
     v->host = img->cfg.host;
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
-    v->exports = v->pending = v->turn_promise = V_NIL;
+    v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
     v->turn_what = v->wait_name = V_NIL;
     v->halted = v->turn_extra = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
@@ -193,6 +193,12 @@ void vat_destroy(Vat *v)
         v->in_head = m->next;
         free(m);
     }
+    while (v->refs_head) {
+        RefNote *n = v->refs_head;
+        v->refs_head = n->next;
+        free(n);
+    }
+    free(v->fars);
     free(v->space);
     free(v->symtab);
     free(v);

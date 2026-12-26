@@ -139,7 +139,9 @@ enum { PORT_NAME, PORT_ID, PORT_SIZE };
  * in the other vat's mailbox and answers a promise. FAR_ID indexes the other
  * vat's export table.
  */
-enum { FAR_VAT, FAR_ID, FAR_SIZE };
+/* FAR_WEIGHT: how many times this vat has been handed the reference. When
+ * the object dies the vat it points into is told that many are gone. */
+enum { FAR_VAT, FAR_ID, FAR_WEIGHT, FAR_SIZE };
 
 /*
  * A vat, as an object. Where a far reference lets its holder send messages
@@ -498,6 +500,15 @@ struct SkepVat {
     Value wait_name;    /* and that port's name */
     Value held;         /* the host's last result, while another turn runs */
     Value exports;      /* objects other vats hold far references to */
+    Value export_refs;  /* for each, how many references are out; -1 for
+                           one that is never given up */
+    /* The far references this vat holds, one object for each thing they
+     * point to: a table the collector does not keep alive (wire.c). */
+    Value *fars;
+    size_t nfars, capfars;
+    /* Changes to export_refs that other vats have asked for, in order
+     * (image.c, refs_post). Not a mailbox: it wakes nobody. */
+    struct RefNote *refs_head, *refs_tail;
     Value pending;      /* promises waiting for an answer from another vat */
     Value turn_promise; /* the running turn's promise, or nil */
     Value turn_what;    /* its selector; true for a block; nil for none */
@@ -604,6 +615,21 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n);
 /* interp.c */
 int vat_error(Vat *v, const char *fmt, ...);
 int vat_start(Vat *v, Value method);
+
+/* References between vats, counted so that an export nobody refers to any
+ * more can be given up. See "Giving up exports" in SPEC.md. */
+#define REF_PIN INT64_MIN
+typedef struct RefNote {
+    struct RefNote *next;
+    int64_t id, delta;
+} RefNote;
+Value far_make(Vat *v, int vat, int64_t id, int weight);
+void fars_sweep(Vat *v);                 /* the collector, when it is done */
+void fars_release(Vat *v);               /* a vat that is ending */
+void refs_post(Image *img, int vat, int64_t id, int64_t delta);
+void refs_apply(Vat *v);
+int64_t exports_live(const Vat *v);
+int vat_collect_prim(Vat *v, Value *res);
 int vat_keeps_turn(Vat *v);
 /* Run this vat alone until its turn ends, it waits, or *fuel runs out. */
 SkepStatus vat_run(Vat *v, int64_t *fuel);
