@@ -8,6 +8,11 @@
 "Every lookup that finds nothing else falls back to `traits object`."
 traits object _AddSlots: (|
     clone = ( _Clone ).
+    "new is clone and then initialize, for objects that play the part a
+     class does in Smalltalk. Whatever initialize answers, new answers the
+     new object."
+    new = ( | made | made := self clone. made initialize. made ).
+    initialize = ( self ).
     == other = ( _Eq: other ).
     = other = ( _Eq: other ).
     ~= other = ( (self = other) not ).

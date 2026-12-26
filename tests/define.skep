@@ -1,7 +1,8 @@
-"`target >> slot` adds one slot to an object. It is another way to write
- target addSlots: (| slot |)."
+"`target addSlot: slot` adds one slot to an object. The slot is written as
+ it would be inside an object, so a method goes in as it stands. It is
+ another way to write target addSlots: (| slot |)."
 
-traits integer >> isPrime = ( | i limit |
+traits integer addSlot: isPrime = ( | i limit |
     self <= 1 ifTrue: [ ^ false ].
     self = 2 ifTrue: [ ^ true ].
     (self % 2) = 0 ifTrue: [ ^ false ].
@@ -18,13 +19,13 @@ traits integer >> isPrime = ( | i limit |
 
 "Every kind of slot can be added this way."
 o := (| n := 1 |).
-o >> double = ( n * 2 ).
-o >> add: k = ( n + k ).
-o >> add: a and: b = ( n + a + b ).
-o >> + k = ( n + k ).
-o >> limit = 10.
-o >> seen := 0.
-o >> spare.
+o addSlot: double = ( n * 2 ).
+o addSlot: add: k = ( n + k ).
+o addSlot: add: a and: b = ( n + a + b ).
+o addSlot: + k = ( n + k ).
+o addSlot: limit = 10.
+o addSlot: seen := 0.
+o addSlot: spare.
 o double printLine.
 (o add: 4) printLine.
 (o add: 4 and: 5) printLine.
@@ -35,32 +36,38 @@ o seen printLine.
 o spare printLine.
 o printLine.
 
-"Its value is the target, so one definition can follow another."
-((o >> a = ( 1 )) == o) printLine.
-(o >> b = ( 2 ) >> c = ( 3 )) c printLine.
+"Its value is the target."
+((o addSlot: a = ( 1 )) == o) printLine.
+((o addSlot: b = ( 2 )) addSlot: c = ( 3 )) c printLine.
 
 "Defining a slot again replaces it."
-o >> double = ( n * 3 ).
+o addSlot: double = ( n * 3 ).
 o double printLine.
 
-"Everything to the left of >> is the target."
+"The target is whatever comes before it, as with any keyword message."
 p := (| make = ( (| |) ) |).
-(p make >> k = 7) k printLine.
+(p make addSlot: k = 7) k printLine.
 
 "A value takes the rest of the expression."
 q := (| |).
-q >> total = 3 + 4.
+q addSlot: total = 3 + 4.
 q total printLine.
 
 "A parent can be added too."
-q >> base* = o.
+q addSlot: base* = o.
 q limit printLine.
 
-"Inside a method it can add to self."
-r := (| grow = ( self >> extra = ( 'more' ) ) |).
+"Inside a method it can add to self, named or not."
+r := (| grow = ( self addSlot: extra = ( 'more' ). addSlot: also = ( 'and more' ) ) |).
 r grow.
 r extra printLine.
+r also printLine.
 
 "It is the message addSlots:, which an object may answer in its own way."
 s := (| addSlots: slots = ( 'refused' ) |).
-(s >> y = 1) printLine.
+(s addSlot: y = 1) printLine.
+
+"Other keyword messages are untouched, and >> is an ordinary operator."
+t := (| at: k addSlot: v = ( k + v ). >> n = ( n * 2 ) |).
+(t at: 1 addSlot: 2) printLine.
+(t >> 21) printLine.

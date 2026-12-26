@@ -51,7 +51,8 @@ The design behind each item is in `SPEC.md`.
 - [x] REPL: `exit`, history with the arrow keys, editing within the line
 - [x] REPL: statements over several lines, pasted text run as a whole,
       typing ahead is kept
-- [x] `target >> slot` to add one slot to an object
+- [x] `target addSlot: slot` to add one slot to an object; `new` as
+      `clone` then `initialize`
 - [ ] Run `make live` against more models and tune the primer in the driver
       (passing: `xai.grok-4.3`, `xai.grok-4.6`, `xai.grok-4.7`,
       `xai.grok-4.20-non-reasoning` and `google.gemini-2.5-pro` with

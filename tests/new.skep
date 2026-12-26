@@ -1,0 +1,30 @@
+"new is clone followed by initialize, so an object can stand where a class
+ would in Smalltalk."
+account := (|
+    balance := 0.
+    log := nil.
+    initialize = ( log := { nil. nil } ).
+    deposit: n = ( balance := balance + n. log at: 1 put: n. self ).
+|).
+a := account new.
+b := account new.
+a deposit: 5.
+a balance printLine.
+b balance printLine.
+account balance printLine.
+
+"Each has its own log, which clone alone would have shared."
+(a log at: 1) printLine.
+(b log at: 1) printLine.
+account log printLine.
+
+"new answers the new object whatever initialize answers."
+(a == account) printLine.
+(a log == b log) printLine.
+
+"An object with nothing to set up needs no initialize."
+point := (| x := 0. y := 0 |).
+p := point new.
+p x: 3.
+p x printLine.
+point x printLine.

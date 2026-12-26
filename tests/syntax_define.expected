@@ -1,2 +1,2 @@
 before
-error: line 2: expected a slot after '>>', as in 'target >> name = ( ... )'
+error: line 2: expected a slot after 'addSlot:', as in 'target addSlot: name = ( ... )'

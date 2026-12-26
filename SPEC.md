@@ -84,7 +84,8 @@ x := 10.                       assignment; statements end with a period
 #name   'text'   42   3.14     symbol, string, integer, float
 ^ value                        return
 far <- add: 3                  eventual send: answers a promise (section 8)
-obj >> double = ( n * 2 )      add a slot to an object that exists
+obj addSlot: double = ( n * 2 )    add a slot to an object that exists
+obj clone       obj new        a copy; a copy that has been sent initialize
 ```
 
 An object literal with methods:
@@ -110,13 +111,19 @@ Rules worth knowing:
 - `<-` binds loosest of all. Everything to its left is the receiver, and one
   message follows it: `a foo: b <- bar: c` sends `bar:` to what `a foo: b`
   answers. Several in a row chain: `a <- b <- c` is `(a <- b) <- c`.
-- `target >> slot` means `target addSlots: (| slot |)` and is compiled as
-  that message. The slot is written as in an object: `name = ( code )`,
+- `target addSlot: slot` means `target addSlots: (| slot |)` and is
+  compiled as that message. What follows `addSlot:` is not an expression
+  but a slot, written as in an object: `name = ( code )`,
   `name: x = ( code )`, `+ x = ( code )`, `name = value`, `name := value`,
-  `name = ? 'description'`. Like `<-` it binds loosest, so everything to
-  its left is the target, and its value is the target, so another `>>`
-  can follow a method. It adds no authority: whoever holds an object could
-  already send it `addSlots:`.
+  `name = ? 'description'`. So `addSlot:` is part of the syntax and cannot
+  be defined as a message; `addSlots:` can. Without a target it adds to
+  `self`. It adds no authority: whoever holds an object could already send
+  it `addSlots:`.
+- There are no classes. An object is written as a literal or made from
+  another with `clone`, which copies its slots: the copy has its own data
+  and shares the methods. `new` is `clone` and then `initialize`, and
+  answers the new object whatever `initialize` answers. `traits object`
+  has an `initialize` that does nothing.
 - A method returns the value of its last statement. An empty method returns
   `self`. `^` returns early; inside a block it returns from the method the
   block was written in.

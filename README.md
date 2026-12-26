@@ -41,13 +41,23 @@ the line and recall earlier ones, and `exit` leaves. A statement can run
 over several lines: the prompt waits until its brackets are closed, and
 text pasted in is run as a whole.
 
-`target >> slot` adds one slot to an object that already exists, which is
-the quick way to give something a new method:
+`addSlot:` adds one slot to an object that already exists. What follows it
+is the slot as it would be written inside an object, so a method goes in as
+it stands:
 
 ```
-skep> traits integer >> isSquare = ( | r | r := self sqrt truncated. r * r = self )
+skep> traits integer addSlot: isSquare = ( | r | r := self sqrt truncated. r * r = self )
 skep> 49 isSquare
 true
+```
+
+There are no classes. An object is written out, or made from another with
+`clone`. `new` is `clone` followed by `initialize`, for an object that
+plays the part a class would:
+
+```
+skep> account := (| balance := 0. log := nil. initialize = ( log := { } ) |).
+skep> a := account new.
 ```
 
 ## Agents in vats of their own

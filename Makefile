@@ -23,14 +23,15 @@ PRELUDE  = $(BUILD)/prelude_data.c
 
 all: $(BUILD)/skep
 
-$(BUILD)/embed: tools/embed.c
+$(BUILD)/embed: tools/embed.c Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(WARN) -O1 -o $@ tools/embed.c
 
 $(PRELUDE): lib/prelude.skep $(BUILD)/embed
 	$(BUILD)/embed lib/prelude.skep $@ skep_prelude
 
-$(BUILD)/skep: $(SRC) $(HDR) $(PRELUDE)
+# The Makefile is listed so that a change of options rebuilds.
+$(BUILD)/skep: $(SRC) $(HDR) $(PRELUDE) Makefile
 	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(PRELUDE) $(LDLIBS)
 
 test: $(BUILD)/skep
