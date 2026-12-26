@@ -104,12 +104,61 @@ static Vat *vat_register(Image *img, Vat *v)
  * and every later vat starts as that copy (vat_adopt), which takes a memcpy
  * and one pass over the objects.
  */
+/*
+ * What a boot image has to agree with to be loaded: the prelude's text,
+ * the table of primitives, and the numbers that say how objects and code
+ * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
+ * compiled prelude means in a way none of those shows.
+ */
+#define BOOT_FORMAT 1
+
+static uint64_t boot_stamp(void)
+{
+    uint64_t h = 0xcbf29ce484222325u;
+    for (size_t i = 0; i < skep_prelude_len; i++)
+        h = (h ^ (uint8_t)skep_prelude[i]) * 0x100000001b3u;
+    h = prims_stamp(h);
+    const uint64_t shape[] = {BOOT_FORMAT, sizeof(Value), sizeof(void *),
+                              WK_COUNT, M_SIZE, C_FIXED, IC_WORDS,
+                              PR_SIZE, FAR_SIZE, VAT_SIZE,
+                              OP_JUMP_IF_FALSE, T_HALT,
+                              0x0102030405060708u /* byte order */};
+    const uint8_t *b = (const uint8_t *)shape;
+    for (size_t i = 0; i < sizeof shape; i++)
+        h = (h ^ b[i]) * 0x100000001b3u;
+    return h;
+}
+
+size_t skep_boot_image(SkepImage *image, void **bytes)
+{
+    return template_save(image->prelude, boot_stamp(), bytes);
+}
+
+int skep_image_booted(const SkepImage *image) { return image->booted; }
+
+static void prelude_ready(Image *img)
+{
+    if (img->cfg.host.seal)
+        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
+                           img->prelude->sealed, 1);
+}
+
 Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
                 size_t errlen)
 {
     Vat *v = calloc(1, sizeof *v);
     if (!v)
         return NULL;
+    /* The first vat of an image that was given a boot image starts from
+     * it, as every later vat starts from the copy the first one leaves. */
+    if (!img->prelude && img->cfg.boot) {
+        img->prelude =
+            template_load(img->cfg.boot, img->cfg.boot_len, boot_stamp());
+        if (img->prelude) {
+            img->booted = 1;
+            prelude_ready(img);
+        }
+    }
     size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
     if (size < MIN_HEAP)
         size = MIN_HEAP;
@@ -189,9 +238,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
      * is what the vats started later share, and nothing changes it. */
     img->prelude = vat_capture(v);
     template_settle(img->prelude);
-    if (img->cfg.host.seal)
-        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
-                           img->prelude->sealed, 1);
+    prelude_ready(img);
     return vat_register(img, v);
 }
 

@@ -25,7 +25,7 @@ all: $(BUILD)/skep
 
 $(BUILD)/embed: tools/embed.c Makefile
 	@mkdir -p $(BUILD)
-	$(CC) $(WARN) -O1 -o $@ tools/embed.c
+	$(HOSTCC) $(WARN) -O1 -o $@ tools/embed.c
 
 # The prelude, Smalltalk's names for what it does, and dates and times, as
 # one source.
@@ -34,12 +34,45 @@ $(PRELUDE): $(LIB) $(BUILD)/embed
 	cat $(LIB) > $(BUILD)/prelude.skep
 	$(BUILD)/embed $(BUILD)/prelude.skep $@ skep_prelude
 
-# The Makefile is listed so that a change of options rebuilds.
-$(BUILD)/skep: $(SRC) $(HDR) $(PRELUDE) Makefile
-	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(PRELUDE) $(LDLIBS)
+# The program is built twice. The first has no boot image in it and makes
+# its built-in objects by compiling the prelude; it is run once, here, to
+# write them out. The second has that image inside and starts from it.
+# For a build that cannot run what it builds, set HOSTCC to a compiler for
+# this machine: an image written here is good for any 64-bit target of
+# the same byte order, and a target it is not good for compiles the
+# prelude at each start instead.
+HOSTCC  ?= $(CC)
+BOOT     = $(BUILD)/boot_data.c
 
+$(BUILD)/no_boot.c: Makefile
+	@mkdir -p $(BUILD)
+	printf '#include <stddef.h>\nconst char skep_boot[] = {0};\nconst size_t skep_boot_len = 0;\n' > $@
+
+$(BUILD)/skep-first: $(SRC) $(HDR) $(PRELUDE) $(BUILD)/no_boot.c Makefile
+	$(HOSTCC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(PRELUDE) $(BUILD)/no_boot.c $(LDLIBS)
+
+$(BOOT): $(BUILD)/skep-first $(BUILD)/embed
+	$(BUILD)/skep-first --write-boot $(BUILD)/boot.image
+	$(BUILD)/embed $(BUILD)/boot.image $@ skep_boot
+
+# The Makefile is listed so that a change of options rebuilds.
+$(BUILD)/skep: $(SRC) $(HDR) $(PRELUDE) $(BOOT) Makefile
+	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(PRELUDE) $(BOOT) $(LDLIBS)
+
+# The suite runs on the program as built, which starts from its boot
+# image, and again on the first-stage program, which compiles the prelude.
+# The image must come out the same when written a second time, and the
+# program must really have started from it.
 test: $(BUILD)/skep
 	@sh tests/run.sh $(BUILD)/skep
+	@echo "and compiling the prelude at each start:"
+	@sh tests/run.sh $(BUILD)/skep-first
+	@$(BUILD)/skep --write-boot $(BUILD)/boot.again
+	@cmp -s $(BUILD)/boot.again $(BUILD)/boot.image || \
+	    { echo "FAIL the boot image differs when written again"; exit 1; }
+	@$(BUILD)/skep --stats -e 1 2>&1 | grep -q 'from the boot image' || \
+	    { echo "FAIL the program did not start from its boot image"; exit 1; }
+	@echo "ok: the boot image"
 
 san:
 	@$(MAKE) --no-print-directory BUILD=build-san \

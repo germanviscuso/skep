@@ -1005,6 +1005,18 @@ const PrimDef skep_prims[] = {
 
 const int skep_nprims = (int)(sizeof skep_prims / sizeof skep_prims[0]);
 
+/* Compiled code names a primitive by its place in the table, so a boot
+ * image is good only for a VM with the same table. */
+uint64_t prims_stamp(uint64_t h)
+{
+    for (int i = 0; i < skep_nprims; i++) {
+        for (const char *c = skep_prims[i].name; *c; c++)
+            h = (h ^ (uint8_t)*c) * 0x100000001b3u;
+        h = (h ^ (uint64_t)skep_prims[i].argc) * 0x100000001b3u;
+    }
+    return h;
+}
+
 int prim_find(const char *name, size_t len, int argc)
 {
     for (int i = 0; i < skep_nprims; i++)

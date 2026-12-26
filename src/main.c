@@ -217,6 +217,11 @@ static void stop_driver(void)
         fclose(model.record);
 }
 
+/* The boot image the build put into the program, or nothing (see the
+ * Makefile). */
+extern const char skep_boot[];
+extern const size_t skep_boot_len;
+
 /* --------------------------------------------------------- the clock port */
 
 /*
@@ -1044,6 +1049,8 @@ static void usage(void)
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
+"  --no-boot      compile the prelude at the start; do not use the boot image\n"
+"  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
             "  --show-requests  print what is asked of the port\n"
             "  --stats        print VM statistics on exit\n");
@@ -1061,6 +1068,8 @@ int main(int argc, char **argv)
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
+    const char *write_boot = NULL;
+    int no_boot = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--gc-stress")) {
@@ -1077,6 +1086,10 @@ int main(int argc, char **argv)
             keep_going = 1;
         } else if (!strcmp(argv[i], "--driver") && i + 1 < argc) {
             driver = argv[++i];
+        } else if (!strcmp(argv[i], "--write-boot") && i + 1 < argc) {
+            write_boot = argv[++i];
+        } else if (!strcmp(argv[i], "--no-boot")) {
+            no_boot = 1;
         } else if (!strcmp(argv[i], "--replay") && i + 1 < argc) {
             replay = argv[++i];
         } else if (!strcmp(argv[i], "--record") && i + 1 < argc) {
@@ -1093,11 +1106,30 @@ int main(int argc, char **argv)
         }
     }
 
+    /* The built-in objects come ready made inside the program, as the
+     * boot image the build wrote. Writing one starts from the source. */
+    if (skep_boot_len && !no_boot && !write_boot) {
+        cfg.boot = skep_boot;
+        cfg.boot_len = skep_boot_len;
+    }
     char err[1024];
     image = skep_image_new(&cfg, err, sizeof err);
     if (!image) {
         fprintf(stderr, "skep: cannot start: %s\n", err);
         return 1;
+    }
+    if (write_boot) {
+        void *bytes;
+        size_t n = skep_boot_image(image, &bytes);
+        FILE *out = fopen(write_boot, "wb");
+        int ok = out && fwrite(bytes, 1, n, out) == n;
+        if (out && fclose(out) != 0)
+            ok = 0;
+        free(bytes);
+        skep_image_free(image);
+        if (!ok)
+            fprintf(stderr, "skep: cannot write %s\n", write_boot);
+        return ok ? 0 : 1;
     }
     SkepVat *vat = skep_image_main(image);
 
@@ -1144,6 +1176,9 @@ int main(int argc, char **argv)
         SkepStats st;
         skep_image_stats(image, &st);
         fflush(stdout);
+        fprintf(stderr, "started %s\n",
+                skep_image_booted(image) ? "from the boot image"
+                                         : "by compiling the prelude");
         fprintf(stderr,
                 "collections %llu, sends %llu, cache hits %llu, "
                 "bytecodes %llu, yields %llu, "

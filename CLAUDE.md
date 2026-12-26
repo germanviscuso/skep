@@ -38,8 +38,10 @@ tests/live/     programs run against a real model by `make live`; each has
 ## Commands
 
 ```
-make            build build/skep
-make test       run every test three ways
+make            build build/skep, in two stages: build/skep-first compiles
+                the prelude and writes build/boot.image, which goes into
+                build/skep
+make test       run every test three ways, on both stages
 make san        the same under ASan and UBSan
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
@@ -110,6 +112,9 @@ then check that the VM agrees; do not accept whatever the VM prints.
 A change to how the language behaves, or to what the built-in objects
 understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
 show real output: run each one you add or touch.
+
+A change to what a compiled prelude means that the boot image's stamp
+would not see (`boot_stamp` in `src/vat.c`) needs `BOOT_FORMAT` raised.
 
 `tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
 diff before committing it.

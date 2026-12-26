@@ -160,3 +160,8 @@ which no longer copy the prelude when they collect.
 
 Starting 2000 vats took 112 ms and 298 MB at its peak; it takes 23 ms
 and 44 MB.
+
+With the boot image: starting and leaving takes 1.2 ms where compiling the
+prelude takes 3.5. The benchmarks are the same within noise, less those
+two milliseconds. (The machine these run on changed between this entry
+and the ones above: fib is now 0.19 s on it, before and after alike.)

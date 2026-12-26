@@ -453,6 +453,7 @@ typedef struct Template {
 
 struct SkepImage {
     Template *prelude;
+    int booted; /* the prelude came from a boot image, not from source */
     Vat **vats;
     int nvats, cap;
     int current; /* the vat whose turn is in progress, or -1 */
@@ -651,6 +652,9 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
                 size_t errlen);
 void vat_share(Vat *v, const Template *t);
 void template_settle(Template *t);
+size_t template_save(const Template *t, uint64_t stamp, void **out);
+Template *template_load(const void *bytes, size_t n, uint64_t stamp);
+uint64_t prims_stamp(uint64_t h);
 
 static inline int is_shared(const Vat *v, Value x)
 {

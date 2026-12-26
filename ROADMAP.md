@@ -143,6 +143,9 @@ Stays in the kernel
   VM's state
 
 Moves into Skep
+- [x] Starting is loading an image. The C compiler is still what makes
+      that image, when the program is built, and what compiles code at
+      run time.
 - [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
       compiler by intent. A compiler in Skep needs the image to be saved
       and loaded first (M3), so that the system starts from an image and
@@ -192,6 +195,8 @@ Moves into Skep
 
 ## M3: persistence
 
+- [x] The built-in objects written out and read back: the program starts
+      from a boot image made when it is built
 - [ ] Canonical serialisation of a vat
 - [ ] Snapshot to a file; the same traversal as the collector
 - [ ] Message journal per vat

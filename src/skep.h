@@ -51,6 +51,15 @@ typedef struct SkepConfig {
     size_t heap_bytes; /* initial heap size; 0 selects the default */
     int gc_stress;     /* collect on every allocation (for testing the VM) */
     SkepHost host;
+    /*
+     * A boot image: the built-in objects as skep_boot_image wrote them.
+     * An image starts from it instead of compiling the prelude, if it was
+     * written by this same VM; if it was not, or there is none, the
+     * prelude is compiled as before. The bytes are only read, and only
+     * during skep_image_new.
+     */
+    const void *boot;
+    size_t boot_len;
 } SkepConfig;
 
 typedef enum {
@@ -83,6 +92,12 @@ typedef struct SkepStats {
  * Returns NULL on failure with a message in err (if err is not NULL).
  */
 SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen);
+
+/* The built-in objects of an image, as bytes that SkepConfig.boot takes.
+ * Sets *bytes to memory the caller frees and answers its length. */
+size_t skep_boot_image(SkepImage *image, void **bytes);
+/* Whether the image started from the boot image it was given. */
+int skep_image_booted(const SkepImage *image);
 void skep_image_free(SkepImage *image);
 SkepVat *skep_image_main(SkepImage *image);
 

@@ -770,6 +770,32 @@ next will not be the same from run to run. Each vat still runs its own
 turns in order and one at a time, and a run on one thread stays exactly
 repeatable. Replaying a threaded run will need the journal of M3.
 
+### The boot image
+
+The copy of the built-in objects that vats share can be written out and
+read back (`skep_boot_image`, `SkepConfig.boot`). It is a header, the
+objects, and the symbol table. The pointers in it say where the objects
+believed they were; reading it moves them to where they are, in one pass
+over the objects, which is the pass that settles a fresh copy. A written
+image always says it lies at the same address, so the same prelude gives
+the same bytes from any build.
+
+The command-line program is built twice. The first build has no image and
+compiles the prelude; it is run once, by the Makefile, to write the image.
+The second build has the image inside it and starts from it: its first vat
+takes a copy, as `startOwning:` does. Starting and leaving takes 1.2 ms
+where compiling the prelude takes 3.5.
+
+An image is loaded only by the VM that wrote it. It carries a stamp made
+from the prelude's text, the table of primitives (compiled code names a
+primitive by its place in it), and the numbers that lay out objects and
+code. An image with another stamp is ignored and the prelude is compiled
+instead, so the worst a stale image can do is cost the time it was meant
+to save. `--no-boot` asks for that; `--stats` says which happened.
+
+This is the first piece of M3. It saves what no vat has changed. Saving a
+vat that has run, with its mailbox and its promises, is next.
+
 ### Giving up exports
 
 An object that another vat refers to is held in its vat's export table,

@@ -153,21 +153,28 @@ Obj *vat_alloc_values(Vat *v, int type, size_t nwords)
 
 #define SEAL_UNIT 65536
 
+/* Memory for `len` bytes of objects and a symbol table of `symcap`. The
+ * objects start on a boundary a host can seal at, with nothing else in
+ * those pages. */
+static void template_room(Template *t, size_t len, size_t symcap)
+{
+    t->len = len;
+    t->sealed = (len + SEAL_UNIT - 1) & ~(size_t)(SEAL_UNIT - 1);
+    t->block = malloc(t->sealed + SEAL_UNIT);
+    t->symtab = malloc(symcap * sizeof(Value));
+    if (!t->block || !t->symtab)
+        vat_fatal("out of memory");
+    t->bytes = (uint8_t *)(((uintptr_t)t->block + SEAL_UNIT - 1) &
+                           ~(uintptr_t)(SEAL_UNIT - 1));
+}
+
 Template *vat_capture(Vat *v)
 {
     Template *t = calloc(1, sizeof *t);
     if (!t)
         vat_fatal("out of memory");
     vat_gc(v, 0); /* so that the copy holds live objects and nothing else */
-    t->len = (size_t)(v->top - v->space);
-    /* On a boundary a host can seal at, with nothing else in those pages. */
-    t->sealed = (t->len + SEAL_UNIT - 1) & ~(size_t)(SEAL_UNIT - 1);
-    t->block = malloc(t->sealed + SEAL_UNIT);
-    t->symtab = malloc(v->symcap * sizeof(Value));
-    if (!t->block || !t->symtab)
-        vat_fatal("out of memory");
-    t->bytes = (uint8_t *)(((uintptr_t)t->block + SEAL_UNIT - 1) &
-                           ~(uintptr_t)(SEAL_UNIT - 1));
+    template_room(t, (size_t)(v->top - v->space), v->symcap);
     memcpy(t->bytes, v->space, t->len);
     memcpy(t->symtab, v->symtab, v->symcap * sizeof(Value));
     t->base = (uintptr_t)v->space;
@@ -235,10 +242,13 @@ void vat_adopt(Vat *v, const Template *t)
  * A shared method cannot hold the caches of every vat that runs it, so
  * each is given a number, and a vat keeps its caches for it in a table.
  */
-void template_settle(Template *t)
+/* `to` is where the objects are to believe they are. That is where they
+ * lie, except in a copy being written out, which is made to believe it
+ * lies at an address that is the same in every build. */
+static void template_relocate(Template *t, uintptr_t to, int number)
 {
 #define MOVED(x) (IS_PTR(x) ? (Value)((x) + delta) : (x))
-    uint64_t delta = (uint64_t)((uintptr_t)t->bytes - t->base);
+    uint64_t delta = (uint64_t)(to - t->base);
     for (uint8_t *scan = t->bytes; scan < t->bytes + t->len;) {
         Obj *o = (Obj *)scan;
         size_t n = obj_size(o);
@@ -247,7 +257,7 @@ void template_settle(Template *t)
             type != T_FLOAT)
             for (size_t i = 0; i < n; i++)
                 o->f[i] = MOVED(o->f[i]);
-        if (type == T_METHOD && o->f[M_CACHES] != V_NIL) {
+        if (number && type == T_METHOD && o->f[M_CACHES] != V_NIL) {
             /* Caches a method already has are this vat's, not the copy's. */
             int64_t sites = IS_INT(o->f[M_CACHES])
                                 ? INT_VAL(o->f[M_CACHES])
@@ -262,8 +272,96 @@ void template_settle(Template *t)
         t->wk[i] = MOVED(t->wk[i]);
     for (size_t i = 0; i < t->symcap; i++)
         t->symtab[i] = t->symtab[i] ? MOVED(t->symtab[i]) : 0;
-    t->base = (uintptr_t)t->bytes;
+    t->base = to;
 #undef MOVED
+}
+
+void template_settle(Template *t)
+{
+    template_relocate(t, (uintptr_t)t->bytes, 1);
+}
+
+/*
+ * A boot image is a settled copy written out: a header, the objects, the
+ * symbol table. The pointers in it say where the objects were when it was
+ * written, and loading it moves them to where they are now, which is the
+ * pass that settles a copy and nothing more. It is good only for the VM
+ * that wrote it: `stamp` stands for the prelude's text, the primitives
+ * and the layouts, and an image with another stamp is not loaded.
+ */
+typedef struct BootHeader {
+    uint64_t magic, stamp, base, len, lobby, symcap, symcount, nmethods;
+    int64_t epoch;
+    uint64_t wk[WK_COUNT];
+} BootHeader;
+
+#define BOOT_MAGIC 0x31544f4f42504b53u /* "SKPBOOT1", read as bytes */
+#define BOOT_BASE ((uintptr_t)1 << 32)  /* where a written image says it is */
+
+size_t template_save(const Template *t, uint64_t stamp, void **out)
+{
+    size_t symbytes = t->symcap * sizeof(Value);
+    size_t n = sizeof(BootHeader) + t->len + symbytes;
+    uint8_t *b = malloc(n);
+    if (!b)
+        vat_fatal("out of memory");
+    BootHeader h;
+    /* A copy in the buffer, made to say it lies at BOOT_BASE, so that the
+     * same prelude gives the same bytes whatever address it was built at. */
+    Template copy = *t;
+    copy.bytes = b + sizeof h;
+    copy.symtab = (Value *)malloc(symbytes ? symbytes : 1);
+    if (!copy.symtab)
+        vat_fatal("out of memory");
+    memcpy(copy.bytes, t->bytes, t->len);
+    memcpy(copy.symtab, t->symtab, symbytes);
+    template_relocate(&copy, BOOT_BASE, 0);
+    memset(&h, 0, sizeof h);
+    h.magic = BOOT_MAGIC;
+    h.stamp = stamp;
+    h.base = (uint64_t)copy.base;
+    h.len = copy.len;
+    h.lobby = copy.lobby;
+    h.symcap = copy.symcap;
+    h.symcount = copy.symcount;
+    h.nmethods = (uint64_t)copy.nmethods;
+    h.epoch = copy.epoch;
+    for (int i = 0; i < WK_COUNT; i++)
+        h.wk[i] = copy.wk[i];
+    memcpy(b, &h, sizeof h);
+    memcpy(b + sizeof h + copy.len, copy.symtab, symbytes);
+    free(copy.symtab);
+    *out = b;
+    return n;
+}
+
+Template *template_load(const void *bytes, size_t n, uint64_t stamp)
+{
+    BootHeader h;
+    if (!bytes || n < sizeof h)
+        return NULL;
+    memcpy(&h, bytes, sizeof h);
+    if (h.magic != BOOT_MAGIC || h.stamp != stamp || (h.len & 7) ||
+        h.symcap > (n - sizeof h) / sizeof(Value) ||
+        h.len != n - sizeof h - h.symcap * sizeof(Value))
+        return NULL;
+    Template *t = calloc(1, sizeof *t);
+    if (!t)
+        vat_fatal("out of memory");
+    template_room(t, (size_t)h.len, (size_t)h.symcap);
+    memcpy(t->bytes, (const uint8_t *)bytes + sizeof h, t->len);
+    memcpy(t->symtab, (const uint8_t *)bytes + sizeof h + t->len,
+           h.symcap * sizeof(Value));
+    t->base = (uintptr_t)h.base;
+    t->lobby = h.lobby;
+    for (int i = 0; i < WK_COUNT; i++)
+        t->wk[i] = h.wk[i];
+    t->symcap = (size_t)h.symcap;
+    t->symcount = (size_t)h.symcount;
+    t->nmethods = (int64_t)h.nmethods;
+    t->epoch = h.epoch;
+    template_relocate(t, (uintptr_t)t->bytes, 0);
+    return t;
 }
 
 /* Start an empty vat on the shared prelude. It has a lobby of its own,
