@@ -176,14 +176,14 @@ Moves into Skep
 - [ ] `freeze`, and the shared space for frozen objects
 - [ ] Inline caches moved from the method to a per-vat table, so that
       shared frozen methods are never written
-- [ ] Per-vat memory and fuel quotas
+- [x] Limits: fuel for a turn, memory for a vat
 - [x] Vats as objects: `start:`, `current`, `traits image vats`; state,
       queue and memory; `stop`, `resume`, `end`
 - [x] Supervisors: an error nobody took is sent to the vat's supervisor as
       `failed:in:`, or to the host
-- [ ] Telling a supervisor when a vat it supervises ends
+- [x] Telling a supervisor when a vat it supervises ends (`ended:`)
 - [ ] Releasing exported objects no vat refers to any more
-- [ ] Promises Skep code can make and settle itself
+- [x] Promises Skep code can make and settle itself (`traits resolver`)
 
 ## M3: persistence
 

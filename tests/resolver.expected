@@ -1,0 +1,28 @@
+a promise
+got 42
+a promise for 42
+error: this resolver has settled its promise already, or the promise is not its own
+  in resolve:
+  in <top>
+error: this resolver has settled its promise already, or the promise is not its own
+  in break:
+  in <top>
+a promise for 42
+a broken promise: out of stock
+a promise for 'heard: out of stock'
+error: a promise is broken with a string that says why
+  in break:
+  in <top>
+error: this resolver has settled its promise already, or the promise is not its own
+  in resolve:
+  in <top>
+error: this resolver has settled its promise already, or the promise is not its own
+  in resolve:
+  in <top>
+a promise
+a promise for 'real'
+a promise
+a promise for 7
+a promise for 5
+a promise
+a promise for 42

@@ -293,6 +293,18 @@ traits vat _AddSlots: (|
      vat that nobody took: one that ended a turn no one was waiting on, or
      that broke a promise no one had asked to hear about."
     supervisor: s = ( _VatSupervisor: s ).
+    "A supervisor that answers ended: is also sent ended: aVat when a vat
+     it supervises ends."
+
+    "Limits, nil for none. A turn that has used turnLimit of fuel (sends
+     and turns of loops) is stopped, and no onError: takes that. A vat
+     holding more than memoryLimit bytes when a turn ends is stopped: it
+     takes no more turns until it is resumed, and its supervisor is told
+     as of an error."
+    turnLimit = ( _VatInfo: #turnLimit ).
+    turnLimit: count = ( _VatLimit: #turn To: count ).
+    memoryLimit = ( _VatInfo: #memoryLimit ).
+    memoryLimit: bytes = ( _VatLimit: #memory To: bytes ).
     stop = ( _VatStop ).
     resume = ( _VatResume ).
     end = ( _VatEnd ).
@@ -523,6 +535,26 @@ traits mirror _AddSlots: (|
             text := text , '  ' , (self describeSlot: name) , '\n' ].
         ^ text ).
     printString = ( 'a mirror on ' , subject _Kind asString ).
+|).
+
+"A resolver makes a promise and is the one thing that can settle it.
+
+     r := traits resolver new.
+     r promise                 hand this out
+     r resolve: 42             or: r break: 'out of stock'
+
+ Whoever holds the promise can wait on it and send to it, and cannot
+ settle it. It is settled once: a second resolve: or break: is an error."
+traits _AddSlots: (| resolver = (| |) |).
+traits resolver _AddSlots: (|
+    proto = traits resolver.
+    new = ( | made |
+        made := (| parent* = proto. promise := nil |).
+        made promise: made _ResolverPromise.
+        ^ made ).
+    resolve: value = ( _Resolver: self promise Settle: false With: value. ^ self ).
+    break: reason = ( _Resolver: self promise Settle: true With: reason. ^ self ).
+    printString = ( 'a resolver' ).
 |).
 
 "An agent is an object that may have methods it has declared and not yet

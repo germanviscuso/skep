@@ -730,6 +730,36 @@ run. The main vat cannot be ended.
 `traits vat`, it can be named only where `traits` can, which is at the top
 level, so anything else has it only if it was handed it.
 
+### Limits
+
+A vat can be limited in two ways, both set and read through the vat object
+(`turnLimit:`, `memoryLimit:`, nil for none).
+
+**Fuel for a turn.** The scheduler gives a turn no more fuel than its
+limit leaves it, so the turn stops at exactly the safepoint where the
+limit is reached, however the run is sliced. It stops as an error that
+no `onError:` takes. If the vat keeps failed turns it is kept, and going
+on from it starts a fresh allowance; otherwise the turn fails in the
+usual way and the vat takes its next message.
+
+**Memory.** A vat is measured when a turn ends, by a collection, once it
+has allocated an eighth of its limit since it was last measured. If what
+is alive is more than the limit, the vat is stopped, as `stop` stops it,
+and its supervisor (or the host) is told as of an error. What happens then
+is the supervisor's business: end it, or raise the limit and `resume` it.
+A turn is never stopped part of the way through for memory. Stopping at a
+point that depends on when the collector happens to run would break
+invariant 5, and allocation is counted the same however it runs. A turn
+that allocates without end is stopped by its fuel.
+
+### Promises made by hand
+
+`traits resolver new` answers an object holding a new promise. The promise
+remembers that object, and `resolve:` and `break:` settle it only when
+their receiver is that same object, so neither holding the promise nor
+inheriting from its resolver is a way to settle it. It is settled through
+the vat's queue, as an answer from another vat is.
+
 ### Supervisors
 
 An error can run out of people to tell. That happens in two ways: it ends a
@@ -750,6 +780,10 @@ tells the host, and so does a supervisor's vat when the error is in its
 own `failed:in:`, so two vats supervising each other cannot pass an error
 back and forth. The command-line host prints these as
 `unhandled error in vat N: ...`.
+
+A supervisor that answers `ended:` is also sent `ended: aVat` when a vat it
+supervises ends, whoever ended it. One that does not answer it is not
+asked.
 
 The supervisor hears only of errors that have nowhere else to go. A send
 that keeps its promise is a question, and an error in answering it

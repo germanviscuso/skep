@@ -411,6 +411,12 @@ static void take_up(Vat *v)
     h->f[H_OWED] = V_NIL;
     h->f[H_STATE] = MK_INT(HALT_RESUMED);
     finish(v->ctx, V_NIL);
+    if (v->turn_limit > 0 && !v->step_armed) {
+        /* A turn taken up again has a fresh allowance of fuel. The
+         * scheduler gives it: leave the interpreter, as for a step. */
+        v->step_enter = 1;
+        v->waiting = 1;
+    }
     if (v->step_armed) {
         /* It was asked to stop again: see step_run in image.c. The
          * interpreter is running with fuel to spare, so it is made to

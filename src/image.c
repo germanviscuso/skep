@@ -60,8 +60,22 @@ void skep_image_free(SkepImage *img)
 SkepVat *skep_image_main(SkepImage *img) { return img->vats[0]; }
 
 /* An ended vat keeps its record and gives back everything else. */
+static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
+                    const Wire *w);
+static int post(Image *img, int to, Msg *m);
+
 static void vat_finalize(Vat *t)
 {
+    /* Whoever supervises it hears that it is gone. */
+    if (t->sup_vat >= 0 && t->sup_vat != t->id &&
+        !t->image->vats[t->sup_vat]->ended) {
+        Wire w;
+        memset(&w, 0, sizeof w);
+        wire_int(&w, t->id);
+        post(t->image, t->sup_vat,
+             msg_new(MSG_ENDED, t->id, t->sup_id, -1, &w));
+        wire_free(&w);
+    }
     while (t->in_head) {
         Msg *m = t->in_head;
         t->in_head = m->next;
@@ -582,6 +596,26 @@ static void drain(Vat *v)
             PUSH(VAL(args));
             PUSH(V_NIL);
             queue_push(v, Q_SEND, SUPERVISING, -1);
+        } else if (m->kind == MSG_ENDED) {
+            /* For a supervisor here, if it has something to say about it:
+             * one that does not answer ended: is not asked. */
+            Value target = m->target >= 1 && m->target <= v->nexports
+                               ? OBJ(v->exports)->f[m->target - 1]
+                               : V_NIL;
+            Lookup lk;
+            if (vat_lookup(v, target, v->wk[WK_SYM_ENDED], &lk)) {
+                PUSH(target);
+                Obj *vat = vat_alloc_values(v, T_VAT, VAT_SIZE);
+                vat->f[VAT_ID] = x; /* the vat's number, an integer */
+                PUSH(VAL(vat));
+                Obj *args = vat_alloc_values(v, T_ARRAY, 1);
+                args->f[0] = ST(0);
+                POPN(1);
+                PUSH(v->wk[WK_SYM_ENDED]);
+                PUSH(VAL(args));
+                PUSH(V_NIL);
+                queue_push(v, Q_SEND, SUPERVISING, -1);
+            }
         } else if (m->kind == MSG_SEND) {
             Value target = m->target >= 1 && m->target <= v->nexports
                                ? OBJ(v->exports)->f[m->target - 1]
@@ -691,6 +725,7 @@ static int start_turn(Vat *v)
         }
 
         v->held = v->result;
+        v->turn_used = 0;
         v->turn_queued = 1;
         v->turn_promise = n->f[Q_PROMISE];
         v->turn_reply_vat = (int)INT_VAL(n->f[Q_REPLY_VAT]);
@@ -1026,6 +1061,65 @@ static SkepStatus step_run(Vat *v, int64_t *fuel)
     }
 }
 
+/*
+ * A turn has used all the fuel a turn may use in this vat. It stops where
+ * it stands, at a safepoint, and no onError: takes it: the turn is kept
+ * if the vat keeps turns, and can then be sent on its way with a fresh
+ * allowance; otherwise it ends as a turn that failed.
+ */
+static SkepStatus out_of_fuel(Vat *v)
+{
+    Obj *c = OBJ(v->ctx);
+    int64_t pc = INT_VAL(c->f[C_PC]), sp = INT_VAL(c->f[C_SP]);
+    Obj *code = OBJ(OBJ(c->f[C_METHOD])->f[M_CODE]);
+    const uint8_t *b = (const uint8_t *)bytes_ptr(code);
+    v->fail_retry_pc = pc;
+    v->fail_retry_sp = sp;
+    v->fail_base = v->fail_next = -1;
+    if (pc >= 0 && (size_t)pc + 3 < bytes_len(code) && b[pc] == OP_SEND) {
+        v->fail_base = sp - b[pc + 2] - 1;
+        v->fail_next = pc + 4;
+    }
+    vat_error(v, "the turn used all the fuel a turn may use in this vat (%lld)",
+              (long long)v->turn_limit);
+    vat_build_trace(v);
+    v->halt_kind = HALT_BY_ERROR;
+    v->nstack = 0;
+    if (vat_keeps_turn(v))
+        v->halting = 1;
+    else
+        v->ctx = V_NIL;
+    return SKEP_ERROR;
+}
+
+/*
+ * After a turn: a vat with a limit on its memory is measured, and one that
+ * holds more than it may takes no more turns until someone resumes it. Its
+ * supervisor, or the host, is told as of an error. It is measured only
+ * once it has allocated an eighth of the limit since the last time, and
+ * allocation is counted the same however the collector runs, so when this
+ * happens does not depend on that.
+ */
+static void check_memory(Vat *v)
+{
+    if (!v->memory_limit || v->ended ||
+        v->alloc_bytes - v->memory_checked < v->memory_limit / 8)
+        return;
+    v->memory_checked = v->alloc_bytes;
+    vat_gc(v, 0);
+    if (v->live_after_gc <= v->memory_limit)
+        return;
+    ErrText t;
+    snprintf(t.message, sizeof t.message,
+             "the vat holds %zu bytes, more than its limit of %zu, and has "
+             "been stopped", v->live_after_gc, v->memory_limit);
+    t.trace[0] = 0;
+    snprintf(t.summary, sizeof t.summary,
+             "the vat holds more than its limit and has been stopped");
+    v->stopped = 1;
+    unhandled(v, &t, 0, 0);
+}
+
 static int runnable(const Vat *v)
 {
     if (v->ended || v->waiting)
@@ -1070,12 +1164,23 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
                 continue;
             }
         }
-        SkepStatus st = v->stepping ? step_run(v, &fuel) : vat_run(v, &fuel);
+        /* A turn with a limit is given no more fuel than it has left. */
+        int64_t slice = fuel;
+        int limited = v->turn_limit > 0 && !v->stepping;
+        if (limited && v->turn_limit - v->turn_used < slice)
+            slice = v->turn_limit > v->turn_used
+                        ? v->turn_limit - v->turn_used
+                        : 0;
+        int64_t given = slice;
+        SkepStatus st = v->stepping ? step_run(v, &slice) : vat_run(v, &slice);
+        fuel -= given - slice;
+        v->turn_used += given - slice;
         if (v->step_enter) {
             /* A halted turn has just been taken up to be stepped. It is
              * not waiting for anything: go round and step it. */
             v->step_enter = 0;
             v->waiting = 0;
+            v->turn_used = 0;
             continue;
         }
         if (v->ending) {
@@ -1084,8 +1189,11 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
             vat_finalize(v);
             continue;
         }
-        if (st == SKEP_YIELD)
-            return SKEP_YIELD;
+        if (st == SKEP_YIELD) {
+            if (!limited || v->turn_used < v->turn_limit)
+                return SKEP_YIELD;
+            st = out_of_fuel(v);
+        }
         img->current = -1;
         if (st == SKEP_WAIT)
             continue; /* others can run while this one waits */
@@ -1104,8 +1212,10 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
         }
         if (v->turn_queued) {
             finish_turn(v, st);
+            check_memory(v);
         } else {
             finish_host_turn(v, st);
+            check_memory(v);
             if (st == SKEP_ERROR)
                 return SKEP_ERROR; /* a turn the host started; it reports it */
         }
@@ -1213,6 +1323,49 @@ int vat_promise_when(Vat *v, Value *res)
  * sound while one thread runs every vat, since the other vat is then
  * between turns or waiting; with several threads these become requests.
  */
+
+/*
+ * Promises that Skep code settles. `aResolver _ResolverPromise` answers a
+ * new promise that remembers the object it was made for, and
+ * `aResolver _Resolver: aPromise Settle: broken With: value` settles it if
+ * the receiver is that very object. So holding a promise gives no way to
+ * settle it, and neither does an object that inherits from its resolver.
+ * It is settled as an answer from another vat would settle it: in order,
+ * from the vat's queue.
+ */
+int resolver_promise_prim(Vat *v, Value *res)
+{
+    Value p = promise_new(v);
+    OBJ(p)->f[PR_KEY] = P_RECV;
+    *res = p;
+    return PRIM_OK;
+}
+
+int resolver_settle_prim(Vat *v, Value *res)
+{
+    Value p = P_ARG(0);
+    if (!is_type(p, T_PROMISE) || OBJ(p)->f[PR_KEY] != P_RECV) {
+        vat_error(v, "this resolver has settled its promise already, or "
+                     "the promise is not its own");
+        return PRIM_FAIL;
+    }
+    if (P_ARG(1) != V_TRUE) {
+        OBJ(p)->f[PR_KEY] = V_NIL;
+        queue_settle(v, p, PROMISE_RESOLVED, P_ARG(2));
+    } else {
+        char why[512];
+        if (!is_type(P_ARG(2), T_STRING)) {
+            vat_error(v, "a promise is broken with a string that says why");
+            return PRIM_FAIL;
+        }
+        copy_text(why, sizeof why, P_ARG(2), "");
+        OBJ(p)->f[PR_KEY] = V_NIL;
+        Value error = error_object(v, why, "", why);
+        queue_settle(v, P_ARG(0), PROMISE_BROKEN, error);
+    }
+    *res = P_RECV;
+    return PRIM_OK;
+}
 
 static Value vat_object(Vat *v, int id)
 {
@@ -1500,11 +1653,39 @@ int vat_info_prim(Vat *v, Value *res)
         *res = MK_INT(t->ended || t->halted == V_NIL
                           ? 0
                           : (int64_t)obj_size(OBJ(t->halted)));
+    } else if (IS("turnLimit")) {
+        *res = t->turn_limit > 0 ? MK_INT(t->turn_limit) : V_NIL;
+    } else if (IS("memoryLimit")) {
+        *res = t->memory_limit ? MK_INT((int64_t)t->memory_limit) : V_NIL;
     } else {
         vat_error(v, "a vat cannot be asked for '%.60s'", what);
         return PRIM_FAIL;
     }
 #undef IS
+    return PRIM_OK;
+}
+
+/* `aVat _VatLimit: #turn To: n`, or #memory: a whole number above zero, or
+ * nil for no limit. */
+int vat_limit_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    Value n = P_ARG(1);
+    if (!is_type(P_ARG(0), T_SYMBOL) ||
+        (n != V_NIL && (!IS_INT(n) || INT_VAL(n) <= 0))) {
+        vat_error(v, "a limit is a whole number above zero, or nil for none");
+        return PRIM_FAIL;
+    }
+    int64_t limit = n == V_NIL ? 0 : INT_VAL(n);
+    if (bytes_len(OBJ(P_ARG(0))) == 4) {
+        t->turn_limit = limit;
+    } else {
+        t->memory_limit = (size_t)limit;
+        t->memory_checked = t->alloc_bytes;
+    }
+    *res = P_RECV;
     return PRIM_OK;
 }
 

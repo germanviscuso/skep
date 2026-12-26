@@ -67,7 +67,7 @@ static const char *sym_text(Value s)
  * context: a statement that fails on the spot has nothing in it to look at
  * and can be given again.
  */
-static int keeps_turn(Vat *v)
+int vat_keeps_turn(Vat *v)
 {
     if (!v->halts || v->ctx == V_NIL)
         return 0;
@@ -375,6 +375,7 @@ static int do_send(Vat *v, Value sel, int argc, int site)
 int vat_start(Vat *v, Value method)
 {
     v->ctx = V_NIL;
+    v->turn_used = 0;
     PUSH(v->lobby);
     PUSH(method);
     Obj *c = vat_new_context(v);
@@ -697,7 +698,7 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
             v->halt_kind = HALT_BY_ERROR;
             vat_build_trace(v);
             v->nstack = 0;
-            if (keeps_turn(v)) {
+            if (vat_keeps_turn(v)) {
                 v->halting = 1; /* the scheduler keeps the turn */
                 LEAVE(SKEP_ERROR);
             }
@@ -1039,7 +1040,7 @@ error:
     v->halt_request = 0;
     vat_build_trace(v);
     v->nstack = 0;
-    if (keeps_turn(v)) {
+    if (vat_keeps_turn(v)) {
         v->halting = 1; /* the scheduler keeps the turn (debug.c) */
         LEAVE(SKEP_ERROR);
     }

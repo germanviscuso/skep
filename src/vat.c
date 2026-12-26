@@ -78,6 +78,7 @@ static void bootstrap(Vat *v)
     v->wk[WK_SYM_NOT_UNDERSTOOD] = sym_intern(v, "notUnderstood:with:", 19);
     v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
     v->wk[WK_SYM_FAILED] = sym_intern(v, "failed:in:", 10);
+    v->wk[WK_SYM_ENDED] = sym_intern(v, "ended:", 6);
 }
 
 static Vat *vat_register(Image *img, Vat *v)

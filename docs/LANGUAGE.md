@@ -773,6 +773,49 @@ vat 2 (ended)
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
 
+A vat can be given limits. A turn that has used `turnLimit` of fuel, which
+is counted in sends and turns of loops, is stopped, and no `onError:`
+takes that:
+
+```
+skep> looper := (| spin = ( [ true ] whileTrue: [ ] ) |).
+skep> w := traits vat start: looper.
+skep> w turnLimit: 1000.
+skep> p := (w root <- spin) whenBroken: [ :e | e message ].
+skep> p
+a promise for 'the turn used all the fuel a turn may use in this vat (1000)'
+```
+
+The vat goes on to its next message. In a vat that keeps failed turns
+(section 11) the stopped turn is kept, and `debug retry` sends it on with
+a fresh allowance.
+
+`w memoryLimit: 300000` limits what the vat may hold, in bytes. It is
+measured when a turn ends. A vat that holds more is stopped: it takes no
+more turns until someone sends it `resume`, and its supervisor is told as
+of an error. Both limits are `nil` for none.
+
+A supervisor that defines `ended:` is also sent `ended: aVat` when a vat
+it supervises ends.
+
+### Promises you make
+
+`<-` answers a promise that the system settles. A resolver makes one that
+you settle, when the answer comes from somewhere a message does not reach:
+
+```
+skep> r := traits resolver new.
+skep> answer := r promise whenResolved: [ :v | v * 2 ].
+skep> r resolve: 21.
+skep> answer
+a promise for 42
+```
+
+Hand out `r promise` and keep `r`. Whoever holds the promise can wait on
+it and send to it with `<-`, and cannot settle it. `r break: 'why'` breaks
+it instead. It is settled once; a second `resolve:` or `break:` is an
+error.
+
 ## 13. Methods a model writes
 
 A method can be declared with a description and no body. The first time

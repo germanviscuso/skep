@@ -1,0 +1,59 @@
+"A turn may use only so much fuel: sends and turns of loops."
+looper := (|
+    spin = ( [ true ] whileTrue: [ ] ).
+    count: n = ( | i | i := 0. [ i < n ] whileTrue: [ i := i + 1 ]. ^ i ).
+    guarded = ( ^ [ [ true ] whileTrue: [ ] ] onError: [ :e | 'caught' ] ).
+|).
+w := traits vat start: looper.
+w turnLimit printLine.
+w turnLimit: 1000.
+w turnLimit printLine.
+far := w root.
+a := far <- count: 100.
+(far <- spin) whenBroken: [ :e | e message printLine ].
+c := far <- count: 200.
+"No onError: takes it."
+(far <- guarded) whenBroken: [ :e | 'not caught: ' print. e summary printLine ].
+a printLine.
+c printLine.
+w state printLine.
+w turnLimit: 0.
+w turnLimit: nil.
+(far <- count: 5000) printLine.
+
+"Here, where a turn that is stopped is kept: it can be sent on its way."
+me := traits vat current.
+me haltOnError: true.
+me turnLimit: 2000.
+(looper count: 5000) printLine.
+debug message printLine.
+debug where printLine.
+(debug context tempNamed: #i) printLine.
+debug retry.
+(debug context tempNamed: #i) printLine.
+me turnLimit: nil.
+debug retry.
+me turnLimit printLine.
+
+"A vat may hold only so much. It is measured when a turn ends."
+boss := (| failed: anError in: aVat = (
+    ('vat ' , aVat id printString , ': ' , anError summary , ' (' , aVat state printString , ')') printLine ) |).
+hoarder := (| kept := nil. grab = ( kept := { kept. { } new: 5000 }. ^ 'grabbed' ) |).
+h := traits vat start: hoarder supervisor: boss.
+h memoryLimit printLine.
+h memoryLimit: 300000.
+h memoryLimit printLine.
+hfar := h root.
+g1 := hfar <- grab.
+g2 := hfar <- grab.
+g3 := hfar <- grab.
+g4 := hfar <- grab.
+g5 := hfar <- grab.
+g6 := hfar <- grab.
+{ g1. g5. g6 } printLine.
+h queued printLine.
+(h heapUsed > 300000) printLine.
+h memoryLimit: nil.
+h resume.
+g6 printLine.
+h state printLine.

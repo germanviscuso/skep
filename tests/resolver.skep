@@ -1,0 +1,55 @@
+"A resolver makes a promise and is the one thing that can settle it."
+r := traits resolver new.
+p := r promise.
+p printLine.
+p whenResolved: [ :v | ('got ' , v printString) printLine ].
+r resolve: 42.
+p printLine.
+
+"Once."
+r resolve: 43.
+r break: 'too late'.
+p printLine.
+
+"Breaking one."
+r2 := traits resolver new.
+heard := r2 promise whenBroken: [ :e | 'heard: ' , e message ].
+r2 break: 'out of stock'.
+r2 promise printLine.
+heard printLine.
+(traits resolver new) break: 404.
+
+"Holding a promise is not being able to settle it, and neither is
+ inheriting from someone else's resolver."
+r3 := traits resolver new.
+forger := (| parent* = r3 |).
+forger resolve: 'forged'.
+other := traits resolver new.
+other promise: r3 promise.
+other resolve: 'forged'.
+r3 promise printLine.
+r3 resolve: 'real'.
+r3 promise printLine.
+
+"Resolved with a promise, it comes to what that one comes to."
+first := traits resolver new.
+second := traits resolver new.
+first resolve: second promise.
+first promise printLine.
+second resolve: 7.
+first promise printLine.
+
+"Messages sent to the promise are sent on to the answer."
+later := traits resolver new.
+size := later promise <- size.
+later resolve: 'hello'.
+size printLine.
+
+"Another vat can be given the promise and is answered when it is settled."
+waiter := (| wait: aPromise = ( ^ aPromise whenResolved: [ :v | v * 2 ] ) |).
+far := (traits vat start: waiter) root.
+slow := traits resolver new.
+doubled := far <- wait: slow promise.
+doubled printLine.
+slow resolve: 21.
+doubled printLine.

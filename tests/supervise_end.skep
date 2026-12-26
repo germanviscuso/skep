@@ -1,0 +1,28 @@
+"A supervisor that answers ended: hears when a vat it supervises ends."
+boss := (|
+    failed: anError in: aVat = ( ('failed in vat ' , aVat id printString) printLine ).
+    ended: aVat = ( ('vat ' , aVat id printString , ' ended: ' , aVat isEnded printString) printLine ).
+|).
+worker := (| hello = ( ^ 'hello' ) |).
+w := traits vat start: worker supervisor: boss.
+w end.
+'after end' printLine.
+
+"A vat that ends itself."
+quitter := (| me := nil. vat: aVat = ( me := aVat ). leave = ( me end ) |).
+w2 := traits vat start: quitter supervisor: boss.
+w2 root <- vat: w2.
+(w2 root <- leave) whenBroken: [ :e | e message printLine ].
+'after leave' printLine.
+
+"A supervisor that does not answer ended: is not asked."
+quiet := (| failed: anError in: aVat = ( 'failed' printLine ) |).
+w3 := traits vat start: worker supervisor: quiet.
+w3 end.
+'quiet' printLine.
+
+"One made the supervisor later is told as well."
+w4 := traits vat start: worker.
+w4 supervisor: boss.
+w4 end.
+'done' printLine.

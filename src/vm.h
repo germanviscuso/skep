@@ -156,7 +156,9 @@ enum { VAT_ID, VAT_SIZE };
  * local promise that takes the same outcome. Skep code cannot settle a
  * promise; only the turn that was started for it does.
  */
-enum { PR_STATE, PR_VALUE, PR_FIRST, PR_LAST, PR_SIZE };
+/* PR_KEY: for a promise made by a resolver, that resolver while the promise
+ * is still its to settle; nil otherwise. */
+enum { PR_STATE, PR_VALUE, PR_FIRST, PR_LAST, PR_KEY, PR_SIZE };
 enum { PROMISE_PENDING, PROMISE_RESOLVED, PROMISE_BROKEN };
 enum { W_NEXT, W_KIND, W_A, W_B, W_C, W_SIZE };
 enum {
@@ -320,6 +322,9 @@ int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
 int vat_start_prim(Vat *v, Value *res);
+int vat_limit_prim(Vat *v, Value *res);
+int resolver_promise_prim(Vat *v, Value *res);
+int resolver_settle_prim(Vat *v, Value *res);
 int vat_current_prim(Vat *v, Value *res);
 int vat_all_prim(Vat *v, Value *res);
 int vat_info_prim(Vat *v, Value *res);
@@ -391,6 +396,7 @@ enum {
     WK_SYM_NOT_UNDERSTOOD, /* notUnderstood:with: */
     WK_SYM_UNWRITTEN,      /* unwritten:with:     */
     WK_SYM_FAILED,         /* failed:in:          */
+    WK_SYM_ENDED,          /* ended:              */
     WK_TURN, /* the prelude method every delivered message starts in */
     WK_ANSWER, /* the prelude method that answers its argument (debug.c) */
     WK_COUNT
@@ -418,7 +424,8 @@ enum {
     MSG_SEND,
     MSG_RESOLVE,
     MSG_BREAK,
-    MSG_FAILED /* to a supervisor: an error no one took, and whose it was */
+    MSG_FAILED, /* to a supervisor: an error no one took, and whose it was */
+    MSG_ENDED   /* to a supervisor: a vat it supervises has ended */
 };
 
 /*
@@ -511,6 +518,12 @@ struct SkepVat {
      * stop at once. Ended: its memory is gone; this record stays, because
      * far references and vat objects name it by number.
      */
+    /* Limits, 0 for none. A turn may use turn_limit of fuel and is then
+     * stopped. A vat that holds more than memory_limit bytes when a turn
+     * ends takes no more turns, and its supervisor is told. */
+    int64_t turn_limit, turn_used;
+    size_t memory_limit;
+    uint64_t memory_checked; /* alloc_bytes when it was last measured */
     int sup_vat;        /* who is told of errors no one took; -1 for the host */
     int64_t sup_id;     /* that object's export id in sup_vat */
 
@@ -591,6 +604,7 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n);
 /* interp.c */
 int vat_error(Vat *v, const char *fmt, ...);
 int vat_start(Vat *v, Value method);
+int vat_keeps_turn(Vat *v);
 /* Run this vat alone until its turn ends, it waits, or *fuel runs out. */
 SkepStatus vat_run(Vat *v, int64_t *fuel);
 
