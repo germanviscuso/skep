@@ -23,7 +23,7 @@ Contents
 12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
 13. [Methods a model writes](#13-methods-a-model-writes)
 14. [Dates and times](#14-dates-and-times)
-15. [Coming from Smalltalk](#15-coming-from-smalltalk)
+15. [For Smalltalk developers](#15-for-smalltalk-developers)
 16. [What the built-in values understand](#16-what-the-built-in-values-understand)
 
 ## 1. Starting
@@ -360,8 +360,10 @@ skep> mine count
 
 Without `initialize`, every clone would hold the same `items` array.
 
-`copy` is Smalltalk's: `clone` followed by `postCopy`, which an object
-defines to give the copy its own of whatever it must not share.
+`clone` copies an object's slots and nothing they refer to, so the copy
+shares what the original holds. `copy` is `clone` followed by `postCopy`,
+which an object defines to give the copy its own of whatever it must not
+share.
 
 ```
 skep> list := (| items := { 1. 2 }. postCopy = ( items := items clone ) |).
@@ -511,25 +513,27 @@ error: 'bye' is not understood by an object
   in <top>
 ```
 
-Smalltalk's `doesNotUnderstand:` works too. It is handed the message as an
-object that answers `selector` and `arguments` and can be sent on:
+Two more messages say what a method is not. `self childMustImplement` is
+the body of a method that every object inheriting it has to define for
+itself:
 
 ```
-skep> proxy := (| target = { 10. 20. 30 }. doesNotUnderstand: aMessage = ( ^ aMessage sendTo: target ) |).
-skep> proxy size
-3
-skep> proxy at: 2
-20
+skep> shape := (| area = ( self childMustImplement ). describe = ( ^ 'area ' , self area printString ) |).
+skep> square := (| parent* = shape. side := 3. area = ( side * side ) |).
+skep> square describe
+'area 9'
+skep> [ shape describe ] onError: [ :e | e message ]
+'an object that inherits this method must define its own'
 ```
 
-There is no `super`, so where Smalltalk would write
-`^ super doesNotUnderstand: aMessage`, write
-`^ self refuse: aMessage selector with: aMessage arguments`.
+`self shouldNotImplement` is the body an object gives a message that it
+inherits and does not take:
 
-Two more messages say what a method is not. `self childMustImplement`
-(`subclassResponsibility` in Smalltalk) is the body of a method that every
-object inheriting it has to define for itself. `self shouldNotImplement` is
-the body an object gives a message that it inherits and does not take.
+```
+skep> fixed := (| parent* = traits array. at: index put: value = ( self shouldNotImplement ) |).
+skep> [ fixed at: 1 put: 2 ] onError: [ :e | e message ]
+'this object does not take this message, though a parent of it does'
+```
 
 ## 11. The debugger
 
@@ -867,13 +871,17 @@ Things to know:
 
 `'42' asInteger` answers the number a string spells, or `nil`.
 
-## 15. Coming from Smalltalk
+## 15. For Smalltalk developers
+
+Everything before this section is Skep under its own names. This one is
+for reading Skep with Smalltalk in your hands: what is the same, what is
+different, and which Smalltalk messages work as they are.
 
 Much is the same: messages and their three shapes, precedence, blocks,
 `:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
 changed while it runs, and a debugger that keeps the failed computation.
 
-What is different:
+### What is different
 
 | Smalltalk | Skep |
 |---|---|
@@ -884,45 +892,120 @@ What is different:
 | Globals: `Transcript`, class names | None. A method sees only what it is handed (section 9) |
 | `Transcript show:` | `printLine`, `print` |
 | `Date today`, `DateAndTime now` | `clock today`, `clock now`, with a clock you were handed (section 14) |
-| `^ super doesNotUnderstand: aMessage` | `^ self refuse: aMessage selector with: aMessage arguments` |
+| `super` | None yet. A method cannot call the one it overrides |
 | `perform: #at: with: 1` | `perform: #at: with: { 1 }`: the arguments are an array |
-| `on: Error do:` | `onError:` |
+| `on: Error do:` | `onError:`, which catches every error |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
 | Characters: `$a` | None. A one-character string |
 | Cascades: `a foo; bar` | Not yet |
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `traits mirror`; an environment is planned |
 
-### Smalltalk's names
+### The wrappers
 
-Where Skep does something under a name of its own, the Smalltalk name
-usually works as well. These are wrappers, kept apart in
-`lib/smalltalk.skep`: each one sends the Skep message, so redefining the
-Skep message changes both.
+Where Skep does something under a name of its own, Smalltalk's name for it
+usually works as well. Each of these is a wrapper: a method that sends the
+Skep message and adds nothing. They are kept apart from the rest of the
+system, in `lib/smalltalk.skep`, and nothing else depends on them. An
+object that redefines the Skep message changes what the Smalltalk one does
+too.
 
-| Smalltalk | Sends |
+| Smalltalk | Skep, which it sends |
 |---|---|
 | `shallowCopy` | `clone` |
-| `doesNotUnderstand: aMessage` | called by the default `notUnderstood:with:` |
+| `doesNotUnderstand: aMessage` | `notUnderstood:with:` calls it (below) |
 | `subclassResponsibility` | `childMustImplement` |
 | `respondsTo:` | `understands:` |
 | `perform:`, `perform:withArguments:` | `perform:with:` |
 | `displayNl`, `displayString` | `printLine`, `asString` |
 | `printNl` | `printString printLine` |
 | `repeat`, `ifError:` | `loop`, `onError:` |
-| `messageText`, `description` (an error) | `message` |
+| `messageText`, `description` (of an error) | `message` |
 | `even`, `odd` | `isEven` |
 
-Also there, each written with the messages above them: `~~`,
-`ifNil:ifNotNil:`, `ifNotNil:ifNil:`, `assert:`, `xor:`, `isZero`,
-`squared`, `asInteger`, `whileFalse`, the tests `isString` `isSymbol`
-`isNumber` `isInteger` `isFloat` `isArray`, `first` `last` `notEmpty` for
-strings, and for arrays `reject:` `detect:` `detect:ifNone:` `includes:`
-`anySatisfy:` `allSatisfy:` `doWithIndex:` `keysAndValuesDo:` `reverseDo:`
-`do:separatedBy:` `notEmpty`.
+```
+skep> 3 respondsTo: #squared
+true
+skep> 3 perform: #max: withArguments: { 8 }
+8
+skep> 'text' printNl
+'text'
+skep> 'text' displayNl
+text
+```
 
-`copy` (section 5), `halt`, `yourself`, `inject:into:` and the rest of what
-section 16 lists already had Smalltalk's names.
+(Each of the last two also echoes its receiver at the prompt, which is
+left out here.)
+
+A second group is not a renaming but a few sends of messages Skep already
+has, under the name Smalltalk gives the combination:
+
+- Every value: `~~` `ifNil:ifNotNil:` `ifNotNil:ifNil:` `assert:`, and the
+  tests `isString` `isSymbol` `isNumber` `isInteger` `isFloat` `isArray`.
+- Numbers and booleans: `isZero` `squared` `asInteger` `xor:`.
+- Blocks: `whileFalse`.
+- Strings: `first` `last` `notEmpty`.
+- Arrays: `reject:` `detect:` `detect:ifNone:` `includes:` `anySatisfy:`
+  `allSatisfy:` `doWithIndex:` `keysAndValuesDo:` `reverseDo:`
+  `do:separatedBy:` `notEmpty`.
+
+```
+skep> #(3 4 5 6) reject: [ :x | x even ]
+{3. 5}
+skep> #(3 4 5 6) detect: [ :x | x > 9 ] ifNone: [ 'none' ]
+'none'
+```
+
+And some of Skep's own names are Smalltalk's to begin with: `copy` with
+`postCopy`, `yourself`, `halt`, `error:`, `shouldNotImplement`,
+`isNil` `notNil` `ifNil:` `ifNotNil:`, `do:` `collect:` `select:`
+`inject:into:`, `to:do:` `timesRepeat:`, `whileTrue:`, and `\\` and `//`,
+which round down as they do there.
+
+### `doesNotUnderstand:`
+
+Skep's own hook for a message nobody answers is `notUnderstood:with:`
+(section 10). An object that defines `doesNotUnderstand:` instead is
+handed the message as an object, which answers `selector` and `arguments`
+and can be sent on with `sendTo:`:
+
+```
+skep> logger := (| doesNotUnderstand: aMessage = ( ^ 'got ' , aMessage selector printString , ' with ' , aMessage arguments printString ) |).
+skep> logger move: 3 by: 4
+'got #move:by: with {3. 4}'
+skep> proxy := (| target = { 10. 20. 30 }. doesNotUnderstand: aMessage = ( ^ aMessage sendTo: target ) |).
+skep> proxy at: 2
+20
+```
+
+It works because every object inherits a `notUnderstood:with:` that makes
+the message object and calls `doesNotUnderstand:`, and a
+`doesNotUnderstand:` that refuses. An object that defines
+`notUnderstood:with:` itself is asked that way and its
+`doesNotUnderstand:` is not called.
+
+With no `super`, where Smalltalk has `^ super doesNotUnderstand: aMessage`
+write a refusal:
+
+```
+skep> picky := (| doesNotUnderstand: aMessage = ( aMessage selector == #hello ifTrue: [ ^ 'hi' ]. ^ self refuse: aMessage selector with: aMessage arguments ) |).
+skep> picky hello
+'hi'
+skep> picky bye
+error: 'bye' is not understood by an object
+  in <top>
+```
+
+### Not there
+
+- `Transcript`, `Date today` and anything else reached as a global: a
+  method sees only what it is handed.
+- `on:do:` with a class of exception, `ensure:`, `signal`, `retry` inside a
+  handler. There is `onError:`, and the debugger's `retry`.
+- `deepCopy`. Between vats the system already decides what is copied and
+  what is referred to (section 12).
+- `class`, `isKindOf:`, `inspect`.
+- `perform:with:` with one argument that is not an array.
 
 ## 16. What the built-in values understand
 
@@ -930,6 +1013,9 @@ Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
 `error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`
 `refuse:with:` `childMustImplement` `shouldNotImplement`.
+
+These lists are Skep's own names. Smalltalk's names for the same things
+are in section 15.
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
