@@ -36,6 +36,14 @@ typedef struct SkepHost {
      */
     void (*halted)(void *ud, int vat, const char *message, const char *trace,
                    int host_turn, int stepped);
+    /*
+     * The memory from `mem`, `len` bytes of it, holds what the vats of
+     * this image share and none of them may change. A host that can make
+     * memory read-only does so when `on` is set, so that a mistake in the
+     * VM stops at once instead of reaching other vats, and undoes it when
+     * `on` is clear. Both are multiples of 65536. May be NULL.
+     */
+    void (*seal)(void *ud, void *mem, size_t len, int on);
     void *ud;
 } SkepHost;
 

@@ -260,8 +260,8 @@ traits port _AddSlots: (|
  it; `counter <- add: 3` puts the message in the other vat's mailbox and
  answers a promise at once."
 traits vat _AddSlots: (|
-    spawn: anObject = ( (_VatStart: anObject Supervisor: nil) _VatRoot ).
-    spawn: anObject supervisor: s = ( (_VatStart: anObject Supervisor: s) _VatRoot ).
+    spawn: anObject = ( (_VatStart: anObject Supervisor: nil Owning: false) _VatRoot ).
+    spawn: anObject supervisor: s = ( (_VatStart: anObject Supervisor: s Owning: false) _VatRoot ).
     "Every message a vat receives starts here."
     deliver: selector to: target with: arguments = (
         target _Perform: selector With: arguments ).
@@ -270,8 +270,16 @@ traits vat _AddSlots: (|
      to one object in a vat; the vat itself lets its holder see what the
      whole vat is doing and stop or end it. start: answers the vat where
      spawn: answers a far reference to its first object, which is its root."
-    start: anObject = ( _VatStart: anObject Supervisor: nil ).
-    start: anObject supervisor: s = ( _VatStart: anObject Supervisor: s ).
+    start: anObject = ( _VatStart: anObject Supervisor: nil Owning: false ).
+    start: anObject supervisor: s = ( _VatStart: anObject Supervisor: s Owning: false ).
+    "A vat started in the ordinary way shares the built-in objects with
+     every other such vat, and cannot change them: adding a slot to traits
+     integer there is an error. One started with startOwning: has its own
+     copies, as the first vat has, to change as it likes. They cost it
+     their memory."
+    startOwning: anObject = ( _VatStart: anObject Supervisor: nil Owning: true ).
+    startOwning: anObject supervisor: s = ( _VatStart: anObject Supervisor: s Owning: true ).
+    isOwning = ( _VatInfo: #owning ).
     current = ( _VatCurrent ).
 
     root = ( _VatRoot ).

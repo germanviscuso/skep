@@ -109,6 +109,10 @@ Value sym_intern(Vat *v, const char *s, size_t len)
  */
 Value obj_set_slot(Vat *v, Value obj, Value name, int flags, Value value)
 {
+    if (is_shared(v, obj)) {
+        vat_frozen(v);
+        return 0; /* never a value: the caller has an error to raise */
+    }
     v->epoch++; /* the object's shape is about to change */
     PUSH(obj);
     PUSH(name);
@@ -397,9 +401,12 @@ Value vat_plain_string(Vat *v, Value x)
     return str_new(v, buf, used);
 }
 
-/* Take slot `name` out of a slot object. Returns 0 if it has none. */
+/* Take slot `name` out of a slot object. Returns 0 if it has none, and -1
+ * with an error if the object is not this vat's to change. */
 int obj_remove_slot(Vat *v, Value obj, Value name)
 {
+    if (is_shared(v, obj))
+        return vat_frozen(v);
     Obj *o = OBJ(obj);
     Obj *m = OBJ(o->f[0]);
     int64_t n = MAP_N(m), idx = -1;

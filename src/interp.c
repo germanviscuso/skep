@@ -109,14 +109,35 @@ void vat_build_trace(Vat *v)
  * send always finds its method's caches in place. */
 static void make_caches(Vat *v)
 {
-    size_t sites = (size_t)INT_VAL(OBJ(ST(0))->f[M_CACHES]);
-    Obj *made = vat_alloc_values(v, T_ARRAY, sites * IC_WORDS);
-    OBJ(ST(0))->f[M_CACHES] = VAL(made);
+    int64_t note = INT_VAL(OBJ(ST(0))->f[M_CACHES]);
+    size_t sites = (size_t)(note & 255);
+    if (!is_shared(v, ST(0))) {
+        Obj *made = vat_alloc_values(v, T_ARRAY, sites * IC_WORDS);
+        OBJ(ST(0))->f[M_CACHES] = VAL(made);
+        return;
+    }
+    /* A method every vat runs cannot hold this vat's caches. They go in
+     * the vat's own table, under the method's number. */
+    int64_t number = note >> 8;
+    if (v->method_caches == V_NIL) {
+        Obj *all = vat_alloc_values(
+            v, T_ARRAY, (size_t)v->image->prelude->nmethods);
+        v->method_caches = VAL(all);
+    }
+    if (OBJ(v->method_caches)->f[number - 1] == V_NIL) {
+        Obj *made = vat_alloc_values(v, T_ARRAY, sites * IC_WORDS);
+        OBJ(v->method_caches)->f[number - 1] = VAL(made);
+    }
 }
+
+#define SHARED_NUMBER(note) (INT_VAL(note) >> 8)
 
 Obj *vat_new_context(Vat *v)
 {
-    if (IS_INT(OBJ(ST(0))->f[M_CACHES]))
+    Value note = OBJ(ST(0))->f[M_CACHES];
+    if (IS_INT(note) &&
+        (!is_shared(v, ST(0)) || v->method_caches == V_NIL ||
+         OBJ(v->method_caches)->f[SHARED_NUMBER(note) - 1] == V_NIL))
         make_caches(v);
     Obj *m = OBJ(ST(0));
     int64_t nargs = INT_VAL(m->f[M_NARGS]);
@@ -136,6 +157,10 @@ Obj *vat_new_context(Vat *v)
     c->f[C_SP] = MK_INT(C_FIXED + nargs + ntemps);
     c->f[C_SELF] = ST(1);
     c->f[C_DEPTH] = MK_INT(depth);
+    note = OBJ(ST(0))->f[M_CACHES];
+    c->f[C_CACHES] = IS_INT(note)
+                         ? OBJ(v->method_caches)->f[SHARED_NUMBER(note) - 1]
+                         : note;
     return c;
 }
 
@@ -315,7 +340,7 @@ static int do_send(Vat *v, Value sel, int argc, int site)
     v->send_count++;
 
     if (site != IC_NO_SITE) {
-        ic = &OBJ(OBJ(ctx->f[C_METHOD])->f[M_CACHES])->f[site * IC_WORDS];
+        ic = &OBJ(ctx->f[C_CACHES])->f[site * IC_WORDS];
         if (ic[IC_EPOCH] == MK_INT(v->epoch)) {
             int own = is_type(recv, T_SLOTS);
             Value key = own ? OBJ(recv)->f[0] : vat_behavior(v, recv);
@@ -348,6 +373,10 @@ static int do_send(Vat *v, Value sel, int argc, int site)
             return t;
         return not_understood(v, sel, recv);
     }
+
+    /* Found before anything is cached, so a cached write never meets one. */
+    if (lk.kind == LK_WRITE && is_shared(v, lk.holder))
+        return vat_frozen(v);
 
     /* Writes to a parent slot change what later lookups find. */
     int reparent = lk.kind == LK_WRITE && (lk.flags & SLOT_PARENT);
@@ -516,6 +545,10 @@ int vat_perform(Vat *v, Value *res)
         if (n != 1) {
             vat_error(v, "'%s' takes 1 argument(s), not %d",
                       sym_text(P_ARG(0)), (int)n);
+            return PRIM_FAIL;
+        }
+        if (is_shared(v, lk.holder)) {
+            vat_frozen(v);
             return PRIM_FAIL;
         }
         if (lk.flags & SLOT_PARENT)
@@ -888,6 +921,12 @@ run:
             Lookup lk;
             vat_lookup(v, self, setter, &lk);
             if (lk.kind == LK_WRITE) {
+                if (is_shared(v, lk.holder)) {
+                    SAVE();
+                    vat_frozen(v);
+                    FAILED(pc - 4, sp, sp - 1, pc);
+                    goto error;
+                }
                 if (lk.flags & SLOT_PARENT)
                     v->epoch++;
                 OBJ(lk.holder)->f[1 + lk.index] = f[sp - 1];
@@ -913,7 +952,10 @@ run:
                     LEAVE(SKEP_WAIT);
             } else if (define && is_type(self, T_SLOTS)) {
                 SAVE();
-                obj_set_slot(v, self, name, SLOT_ASSIGNABLE, f[sp - 1]);
+                if (!obj_set_slot(v, self, name, SLOT_ASSIGNABLE, f[sp - 1])) {
+                    FAILED(pc - 4, sp, sp - 1, pc);
+                    goto error;
+                }
                 LOAD();
             } else {
                 SAVE();

@@ -133,6 +133,7 @@ struct Proto {
     char *name;
     char *src;
     size_t srclen;
+    int protects;     /* calls _Protect: it catches errors (METHOD_PROTECTS) */
     int src_embedded; /* the text is in the embedded prelude, at src_off */
     size_t src_off;
 };
@@ -548,6 +549,8 @@ static void emit_send(Comp *c, const char *sel, size_t n, int argc)
         emit(c, OP_PRIM);
         emit(c, p);
         c->send_at = -1;
+        if (n == 8 && memcmp(sel, "_Protect", 8) == 0)
+            c->fn->protects = 1;
     } else {
         Proto *p = c->fn;
         c->send_fn = p;
@@ -2036,7 +2039,8 @@ static Value materialise(Vat *v, Proto *p)
     m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 3);
     m->f[M_NAME] = ST(5);
     m->f[M_FLAGS] = MK_INT((p->is_block ? METHOD_BLOCK : 0) |
-                           (p->is_unwritten ? METHOD_UNWRITTEN : 0));
+                           (p->is_unwritten ? METHOD_UNWRITTEN : 0) |
+                           (p->protects ? METHOD_PROTECTS : 0));
     m->f[M_SOURCE] = ST(4);
     m->f[M_PRIM] = prim < 0 ? V_NIL : MK_INT(prim);
     m->f[M_CACHES] = ST(3);

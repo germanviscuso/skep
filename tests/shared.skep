@@ -1,0 +1,49 @@
+"The first vat owns its built-in objects and can change them."
+me := traits vat current.
+me isOwning printLine.
+traits integer addSlot: doubled = ( self * 2 ).
+4 doubled printLine.
+
+"A vat started in the ordinary way shares them with every other such vat,
+ and cannot change them. What it is handed, and what it makes, is its own."
+worker := (|
+    numbers = traits integer.
+    arrays = traits array.
+    months = #(31 28 31).
+    count := 0.
+    extend = ( numbers addSlot: tripled = ( self * 3 ). ^ 3 tripled ).
+    spoil = ( months at: 2 put: 29. ^ months ).
+    own = ( count := count + 1. self addSlot: extra = ( 'mine' ). ^ { count. self extra } ).
+    fresh = ( | a | a := arrays new: 2. a at: 1 put: 'x'. ^ a ).
+    literal = ( | a | a := #(1 2 3). a at: 1 put: 9. ^ a ).
+    guarded = ( ^ [ nil foo ] onError: [ :e | 'caught' ] ).
+    doubled = ( ^ 4 doubled ).
+|).
+w := traits vat start: worker.
+w isOwning printLine.
+far := w root.
+(far <- extend) whenBroken: [ :e | e message printLine ].
+(far <- own) whenResolved: [ :v | v printLine ].
+(far <- fresh) whenResolved: [ :v | v printLine ].
+(far <- spoil) whenResolved: [ :v | v printLine ].
+(far <- guarded) whenResolved: [ :v | v printLine ].
+"What the first vat added to its own integers is not in the shared ones."
+(far <- doubled) whenBroken: [ :e | e message printLine ].
+"A literal array in a method the vat was handed is the vat's own copy."
+(far <- literal) whenResolved: [ :v | v printLine ].
+
+"A vat started with startOwning: has its own, as the first vat has."
+o := traits vat startOwning: worker.
+o isOwning printLine.
+(o root <- extend) whenResolved: [ :v | v printLine ].
+
+"Sharing vats hold little of their own."
+(w heapUsed < 60000) printLine.
+(o heapUsed > 100000) printLine.
+
+"Two sharing vats do not see each other's objects through what they share."
+a := traits vat start: worker.
+b := traits vat start: worker.
+(a root <- own) whenResolved: [ :v | v printLine ].
+(a root <- own) whenResolved: [ :v | v printLine ].
+(b root <- own) whenResolved: [ :v | v printLine ].

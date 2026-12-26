@@ -730,6 +730,46 @@ run. The main vat cannot be ended.
 `traits vat`, it can be named only where `traits` can, which is at the top
 level, so anything else has it only if it was handed it.
 
+### What vats share
+
+The first vat builds the built-in objects and keeps them as its own: at
+the prompt, `traits integer addSlot: ...` goes on working. A copy of them,
+taken when the prelude has loaded, belongs to the image. A vat started
+later points straight into that copy and has nothing of the prelude in
+its own memory but a lobby.
+
+- Nothing changes the copy. A write to an object in it is an error in the
+  vat that tried: assigning a slot, adding or removing one, storing into
+  an array, changing a method's notes. The check is made where a write is
+  looked up, before it can be cached, so sends that hit their cache do
+  not pay for it.
+- The collector does not copy it and does not look inside it. Nothing in
+  it points into any vat.
+- A shared method cannot hold the inline caches of every vat that runs
+  it. Each has a number, and a vat keeps its caches for shared methods in
+  a table of its own. A context holds the caches its sends use, whichever
+  kind they are, so a send does not ask.
+- The host is asked to make the copy read-only (`SkepHost.seal`), and the
+  command-line host does. A write the VM failed to refuse then stops the
+  program at that instruction instead of reaching another vat.
+
+`traits vat startOwning: anObject` starts a vat with its own copy of the
+built-in objects, as the first vat has, to change as it likes; it pays
+their memory and their copying at every collection. `aVat isOwning` says
+which a vat is.
+
+This is the first form of `freeze`, and coarser than the one planned. A
+vat owns all of the prelude or none of it. Owning one object of it, with
+the rest shared, needs every reference to a trait to go through a table
+the vat can change, which is what named, versioned lineages will bring
+(M4). And only the prelude is shared so far: there is not yet a `freeze`
+that Skep code applies to objects of its own.
+
+**Threads.** Decided: with more than one thread, which vat's turn runs
+next will not be the same from run to run. Each vat still runs its own
+turns in order and one at a time, and a run on one thread stays exactly
+repeatable. Replaying a threaded run will need the journal of M3.
+
 ### Giving up exports
 
 An object that another vat refers to is held in its vat's export table,

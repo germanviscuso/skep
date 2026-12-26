@@ -773,6 +773,13 @@ vat 2 (ended)
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
 
+The vat you type into owns its built-in objects, which is why
+`traits integer addSlot: ...` works at the prompt. A vat started with
+`start:` or `spawn:` shares them with every other such vat and cannot
+change them: there, that is an error. `traits vat startOwning: anObject`
+starts one that has its own. What a vat is handed and what it makes are
+always its own.
+
 A vat can be given limits. A turn that has used `turnLimit` of fuel, which
 is counted in sends and turns of loops, is stopped, and no `onError:`
 takes that:

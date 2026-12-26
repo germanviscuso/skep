@@ -79,9 +79,12 @@ build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
    `ROADMAP.md` lists what is still in C and is meant to leave it.
 8. **The VM knows nothing about models.** Requests, prompts and checks on
    replies live in the prelude and in the driver.
-9. **Vats share nothing.** No pointer in one heap leads into another. A
-   value leaves a vat only as bytes written by `src/wire.c`, and the
-   mailbox is the only structure two vats both touch. In `src/image.c`
+9. **Vats share nothing they can change.** No pointer in one heap leads
+   into another. What vats share is the image's copy of the prelude,
+   which nothing writes to: a primitive that changes an object must
+   refuse one that `is_shared`, and a new one needs a test in a vat that
+   shares. A value leaves a vat only as bytes written by `src/wire.c`,
+   and the mailbox is the only structure two vats both touch. In `src/image.c`
    every helper allocates: keep operands on the root stack, as its
    comments say.
 

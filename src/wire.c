@@ -501,7 +501,7 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
             if (i == M_CACHES) {
                 /* Caches belong to the vat that fills them. */
                 put8(w, 'c');
-                put32(w, IS_INT(o->f[i]) ? (uint32_t)INT_VAL(o->f[i])
+                put32(w, IS_INT(o->f[i]) ? (uint32_t)(INT_VAL(o->f[i]) & 255)
                          : o->f[i] == V_NIL ? 0
                          : (uint32_t)(obj_size(OBJ(o->f[i])) / IC_WORDS));
             } else if ((r = enc(v, w, o->f[i], mode, depth + 1)) != 0) {

@@ -29,6 +29,14 @@
 
 /* ------------------------------------------------------------------ image */
 
+/* What was sealed has to be writable again before it is given back. */
+static void template_unseal(SkepImage *img)
+{
+    if (img->prelude && img->cfg.host.seal)
+        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
+                           img->prelude->sealed, 0);
+}
+
 SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen)
 {
     Image *img = calloc(1, sizeof *img);
@@ -37,7 +45,8 @@ SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen)
     if (cfg)
         img->cfg = *cfg;
     img->current = img->last = -1;
-    if (!vat_create(img, img->cfg.heap_bytes, err, errlen)) {
+    if (!vat_create(img, img->cfg.heap_bytes, 1, err, errlen)) {
+        template_unseal(img);
         template_free(img->prelude);
         free(img->vats);
         free(img);
@@ -52,6 +61,7 @@ void skep_image_free(SkepImage *img)
         return;
     for (int i = 0; i < img->nvats; i++)
         vat_destroy(img->vats[i]);
+    template_unseal(img);
     template_free(img->prelude);
     free(img->vats);
     free(img);
@@ -89,7 +99,7 @@ static void vat_finalize(Vat *t)
         free(n);
     }
     t->refs_tail = NULL;
-    t->export_refs = V_NIL;
+    t->export_refs = t->method_caches = V_NIL;
     free(t->space);
     free(t->symtab);
     t->space = t->top = t->limit = NULL;
@@ -1449,7 +1459,7 @@ int vat_start_prim(Vat *v, Value *res)
     char err[300];
     size_t heap = v->image->cfg.heap_bytes;
     Vat *nv = vat_create(v->image, heap && heap < SPAWN_HEAP ? heap : SPAWN_HEAP,
-                         err, sizeof err);
+                         P_ARG(2) == V_TRUE, err, sizeof err);
     if (!nv) {
         wire_free(&w);
         vat_error(v, "a vat could not be started: %.200s", err);
@@ -1678,6 +1688,8 @@ int vat_info_prim(Vat *v, Value *res)
         *res = MK_INT(t->ended || t->halted == V_NIL
                           ? 0
                           : (int64_t)obj_size(OBJ(t->halted)));
+    } else if (IS("owning")) {
+        *res = MK_BOOL(t->shared_len == 0);
     } else if (IS("turnLimit")) {
         *res = t->turn_limit > 0 ? MK_INT(t->turn_limit) : V_NIL;
     } else if (IS("memoryLimit")) {

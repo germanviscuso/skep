@@ -117,10 +117,11 @@ What Skep code can see of the running system, and what it cannot yet.
       it where it lies in the binary. Inline caches are made at a
       method's first send. A fresh vat has 125 KB in use, where it had
       209.
-- [ ] Every vat still carries every library, and the collector copies it
-      at every collection (`bench/results-m2-supervisors.txt`). What the
-      bootstrap builds should not be copied: a part of the heap that
-      stays put, or frozen objects shared between vats (M3).
+- [x] Vats started after the first share the libraries: they neither
+      hold them nor copy them when collecting
+- [ ] The first vat, and any vat that owns its built-in objects, still
+      copies them at every collection. A part of its heap that stays put
+      would end that.
 - [ ] The method object is 16 words; four of them are small numbers that
       fit in one, and four more are nil for almost every method.
 - [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:
@@ -173,9 +174,12 @@ Moves into Skep
 - [x] Later vats start from a copy of the first one's memory
 - [x] Benchmarks `ring` and `asks`, with Python and Lua versions
 - [ ] Scheduler: a pool of threads, one vat on at most one thread
-- [ ] `freeze`, and the shared space for frozen objects
-- [ ] Inline caches moved from the method to a per-vat table, so that
-      shared frozen methods are never written
+- [x] The built-in objects shared between vats and never changed; a vat
+      that wants its own asks for them (`startOwning:`)
+- [x] Inline caches kept per vat for shared methods, and found through
+      the context
+- [ ] `freeze` for Skep code's own objects, and sharing those
+- [ ] One trait owned by a vat with the rest shared (needs lineages, M4)
 - [x] Limits: fuel for a turn, memory for a vat
 - [x] Vats as objects: `start:`, `current`, `traits image vats`; state,
       queue and memory; `stop`, `resume`, `end`

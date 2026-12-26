@@ -213,6 +213,8 @@ enum {
               * what was trapped (interp.c, mark_handler) */
     C_HOME,  /* blocks: the method context a ^ returns from */
     C_DEPTH, /* distance from the bottom of the call chain */
+    C_CACHES, /* the inline caches its sends use: the method's own, or for
+               * a method shared between vats, this vat's caches for it */
     C_FIXED  /* arguments, then temporaries, then the evaluation stack */
 };
 
@@ -437,6 +439,9 @@ enum {
  */
 typedef struct Template {
     uint8_t *bytes;
+    void *block;      /* what was allocated; bytes lies inside it */
+    size_t sealed;    /* how much of it the host was asked to seal */
+    int64_t nmethods; /* methods in it that have send sites */
     size_t len;
     uintptr_t base; /* where the bytes were when they were copied */
     Value lobby;
@@ -499,6 +504,13 @@ struct SkepVat {
     Value wait_request; /* what a waiting vat asked its port, or nil */
     Value wait_name;    /* and that port's name */
     Value held;         /* the host's last result, while another turn runs */
+    /* What this vat shares with others and may not change: the image's
+     * copy of the prelude, if it does not have one of its own. Nothing in
+     * there points into any vat's memory, and the collector neither
+     * copies it nor looks inside. */
+    uintptr_t shared_lo;
+    size_t shared_len;
+    Value method_caches; /* this vat's inline caches for shared methods */
     Value exports;      /* objects other vats hold far references to */
     Value export_refs;  /* for each, how many references are out; -1 for
                            one that is never given up */
@@ -635,7 +647,20 @@ int vat_keeps_turn(Vat *v);
 SkepStatus vat_run(Vat *v, int64_t *fuel);
 
 /* vat.c */
-Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen);
+Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
+                size_t errlen);
+void vat_share(Vat *v, const Template *t);
+void template_settle(Template *t);
+
+static inline int is_shared(const Vat *v, Value x)
+{
+    return (uintptr_t)x - v->shared_lo < v->shared_len;
+}
+int vat_frozen(Vat *v); /* raises the error for a change to a shared object */
+
+/* M_CACHES of a method that is shared: which of them it is, from 1, and
+ * how many send sites it has. Below 256 it is only a number of sites. */
+#define SHARED_CACHES(number, sites) MK_INT(((int64_t)(number) << 8) | (sites))
 void vat_destroy(Vat *v);
 
 /*

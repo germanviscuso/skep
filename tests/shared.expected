@@ -1,0 +1,17 @@
+true
+8
+false
+that object is shared by every vat and cannot be changed in this one. A vat started with startOwning: has its own
+{1. 'mine'}
+{'x'. nil}
+{31. 29. 31}
+caught
+'doubled' is not understood by the integer 4
+{9. 2. 3}
+true
+9
+true
+true
+{1. 'mine'}
+{2. 'mine'}
+{1. 'mine'}

@@ -142,3 +142,21 @@ the same bytecodes, sends and collections as before. A build with the
 caches made eagerly, whose interpreter is the old one, is as slow, so it
 is not the test for caches that are not there yet; what differs is where
 things lie, in the binary and in the heap. Not traced further.
+
+With the built-in objects shared between vats: the commit before and
+after, built alike and run in turn fifteen times each, best times.
+
+             before   after
+  fib        0.250    0.253
+  sends      0.228    0.233
+  objects    0.115    0.115
+  ring       0.235    0.212
+  asks       0.085    0.081
+
+fib and sends run in the first vat, which owns its objects: a context is
+one word longer, and the collector asks of each object it is about to
+copy whether it is shared. ring and asks run mostly in vats that share,
+which no longer copy the prelude when they collect.
+
+Starting 2000 vats took 112 ms and 298 MB at its peak; it takes 23 ms
+and 44 MB.

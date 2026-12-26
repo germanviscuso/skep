@@ -407,6 +407,10 @@ static int prim_array_at_put(Vat *v, Value *res)
     int64_t i;
     if (array_index(v, &i) != PRIM_OK)
         return PRIM_FAIL;
+    if (is_shared(v, P_RECV)) {
+        vat_frozen(v);
+        return PRIM_FAIL;
+    }
     OBJ(P_RECV)->f[i] = P_ARG(1);
     *res = P_ARG(1);
     return PRIM_OK;
@@ -449,8 +453,9 @@ static int prim_add_slots(Vat *v, Value *res)
     for (int64_t i = 0; i < n; i++) {
         Obj *src = OBJ(P_ARG(0));
         Obj *m = OBJ(src->f[0]);
-        obj_set_slot(v, P_RECV, MAP_NAME(m, i), (int)INT_VAL(MAP_FLAGS(m, i)),
-                     src->f[1 + i]);
+        if (!obj_set_slot(v, P_RECV, MAP_NAME(m, i),
+                          (int)INT_VAL(MAP_FLAGS(m, i)), src->f[1 + i]))
+            return PRIM_FAIL;
     }
     *res = P_RECV;
     return PRIM_OK;
@@ -605,7 +610,8 @@ static int prim_slot_at_put(Vat *v, Value *res)
         return fail(v, "a slot of an object is named by a symbol");
     int64_t i = slot_index(P_RECV, P_ARG(0));
     int flags = i < 0 ? 0 : (int)INT_VAL(MAP_FLAGS(OBJ(OBJ(P_RECV)->f[0]), i));
-    obj_set_slot(v, P_RECV, P_ARG(0), flags, P_ARG(1));
+    if (!obj_set_slot(v, P_RECV, P_ARG(0), flags, P_ARG(1)))
+        return PRIM_FAIL;
     *res = P_RECV;
     return PRIM_OK;
 }
@@ -614,18 +620,21 @@ static int prim_remove_slot(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_SLOTS))
         return fail(v, "only an object has slots to remove");
-    *res = MK_BOOL(obj_remove_slot(v, P_RECV, P_ARG(0)));
+    int removed = obj_remove_slot(v, P_RECV, P_ARG(0));
+    if (removed < 0)
+        return PRIM_FAIL;
+    *res = MK_BOOL(removed);
     return PRIM_OK;
 }
 
 /*
- * `_Protect` marks the method that calls it as one that catches errors.
- * See catch_error in interp.c.
+ * `_Protect` says that the method calling it catches errors. The compiler
+ * has seen the call and marked the method (METHOD_PROTECTS), which is what
+ * catch_error in interp.c looks for, so at run time there is nothing left
+ * to do. The method may be one that every vat shares: it is not written to.
  */
 static int prim_protect(Vat *v, Value *res)
 {
-    Obj *m = OBJ(OBJ(v->ctx)->f[C_METHOD]);
-    m->f[M_FLAGS] = MK_INT(INT_VAL(m->f[M_FLAGS]) | METHOD_PROTECTS);
     *res = P_RECV;
     return PRIM_OK;
 }
@@ -673,6 +682,10 @@ static int method_set(Vat *v, Value *res, int field)
 {
     if (!is_type(P_RECV, T_METHOD))
         return fail(v, "not a method");
+    if (is_shared(v, P_RECV)) {
+        vat_frozen(v);
+        return PRIM_FAIL;
+    }
     OBJ(P_RECV)->f[field] = P_ARG(0);
     *res = P_RECV;
     return PRIM_OK;
@@ -944,7 +957,7 @@ const PrimDef skep_prims[] = {
     {"_PromiseState", 0, prim_promise_state},
     {"_PromiseValue", 0, prim_promise_value},
     {"_FarEq:", 1, prim_far_eq},
-    {"_VatStart:Supervisor:", 2, vat_start_prim},
+    {"_VatStart:Supervisor:Owning:", 3, vat_start_prim},
     {"_VatCurrent", 0, vat_current_prim},
     {"_ImageVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},

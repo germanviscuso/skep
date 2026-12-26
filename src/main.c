@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -59,6 +60,14 @@ static void host_unhandled(void *ud, int vat, const char *message,
  */
 enum { KEPT_NOT, KEPT_ERROR, KEPT_STEP };
 static int kept_statement;
+
+/* What the vats share is made read-only, so that a mistake in the VM stops
+ * here and does not reach another vat. */
+static void host_seal(void *ud, void *mem, size_t len, int on)
+{
+    (void)ud;
+    mprotect(mem, len, on ? PROT_READ : PROT_READ | PROT_WRITE);
+}
 
 static void host_halted(void *ud, int vat, const char *message,
                         const char *trace, int host_turn, int stepped)
@@ -1047,6 +1056,7 @@ int main(int argc, char **argv)
     cfg.host.write = host_write;
     cfg.host.unhandled = host_unhandled;
     cfg.host.halted = host_halted;
+    cfg.host.seal = host_seal;
     int64_t fuel = 100000;
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;

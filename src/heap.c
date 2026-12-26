@@ -37,6 +37,10 @@ static Value forward(Vat *v, Value val)
         o = (Obj *)(uintptr_t)(o->hdr & ~(uint64_t)7);
     if ((o->hdr & 7u) == 0)
         return (Value)o->hdr;
+    /* What the vats share stays where it is. Its headers can be read like
+     * any other, so this is asked only of an object about to be copied. */
+    if (is_shared(v, VAL(o)))
+        return VAL(o);
     size_t bytes = 8 * (1 + obj_size(o));
     Obj *copy = (Obj *)v->to_top;
     memcpy(copy, o, bytes);
@@ -61,6 +65,7 @@ static void collect(Vat *v, size_t newsize)
     v->held = forward(v, v->held);
     v->q_head = forward(v, v->q_head);
     v->q_tail = forward(v, v->q_tail);
+    v->method_caches = forward(v, v->method_caches);
     v->exports = forward(v, v->exports);
     v->export_refs = forward(v, v->export_refs);
     v->pending = forward(v, v->pending);
@@ -146,6 +151,8 @@ Obj *vat_alloc_values(Vat *v, int type, size_t nwords)
 
 /* ------------------------------------------------------------- templates */
 
+#define SEAL_UNIT 65536
+
 Template *vat_capture(Vat *v)
 {
     Template *t = calloc(1, sizeof *t);
@@ -153,10 +160,14 @@ Template *vat_capture(Vat *v)
         vat_fatal("out of memory");
     vat_gc(v, 0); /* so that the copy holds live objects and nothing else */
     t->len = (size_t)(v->top - v->space);
-    t->bytes = malloc(t->len);
+    /* On a boundary a host can seal at, with nothing else in those pages. */
+    t->sealed = (t->len + SEAL_UNIT - 1) & ~(size_t)(SEAL_UNIT - 1);
+    t->block = malloc(t->sealed + SEAL_UNIT);
     t->symtab = malloc(v->symcap * sizeof(Value));
-    if (!t->bytes || !t->symtab)
+    if (!t->block || !t->symtab)
         vat_fatal("out of memory");
+    t->bytes = (uint8_t *)(((uintptr_t)t->block + SEAL_UNIT - 1) &
+                           ~(uintptr_t)(SEAL_UNIT - 1));
     memcpy(t->bytes, v->space, t->len);
     memcpy(t->symtab, v->symtab, v->symcap * sizeof(Value));
     t->base = (uintptr_t)v->space;
@@ -172,7 +183,7 @@ void template_free(Template *t)
 {
     if (!t)
         return;
-    free(t->bytes);
+    free(t->block);
     free(t->symtab);
     free(t);
 }
@@ -212,6 +223,68 @@ void vat_adopt(Vat *v, const Template *t)
     v->epoch = t->epoch;
     v->live_after_gc = t->len;
 #undef MOVED
+}
+
+/*
+ * Make the copy refer to itself: the pointers in it, which still say where
+ * the objects were in the vat they were copied from, now say where they
+ * are in the copy. From then on the copy is a prelude in its own right. A
+ * vat that shares it points straight into it (vat_share); a vat that is to
+ * have its own copies it again (vat_adopt).
+ *
+ * A shared method cannot hold the caches of every vat that runs it, so
+ * each is given a number, and a vat keeps its caches for it in a table.
+ */
+void template_settle(Template *t)
+{
+#define MOVED(x) (IS_PTR(x) ? (Value)((x) + delta) : (x))
+    uint64_t delta = (uint64_t)((uintptr_t)t->bytes - t->base);
+    for (uint8_t *scan = t->bytes; scan < t->bytes + t->len;) {
+        Obj *o = (Obj *)scan;
+        size_t n = obj_size(o);
+        int type = obj_type(o);
+        if (type != T_STRING && type != T_SYMBOL && type != T_BYTES &&
+            type != T_FLOAT)
+            for (size_t i = 0; i < n; i++)
+                o->f[i] = MOVED(o->f[i]);
+        if (type == T_METHOD && o->f[M_CACHES] != V_NIL) {
+            /* Caches a method already has are this vat's, not the copy's. */
+            int64_t sites = IS_INT(o->f[M_CACHES])
+                                ? INT_VAL(o->f[M_CACHES])
+                                : (int64_t)(obj_size(OBJ(o->f[M_CACHES])) /
+                                            IC_WORDS);
+            o->f[M_CACHES] = SHARED_CACHES(++t->nmethods, sites);
+        }
+        scan += 8 * (1 + n);
+    }
+    t->lobby = MOVED(t->lobby);
+    for (int i = 0; i < WK_COUNT; i++)
+        t->wk[i] = MOVED(t->wk[i]);
+    for (size_t i = 0; i < t->symcap; i++)
+        t->symtab[i] = t->symtab[i] ? MOVED(t->symtab[i]) : 0;
+    t->base = (uintptr_t)t->bytes;
+#undef MOVED
+}
+
+/* Start an empty vat on the shared prelude. It has a lobby of its own,
+ * which is the one object of the prelude that every vat changes. */
+void vat_share(Vat *v, const Template *t)
+{
+    v->shared_lo = (uintptr_t)t->bytes;
+    v->shared_len = t->len;
+    for (int i = 0; i < WK_COUNT; i++)
+        v->wk[i] = t->wk[i];
+    v->symtab = malloc(t->symcap * sizeof(Value));
+    if (!v->symtab)
+        vat_fatal("out of memory");
+    memcpy(v->symtab, t->symtab, t->symcap * sizeof(Value));
+    v->symcap = t->symcap;
+    v->symcount = t->symcount;
+    v->epoch = t->epoch;
+    const Obj *lobby = OBJ(t->lobby);
+    Obj *mine = vat_alloc(v, T_SLOTS, obj_size(lobby));
+    memcpy(mine->f, lobby->f, obj_size(lobby) * sizeof(Value));
+    v->lobby = VAL(mine);
 }
 
 /*

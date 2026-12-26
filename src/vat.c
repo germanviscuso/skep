@@ -104,7 +104,8 @@ static Vat *vat_register(Image *img, Vat *v)
  * and every later vat starts as that copy (vat_adopt), which takes a memcpy
  * and one pass over the objects.
  */
-Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
+Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
+                size_t errlen)
 {
     Vat *v = calloc(1, sizeof *v);
     if (!v)
@@ -112,7 +113,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
     size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
     if (size < MIN_HEAP)
         size = MIN_HEAP;
-    if (img->prelude && size < img->prelude->len * 2)
+    if (img->prelude && owning && size < img->prelude->len * 2)
         size = img->prelude->len * 2;
     size = (size + 7) & ~(size_t)7;
     v->space = malloc(size);
@@ -129,6 +130,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
     v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
+    v->method_caches = V_NIL;
     v->turn_what = v->wait_name = V_NIL;
     v->halted = v->turn_extra = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
@@ -138,7 +140,10 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
         v->wk[i] = V_NIL;
 
     if (img->prelude) {
-        vat_adopt(v, img->prelude);
+        if (owning)
+            vat_adopt(v, img->prelude);
+        else
+            vat_share(v, img->prelude);
         return vat_register(img, v);
     }
 
@@ -180,7 +185,13 @@ Vat *vat_create(Image *img, size_t heap_bytes, char *err, size_t errlen)
         return NULL;
     }
     v->result = V_NIL;
+    /* The first vat keeps what it built, to change as it likes. The copy
+     * is what the vats started later share, and nothing changes it. */
     img->prelude = vat_capture(v);
+    template_settle(img->prelude);
+    if (img->cfg.host.seal)
+        img->cfg.host.seal(img->cfg.host.ud, img->prelude->bytes,
+                           img->prelude->sealed, 1);
     return vat_register(img, v);
 }
 
@@ -290,6 +301,13 @@ void skep_reply_error(SkepVat *v, const char *message)
 }
 
 void skep_halt_on_error(SkepVat *v, int on) { v->halts = on != 0; }
+int vat_frozen(Vat *v)
+{
+    return vat_error(v, "that object is shared by every vat and cannot be "
+                        "changed in this one. A vat started with "
+                        "startOwning: has its own");
+}
+
 Value method_source(Vat *v, Value method)
 {
     Value s = OBJ(method)->f[M_SOURCE];
