@@ -37,7 +37,18 @@ skep> { 1. 2. 3. 4 } collect: [ :n | n * n ]
 ```
 
 Run a file with `build/skep file.skep`. At the prompt, the arrow keys edit
-the line and recall earlier ones, and `exit` leaves.
+the line and recall earlier ones, and `exit` leaves. A statement can run
+over several lines: the prompt waits until its brackets are closed, and
+text pasted in is run as a whole.
+
+`target >> slot` adds one slot to an object that already exists, which is
+the quick way to give something a new method:
+
+```
+skep> traits integer >> isSquare = ( | r | r := self sqrt truncated. r * r = self )
+skep> 49 isSquare
+true
+```
 
 ## Agents in vats of their own
 

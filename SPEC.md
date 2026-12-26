@@ -84,6 +84,7 @@ x := 10.                       assignment; statements end with a period
 #name   'text'   42   3.14     symbol, string, integer, float
 ^ value                        return
 far <- add: 3                  eventual send: answers a promise (section 8)
+obj >> double = ( n * 2 )      add a slot to an object that exists
 ```
 
 An object literal with methods:
@@ -109,6 +110,13 @@ Rules worth knowing:
 - `<-` binds loosest of all. Everything to its left is the receiver, and one
   message follows it: `a foo: b <- bar: c` sends `bar:` to what `a foo: b`
   answers. Several in a row chain: `a <- b <- c` is `(a <- b) <- c`.
+- `target >> slot` means `target addSlots: (| slot |)` and is compiled as
+  that message. The slot is written as in an object: `name = ( code )`,
+  `name: x = ( code )`, `+ x = ( code )`, `name = value`, `name := value`,
+  `name = ? 'description'`. Like `<-` it binds loosest, so everything to
+  its left is the target, and its value is the target, so another `>>`
+  can follow a method. It adds no authority: whoever holds an object could
+  already send it `addSlots:`.
 - A method returns the value of its last statement. An empty method returns
   `self`. `^` returns early; inside a block it returns from the method the
   block was written in.
@@ -305,8 +313,17 @@ does this for each statement in turn, so a file reads top to bottom: what a
 statement set going has finished before the next one starts.
 
 At a terminal the REPL edits a line in place (arrow keys, Home, End,
-Delete, the usual Ctrl keys), recalls earlier lines with up and down, and
-leaves on `exit`, `quit` or Ctrl-D.
+Delete, the usual Ctrl keys), recalls what was entered earlier with up and
+down, and leaves on `exit`, `quit` or Ctrl-D.
+
+A statement may take several lines. While a bracket, string or comment is
+open the prompt changes to `...` and the lines are run together when it
+closes. Pasted text is read whole (the REPL asks the terminal for
+bracketed paste) and run the way a file is, so its statements may break
+across lines anywhere. A paste that ends with a line end runs at once;
+one that does not waits for Enter. Control characters in a paste are
+dropped. What was entered comes back from history as one line, however
+many it took: a line end becomes a space, or `\n` inside a string.
 
 ### Ports
 
