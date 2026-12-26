@@ -9,7 +9,7 @@ which covers hosted gateways and the local servers used on edge boards.
 SKEP_MODEL_KEY, if set, is sent as a bearer token.
 
 The VM knows nothing about models. It sends a request describing the method
-it needs (see lib/kernel.skep, `traits synthesiser`); this program turns
+it needs (see lib/agent.skep, `traits synthesiser`); this program turns
 that into a prompt and sends the model's answer back. Frames on standard
 input and output are described in src/main.c.
 

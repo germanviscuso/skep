@@ -1,0 +1,20 @@
+"A resolver makes a promise and is the one thing that can settle it.
+
+     r := traits resolver new.
+     r promise                 hand this out
+     r resolve: 42             or: r break: 'out of stock'
+
+ Whoever holds the promise can wait on it and send to it, and cannot
+ settle it. It is settled once: a second resolve: or break: is an error."
+traits _AddSlots: (| resolver = (| |) |).
+traits resolver _AddSlots: (|
+    proto = traits resolver.
+    new = ( | made |
+        made := (| parent* = proto. promise := nil |).
+        made promise: made _ResolverPromise.
+        ^ made ).
+    resolve: value = ( _Resolver: self promise Settle: false With: value. ^ self ).
+    break: reason = ( _Resolver: self promise Settle: true With: reason. ^ self ).
+    printString = ( 'a resolver' ).
+|).
+

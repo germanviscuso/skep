@@ -1,0 +1,52 @@
+traits number _AddSlots: (|
+    + n = ( _NumAdd: n ).
+    - n = ( _NumSub: n ).
+    * n = ( _NumMul: n ).
+    / n = ( _NumDiv: n ).
+    < n = ( _NumLT: n ).
+    <= n = ( _NumLE: n ).
+    > n = ( n < self ).
+    >= n = ( n <= self ).
+    = n = ( _NumEQ: n ).
+    negated = ( 0 - self ).
+    abs = ( self < 0 ifTrue: [ self negated ] ifFalse: [ self ] ).
+    min: n = ( self < n ifTrue: [ self ] ifFalse: [ n ] ).
+    max: n = ( self < n ifTrue: [ n ] ifFalse: [ self ] ).
+    between: low and: high = ( (low <= self) and: [ self <= high ] ).
+    sqrt = ( _Sqrt ).
+|).
+
+traits integer _AddSlots: (|
+    parent* = traits number.
+    // n = ( _IntDiv: n ).
+    % n = ( _IntMod: n ).
+    \\ n = ( _IntMod: n ).
+    asFloat = ( _IntAsFloat ).
+    isEven = ( (self % 2) = 0 ).
+    printString = ( _IntPrintString ).
+    to: end do: aBlock = ( | i |
+        i := self.
+        [ i <= end ] whileTrue: [ aBlock value: i. i := i + 1 ].
+        ^ self ).
+    "Counting by a step, which may be negative: 5 to: 1 by: -1 do: [...].
+     to:do: counts up only, and does nothing when the end is below the
+     start."
+    to: end by: step do: aBlock = ( | i |
+        step = 0 ifTrue: [ ^ _ErrorShown: 'to:by:do: needs a step that is not zero' ].
+        i := self.
+        step > 0
+            ifTrue: [ [ i <= end ] whileTrue: [ aBlock value: i. i := i + step ] ]
+            ifFalse: [ [ i >= end ] whileTrue: [ aBlock value: i. i := i + step ] ].
+        ^ self ).
+    timesRepeat: aBlock = ( | i |
+        i := 0.
+        [ i < self ] whileTrue: [ aBlock value. i := i + 1 ].
+        ^ self ).
+|).
+
+traits float _AddSlots: (|
+    parent* = traits number.
+    truncated = ( _FloatTruncated ).
+    printString = ( _FloatPrintString ).
+|).
+

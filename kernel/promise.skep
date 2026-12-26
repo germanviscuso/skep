@@ -1,0 +1,26 @@
+traits far _AddSlots: (|
+    = other = ( _FarEq: other ).
+    == other = ( _FarEq: other ).
+    printString = ( 'a far reference' ).
+|).
+
+"A promise stands for an answer that is not known yet. A block given to
+ whenResolved: runs in a turn of its own once the answer is known, and is
+ given it; whenBroken: is given the error if finding the answer failed.
+ Both answer a new promise, for what the block answers. A message sent to
+ a promise with <- is sent on to the answer when there is one."
+traits promise _AddSlots: (|
+    whenResolved: aBlock = ( _PromiseWhen: aBlock Broken: nil ).
+    whenBroken: aBlock = ( _PromiseWhen: nil Broken: aBlock ).
+    whenResolved: aBlock whenBroken: other = ( _PromiseWhen: aBlock Broken: other ).
+    state = ( _PromiseState ).
+    isPending = ( _PromiseState == #pending ).
+    isResolved = ( _PromiseState == #resolved ).
+    isBroken = ( _PromiseState == #broken ).
+    printString = ( | now |
+        now := _PromiseState.
+        now == #pending ifTrue: [ ^ 'a promise' ].
+        now == #resolved ifTrue: [ ^ 'a promise for ' , _PromiseValue printString ].
+        ^ 'a broken promise: ' , _PromiseValue message ).
+|).
+

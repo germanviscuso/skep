@@ -1,0 +1,219 @@
+"An agent is an object that may have methods it has declared and not yet
+ written:
+
+     greet: name = ? 'Greet the person by name'
+
+ The first time such a method is called, the agent asks its synthesiser to
+ write it. The agent must hold one in a slot named `synthesiser`; nothing is
+ written for an object that was not given the means."
+traits _AddSlots: (| agent = (| |). openAgent = (| |). synthesiser = (| |) |).
+traits agent _AddSlots: (|
+    unwritten: method with: arguments = (
+        (self understands: #synthesiser) ifFalse: [
+            ^ self error: method _MethodName printString ,
+                          ' is declared but not written, and this agent has no synthesiser' ].
+        ^ self synthesiser write: method for: self with: arguments ).
+|).
+
+"An open agent goes further: a message it does not understand at all is
+ written too, unless it looks like a misspelling of one it does understand."
+traits openAgent _AddSlots: (|
+    parent* = traits agent.
+    notUnderstood: selector with: arguments = (
+        (self understands: #synthesiser) ifFalse: [
+            ^ self error: selector printString ,
+                          ' is not understood, and this agent has no synthesiser' ].
+        ^ self synthesiser invent: selector for: self with: arguments ).
+|).
+
+"A synthesiser turns a request for a method into source code by asking a
+ port, checks what comes back, and installs it on the one object that asked.
+ Whoever is on the other side of the port is shown the receiver's structure
+ and the kinds of the arguments, never their contents.
+
+     synth := traits synthesiser on: model"
+traits synthesiser _AddSlots: (|
+    mirrors = traits mirror.
+    on: aPort = ( (| parent* = self. port = aPort. memory. attempts := 3 |) ).
+
+    write: method for: agent with: arguments = ( | selector request |
+        selector := method _MethodName.
+        request := 'skep synthesise 1\n' ,
+                   'kind: declared\n' ,
+                   'selector: ' , selector printString , '\n' ,
+                   'intent: ' , method _MethodIntent , '\n' ,
+                   (self list: method _MethodExamples) ,
+                   (self describe: agent with: arguments).
+        ^ self supply: request as: selector on: agent intent: method _MethodIntent
+             examples: method _MethodExamples with: arguments ).
+
+    invent: selector for: agent with: arguments = ( | near request |
+        near := self nearest: selector in: agent depth: 4.
+        near notNil ifTrue: [
+            ^ _ErrorShown: selector printString , ' is not understood; did you mean ' ,
+                           near printString , '?' ].
+        request := 'skep synthesise 1\n' ,
+                   'kind: open\n' ,
+                   'selector: ' , selector printString , '\n' ,
+                   (self describe: agent with: arguments).
+        ^ self supply: request as: selector on: agent intent: nil examples: nil
+             with: arguments ).
+
+    describe: agent with: arguments = ( | kinds |
+        kinds := ''.
+        arguments do: [ :each | kinds := kinds , ' ' , each _Kind asString ].
+        ^ 'arguments:' , kinds , '\n' ,
+        'receiver:\n' , (mirrors on: agent) describe ).
+
+    "The examples of a declaration, as the request shows them."
+    list: examples = ( | text |
+        examples isNil ifTrue: [ ^ '' ].
+        text := 'examples:\n'.
+        examples do: [ :each | text := text , '  ' , each _MethodSource , '\n' ].
+        ^ text ).
+
+    "Try each example with a copy of the agent as self, so that an example
+     which assigns to a slot leaves the agent alone. Answers nil when every
+     example holds, and otherwise what to tell the model."
+    try: examples on: agent = ( | failure held |
+        examples isNil ifTrue: [ ^ nil ].
+        1 to: examples size do: [ :i |
+            failure := nil.
+            held := [ (examples at: i) _RunOn: agent _Clone ]
+                        onError: [ :error | failure := error. nil ].
+            failure notNil ifTrue: [
+                ^ 'example ' , i printString , ' raised an error: ' , failure summary ].
+            held == true ifFalse: [
+                ^ 'example ' , i printString , ' does not hold: ' ,
+                  (examples at: i) _MethodSource ] ].
+        ^ nil ).
+
+    "Get a method for the request, install it, and answer the value of
+     the call that was waiting for it. A reply is accepted in three steps:
+     it must compile to the one method asked for; the declaration's
+     examples, if it has any, must hold; and the call that was waiting is
+     a trial. A reply that fails any of them is taken out again and sent
+     back with the reason."
+    supply: request as: selector on: agent intent: why examples: examples
+    with: arguments = (
+        | source tries problem parsed question hadSlot before failure result |
+        agent _Kind == #object ifFalse: [
+            ^ self error: 'a method can only be written for an object' ].
+        source := self recall: request.
+        source notNil ifTrue: [
+            self install: (_ParseMethods: source) as: selector on: agent intent: why
+                 examples: examples.
+            ^ agent _Perform: selector With: arguments ].
+        hadSlot := (agent _SlotKind: selector) notNil.
+        before := agent _SlotAt: selector.
+        tries := 0.
+        question := request.
+        [ tries < attempts ] whileTrue: [
+            tries := tries + 1.
+            source := port ask: question.
+            parsed := _ParseMethods: source.
+            problem := self check: parsed defines: selector.
+            problem isNil ifTrue: [
+                self install: parsed as: selector on: agent intent: why
+                     examples: examples.
+                problem := self try: examples on: agent.
+                problem isNil ifTrue: [
+                    failure := nil.
+                    result := [ agent _Perform: selector With: arguments ]
+                                  onError: [ :error | failure := error. nil ].
+                    failure isNil ifTrue: [
+                        self remember: source for: request.
+                        ^ result ].
+                    problem := 'it raised an error when called: ' , failure summary ].
+                hadSlot
+                    ifTrue: [ agent _SlotAt: selector Put: before ]
+                    ifFalse: [ agent _RemoveSlot: selector ] ].
+            question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
+        ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
+                     attempts printString , ' attempts: ' , problem ).
+
+    "A rejected reply is shown back, indented, under the reason."
+    quote: source = ( | text |
+        text := 'previous attempt:\n  '.
+        1 to: source size do: [ :i | | letter |
+            letter := source at: i.
+            text := text , letter.
+            letter = '\n' ifTrue: [ text := text , '  ' ] ].
+        ^ text , '\n' ).
+
+    check: parsed defines: selector = ( | names |
+        parsed _Kind == #string ifTrue: [ ^ parsed ].
+        names := parsed _SlotNames.
+        names size = 1 ifFalse: [
+            ^ 'define exactly one method, ' , selector asString ].
+        (names at: 1) == selector ifFalse: [
+            ^ 'the method must be named ' , selector asString , ', not ' ,
+              (names at: 1) asString ].
+        ^ nil ).
+
+    install: parsed as: selector on: agent intent: why examples: examples = ( | m |
+        m := parsed _SlotAt: selector.
+        m _MethodOrigin: #synthesised.
+        m _MethodStatus: #probation.
+        why notNil ifTrue: [ m _MethodIntent: why ].
+        examples notNil ifTrue: [ m _MethodExamples: examples ].
+        agent _AddSlots: parsed.
+        ^ self ).
+
+    "What has been written before is kept, keyed by the whole request, so
+     that the same question is never put to the port twice."
+    remember: source for: request = (
+        memory := (| key = request. text = source. next = memory |).
+        ^ self ).
+    recall: request = ( | entry |
+        entry := memory.
+        [ entry notNil ] whileTrue: [
+            entry key = request ifTrue: [ ^ entry text ].
+            entry := entry next ].
+        ^ nil ).
+
+    "Misspellings. A selector one edit away from one the object already
+     understands, or two when both are long, is a mistake and not a wish.
+     Names under four letters are too short to judge."
+    nearest: selector in: anObject depth: depth = ( | found |
+        anObject _Kind == #object ifFalse: [ ^ nil ].
+        anObject _SlotNames do: [ :name |
+            (self is: name asString near: selector asString) ifTrue: [ ^ name ] ].
+        depth > 0 ifTrue: [
+            anObject _SlotNames do: [ :name |
+                (anObject _SlotKind: name) == #parent ifTrue: [
+                    found := self nearest: selector in: (anObject _SlotAt: name)
+                                  depth: depth - 1.
+                    found notNil ifTrue: [ ^ found ] ] ] ].
+        ^ nil ).
+    is: a near: b = ( | d short |
+        d := self distanceFrom: a to: b.
+        short := a size min: b size.
+        ^ (d = 1 and: [ short >= 4 ]) or: [ d = 2 and: [ short >= 8 ] ] ).
+    "Edit distance, counting two neighbouring letters swapped as one edit."
+    distanceFrom: a to: b = ( | n m before previous current spare cost best |
+        n := a size.
+        m := b size.
+        before := _ArrayNew: m + 1.
+        previous := _ArrayNew: m + 1.
+        current := _ArrayNew: m + 1.
+        0 to: m do: [ :j | previous at: j + 1 put: j ].
+        1 to: n do: [ :i |
+            current at: 1 put: i.
+            1 to: m do: [ :j |
+                cost := (a codeAt: i) = (b codeAt: j) ifTrue: [ 0 ] ifFalse: [ 1 ].
+                best := ((previous at: j) + cost)
+                            min: (((previous at: j + 1) + 1) min: ((current at: j) + 1)).
+                (i > 1 and: [ j > 1 and: [
+                    (a codeAt: i) = (b codeAt: j - 1) and: [
+                        (a codeAt: i - 1) = (b codeAt: j) ] ] ])
+                    ifTrue: [ best := best min: (before at: j - 1) + 1 ].
+                current at: j + 1 put: best ].
+            spare := before.
+            before := previous.
+            previous := current.
+            current := spare ].
+        ^ previous at: m + 1 ).
+
+    printString = ( 'a synthesiser' ).
+|).

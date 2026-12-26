@@ -6,17 +6,24 @@
 # A test with a NAME.replies file is given the port `model`, answered from
 # that file, and prints each request it makes.
 #
-#   tests/run.sh path/to/skep [--update]
+#   tests/run.sh path/to/skep [--update | --kernel]
+#
+# --kernel is for a program built with the kernel alone: the tests named
+# in libraries.txt, which are about a library, are left out, and so is
+# everything after the first loop, which uses the clock.
 
 bin=$1
 dir=$(dirname "$0")
 update=$2
 fail=0
 count=0
+alone=0
+[ "$2" = "--kernel" ] && alone=1
 
 for t in "$dir"/*.skep; do
     name=$(basename "$t" .skep)
     exp="$dir/$name.expected"
+    [ $alone -eq 1 ] && grep -qx "$name" "$dir/libraries.txt" && continue
     port=""
     [ -f "$dir/$name.replies" ] &&
         port="--replay $dir/$name.replies --show-requests"
@@ -45,6 +52,10 @@ for t in "$dir"/*.skep; do
     done
 done
 [ "$update" = "--update" ] && exit 0
+if [ $alone -eq 1 ]; then
+    [ $fail -eq 0 ] && echo "ok: $count runs passed" || echo "some tests FAILED"
+    exit $fail
+fi
 
 # Fuel slicing must really be slicing: a low-fuel run has to yield.
 count=$((count + 1))

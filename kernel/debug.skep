@@ -1,0 +1,133 @@
+"A vat that halts keeps a turn that an error stops. `halted` answers those
+ turns, oldest first, to code running in the vat."
+traits vat _AddSlots: (|
+    haltsOnError = ( _VatInfo: #halts ).
+    haltOnError: aBoolean = ( _VatHalts: aBoolean ).
+    halted = ( _VatHalted ).
+    haltedCount = ( _VatInfo: #halted ).
+|).
+
+"One activation of a method or a block in a halted turn. Its variables are
+ its arguments and then its temporaries; `names` lists them in that order."
+traits context _AddSlots: (|
+    sender = ( _CtxSender ).
+    receiver = ( _CtxReceiver ).
+    selector = ( _CtxSelector ).
+    isBlock = ( _CtxIsBlock ).
+    isFinished = ( _CtxFinished ).
+    source = ( _CtxSource ).
+    names = ( _CtxNames ).
+    arguments = ( _CtxArguments ).
+    placeOf: name = ( | all |
+        all := _CtxNames.
+        1 to: all size do: [ :i | (all at: i) == name ifTrue: [ ^ i ] ].
+        ^ _ErrorShown: 'this context has no variable named ' , name asString ).
+    "Where it stands, as the VM has it. `instruction` names what it will
+     run next, in the VM's own words, and `pending` works out from the code
+     and the stack the send it is about to make: { selector. receiver.
+     arguments }, or nil if what comes next is not a send."
+    pc = ( _CtxPc ).
+    depth = ( _CtxDepth ).
+    instruction = ( | op |
+        op := _CtxCodeAt: _CtxPc.
+        op isNil ifTrue: [ ^ nil ].
+        ^ (_Opcodes at: op + 1) at: 1 ).
+    pending = ( | pc argc arguments |
+        self instruction == #send ifFalse: [ ^ nil ].
+        pc := _CtxPc.
+        argc := _CtxCodeAt: pc + 2.
+        arguments := { } new: argc.
+        1 to: argc do: [ :i | arguments at: i put: (_CtxStackAt: argc - i + 1) ].
+        ^ { _CtxLiteralAt: (_CtxCodeAt: pc + 1). _CtxStackAt: argc + 1. arguments } ).
+    tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
+    tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
+    printString = (
+        _Kind == #context ifFalse: [ ^ 'the behaviour of contexts' ].
+        ^ self isBlock
+            ifTrue: [ 'a block in ' , self selector asString ]
+            ifFalse: [ self selector asString ] ).
+|).
+
+"A turn that an error stopped and the vat kept. It can be looked at, and it
+ can go on, in one of four ways. Whichever is used, the turn that asks is
+ over at that point and continues as the halted one.
+
+   retry               run what failed again, after putting right why
+   proceed: value      go on as if what failed had answered value
+   restart: aContext   send the message that made aContext again
+   return: value from: aContext   go on as if aContext had answered value
+
+ terminate gives it up: everyone waiting for it gets its error."
+traits halt _AddSlots: (|
+    message = ( _HaltInfo: #message ).
+    trace = ( _HaltInfo: #trace ).
+    summary = ( _HaltInfo: #summary ).
+    context = ( _HaltInfo: #context ).
+    stack = ( _HaltInfo: #stack ).
+    state = ( _HaltInfo: #state ).
+    isHalted = ( (_HaltInfo: #state) == #halted ).
+    canRetry = ( _HaltInfo: #canRetry ).
+    canProceed = ( _HaltInfo: #canProceed ).
+    retry = ( _HaltRetry ).
+    proceed = ( _HaltProceed: nil ).
+    proceed: value = ( _HaltProceed: value ).
+    restart = ( _HaltRestart: (_HaltInfo: #context) ).
+    restart: aContext = ( _HaltRestart: aContext ).
+    return: value = ( _HaltReturn: value From: (_HaltInfo: #context) ).
+    return: value from: aContext = ( _HaltReturn: value From: aContext ).
+    terminate = ( _HaltEnd ).
+    answer: value = ( value ).
+
+    "Stepping: go on, and stop again soon. The VM's part is one thing,
+     stopping at the first send or turn of a loop where the running context
+     is no deeper than a given depth. Which depth makes into, over and out
+     is said here."
+    reason = ( _HaltInfo: #reason ).
+    goOn = ( (_HaltInfo: #reason) == #halt ifTrue: [ ^ _HaltProceed: nil ]. ^ _HaltRetry ).
+    stepWithin: depth = ( _HaltArm: depth. ^ self goOn ).
+    step = ( self stepWithin: nil ).
+    stepInto = ( self stepWithin: nil ).
+    stepOver = ( self stepWithin: (_HaltInfo: #context) depth ).
+    stepOut = ( self stepWithin: (_HaltInfo: #context) depth - 1 ).
+
+    "What it is about to do, in a line, and what the prompt shows when a
+     turn is kept."
+    pending = ( (_HaltInfo: #canRetry) ifFalse: [ ^ nil ]. ^ (_HaltInfo: #context) pending ).
+    show: value = ( [ value printString ] onError: [ :e | 'an object' ] ).
+    where = ( | c p reason |
+        c := _HaltInfo: #context.
+        c isNil ifTrue: [ ^ 'this turn has gone on' ].
+        reason := _HaltInfo: #reason.
+        reason == #halt ifTrue: [ ^ c printString , ' is at a halt' ].
+        p := self pending.
+        p isNil ifTrue: [ ^ 'in ' , c printString ].
+        ^ c printString ,
+          (reason == #step ifTrue: [ ' is about to send ' ] ifFalse: [ ' could not send ' ]) ,
+          (p at: 1) asString , ' to ' , (self show: (p at: 2)) ).
+    report = (
+        (_HaltInfo: #reason) == #step ifTrue: [ ^ self where , '\n' ].
+        ^ 'error: ' , (_HaltInfo: #message) , '\n' , (_HaltInfo: #trace) ,
+          'halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n' ).
+    printString = ( | state |
+        _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].
+        state := _HaltInfo: #state.
+        state == #halted ifTrue: [ ^ 'a halted turn: ' , (_HaltInfo: #message) ].
+        ^ state == #resumed
+            ifTrue: [ 'a turn that halted and has gone on' ]
+            ifFalse: [ 'a turn that halted and was ended' ] ).
+|).
+
+"At the top level, `debug` is the turn that halted last, or nil."
+lobby _AddSlots: (|
+    debug = ( | all |
+        all := traits vat current halted.
+        all size = 0 ifTrue: [ ^ nil ].
+        ^ all at: all size ).
+    "What the prompt prints when a statement's turn has been kept. The
+     host asks for this; change it here to change what is shown."
+    haltedReport = ( | turn |
+        turn := self debug.
+        turn isNil ifTrue: [ ^ '' ].
+        ^ turn report ).
+|).
+

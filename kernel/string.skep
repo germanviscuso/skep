@@ -1,0 +1,34 @@
+traits string _AddSlots: (|
+    size = ( _StrSize ).
+    isEmpty = ( self size = 0 ).
+    , other = ( _StrConcat: other asString ).
+    = other = ( _StrEQ: other ).
+    "There is no character type: at: answers a string of one character."
+    at: index = ( _StrAt: index ).
+    codeAt: index = ( _StrCodeAt: index ).
+    copyFrom: start to: end = ( _StrFrom: start To: end ).
+    asString = ( self ).
+    "The whole number it spells, or nil if it does not spell one."
+    asInteger = ( | n i code negative |
+        n := 0.
+        i := 1.
+        negative := false.
+        ((self size > 1) and: [ (self at: 1) = '-' ]) ifTrue: [ negative := true. i := 2 ].
+        i > self size ifTrue: [ ^ nil ].
+        [ i <= self size ] whileTrue: [
+            code := self codeAt: i.
+            (code between: 48 and: 57) ifFalse: [ ^ nil ].
+            n := (n * 10) + code - 48.
+            i := i + 1 ].
+        ^ negative ifTrue: [ n negated ] ifFalse: [ n ] ).
+    asSymbol = ( _StrAsSymbol ).
+    printString = ( _StrPrintString ).
+|).
+
+traits symbol _AddSlots: (|
+    size = ( _StrSize ).
+    asString = ( _SymAsString ).
+    asSymbol = ( self ).
+    printString = ( '#' , self asString ).
+|).
+

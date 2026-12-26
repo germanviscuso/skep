@@ -1,0 +1,53 @@
+"A mirror shows the structure of another object: its slots, what kind each
+ one is, and the source of its methods. It never shows what a data slot
+ holds, only what kind of value is there.
+
+     (traits mirror on: anObject) describe"
+traits _AddSlots: (| mirror = (| |) |).
+traits mirror _AddSlots: (|
+    on: anObject = ( (| parent* = self. subject = anObject |) ).
+    kind = ( subject _Kind ).
+    "Where its behaviour comes from: the object its lookups start at. An
+     object made of slots is its own; a built-in value has the object in
+     traits for its kind. This is the nearest thing to asking for a class."
+    behaviour = ( subject _Behavior ).
+    "The object whose slot answers a message for it, or nil."
+    holderOf: selector = ( subject _HolderOf: selector ).
+    names = ( subject _Kind == #object ifTrue: [ subject _SlotNames ] ifFalse: [ {} ] ).
+    kindOf: name = ( subject _SlotKind: name ).
+    method: name = ( | m |
+        m := subject _SlotAt: name.
+        m _Kind == #method ifFalse: [
+            ^ self error: 'there is no method named ' , name asString ].
+        ^ m ).
+    sourceOf: name = ( (self method: name) _MethodSource ).
+    intentOf: name = ( (self method: name) _MethodIntent ).
+    originOf: name = ( (self method: name) _MethodOrigin ).
+    statusOf: name = ( (self method: name) _MethodStatus ).
+    examplesOf: name = ( | list |
+        list := (self method: name) _MethodExamples.
+        list isNil ifTrue: [ ^ {} ].
+        ^ list collect: [ :each | each _MethodSource ] ).
+    approve: name = ( (self method: name) _MethodStatus: #approved. ^ self ).
+    describeSlot: name = ( | k v |
+        k := subject _SlotKind: name.
+        v := subject _SlotAt: name.
+        k == #method ifTrue: [ ^ v _MethodSource ].
+        k == #unwritten ifTrue: [ ^ v _MethodSource ].
+        k == #parent ifTrue: [ ^ name asString , '* = <' , v _Kind asString , '>' , (self vocabularyOf: v) ].
+        k == #assignable ifTrue: [ ^ name asString , ' := <' , v _Kind asString , '>' ].
+        ^ name asString , ' = <' , v _Kind asString , '>' ).
+    "What a parent adds is given as names only."
+    vocabularyOf: anObject = ( | text |
+        anObject _Kind == #object ifFalse: [ ^ '' ].
+        text := ''.
+        anObject _SlotNames do: [ :name | text := text , ' ' , name asString ].
+        ^ text isEmpty ifTrue: [ '' ] ifFalse: [ ' understanding' , text ] ).
+    describe = ( | text |
+        text := ''.
+        self names do: [ :name |
+            text := text , '  ' , (self describeSlot: name) , '\n' ].
+        ^ text ).
+    printString = ( 'a mirror on ' , subject _Kind asString ).
+|).
+

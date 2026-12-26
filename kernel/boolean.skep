@@ -1,0 +1,27 @@
+traits boolean _AddSlots: (|
+    ifFalse: f ifTrue: t = ( self ifTrue: t ifFalse: f ).
+    & other = ( self and: [ other ] ).
+|).
+
+traits true _AddSlots: (|
+    parent* = traits boolean.
+    ifTrue: t = ( t value ).
+    ifFalse: f = ( nil ).
+    ifTrue: t ifFalse: f = ( t value ).
+    and: aBlock = ( aBlock value ).
+    or: aBlock = ( true ).
+    not = ( false ).
+    printString = ( 'true' ).
+|).
+
+traits false _AddSlots: (|
+    parent* = traits boolean.
+    ifTrue: t = ( nil ).
+    ifFalse: f = ( f value ).
+    ifTrue: t ifFalse: f = ( f value ).
+    and: aBlock = ( false ).
+    or: aBlock = ( aBlock value ).
+    not = ( true ).
+    printString = ( 'false' ).
+|).
+

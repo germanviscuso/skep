@@ -1,7 +1,7 @@
 /*
  * embed.c - turn a text file into a C source file holding it as an array.
  *
- * Used at build time to put lib/kernel.skep inside the VM binary, so that a
+ * Used at build time to put the kernel and the libraries inside the VM binary, so that a
  * vat can start with no file system at all.
  *
  *   embed <input> <output.c> <symbol>

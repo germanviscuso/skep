@@ -1,0 +1,13 @@
+"The image: every vat in it. Whoever holds this object holds them all."
+traits image _AddSlots: (|
+    proto = traits image.
+    vats = ( _ImageVats ).
+    "The host hands the top level an image that can be saved: every vat,
+     as it stands, to a file. `save:` answers false when the image has
+     been saved and goes on, and true in a program that was started from
+     the file and is going on from the same place."
+    on: aPort = ( (| parent* = proto. port = aPort |) ).
+    save: fileName = ( (port ask: 'save ' , fileName) = 'resumed' ).
+    printString = ( 'the image' ).
+|).
+

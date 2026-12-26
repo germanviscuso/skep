@@ -1,0 +1,42 @@
+traits array _AddSlots: (|
+    new: count = ( _ArrayNew: count ).
+    size = ( _ArraySize ).
+    isEmpty = ( self size = 0 ).
+    at: index = ( _ArrayAt: index ).
+    at: index put: value = ( _ArrayAt: index Put: value ).
+    first = ( self at: 1 ).
+    last = ( self at: self size ).
+    do: aBlock = (
+        1 to: self size do: [ :i | aBlock value: (self at: i) ].
+        ^ self ).
+    collect: aBlock = ( | result |
+        result := _ArrayNew: self size.
+        1 to: self size do: [ :i | result at: i put: (aBlock value: (self at: i)) ].
+        ^ result ).
+    select: aBlock = ( | kept count result |
+        kept := _ArrayNew: self size.
+        count := 0.
+        self do: [ :each |
+            (aBlock value: each) ifTrue: [ count := count + 1. kept at: count put: each ] ].
+        result := _ArrayNew: count.
+        1 to: count do: [ :i | result at: i put: (kept at: i) ].
+        ^ result ).
+    "Two arrays are equal when they hold equal elements in the same order."
+    = other = ( | n |
+        other _Kind == #array ifFalse: [ ^ false ].
+        n := self size.
+        n = other size ifFalse: [ ^ false ].
+        1 to: n do: [ :i | (self at: i) = (other at: i) ifFalse: [ ^ false ] ].
+        ^ true ).
+    inject: initial into: aBlock = ( | acc |
+        acc := initial.
+        self do: [ :each | acc := aBlock value: acc value: each ].
+        ^ acc ).
+    printString = ( | text |
+        text := '{'.
+        1 to: self size do: [ :i |
+            i > 1 ifTrue: [ text := text , '. ' ].
+            text := text , (self at: i) printString ].
+        ^ text , '}' ).
+|).
+

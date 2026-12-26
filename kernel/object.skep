@@ -1,0 +1,65 @@
+"The Skep kernel.
+
+ The VM creates one empty object for each built-in kind of value and names
+ them in `traits`. The files in this directory give them their behaviour,
+ one file for each kind, read in the order the Makefile lists them. Names
+ starting with an underscore are primitives implemented by the VM;
+ everything else here is ordinary Skep that can be read, changed and
+ replaced from inside the image. Nothing here needs what is in lib/."
+
+"Every lookup that finds nothing else falls back to `traits object`."
+traits object _AddSlots: (|
+    clone = ( _Clone ).
+    "new is clone and then initialize, for objects that play the part a
+     class does in Smalltalk. Whatever initialize answers, new answers the
+     new object."
+    new = ( | made | made := self clone. made initialize. ^ made ).
+    initialize = ( self ).
+    "copy is Smalltalk's: clone, then postCopy, which an object defines to
+     give the copy its own of whatever it must not share with the original."
+    copy = ( | made | made := self clone. made postCopy. ^ made ).
+    postCopy = ( self ).
+    == other = ( _Eq: other ).
+    = other = ( _Eq: other ).
+    ~= other = ( (self = other) not ).
+    isNil = ( false ).
+    notNil = ( true ).
+    ifNil: aBlock = ( self ).
+    ifNotNil: aBlock = ( aBlock value: self ).
+    printString = ( _ObjPrintString ).
+    asString = ( self printString ).
+    print = ( self asString _StrPrint. ^ self ).
+    printLine = ( (self asString , '\n') _StrPrint. ^ self ).
+    error: message = ( _Error: message ).
+    "Stop the turn here for a debugger. Unlike an error, no onError: takes
+     it. In a vat that does not halt on errors it ends the turn."
+    halt = ( _Halt ).
+    slotNames = ( _SlotNames ).
+    addSlots: anObject = ( _AddSlots: anObject ).
+    perform: selector with: arguments = ( _Perform: selector With: arguments ).
+    "The error a message nobody answers gets. A notUnderstood:with: that
+     does not want a message after all refuses it, and the send fails as
+     if there had been no handler: same error, same place."
+    refuse: selector with: arguments = ( _Refuse: selector With: arguments ).
+    "For a method that the objects inheriting this one must each define,
+     and for a message that an object inherits and does not take."
+    childMustImplement = ( ^ _Error: 'an object that inherits this method must define its own' ).
+    shouldNotImplement = ( ^ _Error: 'this object does not take this message, though a parent of it does' ).
+    understands: selector = ( _Understands: selector ).
+    yourself = ( self ).
+    "Anything can be waited for as a promise is. A value that is already
+     here is handed to the block in a later turn."
+    whenResolved: aBlock = ( (self <- yourself) whenResolved: aBlock ).
+    whenBroken: aBlock = ( (self <- yourself) whenBroken: aBlock ).
+    whenResolved: aBlock whenBroken: other = (
+        (self <- yourself) whenResolved: aBlock whenBroken: other ).
+|).
+
+traits nil _AddSlots: (|
+    isNil = ( true ).
+    notNil = ( false ).
+    ifNil: aBlock = ( aBlock value ).
+    ifNotNil: aBlock = ( nil ).
+    printString = ( 'nil' ).
+|).
+

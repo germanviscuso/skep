@@ -37,7 +37,7 @@ The design behind each item is in `SPEC.md`.
 - [x] Mirrors: slot names and kinds, method source, intent, origin, status
 - [x] Declared methods: `selector = ? 'description'`
 - [x] Open agents, with a misspelling check before anything is written
-- [x] Synthesiser in the kernel: request, check, retry, install on
+- [x] Synthesiser in Skep (`lib/agent.skep`): request, check, retry, install on
       probation, memory of accepted replies
 - [x] Command-line host: `--driver`, `--record`, `--replay`,
       `--show-requests`; `tools/skep-driver.py` for OpenAI-compatible
@@ -144,7 +144,7 @@ What Skep code can see of the running system, and what it cannot yet.
 The aim is a small VM, with the language and its environment written in
 Skep and loaded by a bootstrap that does as little as possible. Three
 words, used as Smalltalk uses them: the kernel is the Skep code that
-defines the built-in objects (`lib/kernel.skep`); the bootstrap is what
+defines the built-in objects (the files of `kernel/`); the bootstrap is what
 makes an image from it; the VM is the C underneath. What is in C today,
 and where it belongs:
 
@@ -167,11 +167,16 @@ Moves into Skep
       an image and not from source. The steps, after "Bootstrapping a
       Smalltalk" (Casaccio and others, 2011; see `SPEC.md`, Defining Skep
       in itself):
-  - [ ] The kernel by itself: `lib/kernel.skep` builds and runs with no
-        library after it, and `make test` says so. The host's `clock` is
-        the one thing that needs `lib/time.skep` today
-  - [ ] The kernel in several files, one for each kind of object, and
-        the order they need written down once
+  - [x] The kernel by itself: it builds and runs with no library after
+        it (`make LIBS=`), and `make test` runs on that program every
+        test that is not about a library. Agents and the synthesiser
+        turned out to be a library (`lib/agent.skep`): nothing in the
+        kernel refers to them
+  - [x] The kernel in several files, one for each kind of object
+        (`kernel/`), and the order they need written down once, in the
+        Makefile
+  - [ ] The host offers `clock` only where `lib/time.skep` is built in.
+        With the kernel alone its statement fails, quietly, at each start
   - [ ] A compiler in Skep, in the image, written in what the C compiler
         can compile. Code compiled at run time goes through it; that a
         method made at run time cannot name a primitive (invariant 6)
@@ -195,7 +200,8 @@ Moves into Skep
       (`lib/smalltalk.skep`) on top of one mechanism, refusing
 - [x] What the debugger does: into, over and out, what a context is about
       to do, and what the prompt shows when a turn is kept (kernel)
-- [x] Asking a model for a method, and checking what comes back (kernel)
+- [x] Asking a model for a method, and checking what comes back
+      (`lib/agent.skep`)
 
 ## M2: many vats
 

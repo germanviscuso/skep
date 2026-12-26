@@ -1,0 +1,7 @@
+"What a handler given to onError: receives. The VM fills in three more
+ slots: `message`; `trace`, the methods that were running; and `summary`,
+ the message with every value the program was working with left out."
+traits error _AddSlots: (|
+    printString = ( 'an error: ' , message ).
+|).
+

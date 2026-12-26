@@ -1,0 +1,8 @@
+"A port is a handle on something outside the vat. Only the host can make
+ one. Asking it suspends the vat until the host answers."
+traits port _AddSlots: (|
+    ask: text = ( _PortCall: text ).
+    name = ( _PortName ).
+    printString = ( 'a port' ).
+|).
+

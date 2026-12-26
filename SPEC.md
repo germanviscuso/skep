@@ -20,7 +20,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
-| A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (`lib/kernel.skep`), in Smalltalk's sense of the word; making an image from it is the bootstrap. |
+| A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (the files of `kernel/`), in Smalltalk's sense of the word; making an image from it is the bootstrap. |
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
 | Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the kernel does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
@@ -460,8 +460,10 @@ models.
 
 An agent can have methods that a model writes. The VM's part in this is
 small: the two hooks of section 4, ports, a compiler that can be called at
-run time, and mirrors. Everything else is Skep code in the kernel, and can
-be read and changed from inside the image.
+run time, and mirrors. Everything else is Skep code in a library
+(`lib/agent.skep`), and can be read and changed from inside the image.
+The kernel does not need it: a program built without it runs everything
+that is not about agents.
 
 ### Declared methods
 
@@ -1238,17 +1240,27 @@ and van Ryseghem, Smalltalks 2011) sorts out how Smalltalks get there, and
 its terms are used here.
 
 **Words.** The *kernel* is the least set of objects, written in the
-language, from which the rest can be defined: for Skep, `lib/kernel.skep`.
+language, from which the rest can be defined: for Skep, the files of
+`kernel/`.
 The *bootstrap* is the process that makes a kernel from its description.
 It has three parts: the *specification* (the kernel's source), a *loader*
 (a compiler), and a *computing kernel*, which is whatever runs the loader
 and need not be the thing being built. The VM is none of these.
 
-Today the three files of `lib/` are compiled together into what every
-vat starts with, and "the kernel" elsewhere in this document often means
-all of it. Only `lib/kernel.skep` is the kernel proper; the other two are
-libraries, and building the kernel without them is the first step
-(`ROADMAP.md`).
+The kernel is fourteen files, one for each kind of object, 578 lines
+together: objects, booleans, numbers, blocks, strings, arrays, errors,
+ports, vats, the image, the debugger, promises, mirrors and resolvers.
+On top of it three libraries are built in (`lib/`): agents whose methods
+a model writes, Smalltalk's names, and dates and times. The kernel does
+not need them. `make test` builds a program with the kernel alone
+(`make LIBS=`) and runs on it every test that is not about a library,
+so the kernel cannot come to depend on what is built on it without a
+test saying so. A vat of that program starts with 88 KB in use, where
+one with the libraries has 130.
+
+The kernel and the libraries are still compiled into one text and one
+boot image, and where this document says what "the kernel" holds, shares
+or costs, it often means all that is built in.
 
 **Where Skep stands.** It is built from source at every build, which the
 paper counts as the important property: the starting state is known, the

@@ -21,7 +21,20 @@ SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
            src/journal.c \
            src/main.c
 HDR      = src/skep.h src/vm.h
-KERNEL  = $(BUILD)/kernel_data.c
+BUILTIN  = $(BUILD)/kernel_data.c
+
+# The kernel: the Skep code that defines the built-in objects, one file
+# for each kind, in the order they are read. A file may use what the
+# files before it define.
+KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
+           kernel/block.skep kernel/string.skep kernel/array.skep \
+           kernel/error.skep kernel/port.skep kernel/vat.skep \
+           kernel/image.skep kernel/debug.skep kernel/promise.skep \
+           kernel/mirror.skep kernel/resolver.skep
+# The libraries built in on top of it: agents whose methods a model
+# writes, Smalltalk's names, dates and times. `make LIBS=` builds a
+# program with the kernel alone.
+LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep
 
 all: $(BUILD)/skep
 
@@ -29,11 +42,9 @@ $(BUILD)/embed: tools/embed.c Makefile
 	@mkdir -p $(BUILD)
 	$(HOSTCC) $(WARN) -O1 -o $@ tools/embed.c
 
-# The kernel, Smalltalk's names for what it does, and dates and times, as
-# one source.
-LIB = lib/kernel.skep lib/smalltalk.skep lib/time.skep
-$(KERNEL): $(LIB) $(BUILD)/embed
-	cat $(LIB) > $(BUILD)/kernel.skep
+# The kernel and the libraries as one source, inside the program.
+$(BUILTIN): $(KERNEL) $(LIBS) $(BUILD)/embed Makefile
+	cat $(KERNEL) $(LIBS) > $(BUILD)/kernel.skep
 	$(BUILD)/embed $(BUILD)/kernel.skep $@ skep_kernel
 
 # The program is built twice. The first has no boot image in it and makes
@@ -50,21 +61,24 @@ $(BUILD)/no_boot.c: Makefile
 	@mkdir -p $(BUILD)
 	printf '#include <stddef.h>\nconst char skep_boot[] = {0};\nconst size_t skep_boot_len = 0;\n' > $@
 
-$(BUILD)/skep-first: $(SRC) $(HDR) $(KERNEL) $(BUILD)/no_boot.c Makefile
-	$(HOSTCC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(KERNEL) $(BUILD)/no_boot.c $(LDLIBS)
+$(BUILD)/skep-first: $(SRC) $(HDR) $(BUILTIN) $(BUILD)/no_boot.c Makefile
+	$(HOSTCC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(BUILTIN) $(BUILD)/no_boot.c $(LDLIBS)
 
 $(BOOT): $(BUILD)/skep-first $(BUILD)/embed
 	$(BUILD)/skep-first --write-boot $(BUILD)/boot.image
 	$(BUILD)/embed $(BUILD)/boot.image $@ skep_boot
 
 # The Makefile is listed so that a change of options rebuilds.
-$(BUILD)/skep: $(SRC) $(HDR) $(KERNEL) $(BOOT) Makefile
-	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(KERNEL) $(BOOT) $(LDLIBS)
+$(BUILD)/skep: $(SRC) $(HDR) $(BUILTIN) $(BOOT) Makefile
+	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(BUILTIN) $(BOOT) $(LDLIBS)
 
 # The suite runs on the program as built, which starts from its boot
 # image, and again on the first-stage program, which compiles the kernel.
 # The image must come out the same when written a second time, and the
-# program must really have started from it.
+# program must really have started from it. Last, a program is built with
+# the kernel and no library, and runs every test that is not about a
+# library (tests/libraries.txt lists those): the kernel may not come to
+# need what is built on it.
 test: $(BUILD)/skep
 	@sh tests/run.sh $(BUILD)/skep
 	@echo "and compiling the kernel at each start:"
@@ -82,6 +96,10 @@ test: $(BUILD)/skep
 	    cmp -s - $(CURDIR)/tests/image/exit.next.expected || \
 	    { echo "FAIL an image saved by the first stage, loaded by the second"; exit 1; }
 	@echo "ok: an image saved by one stage and loaded by the other"
+	@$(MAKE) --no-print-directory BUILD=$(BUILD)/alone LIBS= \
+	    $(BUILD)/alone/skep-first > /dev/null
+	@echo "and the kernel alone, with no library built in:"
+	@sh tests/run.sh $(BUILD)/alone/skep-first --kernel
 
 san:
 	@$(MAKE) --no-print-directory BUILD=build-san \

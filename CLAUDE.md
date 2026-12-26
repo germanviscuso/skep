@@ -23,15 +23,18 @@ src/snap.c      a whole running image as bytes, and back
 src/journal.c   what entered the image from outside, written down and
                 put in again
 src/main.c      command-line host: REPL with a line editor, file runner
-lib/kernel.skep   behaviour of the built-in objects, written in Skep
-                  (called the prelude before; "kernel" never means the VM)
-lib/smalltalk.skep  Smalltalk's names for it: wrappers only, loaded after
-lib/time.skep     dates and times; the clock is a port of the host's
+kernel/*.skep   the kernel: behaviour of the built-in objects, written in
+                Skep, one file for each kind; the Makefile has the order.
+                (Called the prelude before. "Kernel" never means the VM.)
+lib/agent.skep  agents and the synthesiser: methods a model writes
+lib/smalltalk.skep  Smalltalk's names: wrappers only
+lib/time.skep   dates and times; the clock is a port of the host's
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 tools/embed.c   build tool that puts the kernel inside the binary
 tools/skep-driver.py  answers the `model` port from a chat endpoint
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
-                the `model` port for test NAME
+                the `model` port for test NAME; libraries.txt names the
+                tests that need something from lib/
 tests/driver/   a test that runs a driver process on a pipe
 tests/repl/     the line editor, driven through a pseudo-terminal
 tests/image/    programs that save an image; NAME.next goes on from it in
@@ -48,7 +51,9 @@ tests/live/     programs run against a real model by `make live`; each has
 make            build build/skep, in two stages: build/skep-first compiles
                 the kernel and writes build/boot.image, which goes into
                 build/skep
-make test       run every test three ways, on both stages
+make test       run every test three ways, on both stages, and those not
+                about a library on a program with the kernel alone
+make LIBS=      build with the kernel and no library
 make san        the same under ASan and UBSan
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
@@ -91,14 +96,17 @@ build/skep --show-journal FILE        list one
    lookups, and do not add primitives that reach the outside world except
    through a port. Code compiled at run time must never be able to name a
    primitive.
-7. **Behaviour belongs in the kernel.** Add a primitive only for what Skep
+7. **Behaviour belongs in Skep code.** What every object needs goes in
+   the kernel, and the kernel never needs a library: `make test` runs it
+   alone. What only some programs need is a library in `lib/`, and a test
+   of it is named in `tests/libraries.txt`. Add a primitive only for what Skep
    code cannot express. The VM is kept small: it provides mechanisms and
    shows its state, and policy is Skep code. Before writing C, ask what the
    smallest thing is that the VM must do for Skep code to do the rest; a
    primitive that exposes state is better than one that decides something.
    `ROADMAP.md` lists what is still in C and is meant to leave it.
 8. **The VM knows nothing about models.** Requests, prompts and checks on
-   replies live in the kernel and in the driver.
+   replies live in `lib/agent.skep` and in the driver.
 9. **Vats share nothing they can change.** No pointer in one heap leads
    into another. What vats share is the image's copy of the kernel,
    which nothing writes to: a primitive that changes an object must
