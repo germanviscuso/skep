@@ -88,6 +88,19 @@ skep> account := (| balance := 0. log := nil. initialize = ( log := { } ) |).
 skep> a := account new.
 ```
 
+Smalltalk's names work where Skep has its own for the same thing
+(`shallowCopy`, `doesNotUnderstand:`, `respondsTo:`, `detect:ifNone:`), as
+wrappers kept in `lib/smalltalk.skep`. Dates and times are in
+`lib/time.skep`, and what time it is comes from a clock the top level is
+handed:
+
+```
+skep> clock now
+2026-12-26T04:41:36.216252+01:00
+skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
+2027-02-26
+```
+
 ## Agents in vats of their own
 
 ```

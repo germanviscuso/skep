@@ -169,6 +169,19 @@ traits string _AddSlots: (|
     codeAt: index = ( _StrCodeAt: index ).
     copyFrom: start to: end = ( _StrFrom: start To: end ).
     asString = ( self ).
+    "The whole number it spells, or nil if it does not spell one."
+    asInteger = ( | n i code negative |
+        n := 0.
+        i := 1.
+        negative := false.
+        ((self size > 1) and: [ (self at: 1) = '-' ]) ifTrue: [ negative := true. i := 2 ].
+        i > self size ifTrue: [ ^ nil ].
+        [ i <= self size ] whileTrue: [
+            code := self codeAt: i.
+            (code between: 48 and: 57) ifFalse: [ ^ nil ].
+            n := (n * 10) + code - 48.
+            i := i + 1 ].
+        ^ negative ifTrue: [ n negated ] ifFalse: [ n ] ).
     asSymbol = ( _StrAsSymbol ).
     printString = ( _StrPrintString ).
 |).

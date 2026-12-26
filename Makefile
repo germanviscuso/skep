@@ -27,9 +27,11 @@ $(BUILD)/embed: tools/embed.c Makefile
 	@mkdir -p $(BUILD)
 	$(CC) $(WARN) -O1 -o $@ tools/embed.c
 
-# The prelude, then Smalltalk's names for what it does, as one source.
-$(PRELUDE): lib/prelude.skep lib/smalltalk.skep $(BUILD)/embed
-	cat lib/prelude.skep lib/smalltalk.skep > $(BUILD)/prelude.skep
+# The prelude, Smalltalk's names for what it does, and dates and times, as
+# one source.
+LIB = lib/prelude.skep lib/smalltalk.skep lib/time.skep
+$(PRELUDE): $(LIB) $(BUILD)/embed
+	cat $(LIB) > $(BUILD)/prelude.skep
 	$(BUILD)/embed $(BUILD)/prelude.skep $@ skep_prelude
 
 # The Makefile is listed so that a change of options rebuilds.

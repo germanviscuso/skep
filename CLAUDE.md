@@ -22,6 +22,7 @@ src/debug.c     halted turns: looking at their contexts, going on from one
 src/main.c      command-line host: REPL with a line editor, file runner
 lib/prelude.skep  behaviour of the built-in objects, written in Skep
 lib/smalltalk.skep  Smalltalk's names for it: wrappers only, loaded after
+lib/time.skep     dates and times; the clock is a port of the host's
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 tools/embed.c   build tool that puts the prelude inside the binary
 tools/skep-driver.py  answers the `model` port from a chat endpoint

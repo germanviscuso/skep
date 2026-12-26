@@ -21,6 +21,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
 | Kernel | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small kernel is also the part that has to be right. |
+| Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
 | Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the prelude does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
 | Persistence | A snapshot of each vat plus a journal of the messages it received. | Crash recovery, durable execution and replay, provided every outside influence arrives as a message. |
@@ -392,9 +393,19 @@ Requests and replies are strings. A port's replies are the only input a vat
 gets that its own code did not compute, so a record of them is enough to
 run the vat again and get the same result.
 
-### The command-line host's port
+### The command-line host's ports
 
-`build/skep` offers one port, `model`, and only when asked to:
+`build/skep` always offers the port `clockPort`, and at the top level an
+object `clock` that asks it. Whatever the port is asked, it answers the
+time now as two whole numbers: the microseconds since 1 January 1970 UTC,
+and the minutes east of UTC of the machine's local time. That is all the
+host knows about time. Dates, the calendar, parsing and printing are Skep
+code (`lib/time.skep`), and the VM has no primitive that reads a clock:
+invariant 5 would not survive one. With `--replay` the clock is answered
+from the recording like any other port, and `--record` writes its answers
+down.
+
+It offers the port `model` only when asked to:
 
 ```
 --driver CMD      run CMD and send it each request

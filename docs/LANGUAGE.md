@@ -22,8 +22,9 @@ Contents
 11. [The debugger](#11-the-debugger)
 12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
 13. [Methods a model writes](#13-methods-a-model-writes)
-14. [Coming from Smalltalk](#14-coming-from-smalltalk)
-15. [What the built-in values understand](#15-what-the-built-in-values-understand)
+14. [Dates and times](#14-dates-and-times)
+15. [Coming from Smalltalk](#15-coming-from-smalltalk)
+16. [What the built-in values understand](#16-what-the-built-in-values-understand)
 
 ## 1. Starting
 
@@ -786,7 +787,87 @@ double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
 section 7 has what the model is shown and how its answers are checked.
 
-## 14. Coming from Smalltalk
+## 14. Dates and times
+
+A date is a day of the calendar. A dateTime is an instant, together with
+the offset from UTC it is shown in. Both are values: nothing changes one,
+and arithmetic answers another.
+
+```
+skep> d := traits date year: 2026 month: 12 day: 26
+2026-12-26
+skep> d dayName
+'Saturday'
+skep> d addMonths: 2
+2027-02-26
+skep> (traits date year: 2027 month: 1 day: 1) daysSince: d
+6
+```
+
+```
+skep> t := traits dateTime fromString: '2026-12-26T04:30:15+01:00'
+2026-12-26T04:30:15+01:00
+skep> t asUTC
+2026-12-26T03:30:15Z
+skep> t hour
+4
+skep> t addHours: 20
+2026-12-27T00:30:15+01:00
+skep> (t withOffset: -300) date
+2026-12-25
+skep> (t addMinutes: 90) secondsSince: t
+5400
+```
+
+What time it is now is a fact about the world outside, and it comes the
+way every such fact does, through a port. The top level is handed a
+`clock`:
+
+```
+skep> clock now
+2026-12-26T04:41:36.216252+01:00
+skep> clock today
+2026-12-26
+```
+
+The offset is the machine's own. There is no `Date today` that works from
+anywhere: a method that needs the time has to be handed the clock, like
+anything else it uses (section 9). That is also what lets a recorded run
+be played back with the times it saw: `--record` writes down what the
+clock answered and `--replay` answers from that.
+
+| | |
+|---|---|
+| Making a date | `traits date year:month:day:`, `fromString: 'YYYY-MM-DD'`, `fromDays:` (since 1 January 1970) |
+| Its parts | `year` `month` `day` `dayOfWeek` (1 is Monday) `dayName` `monthName` `dayOfYear` `isLeapYear` `daysInMonth` `days` |
+| Arithmetic | `addDays:` `addMonths:` `addYears:` `daysSince:` and `<` `<=` `>` `>=` `=` |
+| As an instant | `asDateTime` (midnight UTC), `asDateTimeAt: minutes` |
+| Making a dateTime | `traits dateTime year:month:day:hour:minute:second:`, the same with `offset:` in minutes, `fromString:`, `micros:`, `micros:offset:` |
+| Its parts | those of a date, and `hour` `minute` `second` `microsecond` `offset` `date` `seconds` `micros` (the last two since 1 January 1970 UTC) |
+| Arithmetic | `addMicros:` `addSeconds:` `addMinutes:` `addHours:` `addDays:` `secondsSince:` `microsSince:` and the comparisons |
+| Shown elsewhere | `asUTC`, `withOffset: minutes` |
+
+Things to know:
+
+- Two dateTimes are equal when they are the same instant, whatever
+  offsets they are shown in.
+- The counts given to `addSeconds:` and the rest are whole numbers.
+  `addDays:` on a dateTime adds 24 hours each; for the same time of day on
+  another date, go through `date`.
+- `addMonths:` keeps the day of the month, or takes the last day of a
+  month that has no such day: 31 January and one month is the end of
+  February.
+- An offset is a number of minutes, not a time zone. Nothing here knows
+  the rules by which a place changes its offset during the year.
+- `fromString:` reads `2026-12-26T04:30:15`, then a fraction of a second if
+  there is one, then `Z`, `+hh:mm` or `-hh:mm`. With no offset it is UTC.
+- A date sent to another vat arrives as a far reference, like any object
+  (section 12). Send its `printString`, or its `days` or `micros`, and make
+  the date again there.
+
+`'42' asInteger` answers the number a string spells, or `nil`.
+
+## 15. Coming from Smalltalk
 
 Much is the same: messages and their three shapes, precedence, blocks,
 `:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
@@ -802,6 +883,7 @@ What is different:
 | Instance variables are private | Slots are read and set by messages; `=` slots cannot be set |
 | Globals: `Transcript`, class names | None. A method sees only what it is handed (section 9) |
 | `Transcript show:` | `printLine`, `print` |
+| `Date today`, `DateAndTime now` | `clock today`, `clock now`, with a clock you were handed (section 14) |
 | `^ super doesNotUnderstand: aMessage` | `^ self refuse: aMessage selector with: aMessage arguments` |
 | `perform: #at: with: 1` | `perform: #at: with: { 1 }`: the arguments are an array |
 | `on: Error do:` | `onError:` |
@@ -840,9 +922,9 @@ strings, and for arrays `reject:` `detect:` `detect:ifNone:` `includes:`
 `do:separatedBy:` `notEmpty`.
 
 `copy` (section 5), `halt`, `yourself`, `inject:into:` and the rest of what
-section 15 lists already had Smalltalk's names.
+section 16 lists already had Smalltalk's names.
 
-## 15. What the built-in values understand
+## 16. What the built-in values understand
 
 Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
@@ -854,6 +936,8 @@ Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `to:do:` `to:by:do:` `timesRepeat:`. Floats also: `truncated`.
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
+
+Dates, dateTimes and the clock: section 14.
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
 `asSymbol`.

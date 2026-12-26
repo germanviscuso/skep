@@ -1,0 +1,235 @@
+"Dates and times.
+
+ A date is a day of the calendar. A dateTime is an instant, with the offset
+ from UTC it is to be shown in. Both are values: nothing changes one, and
+ arithmetic answers another.
+
+     traits date year: 2026 month: 12 day: 26
+     traits dateTime fromString: '2026-12-26T04:30:00+01:00'
+
+ What time it is now is a fact about the world outside, and like every
+ such fact it comes through a port. The host hands the top level a clock:
+
+     clock now        clock today
+
+ A method that needs the time has to be handed the clock, and a recording
+ of a run holds what the clock said."
+
+traits _AddSlots: (| date = (| |). dateTime = (| |). clock = (| |) |).
+
+"Kept as the number of days since 1 January 1970. The arithmetic is
+ Howard Hinnant's for the proleptic Gregorian calendar; // and \\ round
+ down, so it holds before 1970 and before year 0 as well."
+traits date _AddSlots: (|
+    proto = traits date.
+    days = 0.
+
+    fromDays: count = ( (| parent* = proto. days = count |) ).
+    year: y month: m day: d = (
+        ((m between: 1 and: 12) and: [ d between: 1 and: (self daysIn: m of: y) ])
+            ifFalse: [ ^ self error: 'there is no such date' ].
+        ^ self fromDays: (self daysToYear: y month: m day: d) ).
+    "From YYYY-MM-DD."
+    fromString: text = ( | y m d |
+        ((text size = 10) and: [ ((text at: 5) = '-') and: [ (text at: 8) = '-' ] ])
+            ifFalse: [ ^ self error: 'a date is written YYYY-MM-DD' ].
+        y := (text copyFrom: 1 to: 4) asInteger.
+        m := (text copyFrom: 6 to: 7) asInteger.
+        d := (text copyFrom: 9 to: 10) asInteger.
+        ((y isNil or: [ m isNil ]) or: [ d isNil ])
+            ifTrue: [ ^ self error: 'a date is written YYYY-MM-DD' ].
+        ^ self year: y month: m day: d ).
+
+    isLeap: y = ( ((y \\ 4) = 0) and: [ ((y \\ 100) ~= 0) or: [ (y \\ 400) = 0 ] ] ).
+    daysIn: m of: y = (
+        m = 2 ifTrue: [ ^ (self isLeap: y) ifTrue: [ 29 ] ifFalse: [ 28 ] ].
+        ^ #(31 28 31 30 31 30 31 31 30 31 30 31) at: m ).
+    daysToYear: y month: m day: d = ( | yy era yoe mp doy doe |
+        yy := m <= 2 ifTrue: [ y - 1 ] ifFalse: [ y ].
+        era := yy // 400.
+        yoe := yy - (era * 400).
+        mp := m > 2 ifTrue: [ m - 3 ] ifFalse: [ m + 9 ].
+        doy := (((153 * mp) + 2) // 5) + d - 1.
+        doe := (yoe * 365) + (yoe // 4) - (yoe // 100) + doy.
+        ^ (era * 146097) + doe - 719468 ).
+    "Year, month and day, as an array."
+    fields = ( | z era doe yoe doy mp d m y |
+        z := days + 719468.
+        era := z // 146097.
+        doe := z - (era * 146097).
+        yoe := (doe - (doe // 1460) + (doe // 36524) - (doe // 146096)) // 365.
+        doy := doe - ((365 * yoe) + (yoe // 4) - (yoe // 100)).
+        mp := ((5 * doy) + 2) // 153.
+        d := doy - (((153 * mp) + 2) // 5) + 1.
+        m := mp < 10 ifTrue: [ mp + 3 ] ifFalse: [ mp - 9 ].
+        y := yoe + (era * 400).
+        m <= 2 ifTrue: [ y := y + 1 ].
+        ^ { y. m. d } ).
+
+    year = ( self fields at: 1 ).
+    month = ( self fields at: 2 ).
+    day = ( self fields at: 3 ).
+    "1 is Monday and 7 is Sunday."
+    dayOfWeek = ( ((days + 3) \\ 7) + 1 ).
+    dayName = ( { 'Monday'. 'Tuesday'. 'Wednesday'. 'Thursday'. 'Friday'. 'Saturday'. 'Sunday' } at: self dayOfWeek ).
+    monthName = ( { 'January'. 'February'. 'March'. 'April'. 'May'. 'June'. 'July'. 'August'.
+                    'September'. 'October'. 'November'. 'December' } at: self month ).
+    dayOfYear = ( days - (self daysToYear: self year month: 1 day: 1) + 1 ).
+    isLeapYear = ( self isLeap: self year ).
+    daysInMonth = ( | f | f := self fields. ^ self daysIn: (f at: 2) of: (f at: 1) ).
+
+    addDays: count = ( self fromDays: days + count ).
+    "The same day of another month, or its last day if it has no such day."
+    addMonths: count = ( | f total y m |
+        f := self fields.
+        total := ((f at: 1) * 12) + (f at: 2) - 1 + count.
+        y := total // 12.
+        m := (total \\ 12) + 1.
+        ^ self year: y month: m day: ((f at: 3) min: (self daysIn: m of: y)) ).
+    addYears: count = ( self addMonths: count * 12 ).
+    daysSince: other = ( days - other days ).
+
+    < other = ( days < other days ).
+    <= other = ( days <= other days ).
+    > other = ( days > other days ).
+    >= other = ( days >= other days ).
+    = other = ( (other understands: #days) and: [ days = other days ] ).
+
+    "Midnight at the start of the day, in UTC or at an offset in minutes."
+    asDateTime = ( self asDateTimeAt: 0 ).
+    asDateTimeAt: minutes = ( | f |
+        f := self fields.
+        ^ times year: (f at: 1) month: (f at: 2) day: (f at: 3) hour: 0 minute: 0 second: 0 offset: minutes ).
+
+    two: n = ( n < 10 ifTrue: [ ^ '0' , n printString ]. ^ n printString ).
+    four: n = ( | text |
+        text := n abs printString.
+        [ text size < 4 ] whileTrue: [ text := '0' , text ].
+        ^ n < 0 ifTrue: [ '-' , text ] ifFalse: [ text ] ).
+    printString = ( | f |
+        f := self fields.
+        ^ (self four: (f at: 1)) , '-' , (self two: (f at: 2)) , '-' , (self two: (f at: 3)) ).
+|).
+
+"Kept as microseconds since 1 January 1970 00:00 UTC, with the minutes
+ east of UTC it is shown in. Two with the same microseconds are the same
+ instant and are equal, whatever their offsets."
+traits dateTime _AddSlots: (|
+    proto = traits dateTime.
+    dates = traits date.
+    micros = 0.
+    offset = 0.
+
+    micros: count offset: minutes = ( (| parent* = proto. micros = count. offset = minutes |) ).
+    micros: count = ( self micros: count offset: 0 ).
+    year: y month: mo day: d hour: h minute: mi second: s offset: minutes = ( | date |
+        (((h between: 0 and: 23) and: [ mi between: 0 and: 59 ]) and: [ s between: 0 and: 59 ])
+            ifFalse: [ ^ self error: 'there is no such time' ].
+        date := dates year: y month: mo day: d.
+        ^ self micros: ((date days * 86400) + (h * 3600) + (mi * 60) + s - (minutes * 60)) * 1000000
+               offset: minutes ).
+    year: y month: mo day: d hour: h minute: mi second: s = (
+        self year: y month: mo day: d hour: h minute: mi second: s offset: 0 ).
+    "From YYYY-MM-DDThh:mm:ss, then a fraction of a second if any, then Z
+     or +hh:mm or -hh:mm. With no offset it is taken as UTC."
+    fromString: text = ( | date h mi s i frac digits minutes rest oh om |
+        text size < 19 ifTrue: [ ^ self malformed ].
+        date := dates fromString: (text copyFrom: 1 to: 10).
+        h := (text copyFrom: 12 to: 13) asInteger.
+        mi := (text copyFrom: 15 to: 16) asInteger.
+        s := (text copyFrom: 18 to: 19) asInteger.
+        ((h isNil or: [ mi isNil ]) or: [ s isNil ]) ifTrue: [ ^ self malformed ].
+        i := 20.
+        frac := 0.
+        digits := 0.
+        ((i <= text size) and: [ (text at: i) = '.' ]) ifTrue: [
+            i := i + 1.
+            [ (i <= text size) and: [ (text codeAt: i) between: 48 and: 57 ] ] whileTrue: [
+                digits < 6 ifTrue: [ frac := (frac * 10) + (text codeAt: i) - 48. digits := digits + 1 ].
+                i := i + 1 ].
+            [ digits < 6 ] whileTrue: [ frac := frac * 10. digits := digits + 1 ] ].
+        minutes := 0.
+        i <= text size ifTrue: [
+            rest := text copyFrom: i to: text size.
+            rest = 'Z' ifFalse: [
+                ((rest size = 6) and: [ (rest at: 4) = ':' ]) ifFalse: [ ^ self malformed ].
+                oh := (rest copyFrom: 2 to: 3) asInteger.
+                om := (rest copyFrom: 5 to: 6) asInteger.
+                (oh isNil or: [ om isNil ]) ifTrue: [ ^ self malformed ].
+                minutes := (oh * 60) + om.
+                (rest at: 1) = '-'
+                    ifTrue: [ minutes := minutes negated ]
+                    ifFalse: [ (rest at: 1) = '+' ifFalse: [ ^ self malformed ] ] ] ].
+        ^ (self year: date year month: date month day: date day
+                hour: h minute: mi second: s offset: minutes) addMicros: frac ).
+    malformed = ( ^ self error: 'a date and time is written YYYY-MM-DDThh:mm:ss, then Z or +hh:mm' ).
+
+    "What a clock on the wall at that offset shows."
+    wallMicros = ( micros + (offset * 60000000) ).
+    secondOfDay = ( (self wallMicros \\ 86400000000) // 1000000 ).
+    date = ( dates fromDays: self wallMicros // 86400000000 ).
+    year = ( self date year ).
+    month = ( self date month ).
+    day = ( self date day ).
+    dayOfWeek = ( self date dayOfWeek ).
+    dayName = ( self date dayName ).
+    monthName = ( self date monthName ).
+    hour = ( self secondOfDay // 3600 ).
+    minute = ( (self secondOfDay \\ 3600) // 60 ).
+    second = ( self secondOfDay \\ 60 ).
+    microsecond = ( self wallMicros \\ 1000000 ).
+    "Whole seconds since 1 January 1970 UTC."
+    seconds = ( micros // 1000000 ).
+
+    "The same instant, shown elsewhere."
+    asUTC = ( self micros: micros offset: 0 ).
+    withOffset: minutes = ( self micros: micros offset: minutes ).
+
+    "Counts are whole numbers. A day here is 24 hours; for the same time
+     on another day of the calendar, go through its date."
+    addMicros: count = ( self micros: micros + count offset: offset ).
+    addSeconds: count = ( self addMicros: count * 1000000 ).
+    addMinutes: count = ( self addMicros: count * 60000000 ).
+    addHours: count = ( self addMicros: count * 3600000000 ).
+    addDays: count = ( self addMicros: count * 86400000000 ).
+    microsSince: other = ( micros - other micros ).
+    secondsSince: other = ( (micros - other micros) // 1000000 ).
+
+    < other = ( micros < other micros ).
+    <= other = ( micros <= other micros ).
+    > other = ( micros > other micros ).
+    >= other = ( micros >= other micros ).
+    = other = ( (other understands: #micros) and: [ micros = other micros ] ).
+
+    printString = ( | text us away |
+        text := self date printString , 'T' , (dates two: self hour) , ':' ,
+                (dates two: self minute) , ':' , (dates two: self second).
+        us := self microsecond.
+        us > 0 ifTrue: [
+            us := us printString.
+            [ us size < 6 ] whileTrue: [ us := '0' , us ].
+            text := text , '.' , us ].
+        offset = 0 ifTrue: [ ^ text , 'Z' ].
+        away := offset abs.
+        ^ text , (offset < 0 ifTrue: [ '-' ] ifFalse: [ '+' ]) ,
+          (dates two: away // 60) , ':' , (dates two: away \\ 60) ).
+|).
+
+traits date _AddSlots: (| times = traits dateTime |).
+
+"A clock asks a port what time it is. The port answers the microseconds
+ since 1 January 1970 UTC and the minutes east of UTC where it is."
+traits clock _AddSlots: (|
+    proto = traits clock.
+    times = traits dateTime.
+    port = nil.
+    on: aPort = ( (| parent* = proto. port = aPort |) ).
+    now = ( | reply i |
+        reply := port ask: 'now'.
+        i := 1.
+        [ (i <= reply size) and: [ (reply at: i) ~= ' ' ] ] whileTrue: [ i := i + 1 ].
+        ^ times micros: (reply copyFrom: 1 to: i - 1) asInteger
+                offset: (reply copyFrom: i + 1 to: reply size) asInteger ).
+    today = ( self now date ).
+    printString = ( 'a clock' ).
+|).

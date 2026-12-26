@@ -21,6 +21,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 static void host_write(void *ud, const char *buf, size_t len)
@@ -207,6 +208,44 @@ static void stop_driver(void)
         fclose(model.record);
 }
 
+/* --------------------------------------------------------- the clock port */
+
+/*
+ * The host also offers the port `clock`. Whatever it is asked, it answers
+ * the time now as two whole numbers: the microseconds since 1 January 1970
+ * UTC, and the minutes east of UTC that this machine's local time is. What
+ * a date is, and how one is printed, is Skep code (lib/time.skep).
+ *
+ * With --replay the clock is answered from the recording like any other
+ * port, and --record writes its answers down, so a recorded run can be
+ * played back with the times it saw.
+ */
+static int clock_port; /* its number, or 0 before it is added */
+
+static char *clock_now(size_t *len)
+{
+    struct timespec ts;
+    struct tm here, utc;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    time_t t = ts.tv_sec;
+    localtime_r(&t, &here);
+    gmtime_r(&t, &utc);
+    /* The two differ by less than a day and a half, so by at most one day
+     * of the calendar. */
+    int days = here.tm_year != utc.tm_year
+                   ? (here.tm_year > utc.tm_year ? 1 : -1)
+                   : here.tm_yday - utc.tm_yday;
+    long east = days * 1440L + (here.tm_hour - utc.tm_hour) * 60L +
+                (here.tm_min - utc.tm_min);
+    char *body = malloc(64);
+    if (!body)
+        return NULL;
+    int n = snprintf(body, 64, "%lld %ld",
+                     (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000, east);
+    *len = n > 0 ? (size_t)n : 0;
+    return body;
+}
+
 /* Answer the request a waiting vat has made. */
 static void serve(SkepVat *vat)
 {
@@ -224,12 +263,16 @@ static void serve(SkepVat *vat)
             fputc('\n', stdout);
         fputs("---\n", stdout);
     }
-    if (port != model.port) {
-        problem = "nothing is attached to this port";
-    } else if (model.replay) {
+    if (model.replay) {
         body = read_frame(model.replay, &is_error, &blen);
         if (!body)
             problem = "the recording has no reply left for this request";
+    } else if (port == clock_port) {
+        body = clock_now(&blen);
+        if (!body)
+            problem = "the clock could not be read";
+    } else if (port != model.port) {
+        problem = "nothing is attached to this port";
     } else {
         write_frame(model.to, "ask", text, len);
         body = read_frame(model.from, &is_error, &blen);
@@ -991,7 +1034,7 @@ static void usage(void)
             "  --gc-stress    collect on every allocation\n"
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
-            "  --replay FILE  answer the port `model` from a recording\n"
+            "  --replay FILE  answer `model` and the clock from a recording\n"
             "  --record FILE  write each reply the port gets to FILE\n"
             "  --show-requests  print what is asked of the port\n"
             "  --stats        print VM statistics on exit\n");
@@ -1062,6 +1105,14 @@ int main(int argc, char **argv)
     }
     if (driver || replay)
         model.port = skep_port_add(vat, "model");
+    /* The top level holds a clock: an object that asks the port. */
+    clock_port = skep_port_add(vat, "clockPort");
+    {
+        static const char wrap[] = "clock := traits clock on: clockPort.";
+        size_t pos = 0;
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
 
     if (code) {
         failed = run_source(vat, code, strlen(code), fuel, 1, 1);

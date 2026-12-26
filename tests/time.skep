@@ -1,0 +1,65 @@
+"Dates: days of the calendar."
+d := traits date year: 2026 month: 12 day: 26.
+d printLine.
+{ d year. d month. d day } printLine.
+d dayOfWeek printLine.
+d dayName printLine.
+d monthName printLine.
+d dayOfYear printLine.
+d isLeapYear printLine.
+d daysInMonth printLine.
+(d addDays: 6) printLine.
+(d addDays: -360) printLine.
+(d addMonths: 2) printLine.
+((traits date year: 2024 month: 1 day: 31) addMonths: 1) printLine.
+((traits date year: 2024 month: 2 day: 29) addYears: 1) printLine.
+((traits date year: 2027 month: 1 day: 1) daysSince: d) printLine.
+(traits date fromString: '2000-02-29') printLine.
+(traits date fromString: '1969-12-31') days printLine.
+(traits date fromDays: 0) printLine.
+(traits date fromDays: 0) dayName printLine.
+(traits date year: 1 month: 1 day: 1) printLine.
+(traits date year: 1600 month: 2 day: 29) dayName printLine.
+{ d < (d addDays: 1). d = (traits date fromString: '2026-12-26'). d = 3. d >= d } printLine.
+traits date year: 2026 month: 2 day: 30.
+traits date year: 1900 month: 2 day: 29.
+traits date fromString: '26/12/2026'.
+
+"Dates with times: instants, shown at an offset from UTC."
+t := traits dateTime fromString: '2026-12-26T04:30:15+01:00'.
+t printLine.
+t asUTC printLine.
+{ t year. t month. t day. t hour. t minute. t second. t microsecond. t offset } printLine.
+t seconds printLine.
+t micros printLine.
+t dayName printLine.
+(t withOffset: -300) printLine.
+(t withOffset: -300) date printLine.
+(t withOffset: 330) printLine.
+(t = (t withOffset: 0)) printLine.
+(t addSeconds: 45) printLine.
+(t addHours: 20) printLine.
+(t addDays: -26) printLine.
+(t addMicros: 1500) printLine.
+((t addMinutes: 90) secondsSince: t) printLine.
+((t addMicros: 1500) microsSince: t) printLine.
+(t < (t addSeconds: 1)) printLine.
+(traits dateTime fromString: '2026-12-26T03:30:15.25Z') printLine.
+(traits dateTime fromString: '1969-12-31T23:59:59Z') micros printLine.
+(traits dateTime micros: -1) printLine.
+((traits dateTime year: 2026 month: 12 day: 26 hour: 4 minute: 30 second: 15 offset: 60) = t) printLine.
+(traits dateTime year: 2000 month: 1 day: 1 hour: 0 minute: 0 second: 0) seconds printLine.
+d asDateTime printLine.
+(d asDateTimeAt: 60) printLine.
+traits dateTime fromString: '2026-12-26 04:30'.
+traits dateTime fromString: '2026-12-26T25:00:00Z'.
+
+"A string as a whole number."
+{ '42' asInteger. '-7' asInteger. '4x' asInteger. '' asInteger. '-' asInteger } printLine.
+
+"The clock. Here the recording answers it."
+now := clock now.
+now printLine.
+clock today printLine.
+(clock now secondsSince: now) printLine.
+clock printLine.

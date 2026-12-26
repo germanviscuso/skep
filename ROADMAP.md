@@ -107,6 +107,22 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] Finding things: who implements a selector, who sends it
 - [ ] The compiler written in Skep
 
+## Libraries
+
+- [x] Dates and times (`lib/time.skep`); the clock as a port
+- [x] Smalltalk's names as wrappers (`lib/smalltalk.skep`)
+- [ ] Time zones by name; durations as values; a clock that only counts
+      forward, for measuring
+- [ ] Every vat carries every library, and the collector copies it at
+      every collection: a fresh vat has 209 KB in use, 80 of them these
+      two files, and they cost about 5 percent on code that allocates a
+      lot (`bench/results-m2-supervisors.txt`). What the bootstrap builds
+      should not be copied: a part of the heap that stays put, or frozen
+      objects shared between vats (M3). Do this before the libraries
+      grow further.
+- [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:
+      `includesSubstring:` `asUppercase` `indexOf:` `do:`
+
 ## Out of C
 
 The aim is a VM that is a kernel, with the language and its environment

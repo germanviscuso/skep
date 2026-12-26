@@ -92,3 +92,29 @@ finds nothing. A message nobody answers now costs two more contexts and a
 small object before it becomes the error. A fresh vat has 155 KB in use,
 up from 129: lib/smalltalk.skep is about sixty methods, and every vat
 has them.
+
+With dates and times (lib/time.skep) as well: against the commit before
+Smalltalk's names, built alike and run in turn eleven times each.
+
+             before   after
+  fib        0.245    0.257
+  sends      0.226    0.237
+  loop       0.253    0.258
+  blocks     0.099    0.101
+  objects    0.112    0.116
+  arrays     0.316    0.319
+  ring       0.228    0.226
+  asks       0.081    0.084
+
+This one is not noise. The interpreter is the same; what changed is how
+much every vat holds. A fresh vat has 209 KB in use where it had 129, and
+the collector copies everything that is alive each time it runs: fib
+collects 472 times, and 80 KB more each time is 38 MB more copying, which
+is the 12 ms. Starting the program and leaving again takes 4.3 ms where it
+took 2.8, the two libraries being compiled at each start.
+
+So a library that every vat carries is paid for at every collection, in
+every vat. The remedy is for what the bootstrap builds not to be copied:
+a part of the heap the collector leaves where it is, or, with M3, frozen
+objects that vats share. Until one of those exists, each method added to
+the prelude costs all running code a little.

@@ -1,0 +1,8 @@
+"The machine's own clock. What it says changes from run to run, so this
+ prints only what has to hold."
+a := clock now.
+b := clock now.
+(a seconds > 1766000000) printLine.
+(b >= a) printLine.
+(a offset between: -720 and: 840) printLine.
+(clock today = a date) printLine.
