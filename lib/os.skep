@@ -65,5 +65,7 @@ traits console _AddSlots: (|
         reply := port ask: 'line'.
         (reply codeAt: 1) = 48 ifTrue: [ ^ nil ].
         ^ reply copyFrom: 2 to: reply size ).
+    "The same by the name a stream has for it (lib/stream.skep)."
+    nextLine = ( self readLine ).
     printString = ( 'the console' ).
 |).

@@ -4,6 +4,11 @@ traits array _AddSlots: (|
     isEmpty = ( self size = 0 ).
     at: index = ( _ArrayAt: index ).
     at: index put: value = ( _ArrayAt: index Put: value ).
+    "The elements from one place to another, both counted."
+    copyFrom: from to: to = ( | out |
+        out := self new: ((to - from + 1) max: 0).
+        1 to: out size do: [ :i | out at: i put: (self at: from + i - 1) ].
+        ^ out ).
     first = ( self at: 1 ).
     last = ( self at: self size ).
     do: aBlock = (

@@ -1233,6 +1233,75 @@ benchmark on one thread and on several and prints the table in section
 with `console`, has `curl` carry them with `processes`, and makes and
 reads the endpoint's JSON with the object below.
 
+### Streams
+
+A stream is somewhere to put things one after another, or to take them
+from.
+
+```
+skep> out := traits writeStream new.
+a write stream
+skep> out nextPutAll: 'total '; print: 42; nl.
+'
+'
+skep> out contents
+'total 42
+'
+```
+
+A write stream keeps what it is given and joins it once, when its
+`contents` are asked for, so a long text built from many small pieces is
+not copied again for each piece, as it is with `,`. It understands
+`nextPutAll:`, `nextPut:`, `print:` (what an object prints as), `nl`,
+`tab`, `space`, `isEmpty` and `reset`. `traits writeStream on: 'so far'`
+adds to a string, and `on: {}` collects anything at all into an array.
+
+```
+skep> in := traits readStream on: 'one two\nthree'.
+a read stream
+skep> in upTo: ' '
+'one'
+skep> in nextLine
+'two'
+skep> in next
+'t'
+skep> in upToEnd
+'hree'
+skep> in atEnd
+true
+```
+
+A read stream goes over a string a character at a time, or over an array
+an element at a time: `next`, `peek`, `next:`, `upTo:`, `nextLine`,
+`upToEnd`, `skip:`, `position`, `position:`, `reset`, `atEnd`, `do:`. At
+the end `next` and `nextLine` answer nil.
+
+A connection (below) and the console understand the same messages where
+they make sense, so what reads lines from a stream reads them from a
+socket.
+
+**Where printing goes.** `printLine` and `print` write to the vat's
+output. That is the program's own output unless the vat has been given
+something else, which can be anything that understands `nextPutAll:`:
+
+```
+skep> traits mirror output: out.
+a write stream
+skep> 'this is kept' printLine.
+'this is kept'
+skep> traits mirror output: nil.
+nil
+skep> out contents
+'total 42
+this is kept
+'
+```
+
+(The prompt still showed what the statement answered: that is the
+prompt's doing, not the vat's printing.) Each vat has its own output,
+and it is saved with the image. `'text' show` writes a string as it is,
+which is what `print` does with what an object's `asString` answers.
+
 ### Sockets
 
 `sockets` connects the image to other programs, on this machine or
@@ -1598,15 +1667,17 @@ $ build/skep --ask /tmp/hive
 Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
 skep> shop stock
 3
-skep> (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21
+skep> p := (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21.
+a promise
+skep> p
 a promise for 42
 skep> exit
 ```
 
 `exit` leaves the prompt; the image stays. A file is run there too
 (`build/skep --ask /tmp/hive work.skep`). What you are shown is what the
-image's own prompt would have shown, errors included, and the command's
-status is 1 if a statement failed:
+statements printed and what each answered, as at the image's own prompt,
+errors included, and the command's status is 1 if a statement failed:
 
 ```
 $ build/skep --ask /tmp/hive -e "shop foo"
@@ -1620,10 +1691,59 @@ it was told, give it a journal: `build/skep --journal hive.journal --serve
 `--save` and `--load` work as they do without `--serve`, and so does
 `--threads`.
 
-For now: requests are answered one at a time, and one is answered when
-the image has nothing more to do, so a long piece of work keeps its asker
-waiting. The path is a socket only its owner can open; nothing is
-reachable from another machine.
+Two things are not as at the prompt. You are answered when your
+statements have run, not when everything they set going is done: that is
+why the promise above was shown before it had its answer. And code that
+comes this way cannot name a primitive (`3 _NumAdd: 4` is refused), as
+nothing that comes from outside may.
+
+Whether work in other vats keeps you waiting depends on the threads. On
+one thread a turn runs to its end before anything else happens, and that
+includes sending you your answer: a vat that computes for a second holds
+everyone up for a second. With `--threads 2` or more, a vat that reads
+and writes is seen to at the end of each slice while the others compute:
+
+```
+$ build/skep --threads 2 --serve /tmp/hive &
+$ build/skep --ask /tmp/hive -e "w := traits vat spawn: (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |). slow := w <- fib: 32."
+a far reference
+a promise
+$ build/skep --ask /tmp/hive -e "slow"
+a promise
+$ sleep 2; build/skep --ask /tmp/hive -e "slow"
+a promise for 2178309
+```
+
+Here the first answer came after 13 thousandths of a second and the
+second after 20, while `fib: 32` took most of a second; on one thread
+the first took as long as the sum did. (A journal is kept on one thread
+only, for now.)
+
+The path is a socket only its owner can open; nothing is reachable from
+another machine.
+
+The serving is Skep code (`lib/serve.skep`), and you can have it without
+`--serve`: `(traits server on: lobby sockets: sockets image: image)
+serveAt: '/tmp/hive'` is what the option says. One vat waits at the
+socket, each asker has a vat of its own, and the vat you made the server
+in runs the statements, with an *evaluator*:
+
+```
+skep> (traits evaluator on: lobby) evaluate: 'answer := 6 * 7. answer + 1. answer zork'
+{false. '42
+43
+error: ''zork'' is not understood by the integer 42
+  in <top>
+'}
+```
+
+It answers whether every statement went well and what a prompt would
+have shown. The statements are compiled by the compiler in Skep (section
+8), one at a time: `traits compiler statement: text from: 0` answers the
+parts of the first and how far it read, and `run: parts in: lobby` runs
+them at that top level. `image leave` ends the program that holds the
+image when the statement is done; it is what a served image does when it
+is told to stop.
 
 ## 16. For Smalltalk developers
 
@@ -1783,12 +1903,17 @@ Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
 `accept` `acceptId` `number` `close`; a connection: `readLine` `read`
 `read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
-`parse:ifBad:` `write:` `object` (all section 14). The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
+`parse:ifBad:` `write:` `object`. `traits writeStream`: `new` `on:`
+`nextPutAll:` `nextPut:` `print:` `nl` `tab` `space` `contents` `reset`;
+`traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
+`upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
+understand `copyFrom:to:`. `traits mirror output` and `output:` say where
+the vat's printing goes. `image leave` ends the program. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).
 
-Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
+Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`
 `startsWith:` `endsWith:` `lines` (without their ends) `trimmed` (without
 the spaces and line ends at its two ends) `asSymbol` `asInteger`
 `asFloat`. An integer from 0 to 255 understands `asCharacter`: the string

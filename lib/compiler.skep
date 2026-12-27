@@ -145,6 +145,40 @@ traits compiler _AddSlots: (|
         (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
         ^ scratch make ).
 
+    "The next statement of `text` after its first `start` characters, as
+     the parts of a method for the top level: one whose assignments to
+     names nobody has make them, as at the prompt. Answers the parts and
+     how many characters have then been read, or nil when there is no
+     statement left. `run:in:` runs such parts."
+    statement: text from: start = ( self clone statementIn: text from: start ).
+
+    statementIn: text from: start = ( | top |
+        src := text.
+        len := src size.
+        pos := start.
+        runtime := false.
+        viol := arrays new: 25.
+        self next.
+        tokType == #eof ifTrue: [ ^ nil ].
+        top := self newFunction: nil block: false.
+        top isToplevel: true.
+        top name: '<top>' asSymbol.
+        fn := top.
+        tokType == #caret ifTrue: [ self next ].
+        self parseExpr.
+        self op: 17 delta: 0.
+        tokType == #dot ifTrue: [ ^ { self partsOf: top. pos } ].
+        tokType == #eof ifTrue: [ ^ { self partsOf: top. len } ].
+        ^ self fail: 'expected ''.'' or the end of input after the statement' ).
+
+    "Run a statement's parts at the top level that `aLobby` is, and answer
+     what the statement answers. The VM makes the method and refuses one
+     that names a primitive; it is kept in the lobby as `doIt`, where the
+     debugger will find it if the statement fails."
+    run: parts in: aLobby = (
+        (mirrors on: aLobby) install: (mirrors methodFrom: parts) as: #doIt.
+        ^ aLobby doIt ).
+
     object: text runtime: flag = ( | top |
         src := '(|' , text , '|)'.
         len := src size.

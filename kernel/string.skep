@@ -8,6 +8,14 @@ traits string _AddSlots: (|
     codeAt: index = ( _StrCodeAt: index ).
     copyFrom: start to: end = ( _StrFrom: start To: end ).
     asString = ( self ).
+    "Write the text itself to where this vat's printing goes: the host's
+     output, unless the vat has been given something else to print to
+     (`traits mirror output:`), which is then sent nextPutAll:."
+    show = ( | out |
+        out := _Output.
+        out isNil ifTrue: [ ^ self _StrPrint ].
+        out nextPutAll: self.
+        ^ self ).
     startsWith: other = (
         other size > self size ifTrue: [ ^ false ].
         ^ (self copyFrom: 1 to: other size) = other ).

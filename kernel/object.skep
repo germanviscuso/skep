@@ -28,8 +28,8 @@ traits object _AddSlots: (|
     ifNotNil: aBlock = ( aBlock value: self ).
     printString = ( _ObjPrintString ).
     asString = ( self printString ).
-    print = ( self asString _StrPrint. ^ self ).
-    printLine = ( (self asString , '\n') _StrPrint. ^ self ).
+    print = ( self asString show. ^ self ).
+    printLine = ( (self asString , '\n') show. ^ self ).
     error: message = ( _Error: message ).
     "Stop the turn here for a debugger. Unlike an error, no onError: takes
      it. In a vat that does not halt on errors it ends the turn."

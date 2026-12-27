@@ -137,7 +137,9 @@ skep> counter bump
 An image can also be kept up, and spoken to from anywhere on the machine:
 `build/skep --serve /tmp/hive` holds it, and `build/skep --ask /tmp/hive`
 is a prompt for it (or runs `-e` or a file there). With a journal it has
-what it was told after a restart.
+what it was told after a restart. The serving is itself Skep code in the
+image: vats that wait at a socket, and statements compiled by the
+compiler in Skep.
 
 The top level holds `processes`, which runs the machine's commands
 (`processes run: 'ls'` answers the status, the output and the time

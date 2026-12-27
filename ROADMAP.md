@@ -212,8 +212,11 @@ Moves into Skep
   - [ ] Code compiled at run time goes through it: agents' methods
         (`lib/agent.skep` uses `_ParseMethods:`; `objectFrom:` does the
         same in Skep, some fifty times slower), then the prompt
-  - [ ] It compiles a statement at the top level, and there is a way to
-        compare what it makes of one with what the C compiler makes
+  - [x] It compiles a statement at the top level (`statement:from:`),
+        which a served image now runs on
+  - [ ] A way to compare what it makes of a statement with what the C
+        compiler makes of it, byte for byte, as there is for methods: for
+        now the served image's test shows what the prompt shows
   - [ ] It keeps the tokens it has read: looking ahead reads the text
         again, about three times in all
   - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the VM
@@ -343,20 +346,31 @@ other kind. The steps, each of which leaves something that can be used:
       and looking at kept turns are Skep code, asked for by evaluating
       it (`SPEC.md`, "An image that stays up")
 - [x] Vats that wait for sockets of their own go on between requests
-- [ ] The serve loop itself in Skep, on `sockets`: it needs a statement
-      compiled from Skep at the top level
-- [ ] The image goes on running between requests, and a statement is
-      answered when its own turn is over; an asker can be told what vats
-      print later; a statement that does not end can be stopped
+- [x] The serve loop in Skep, on `sockets` (`lib/serve.skep`): a vat at
+      the door, a vat for each asker, and an evaluator; a request is
+      answered when its statements have run, and the image goes on
+- [x] For it: a top-level statement compiled by the compiler in Skep
+      (`statement:from:`, `run:in:`), where a vat's printing goes as
+      something Skep code sets (`traits mirror output:`), streams
+      (`lib/stream.skep`), `image leave`
+- [ ] A statement that fails in a served image kept for the debugger, as
+      at the prompt
+- [ ] On one thread a vat that asks a port is answered only when nothing
+      else can run, so a long turn anywhere holds up every asker; with
+      `--threads` it is answered at the end of the slice. To have that
+      with a journal: the journal's entries for threaded runs, or on one
+      thread answers that enter when a turn ends
+- [ ] An asker can be told what vats print later; a statement that does
+      not end can be stopped
 - [ ] The same exchange over MCP, so that an agent can be inside the
       image too; answers with more shape than text, made by an object in
       the image
 - [ ] The VS Code extension attaches: saving a method changes the object
       that is running; a statement is evaluated where the cursor is; a
       halted turn is shown with its contexts
-- [ ] The compiler in Skep is what compiles there (it can name no
+- [x] The compiler in Skep is what compiles there (it can name no
       primitive, which is right for code that arrives from outside), and
-      it learns to compile a statement
+      it has learned to compile a statement
 - [ ] Work written out as source: an object's methods to a file, and
       back. The kernel's files stay its definition
 - [ ] The tools in the image, in Skep, on mirrors: an inspector, a

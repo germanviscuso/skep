@@ -557,7 +557,11 @@ static char *console_line(const char *text, size_t len, size_t *blen,
 /*
  * The host offers the port `socketPort`, and the top level an object
  * `sockets` that asks it (lib/net.skep). A socket is known to Skep code by
- * a number the host gives it. The requests:
+ * a number the host gives it. No number is given twice, in this run or
+ * (as good as) in another: an image that goes on from its journal holds
+ * the numbers of sockets that are gone, and a vat may hold the number of
+ * one that was closed, and neither is to find itself reading somebody
+ * else's connection. The requests:
  *
  *     listen unix PATH            N        a socket of this machine's
  *     listen tcp HOST PORT        N PORT   PORT 0 asks for any that is free
@@ -581,21 +585,27 @@ enum { SOCKETS_MOST = 256, READ_MOST = 65536 };
 
 static int socket_port; /* its number, or 0 before it is added */
 static struct {
-    int fd; /* 0 when the number is free: no socket is standard input */
+    int fd; /* 0 when the place is free: no socket is standard input */
     int listening;
+    long long id; /* what Skep code knows it by */
 } sockets[SOCKETS_MOST];
+static long long socket_last; /* the number given last */
 
 /* What the vats that were left waiting wait for. */
 static struct pollfd parked[SOCKETS_MOST];
 static int parked_count;
 
-static int socket_new(int fd, int listening)
+static long long socket_new(int fd, int listening)
 {
+    if (!socket_last)
+        socket_last = (long long)time(NULL) * 1000000 +
+                      (long long)(getpid() % 1000) * 1000;
     for (int i = 0; i < SOCKETS_MOST; i++)
         if (!sockets[i].fd) {
             sockets[i].fd = fd;
             sockets[i].listening = listening;
-            return i + 1;
+            sockets[i].id = ++socket_last;
+            return sockets[i].id;
         }
     close(fd);
     return 0;
@@ -606,7 +616,7 @@ static int socket_new(int fd, int listening)
 static int socket_named(const char *text, size_t len, size_t word,
                         const char **rest, const char **problem)
 {
-    char number[16];
+    char number[24];
     size_t n = 0;
     while (word + n < len && n + 1 < sizeof number &&
            text[word + n] >= '0' && text[word + n] <= '9') {
@@ -614,13 +624,14 @@ static int socket_named(const char *text, size_t len, size_t word,
         n++;
     }
     number[n] = 0;
-    int id = atoi(number);
-    if (n == 0 || id < 1 || id > SOCKETS_MOST || !sockets[id - 1].fd) {
-        *problem = "that socket is not open";
-        return -1;
-    }
-    *rest = text + word + n;
-    return id - 1;
+    long long id = n ? atoll(number) : 0;
+    for (int i = 0; id && i < SOCKETS_MOST; i++)
+        if (sockets[i].fd && sockets[i].id == id) {
+            *rest = text + word + n;
+            return i;
+        }
+    *problem = "that socket is not open";
+    return -1;
 }
 
 static int socket_address(const char *spec, struct sockaddr_storage *a,
@@ -703,7 +714,8 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
         const char *where = spec + (listening ? 7 : 8);
         struct sockaddr_storage a;
         socklen_t alen = 0;
-        int fd = -1, id = 0;
+        int fd = -1;
+        long long id = 0;
         if (socket_address(where, &a, &alen, problem)) {
             fd = socket(a.ss_family, SOCK_STREAM, 0);
             if (fd >= 0 && listening && a.ss_family == AF_INET) {
@@ -730,10 +742,10 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
                 alen = sizeof a;
                 getsockname(fd, (struct sockaddr *)&a, &alen);
                 *blen = (size_t)sprintf(
-                    body, "%d %d", id,
+                    body, "%lld %d", id,
                     ntohs(((struct sockaddr_in *)&a)->sin_port));
             } else {
-                *blen = (size_t)sprintf(body, "%d", id);
+                *blen = (size_t)sprintf(body, "%lld", id);
             }
         }
     } else if (!strncmp(spec, "accept ", 7)) {
@@ -746,12 +758,12 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             *later = 1;
         } else if (s >= 0) {
             int fd = accept(sockets[s].fd, NULL, NULL);
-            int id = fd >= 0 ? socket_new(fd, 0) : 0;
+            long long id = fd >= 0 ? socket_new(fd, 0) : 0;
             if (!id)
                 *problem = fd >= 0 ? "too many sockets are open"
                                    : "nobody could be accepted";
             else
-                *blen = (size_t)sprintf(body, "%d", id);
+                *blen = (size_t)sprintf(body, "%lld", id);
         }
     } else if (!strncmp(spec, "read ", 5)) {
         int s = socket_named(spec, len, 5, &rest, problem);
@@ -812,6 +824,8 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
 
 /* --------------------------------------------------------- the image port */
 
+static int leaving; /* the image has asked for the program to end */
+
 /*
  * The host offers the port `imagePort`, and the top level an object
  * `image` that asks it. Asked "save FILE", it writes the whole image to
@@ -843,8 +857,15 @@ static const char *save_image(const char *path, uint64_t asker)
 static void serve_image(SkepVat *vat, const char *text, size_t len)
 {
     char path[1024];
+    if (len == 5 && memcmp(text, "leave", 5) == 0) {
+        /* The program is to end when what is running has been run: a
+         * prompt stops asking, a served image stops serving. */
+        leaving = 1;
+        skep_reply(vat, "", 0);
+        return;
+    }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
-        skep_reply_error(vat, "the image port is asked 'save FILE'");
+        skep_reply_error(vat, "the image port is asked 'save FILE' or 'leave'");
     } else if (len - 5 >= sizeof path) {
         skep_reply_error(vat, "that file name is too long");
     } else {
@@ -1015,7 +1036,17 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
         /* The fuel of a call is spent by all its threads together: a
          * call is to last as long on several as it does on one. */
         SkepStatus st = skep_image_run(image, fuel * run_threads);
-        if (st == SKEP_WAIT) {
+        /*
+         * Requests are answered when nothing in the image can go on
+         * (SKEP_WAIT). On one thread that is the only time: when an
+         * answer enters the image is then the same however the run is
+         * sliced, which is what lets a run be made again. On several
+         * threads nothing is the same from run to run anyway, and a vat
+         * that asks is answered at the end of the slice, while the
+         * others go on: there a vat that reads and writes is not kept
+         * waiting by one that computes.
+         */
+        if (st == SKEP_WAIT || (st == SKEP_YIELD && run_threads > 1)) {
             SkepVat *asking = NULL;
             int answered = 0, main_waits = 0;
             parked_count = 0;
@@ -1025,7 +1056,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                 else if (asking == vat)
                     main_waits = 1;
             }
-            if (!answered) {
+            if (st == SKEP_WAIT && !answered) {
                 if (!main_waits)
                     return result;
                 poll(parked, (nfds_t)parked_count, -1);
@@ -1138,14 +1169,11 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
  *
  *     eval 5\n3 + 4        ->   ok 2\n7\n
  *
- * `eval` is the one thing a server is asked for the image's sake: its
- * bytes are run as the prompt would run them, and the answer's bytes are
- * what the prompt would have shown, after `ok` or, if a statement failed,
- * `error`. Everything else there is to do with an image (looking into an
- * object, defining a method, going back to a turn that was kept) is Skep
- * code, and is asked for by evaluating it. `stop` ends the server.
+ * The server's side of this is Skep code (lib/serve.skep, which says what
+ * the requests are). Here is the asker's side, and the starting of a
+ * server.
  */
-enum { ASK_MOST = 16 * 1024 * 1024, ASK_CLIENTS = 32 };
+enum { ASK_MOST = 16 * 1024 * 1024 };
 
 static int ask_fd = -1; /* --ask: the server that statements are sent to */
 
@@ -1263,54 +1291,6 @@ static int ask(const char *word, const char *src, size_t len)
     return strcmp(answer, "ok") != 0;
 }
 
-/*
- * What is printed while a request is answered goes to the one who asked.
- * Everything the host and the image print goes to this process's two
- * outputs, from many places; so for that long the two are a file, which
- * is then read back.
- */
-static struct {
-    FILE *file;
-    int out, err;
-} kept_output;
-
-static int capture_begin(void)
-{
-    fflush(stdout);
-    fflush(stderr);
-    kept_output.file = tmpfile();
-    if (!kept_output.file)
-        return 0;
-    kept_output.out = dup(STDOUT_FILENO);
-    kept_output.err = dup(STDERR_FILENO);
-    dup2(fileno(kept_output.file), STDOUT_FILENO);
-    dup2(fileno(kept_output.file), STDERR_FILENO);
-    return 1;
-}
-
-static char *capture_end(size_t *len)
-{
-    fflush(stdout);
-    fflush(stderr);
-    dup2(kept_output.out, STDOUT_FILENO);
-    dup2(kept_output.err, STDERR_FILENO);
-    close(kept_output.out);
-    close(kept_output.err);
-    long size = 0;
-    char *text = NULL;
-    if (fseek(kept_output.file, 0, SEEK_END) == 0)
-        size = ftell(kept_output.file);
-    if (size < 0)
-        size = 0;
-    rewind(kept_output.file);
-    text = malloc((size_t)size + 1);
-    if (text)
-        size = (long)fread(text, 1, (size_t)size, kept_output.file);
-    fclose(kept_output.file);
-    *len = text ? (size_t)size : 0;
-    return text;
-}
-
 static volatile sig_atomic_t serve_over;
 
 static void on_serve_signal(int sig)
@@ -1319,110 +1299,55 @@ static void on_serve_signal(int sig)
     serve_over = 1;
 }
 
-/* Answer one request from a client. Returns 0 if the client has gone. */
-static int answer(SkepVat *vat, int fd, int64_t fuel)
-{
-    char word[16];
-    size_t n;
-    char *body = recv_frame(fd, word, sizeof word, &n);
-    if (!body)
-        return 0;
-    int alive;
-    if (!strcmp(word, "eval")) {
-        size_t len = 0;
-        char *text = NULL;
-        int failed = 1;
-        if (capture_begin()) {
-            failed = run_source(vat, body, n, fuel, 1, 1);
-            text = capture_end(&len);
-        }
-        alive = send_frame(fd, failed ? "error" : "ok", text ? text : "", len);
-        free(text);
-    } else if (!strcmp(word, "stop")) {
-        serve_over = 1;
-        alive = send_frame(fd, "ok", "", 0);
-    } else {
-        const char *no = "a server is asked to eval or to stop\n";
-        alive = send_frame(fd, "error", no, strlen(no));
-    }
-    free(body);
-    return alive;
-}
-
-/* Keep the image up at `path` until told to stop. Returns 0 if it could. */
+/*
+ * Keep the image up at `path` until told to stop. Returns 0 if it could.
+ *
+ * The serving is Skep code (lib/serve.skep): vats that wait at a socket
+ * and an evaluator in the main vat. What is left here is to say so, to
+ * go on running the image for as long as it serves, and to take the
+ * socket's name away afterwards.
+ */
 static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
 {
-    struct sockaddr_un a;
-    if (!local_address(path, &a)) {
-        fprintf(stderr, "skep: %s is too long a name for a socket\n", path);
-        return 1;
-    }
     int other = ask_open(path);
     if (other >= 0) {
         close(other);
         fprintf(stderr, "skep: an image is already served at %s\n", path);
         return 1;
     }
-    unlink(path); /* what a server that did not end well left behind */
-    int door = socket(AF_UNIX, SOCK_STREAM, 0);
-    mode_t mask = umask(077); /* the socket is its owner's alone */
-    int bound = door >= 0 && bind(door, (struct sockaddr *)&a, sizeof a) == 0;
-    umask(mask);
-    if (!bound || listen(door, 8) != 0) {
-        fprintf(stderr, "skep: cannot serve at %s: %s\n", path,
-                strerror(errno));
-        if (door >= 0)
-            close(door);
+    /* The path as a Skep string: a quote is written twice, and so is the
+     * mark that starts an escape. */
+    static const char head[] =
+        "(traits server on: lobby sockets: sockets image: image) serveAt: '";
+    char *said = malloc(sizeof head + 2 * strlen(path) + 3);
+    if (!said)
         return 1;
+    size_t n = sizeof head - 1;
+    memcpy(said, head, n);
+    for (const char *p = path; *p; p++) {
+        if (*p == '\'' || *p == '\\')
+            said[n++] = *p;
+        said[n++] = *p;
     }
+    said[n++] = '\'';
+    said[n++] = '.';
     struct sigaction act;
     memset(&act, 0, sizeof act);
     act.sa_handler = on_serve_signal;
     sigaction(SIGINT, &act, NULL);
     sigaction(SIGTERM, &act, NULL);
-    signal(SIGPIPE, SIG_IGN);
     skep_halt_on_error(vat, 1);
     hinting = 1;
-
-    struct pollfd fds[1 + ASK_CLIENTS + SOCKETS_MOST];
-    int clients = 0;
-    fds[0].fd = door;
-    fds[0].events = POLLIN;
-    while (!serve_over) {
-        /* The image's own sockets too: vats that wait for them go on
-         * between requests. */
-        int waited = parked_count, woke = 0;
-        memcpy(fds + 1 + clients, parked, (size_t)waited * sizeof *parked);
-        if (poll(fds, (nfds_t)(1 + clients + waited), -1) < 0)
+    int failed = run_source(vat, said, n, fuel, 0, 1);
+    free(said);
+    while (!failed && !leaving && !serve_over && parked_count > 0) {
+        if (poll(parked, (nfds_t)parked_count, -1) < 0)
             continue; /* a signal: the loop looks at serve_over */
-        for (int i = 0; i < waited; i++)
-            woke |= fds[1 + clients + i].revents;
-        if (woke)
-            run_to_end(vat, fuel, 0);
-        for (int i = 1; i <= clients && !serve_over; i++) {
-            if (!fds[i].revents)
-                continue;
-            if (!answer(vat, fds[i].fd, fuel)) {
-                close(fds[i].fd);
-                fds[i--] = fds[clients--];
-            }
-        }
-        if (fds[0].revents & POLLIN) {
-            int fd = accept(door, NULL, NULL);
-            if (fd >= 0 && clients == ASK_CLIENTS)
-                close(fd);
-            else if (fd >= 0) {
-                fds[++clients].fd = fd;
-                fds[clients].events = POLLIN;
-                fds[clients].revents = 0;
-            }
-        }
+        run_to_end(vat, fuel, 0);
     }
-    for (int i = 1; i <= clients; i++)
-        close(fds[i].fd);
-    close(door);
-    unlink(path);
-    return 0;
+    if (!failed)
+        unlink(path);
+    return failed;
 }
 
 static char *read_file(const char *path, size_t *len)
@@ -2037,6 +1962,8 @@ static void repl(SkepVat *vat, int64_t fuel)
         else
             run_source(vat, buf, n, fuel, 1, 1);
         n = 0;
+        if (leaving)
+            break; /* `image leave` */
     }
     paste_clear();
     history_free();

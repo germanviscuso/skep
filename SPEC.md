@@ -1546,9 +1546,13 @@ socket still stop the whole image while they last (only `accept` and
 dependencies cannot have, so HTTPS stays with `curl`; and the host's
 table of open sockets is not an object Skep code can look at.
 
-The serve loop (`--serve`) is still C. Moving it into Skep needs one
-more thing than sockets: a statement compiled from Skep at the top
-level, which the compiler in Skep does not do yet.
+A socket's number is never given twice, in one run or (as good as) in
+another: an image that goes on from its journal holds the numbers of
+sockets that are gone, and a vat may hold the number of one that was
+closed, and neither is to find itself reading somebody else's
+connection.
+
+The first thing built on this is the serving of an image (below).
 
 ### An image that stays up
 
@@ -1559,15 +1563,16 @@ holds one image and is not restarted, and others that speak to it.
     skep --ask PATH -e "3 + 4"      (or a file, or nothing: a prompt)
     skep --ask PATH --stop
 
-**One thing is asked of a server: evaluate this.** The text is run as the
-prompt would run it, and the answer is what the prompt would have shown:
-what the statements printed, each statement's result, an error with its
-trace. Looking into an object, defining a method, going back to a turn
-the debugger kept are not requests of their own, because each is already
-Skep code (mirrors, `addSlot:`, `debug`), and behaviour belongs in Skep
-code (invariant 7). An editor or an agent's tools make their verbs out of
-expressions. When they need answers with more shape than text, an object
-in the image will make them, in a library; the host will not learn JSON.
+**One thing is asked of a server: evaluate this.** The text is run as
+statements at the top level, and the answer is what a prompt would have
+shown: what the statements printed, each statement's result, an error
+with its trace. Looking into an object, defining a method, going back to
+a turn the debugger kept are not requests of their own, because each is
+already Skep code (mirrors, `addSlot:`, `debug`), and behaviour belongs
+in Skep code (invariant 7). An editor or an agent's tools make their
+verbs out of expressions. When they need answers with more shape than
+text, an object in the image will make them (`lib/json.skep` is there
+for it); the host will not learn JSON.
 
 **Frames.** A request and an answer are each a line with a word and a
 count, then that many bytes:
@@ -1579,50 +1584,102 @@ how); `stop` ends the server. A count, because source has lines and
 quotes of its own and nothing then needs escaping; a line of text before
 it, so that the exchange can be read and typed by hand.
 
-**The answer is the prompt's, exactly.** What an image prints comes from
-many places in the host (a vat's output, a statement's result, an error's
-report, an error nobody handled in another vat). For as long as a
-request is being answered the process's two outputs are a file, which is
-then read back and sent. So there is one way out, and the test of a
-served image is that it shows what the prompt shows.
+**The serving is Skep code** (`lib/serve.skep`). It was C in the host
+when first built, and is now three kinds of vat:
+
+- one waits at the socket, and gives each asker a vat;
+- an asker's vat reads a request, sends it to the evaluator, and writes
+  the answer when the evaluator's promise has it. It reads in one turn
+  and answers in another, so it waits for nothing in between, and when
+  it reads it waits alone (see Sockets);
+- the vat the server was made in has the *evaluator*, which runs the
+  statements. It is the vat whose top level is spoken to.
+
+`--serve PATH` is the host evaluating `(traits server on: lobby sockets:
+sockets image: image) serveAt: 'PATH'` and then running the image for as
+long as it serves. What is left of the server in C is that, the check
+that nobody serves there already, and taking the socket's name away.
+
+What made it possible, each of which is there for its own sake too:
+
+- *A statement compiled in Skep.* The compiler in Skep had the whole of
+  the VM's compiler but its entry for the top level, where an assignment
+  to a name nobody has makes the name. `statement:from:` is that entry,
+  and `run:in:` makes the method (the VM checks it, as it checks any
+  method made from parts) and runs it in a lobby, where it is kept as
+  `doIt`, the name Smalltalk has for it.
+- *Where a vat's printing goes.* `print` wrote straight to the host. It
+  now asks the vat (`_Output`, one of the vat's well-known objects,
+  which a mirror reads and sets) and, if there is an object there, sends
+  it `nextPutAll:`. The evaluator puts a stream there while statements
+  run. It is one of two primitives that expose a word of state; what is
+  done with it is Skep code. It is each vat's own and is in a saved
+  image.
+- *Streams* (`lib/stream.skep`), for the text an answer is built from.
+- *`image leave`*, by which an image tells the program that holds it to
+  end: what `stop` comes to.
+
+**What a statement from outside may do.** Its method is made from parts,
+so it cannot name a primitive: the VM refuses the method. That is the
+rule for all code that arrives while the image runs, and a served image
+is where such code arrives. `<-` is not naming one: the two primitives
+it is compiled to are let through for made methods, since they are what
+that syntax means, give nothing a method the VM compiled does not have,
+and check what they are handed. (Finding that out turned up a method
+made from parts being given one word of stack too few when its deepest
+moment was an assignment to a slot of self; the VM's own count left out
+the word the setter needs. The slack every context has covered it.)
+
+**When an answer comes.** When the request's statements have run: not,
+as at the prompt, when everything they set going has finished. A promise
+is shown before it has its answer. All the statements of one request run
+in one turn of the evaluator's vat, so what other vats answer to the
+first reaches it after the last. The prompt cannot do that (it shows a
+promise with its answer because it waits), and a served image cannot do
+what the prompt does, since it is never done.
+
+How soon that is depends on the threads, and for a reason. A vat that
+asks a port is answered by the host, and on one thread the host answers
+when nothing in the image can go on, and at no other time: when an
+answer enters is then the same however the run is sliced by fuel, which
+is what invariant 5 asks and what a journal relies on. So on one thread a
+vat that computes for a second keeps every answer back for a second, the
+askers' among them. On several threads no two runs are alike anyway and
+no journal is kept, and the command-line host answers a waiting vat at
+the end of every slice while the others go on. Measured with a vat
+working out `fib: 32` (0.85 s): on one thread the asker who started it
+was answered after 0.85 s; on two, after 0.013 s, and the next asker
+after 0.020 s. A served image that is to be both kept in a journal and
+quick to answer needs the journal's entries for threaded runs (see
+Threads), or answers that enter at the end of a turn on one thread,
+which is as deterministic and is not built.
 
 **Where.** A socket of this machine's, in the file system, made for its
 owner alone. Who may open the file may speak to the image, and nothing
 is reachable from another machine. That is L3, where a reference will
 have to be something that cannot be guessed.
 
-**One request at a time**, in the order they come, from any number of
-askers. Outside `skep_image_run` an image is on one thread (see Threads),
-and a request is a statement at the top level of the first vat, as at
-the prompt. With `--threads` the vats run on several threads while a
-request is answered.
-
-**The journal needs nothing new.** A statement that comes by the socket
-enters the image by the door a statement at the prompt does
-(`skep_compile_next`), which the journal already writes down. A server
-kept with `--journal` and started again from it has what it was told
-(`tests/serve`).
-
-**All of it is in the command-line host** (`src/main.c`): the core has no
-sockets and has not changed. Nothing was added that only C can see,
-except who is connected, which is the host's and is noted in the roadmap.
+**The journal needs nothing new.** What an asker sends reaches the image
+as what a socket answered, which the journal writes down like any
+port's answer; so a server kept with `--journal` and started again has
+what it was told (`tests/serve`), by reading its requests again from the
+journal. The vats that waited at sockets then find their sockets gone
+and end, and the host starts the serving afresh.
 
 Not built yet, in the order it is wanted:
 
-1. An answer comes when the image has nothing more to do, not when the
-   statement's own turn is over. An agent set going by one request keeps
-   its asker, and every other, waiting until it is done. The server's
-   loop is to run the image between requests and answer a statement as
-   soon as its turn ends.
+1. A statement that fails is reported, but its turn is not kept for the
+   debugger as it is at the prompt: the evaluator catches the error to
+   report it. Turns that fail in other vats are kept.
 2. What other vats print later goes to the server's own output. An asker
    should be able to ask to be told.
-3. A statement that never ends cannot be stopped from outside: a limit of
-   fuel for a request, and a request that breaks into one.
-4. The same exchange over MCP (a small adapter, as the model driver is),
-   and the VS Code extension as an asker: evaluate the selection, save a
-   method into the running object, show a halted turn.
-5. Statements compiled by the compiler in Skep, which can name no
-   primitive: right for code that arrives from outside.
+3. A statement that never ends cannot be stopped from outside, and while
+   it runs no other request is evaluated (the askers' vats go on
+   reading).
+4. The same exchange over MCP, and the VS Code extension as an asker:
+   evaluate the selection, save a method into the running object.
+5. The asker's side (`--ask`) is still C: it needs what a script is
+   told on its command line.
 
 ### Defining Skep in itself
 
@@ -1778,7 +1835,9 @@ method that makes an object with those slots. `slots:` takes whatever an
 object can hold; `methods:` takes what the VM takes at run time, methods
 written in full and no primitives; `objectFrom:` goes on to make the
 methods and the object, and is `_ParseMethods:` with no C in it but the
-verifier.
+verifier. `statement:from:` takes the next statement of a text for the
+top level, where an assignment to a name nobody has makes the name, and
+`run:in:` runs it in a lobby: what a served image evaluates with.
 
 It answers parts and never a method, and that settles who may compile
 what. Parts are arrays, and anyone may make arrays; parts that name a

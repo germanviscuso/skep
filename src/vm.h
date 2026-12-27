@@ -410,6 +410,9 @@ enum {
     WK_SYM_ENDED,          /* ended:              */
     WK_TURN, /* the kernel method every delivered message starts in */
     WK_ANSWER, /* the kernel method that answers its argument (debug.c) */
+    WK_OUTPUT, /* where this vat's printing goes: an object that is sent
+                  nextPutAll:, or nil for the host. Each vat's own, and
+                  the one of these that Skep code changes */
     WK_COUNT
 };
 

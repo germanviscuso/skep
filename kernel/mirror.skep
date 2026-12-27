@@ -58,6 +58,11 @@ traits mirror _AddSlots: (|
         ^ text ).
     "The VM's instructions and its primitives, each as { name. size } and
      { name. arguments }, in the order of their numbers."
+    "Where the vat's printing goes: nil for the host's output, or an
+     object that is sent nextPutAll: with each text printed (a write
+     stream, a connection). output: answers what it was given."
+    output = ( _Output ).
+    output: aStreamOrNil = ( _Output: aStreamOrNil ).
     instructions = ( _Opcodes ).
     primitives = ( _Primitives ).
     noteOn: what at: pc in: code with: literals = ( | k far |

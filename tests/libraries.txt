@@ -13,3 +13,5 @@ processes
 json
 sockets
 server
+streams
+statements

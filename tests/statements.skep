@@ -1,0 +1,35 @@
+"Statements at the top level, compiled by the compiler in Skep and run in
+ a lobby (lib/compiler.skep), and the evaluator a served image has
+ (lib/serve.skep), which shows what a prompt would."
+c := traits compiler.
+text := 'x := 3 + 4. y := x * 2. { x. y }. [ :k | z := k ] value: 9. ^ ''caret''. x foo'.
+at := 0.
+[ (made := c statement: text from: at) notNil ] whileTrue: [
+    at := made at: 2.
+    ([ (c run: (made at: 1) in: lobby) printString ]
+        onError: [ :e | 'error: ' , e message ]) printLine ].
+"Names nobody had are made at the top level, also from inside a block."
+{ x. y. z } printLine.
+"What is no statement is refused in the words the VM's compiler uses."
+([ c statement: '3 + . 4' from: 0 ] onError: [ :e | e message ]) printLine.
+([ c statement: '3 4 )' from: 0 ] onError: [ :e | e message ]) printLine.
+(c statement: '  "only a comment"  ' from: 0) printLine.
+"A primitive cannot be named: the VM will not make the method."
+([ c run: ((c statement: '3 _NumAdd: 4' from: 0) at: 1) in: lobby ]
+    onError: [ :e | e message ]) printLine.
+"A send for later is not naming one, at the top level or in a method."
+(c run: ((c statement: 'x <- + 1' from: 0) at: 1) in: lobby) printLine.
+later := c objectFrom: 'ask: who = ( ^ who <- size )'.
+(later ask: 'four') whenResolved: [ :n | n printLine ].
+
+"The evaluator: every statement's answer, what they print, and the first
+ failure with the methods under it down to the statement."
+e := traits evaluator on: lobby.
+(e evaluate: 'w := 6 * 7. ''printed'' printLine. w') printLine.
+(e evaluate: 'w zork. ''not reached'' printLine') printLine.
+(e evaluate: 'deep := (| down = ( 3 zork ) |). deep down') printLine.
+(e evaluate: '3 +') printLine.
+(e evaluate: '3 _NumAdd: 4') printLine.
+(e evaluate: '') printLine.
+"What the vat prints goes where it went before, afterwards."
+traits mirror output printLine.

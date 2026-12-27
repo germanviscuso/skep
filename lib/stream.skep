@@ -1,0 +1,127 @@
+"Streams: a place to put things one after another, and a place to take
+ them from.
+
+     out := traits writeStream new.           for text
+     out nextPutAll: 'total '. out print: 42. out nl.
+     out contents                             'total 42' and a line end
+
+     in := traits readStream on: 'one two\nthree'.
+     in upTo: ' '        'one'       in nextLine      'two'
+     in next             't'         in upToEnd       'hree'
+     in atEnd            true        in next          nil
+
+ A write stream on a string keeps the pieces it is given and joins them
+ once, when its contents are asked for, so building a long text out of
+ many small ones does not copy it over and over as `,` does. On an array
+ (`traits writeStream on: {}`) it collects whatever it is given with
+ nextPut:, and its contents are an array.
+
+ A read stream goes over a string a character at a time, or over an
+ array an element at a time. At the end `next` and `nextLine` answer nil.
+
+ A connection (lib/net.skep) and the console (lib/os.skep) understand
+ the same messages where they make sense, so code that reads lines from
+ a stream reads them from a socket. And anything that understands
+ nextPutAll: can be where a vat's printing goes (`traits mirror output:`)."
+traits _AddSlots: (| writeStream = (| |). readStream = (| |) |).
+
+traits writeStream _AddSlots: (|
+    proto = traits writeStream.
+    text = true.
+    held = {}.
+    count = 0.
+    new = ( self on: '' ).
+    "A stream that adds to what a string or an array already has."
+    on: aStringOrArray = ( | s |
+        s := (| parent* = proto. text := true. held := nil. count := 0 |).
+        aStringOrArray isString
+            ifTrue: [ s start. aStringOrArray size > 0 ifTrue: [ s nextPutAll: aStringOrArray ] ]
+            ifFalse: [ s startArray. aStringOrArray do: [ :each | s nextPut: each ] ].
+        ^ s ).
+    start = ( held := {} new: 16. count := 0 ).
+    startArray = ( held := {} new: 16. count := 0. text := false ).
+    add: thing = (
+        count = held size ifTrue: [ self grow ].
+        count := count + 1.
+        held at: count put: thing ).
+    grow = ( | bigger |
+        bigger := {} new: held size * 2.
+        1 to: count do: [ :i | bigger at: i put: (held at: i) ].
+        held := bigger ).
+    "One more: a character for text, anything for an array."
+    nextPut: thing = ( self add: thing. ^ thing ).
+    "Every character of a string, or every element of an array."
+    nextPutAll: things = (
+        text
+            ifTrue: [ things size > 0 ifTrue: [ self add: things asString ] ]
+            ifFalse: [ things do: [ :each | self add: each ] ].
+        ^ things ).
+    "What an object prints as."
+    print: anObject = ( self nextPutAll: anObject printString. ^ anObject ).
+    nl = ( self nextPutAll: '\n' ).
+    tab = ( self nextPutAll: '\t' ).
+    space = ( self nextPutAll: ' ' ).
+    isEmpty = ( count = 0 ).
+    "Everything put so far: a string, or an array."
+    contents = ( | all |
+        text ifFalse: [
+            all := {} new: count.
+            1 to: count do: [ :i | all at: i put: (held at: i) ].
+            ^ all ].
+        count = 0 ifTrue: [ ^ '' ].
+        "Join once, by halves, and keep the result as the one piece."
+        all := self join: 1 to: count.
+        held at: 1 put: all.
+        2 to: count do: [ :i | held at: i put: nil ].
+        count := 1.
+        ^ all ).
+    join: from to: to = ( | mid |
+        from = to ifTrue: [ ^ held at: from ].
+        mid := (from + to) // 2.
+        ^ (self join: from to: mid) , (self join: mid + 1 to: to) ).
+    "Forget everything put so far."
+    reset = ( 1 to: count do: [ :i | held at: i put: nil ]. count := 0 ).
+    printString = ( 'a write stream' ).
+|).
+
+traits readStream _AddSlots: (|
+    proto = traits readStream.
+    over = ''.
+    at = 0.
+    on: aStringOrArray = ( (| parent* = proto. over = aStringOrArray. at := 0 |) ).
+    atEnd = ( at >= over size ).
+    "How many have been taken, and going back or forward to there."
+    position = ( at ).
+    position: n = ( at := (n max: 0) min: over size ).
+    reset = ( at := 0 ).
+    skip: n = ( self position: at + n ).
+    "The next one, taken: nil at the end."
+    next = (
+        self atEnd ifTrue: [ ^ nil ].
+        at := at + 1.
+        ^ over at: at ).
+    "The next one, left where it is."
+    peek = (
+        self atEnd ifTrue: [ ^ nil ].
+        ^ over at: at + 1 ).
+    "The next n, or as many as there are."
+    next: n = ( | from |
+        from := at + 1.
+        at := (at + n) min: over size.
+        ^ over copyFrom: from to: at ).
+    upToEnd = ( self next: over size - at ).
+    "What comes before the next one that equals `mark`, which is taken
+     too; everything, if there is none."
+    upTo: mark = ( | from |
+        from := at + 1.
+        [ self atEnd ] whileFalse: [
+            at := at + 1.
+            (over at: at) = mark ifTrue: [ ^ over copyFrom: from to: at - 1 ] ].
+        ^ over copyFrom: from to: at ).
+    "The next line without its end: nil at the end."
+    nextLine = (
+        self atEnd ifTrue: [ ^ nil ].
+        ^ self upTo: '\n' ).
+    do: aBlock = ( [ self atEnd ] whileFalse: [ aBlock value: self next ] ).
+    printString = ( 'a read stream' ).
+|).

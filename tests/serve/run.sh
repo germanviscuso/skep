@@ -5,8 +5,11 @@
 #
 # One server, several askers one after another: what one defines the next
 # finds; a statement that fails answers `error` and the asker's status
-# says so; a prompt on a pipe is a prompt for the served image; a second
-# server at the same place is refused; after `--stop` nothing is there.
+# says so, and so does a text that is no statement, and one that names a
+# primitive, which nothing that comes from outside may; a prompt on a
+# pipe is a prompt for the served image, and a promise it is shown has
+# its answer by the next line; a second server at the same place is
+# refused; after `--stop` nothing is there.
 # Then the same with a journal: the server is stopped and started again
 # from its journal, and what was defined is still there.
 skep=${1:-build/skep}
@@ -33,8 +36,10 @@ up() {
     "$skep" --ask "$at" -e "shop sell: 2"
     "$skep" --ask "$at" -e "'said' printLine. shop foo. 'not reached' printLine" 2>&1
     echo "status $?"
+    "$skep" --ask "$at" -e "3 +" 2>&1
+    "$skep" --ask "$at" -e "3 _NumAdd: 4" 2>&1
     "$skep" --ask "$at" "$here/more.skep"
-    printf 'shop stock\n(traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21\nexit\n' |
+    printf 'shop stock\np := (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21.\np\nexit\n' |
         "$skep" --ask "$at"
     echo
     "$skep" --serve "$at" 2>&1 | sed "s|$at|PATH|"

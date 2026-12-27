@@ -1,0 +1,57 @@
+"Streams (lib/stream.skep)."
+out := traits writeStream new.
+out isEmpty printLine.
+out nextPutAll: 'total '.
+out print: 42.
+out nl.
+out nextPut: 'x'; tab; space; print: { 1. 'two' }.
+out contents printString printLine.
+out nextPutAll: '!'.
+out contents printLine.
+"A long text out of many small ones."
+many := traits writeStream new.
+1 to: 1000 do: [ :i | many print: i; nextPutAll: ',' ].
+many contents size printLine.
+(many contents copyFrom: 1 to: 12) printLine.
+many reset.
+many contents printString printLine.
+"Onto what a string has, and into an array."
+(traits writeStream on: 'so far') nextPutAll: ', and more'; contents.
+more := traits writeStream on: 'so far'.
+more nextPutAll: ', and more'.
+more contents printLine.
+list := traits writeStream on: { 0 }.
+list nextPut: 1.
+list nextPutAll: { 2. 3 }.
+list nextPut: 'four'.
+list contents printLine.
+(traits writeStream on: {}) contents printLine.
+"Reading."
+in := traits readStream on: 'one two\nthree'.
+(in upTo: ' ') printLine.
+in position printLine.
+in peek printLine.
+in nextLine printLine.
+in next printLine.
+in atEnd printLine.
+in upToEnd printLine.
+in atEnd printLine.
+in next printLine.
+in nextLine printLine.
+(in upTo: 'x') printString printLine.
+in reset.
+(in next: 3) printLine.
+in skip: 1.
+(in next: 100) printString printLine.
+lines := traits readStream on: 'a\n\nb\n'.
+[ lines atEnd ] whileFalse: [ lines nextLine printString printLine ].
+numbers := traits readStream on: { 3. 1. 4. 1. 5 }.
+numbers next printLine.
+(numbers upTo: 1) printLine.
+(numbers next: 2) printLine.
+numbers upToEnd printLine.
+total := 0.
+(traits readStream on: { 1. 2. 3 }) do: [ :n | total := total + n ].
+total printLine.
+({ 1. 2. 3. 4 } copyFrom: 2 to: 3) printLine.
+({ 1. 2 } copyFrom: 3 to: 2) printLine.

@@ -242,11 +242,17 @@ static int check_code(Check *c, Obj *m, const char *name)
             after = d - a2;
             break;
         case OP_PRIM:
-            if (c->made)
-                FAIL(pc, "it names a primitive, which only the VM's own "
-                         "compiler may", 0, 0);
             if (a1 >= skep_nprims)
                 FAIL(pc, "primitive %ld of %ld", a1, skep_nprims);
+            /* Code made from parts may not name a primitive. The two that
+             * `<-` is compiled to are not named by anybody: they are what
+             * that piece of syntax means, they give nothing that `<-` in
+             * a method the VM compiled does not, and they check what
+             * they are handed themselves. */
+            if (c->made && skep_prims[a1].fn != vat_eventual_send &&
+                skep_prims[a1].fn != vat_eventual_tell)
+                FAIL(pc, "it names a primitive, which only the VM's own "
+                         "compiler may", 0, 0);
             if (skep_prims[a1].argc != a2)
                 FAIL(pc, "primitive %ld given %ld arguments", a1, a2);
             NEED(a2 + 1);
@@ -259,6 +265,15 @@ static int check_code(Check *c, Obj *m, const char *name)
                 !is_type(lits->f[a2], T_SYMBOL))
                 FAIL(pc, "an assignment whose names are not symbols", 0, 0);
             NEED(1);
+            /* When the name is not a slot that can be assigned, the
+             * interpreter sends the setter: for a moment the receiver is
+             * on the stack under the value. A method whose deepest
+             * moment is such an assignment needs that word. */
+            if (d + 1 > room)
+                FAIL(pc, "the stack would hold %ld, more than its %ld",
+                     d + 1, room);
+            if (d + 1 > deepest)
+                deepest = d + 1;
             break;
         case OP_MAKE_OBJECT:
             LITERAL(a1);

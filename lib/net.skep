@@ -76,6 +76,26 @@ traits connection _AddSlots: (|
         ended := true.
         port ask: 'close ' , id printString.
         ^ nil ).
+    "What a stream understands (lib/stream.skep), so that what reads from
+     one or writes to one can be given a connection."
+    nextLine = ( self readLine ).
+    next: n = ( self read: n ).
+    upToEnd = ( | out more |
+        out := held.
+        held := ''.
+        [ more := self more. more notNil ] whileTrue: [ out := out , more ].
+        ^ out ).
+    "Whether the other end has closed and all it sent has been read. It
+     waits to find out."
+    atEnd = ( | more |
+        held size > 0 ifTrue: [ ^ false ].
+        more := self more.
+        more isNil ifTrue: [ ^ true ].
+        held := more.
+        ^ false ).
+    nextPutAll: aString = ( self write: aString. ^ aString ).
+    print: anObject = ( self write: anObject printString. ^ anObject ).
+    nl = ( self write: '\n' ).
     printString = ( 'a connection' ).
 |).
 

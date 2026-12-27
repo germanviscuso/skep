@@ -423,6 +423,22 @@ static int prim_str_print(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* `_Output` and `_Output:`: where this vat's printing goes, read and
+ * set. Nil is the host. Printing itself is Skep code (`show` in
+ * kernel/string.skep), which asks here and sends the object nextPutAll:. */
+static int prim_output(Vat *v, Value *res)
+{
+    *res = v->wk[WK_OUTPUT];
+    return PRIM_OK;
+}
+
+static int prim_output_set(Vat *v, Value *res)
+{
+    v->wk[WK_OUTPUT] = P_ARG(0);
+    *res = P_ARG(0);
+    return PRIM_OK;
+}
+
 /* ----------------------------------------------------------------- arrays */
 
 static int prim_array_new(Vat *v, Value *res)
@@ -972,6 +988,8 @@ const PrimDef skep_prims[] = {
     {"_StrAsFloat", 0, prim_str_as_float},
     {"_StrPrintString", 0, prim_str_print_string},
     {"_StrPrint", 0, prim_str_print},
+    {"_Output", 0, prim_output},
+    {"_Output:", 1, prim_output_set},
     {"_SymAsString", 0, prim_sym_as_string},
     {"_ArrayNew:", 1, prim_array_new},
     {"_ArraySize", 0, prim_array_size},

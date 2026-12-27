@@ -1,0 +1,158 @@
+"An image that stays up, and what speaks for it at a socket.
+
+     server := traits server on: lobby sockets: sockets image: image.
+     server serveAt: '/tmp/hive'.
+
+ `skep --serve PATH` says exactly that, and `skep --ask PATH` is the other
+ end. What goes over the socket is frames: a line with a word and a
+ count, then that many bytes.
+
+     eval 5              ok 2
+     3 + 4               7
+
+ `eval` is the one thing asked for the image's sake. Its bytes are run as
+ statements at the top level, and the answer's bytes are what a prompt
+ would have shown: what the statements printed, what each answered, and
+ for the first that failed, why; after `ok`, or `error` if one failed.
+ `stop` ends the server. Everything else there is to do with an image is
+ Skep code, and is asked for by evaluating it.
+
+ Three kinds of vat do it. The one the server was made in has the
+ evaluator, which runs the statements: it is the vat whose top level is
+ being spoken to. One vat waits at the door. And each asker has a vat of
+ its own, which waits for its next request while the others go on."
+traits _AddSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serverAsker = (| |) |).
+
+"Runs texts at the top level of the vat it is in."
+traits evaluator _AddSlots: (|
+    proto = traits evaluator.
+    compilers = traits compiler.
+    streams = traits writeStream.
+    mirrors = traits mirror.
+    lobby = nil.
+    on: aLobby = ( (| parent* = proto. lobby = aLobby |) ).
+    "Run the statements of a text, one after another until one fails.
+     Answers whether none did, and what a prompt would have shown. While
+     they run, what this vat prints is kept for the answer."
+    evaluate: text = ( | out old pos ok next |
+        out := streams new.
+        old := mirrors output.
+        mirrors output: out.
+        pos := 0.
+        ok := true.
+        [ ok and: [ pos < text size ] ] whileTrue: [
+            next := self statementOf: text from: pos onto: out.
+            next isNil ifTrue: [ ok := false ] ifFalse: [ pos := next ] ].
+        mirrors output: old.
+        ^ { ok. out contents } ).
+    "Run the statement after the first `pos` characters and show what it
+     answers. Answers how far has then been read, or nil if it failed,
+     having shown why."
+    statementOf: text from: pos onto: out = ( | made shown |
+        made := [ compilers statement: text from: pos ]
+            onError: [ :e | out nextPutAll: 'error: ' , e message; nl. ^ nil ].
+        made isNil ifTrue: [ ^ text size ].
+        shown := [ (compilers run: (made at: 1) in: lobby) printString ]
+            onError: [ :e | out nextPutAll: (self report: e). ^ nil ].
+        out nextPutAll: shown; nl.
+        ^ made at: 2 ).
+    "An error as a prompt shows it: what went wrong, and the methods
+     that were running, down to the statement. Under the statement is
+     the method that ran it, and from there on it is this evaluator. If
+     the statement never ran (the VM would not make a method of it),
+     there is only what went wrong."
+    report: e = ( | out lines |
+        out := streams new.
+        out nextPutAll: 'error: ' , e message; nl.
+        lines := e trace lines.
+        1 to: lines size do: [ :i |
+            (lines at: i) = '  in run:in:' ifTrue: [
+                (i > 1 and: [ (lines at: i - 1) = '  in <top>' ]) ifTrue: [
+                    1 to: i - 1 do: [ :k | out nextPutAll: (lines at: k); nl ] ].
+                ^ out contents ] ].
+        ^ out contents ).
+    printString = ( 'an evaluator' ).
+|).
+
+traits server _AddSlots: (|
+    proto = traits server.
+    evaluators = traits evaluator.
+    doors = traits serverDoor.
+    vats = traits vat.
+    "A server for the top level that `aLobby` is, made in its vat."
+    on: aLobby sockets: someSockets image: anImage = ( | e |
+        e := evaluators on: aLobby.
+        ^ (| parent* = proto. evaluator = e. sockets = someSockets.
+             image = anImage. door := nil |) ).
+    "Listen at a path of this machine's, and answer whoever connects."
+    serveAt: aPath = ( | waiter |
+        door := sockets listenAt: aPath.
+        waiter := vats spawn: (| parent* = doors |).
+        waiter <- wait: door port door: door id evaluator: evaluator server: self.
+        ^ self ).
+    "An asker has said to stop: nobody else is let in, and the program
+     that holds the image is told to end."
+    stop = (
+        door close.
+        image leave.
+        ^ nil ).
+    printString = ( 'a server' ).
+|).
+
+"The vat that waits at the door, and gives each who comes a vat."
+traits serverDoor _AddSlots: (|
+    listeners = traits listener.
+    askers = traits serverAsker.
+    vats = traits vat.
+    wait: aPort door: aNumber evaluator: anEvaluator server: aServer = ( | door |
+        door := listeners on: aPort id: aNumber.
+        "Until the door is closed, which is an error to whoever waits at it."
+        ^ [ [ true ] whileTrue: [
+                (vats spawn: (| parent* = askers. c := nil. evaluator := nil. server := nil |))
+                    <- serve: aPort id: door acceptId evaluator: anEvaluator server: aServer ] ]
+            onError: [ :e | nil ] ).
+|).
+
+"The vat that one asker speaks to. A request is read in one turn and
+ answered in another, when the evaluator has answered: in between this
+ vat waits for nothing, and when it reads it waits alone."
+traits serverAsker _AddSlots: (|
+    connections = traits connection.
+    most = 16777216.
+    serve: aPort id: aNumber evaluator: anEvaluator server: aServer = (
+        c := connections on: aPort id: aNumber.
+        evaluator := anEvaluator.
+        server := aServer.
+        ^ self next ).
+    "Read a request and see to it."
+    next = ( | head space word count body |
+        head := [ c readLine ] onError: [ :e | nil ].
+        head isNil ifTrue: [ ^ self done ].
+        space := 0.
+        1 to: head size do: [ :i |
+            (space = 0 and: [ (head codeAt: i) = 32 ]) ifTrue: [ space := i ] ].
+        space = 0 ifTrue: [ ^ self done ].
+        word := head copyFrom: 1 to: space - 1.
+        count := (head copyFrom: space + 1 to: head size) asInteger.
+        (count isNil or: [ (count < 0) or: [ count > most ] ]) ifTrue: [ ^ self done ].
+        body := [ c read: count ] onError: [ :e | '' ].
+        body size < count ifTrue: [ ^ self done ].
+        word = 'eval' ifTrue: [
+            ^ (evaluator <- evaluate: body)
+                whenResolved: [ :r |
+                    self answer: ((r at: 1) ifTrue: [ 'ok' ] ifFalse: [ 'error' ]) with: (r at: 2).
+                    self next ]
+                whenBroken: [ :e |
+                    self answer: 'error' with: 'error: ' , e message , '\n'.
+                    self next ] ].
+        word = 'stop' ifTrue: [
+            self answer: 'ok' with: ''.
+            server <- stop.
+            ^ self done ].
+        self answer: 'error' with: 'a server is asked to eval or to stop\n'.
+        ^ self next ).
+    answer: word with: text = (
+        ^ [ c write: word , ' ' , text size printString , '\n' , text ]
+            onError: [ :e | nil ] ).
+    done = ( ^ [ c close ] onError: [ :e | nil ] ).
+|).

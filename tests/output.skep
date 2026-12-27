@@ -1,0 +1,15 @@
+"Where a vat's printing goes: the host, or an object that is sent
+ nextPutAll: with each text. Each vat has its own."
+collector := (| got := ''. nextPutAll: text = ( got := got , text ) |).
+traits mirror output printLine.
+(traits mirror output: collector) == collector.
+'caught' printLine.
+42 print.
+{ 1. 'two' } printLine.
+'raw' show.
+other := traits vat spawn: (| say = ( 'from another vat' printLine. ^ 'said' ) |).
+(other <- say) whenResolved: [ :s | s printLine ].
+(traits mirror output == collector) printLine.
+traits mirror output: nil.
+collector got printString printLine.
+'to the host again' printLine.

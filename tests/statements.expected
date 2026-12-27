@@ -1,0 +1,32 @@
+7
+14
+{7. 14}
+9
+'caret'
+error: 'foo' is not understood by the integer 7
+{7. 14. 9}
+line 1: expected an expression
+line 1: expected '.' or the end of input after the statement
+nil
+this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM's own compiler may
+a promise
+4
+{true. '42
+printed
+''printed''
+42
+'}
+{false. 'error: ''zork'' is not understood by the integer 42
+  in <top>
+'}
+{false. '(| down |)
+error: ''zork'' is not understood by the integer 3
+  in down
+  in <top>
+'}
+{false. 'error: line 1: expected an expression
+'}
+{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM''s own compiler may
+'}
+{true. ''}
+nil

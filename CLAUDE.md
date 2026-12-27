@@ -39,6 +39,9 @@ lib/os.skep     the machine's commands and the program's own input,
 lib/json.skep   JSON text to values and back
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
+lib/stream.skep streams to write to and to read from
+lib/serve.skep  an image served at a socket (--serve): the evaluator,
+                and the vats that wait for askers
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
