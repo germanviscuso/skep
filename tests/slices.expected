@@ -1,0 +1,6 @@
+tick 1
+{#busy. #fib:}
+tick 2
+tick 3
+17711
+idle

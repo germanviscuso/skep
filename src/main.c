@@ -1037,16 +1037,14 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
          * call is to last as long on several as it does on one. */
         SkepStatus st = skep_image_run(image, fuel * run_threads);
         /*
-         * Requests are answered when nothing in the image can go on
-         * (SKEP_WAIT). On one thread that is the only time: when an
-         * answer enters the image is then the same however the run is
-         * sliced, which is what lets a run be made again. On several
-         * threads nothing is the same from run to run anyway, and a vat
-         * that asks is answered at the end of the slice, while the
-         * others go on: there a vat that reads and writes is not kept
-         * waiting by one that computes.
+         * A vat that asks is answered as soon as it has asked: the image
+         * says SKEP_WAIT there and then. One that asked for what a
+         * socket does not have yet is left waiting, and is looked at
+         * again whenever the image comes back, which it does at least
+         * every call's worth of fuel: so what arrives from outside gets
+         * in while other vats compute.
          */
-        if (st == SKEP_WAIT || (st == SKEP_YIELD && run_threads > 1)) {
+        if (st == SKEP_WAIT || st == SKEP_YIELD) {
             SkepVat *asking = NULL;
             int answered = 0, main_waits = 0;
             parked_count = 0;
@@ -1056,7 +1054,8 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                 else if (asking == vat)
                     main_waits = 1;
             }
-            if (st == SKEP_WAIT && !answered) {
+            if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
+                /* Nothing can go on but what waits for a socket. */
                 if (!main_waits)
                     return result;
                 poll(parked, (nfds_t)parked_count, -1);

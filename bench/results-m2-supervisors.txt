@@ -311,3 +311,28 @@ threads in a later run, and every figure above moved by a tenth. The
 programs that cannot use a second thread (chatter, ring, asks) pay a
 tenth to a fifth for the lock, and asks about 5% more instructions than
 before (999M against 952M), in the rings.
+
+Slices on one thread. The scheduler for one thread sets a turn down when
+it has used 20,000 units of fuel and lets the other vats have their go,
+and the host is told of a vat that asked a port when that vat's go comes
+round, not when nothing else can run. One thread, the commit before and
+this one run in turn, min and median of nine, seconds. (The machine was
+slow this day: fib is 0.19 on a good one.)
+
+                 before           after
+  fib            0.305 0.314      0.307 0.313
+  sends          0.276 0.281      0.277 0.281
+  ring           0.265 0.271      0.266 0.277
+  asks           0.098 0.106      0.101 0.104
+  spread         0.233 0.235      0.236 0.242
+  fanout         0.316 0.322      0.268 0.277
+  chatter        0.082 0.085      0.083 0.083
+  threads/mixed  1.107 1.124      1.060 1.077
+
+Nothing is slower beyond the noise. fanout is 15% quicker: the vat that
+sends the 320,000 messages is set down as it goes, so the counters take
+them from mailboxes that are short.
+
+What it is for: an image served on one thread with a journal, one vat
+working out fib: 32 (0.85 s). Before, the asker who started it was
+answered after 0.85 s. After, in 0.009 s, and the next asker in 0.009 s.

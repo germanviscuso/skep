@@ -268,9 +268,14 @@ Moves into Skep
   - [x] `make tsan`: programs whose answer does not depend on order, on
         several threads under the thread sanitizer (`tests/threads`); a
         benchmark of the same work in several vats (`bench/spread`)
-  - [ ] The journal for a threaded run: a slice began, a slice ended
-        with the fuel it used, what a look at another vat answered. Until
-        then a journal and more than one thread are refused together
+  - [ ] **Wanted (December 2026): a journal on several threads.** The
+        journal for a threaded run: the order in which slices began and
+        ended, with the fuel each used, and what a look at another vat
+        answered; a rerun follows that order on one thread. The scheduler
+        for one thread runs in slices too now, which is what makes one
+        the other in another order (`SPEC.md`, Threads, "the plan").
+        Until then a journal and more than one thread are refused
+        together
   - [x] Vats with queues of short turns spread over threads; vats that
         talk taken first and several at once, so that they do not wait
         behind vats that compute; a call's fuel no longer shared out
@@ -355,11 +360,17 @@ other kind. The steps, each of which leaves something that can be used:
       (`lib/stream.skep`), `image leave`
 - [ ] A statement that fails in a served image kept for the debugger, as
       at the prompt
-- [ ] On one thread a vat that asks a port is answered only when nothing
-      else can run, so a long turn anywhere holds up every asker; with
-      `--threads` it is answered at the end of the slice. To have that
-      with a journal: the journal's entries for threaded runs, or on one
-      thread answers that enter when a turn ends
+- [x] A served image that is kept in a journal answers while its vats
+      compute: on one thread a turn is set down after a slice of fuel,
+      and a vat that asks a port is answered when its go comes round
+      (`SPEC.md`, "Order"). `fib: 32` under way, 0.85 s: askers answered
+      in 0.009 s
+- [ ] Next here, in this order (decided December 2026): the same
+      exchange over MCP, by an adapter that is a Skep program; a file
+      port and what a script is told on its command line, so that the
+      test scripts and `--ask` can be Skep programs; turns that fail in
+      a served image kept for the debugger; then the libraries for
+      agents
 - [ ] An asker can be told what vats print later; a statement that does
       not end can be stopped
 - [ ] The same exchange over MCP, so that an agent can be inside the

@@ -152,9 +152,12 @@ static const char *run_to(Image *img, const SkepJournalEntry *e)
         if (used == e->fuel && (int)st == e->status)
             return NULL;
         /* An error in a turn of the host's comes back at once, with more
-         * to do after it; so may fuel that was only just enough. Anything
+         * to do after it; so may fuel that was only just enough; and so
+         * does the image when it tells the host of a vat that asked a
+         * port, which the host of the run that was journalled left
+         * waiting while the others went on (a vat at a socket). Anything
          * else that is not the place we are going to is another run. */
-        if (st == SKEP_DONE || st == SKEP_WAIT)
+        if (st == SKEP_DONE || (st == SKEP_WAIT && skep_image_idle(img)))
             return "the image came to rest somewhere else";
         still = spent ? 0 : still + 1;
         if (still > 2)

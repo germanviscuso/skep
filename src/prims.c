@@ -865,6 +865,7 @@ static int prim_port_call(Vat *v, Value *res)
     v->wait_name = OBJ(P_RECV)->f[PORT_NAME];
     v->wait_port = INT_VAL(OBJ(P_RECV)->f[PORT_ID]);
     v->waiting = 1;
+    v->shown = 0;
     *res = V_NIL;
     return PRIM_OK;
 }

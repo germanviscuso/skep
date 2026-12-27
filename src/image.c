@@ -132,18 +132,33 @@ static void vat_finalize(Vat *t)
             ready_push(t->image, t->image->vats[i]);
 }
 
+/* The vats the host is to answer are those it has been told of: see
+ * image_run for when that is. */
 SkepVat *skep_image_waiting(SkepImage *img)
 {
     for (int i = 0; i < img->nvats; i++)
-        if (img->vats[i]->waiting)
+        if (img->vats[i]->waiting && img->vats[i]->shown)
             return img->vats[i];
     return NULL;
+}
+
+static int runnable(const Vat *v);
+
+int skep_image_idle(SkepImage *img)
+{
+    /* A vat the host has not been told of yet is something still to
+     * come: the next call tells it. */
+    for (int i = 0; i < img->nvats; i++)
+        if (runnable(img->vats[i]) ||
+            (img->vats[i]->waiting && !img->vats[i]->shown))
+            return 0;
+    return 1;
 }
 
 SkepVat *skep_image_waiting_after(SkepImage *img, SkepVat *after)
 {
     for (int i = after ? after->id + 1 : 0; i < img->nvats; i++)
-        if (img->vats[i]->waiting)
+        if (img->vats[i]->waiting && img->vats[i]->shown)
             return img->vats[i];
     return NULL;
 }
@@ -1409,6 +1424,10 @@ static int run_one(Vat *v, int64_t *fuel)
     return st == SKEP_ERROR ? R_ERROR : R_NEXT;
 }
 
+/* How much fuel a vat is given at a time: on one thread before the next
+ * vat has its go, on several before a thread gives the lock a turn. */
+#define SLICE 20000
+
 SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
 {
     int64_t fuel = *fuel_left;
@@ -1420,22 +1439,54 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
             int waiting = 0;
             for (int k = 1; k <= img->nvats && !v; k++) {
                 Vat *c = img->vats[(img->last + k) % img->nvats];
+                /* A vat that asked a port is the host's to answer when
+                 * its go comes round again: every other vat that could
+                 * run has had one go since it asked, a turn or a slice
+                 * of one, and no more than that. If the host has no
+                 * answer yet it leaves the vat waiting, and is not told
+                 * of it again until nothing else can run. */
+                if (c->waiting && !c->shown) {
+                    c->shown = 1;
+                    LEAVE(SKEP_WAIT);
+                }
                 if (runnable(c))
                     v = c;
             }
             if (!v) {
-                for (int i = 0; i < img->nvats; i++)
+                for (int i = 0; i < img->nvats; i++) {
                     waiting |= img->vats[i]->waiting;
+                    img->vats[i]->shown = img->vats[i]->waiting;
+                }
                 LEAVE(waiting ? SKEP_WAIT : SKEP_DONE);
             }
             img->current = img->last = v->id;
         }
 
-        int r = run_one(v, &fuel);
+        /*
+         * A vat is run for a slice of its turn at a time. A turn that
+         * needs more than a slice of fuel is set down when it has used
+         * one, the other vats have their go, and it is taken up again
+         * where it stopped when its go comes round: so one vat with
+         * much to work out does not keep the rest waiting. Where a turn
+         * is set down depends on the fuel the turn has used and on
+         * nothing else, least of all on how the host slices its calls,
+         * so a run is the same every time (invariant 5).
+         */
+        int64_t part = v->ctx == V_NIL ? SLICE : SLICE - v->turn_used % SLICE;
+        int64_t give = fuel < part ? fuel : part;
+        int64_t left = give;
+        int r = run_one(v, &left);
+        fuel -= give - left;
         if (r == R_AGAIN)
             continue;
-        if (r == R_YIELD)
-            LEAVE(SKEP_YIELD); /* it is taken up again where it stopped */
+        if (r == R_YIELD) {
+            if (v->ctx != V_NIL && v->turn_used > 0 &&
+                v->turn_used % SLICE == 0 && !v->stepping)
+                img->current = -1; /* its slice is used: the next vat */
+            if (fuel <= 0 || give == left)
+                LEAVE(SKEP_YIELD); /* taken up again where it stopped */
+            continue;
+        }
         img->current = -1;
         if (r == R_ENDED)
             vat_finalize(v);
@@ -1455,8 +1506,6 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
  * runs. A vat is touched only by the thread that holds it; another vat
  * that wants to look at it waits until nobody does (vat_of).
  */
-#define SLICE 20000
-
 /* What vat `v` sent during the slice that has just ended goes to the
  * others. The lock is held, and this thread holds `v`. */
 static void flush(Vat *v)
@@ -1728,6 +1777,11 @@ static SkepStatus image_run_threads(SkepImage *img, int64_t *fuel_left)
     }
     img->threaded = 0;
     *fuel_left = img->t_fuel;
+    /* On several threads the host is told of every vat that waits each
+     * time a call ends, whichever way: no run is like another here, and
+     * a vat that asks is answered a slice or two later. */
+    for (int i = 0; i < img->nvats; i++)
+        img->vats[i]->shown = img->vats[i]->waiting;
     if (img->t_status != SKEP_DONE)
         return (SkepStatus)img->t_status;
     for (int i = 0; i < img->nvats; i++)

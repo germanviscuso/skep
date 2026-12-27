@@ -115,10 +115,14 @@ build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
    backward jump) is a bug.
 5. **Execution is deterministic.** The same program runs the same bytecodes
    whether it is sliced by fuel or not, and whenever the collector runs.
-   With several vats that includes which turn runs next: the scheduler
-   switches vats only when a turn ends or a vat waits. Fuel is spent at
-   the same places however a run is sliced; the journal places what
-   enters the image by it. `make test` reruns every program from its
+   With several vats that includes which vat runs next: the scheduler
+   switches vats only when a turn ends, when a vat waits, or when a turn
+   has used a slice of fuel, which depends on the fuel that turn has
+   used and on nothing else. Fuel is spent at the same places however
+   the host slices a run; the journal places what enters the image by
+   it. An answer the host has at once enters when the asking vat's go
+   comes round; only what comes from outside in its own time enters
+   where the host happens to be. `make test` reruns every program from its
    journal and compares saved files, so whatever lets two runs differ
    shows up there: an address used as a value, a counter kept in a C
    static, a decision that depends on how large a heap happens to be.

@@ -1,0 +1,18 @@
+"A turn that needs more than a slice of fuel is set down when it has used
+ one, and the other vats have their go before it is taken up again. So a
+ vat with much to work out does not keep the others waiting, on one
+ thread as on several; and another vat can see it in the middle of its
+ turn. Where a turn is set down depends only on the fuel it has used, so
+ this prints the same however the run is cut up."
+cruncher := traits vat start: (|
+    fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+ticker := traits vat spawn: (|
+    n := 0.
+    tick = ( n := n + 1. ('tick ' , n printString) printLine ) |).
+watcher := traits vat spawn: (| look: aVat = ( ^ { aVat state. aVat doing } ) |).
+[ (cruncher root <- fib: 22) whenResolved: [ :k | k printLine ].
+  ticker <- tick.
+  ticker <- tick.
+  ticker <- tick.
+  (watcher <- look: cruncher) whenResolved: [ :seen | seen printLine ] ] value.
+cruncher state printLine.

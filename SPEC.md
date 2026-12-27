@@ -1267,12 +1267,45 @@ gets, carries text and no contexts.
 
 ### Order
 
-The scheduler uses one thread. It lets a turn finish before another vat
-starts one and takes the vats in the order they were started. A vat that
-asks a port waits while the others go on. Which turn runs next therefore
-does not depend on how the host slices fuel or on when a collector runs,
-and the test suite checks that an image with several vats executes the
-same bytecodes, turns and messages in all three modes.
+The scheduler uses one thread and takes the vats in the order they were
+started, round and round. A vat has its go: one turn, or a *slice* of
+one. A turn that needs more than a slice of fuel (20,000 units, about a
+fifth of a millisecond) is set down when it has used one, the other vats
+have their go, and it is taken up where it stopped when its go comes
+round. A vat that asks a port waits while the others go on.
+
+A turn is still one vat's business from its start to its end: no other
+turn of that vat runs in between, and no other vat can touch what it is
+working on. What being set down changes is what the others can do
+meanwhile, which is everything they could do anyway, and what a vat that
+looks at another can see, which is now also a vat in the middle of a
+turn.
+
+Until December 2026 a turn ran to its end before another vat had a go.
+That is simpler to say, and it meant that one vat working something out
+for a second held every other vat for a second, the ones answering at
+sockets among them. Erlang sets a process down after a count of
+reductions for the same reason.
+
+Where a turn is set down depends on the fuel the turn has used and on
+nothing else: not on how the host slices its calls, not on when a
+collector runs. So which vat runs next is the same in every run, and the
+test suite checks that an image with several vats executes the same
+bytecodes, turns and messages in all three modes (`tests/slices.skep`
+prints the order).
+
+**When a port is answered.** The host answers; the image says when it is
+time (`SKEP_WAIT`). That is when the asking vat's go comes round again:
+every other vat that could run has had one go since it asked, and no
+more. Before, it was when nothing else could run at all, which with a
+vat computing could be a long time. If the host has no answer yet (a
+socket with nothing to read), it leaves the vat waiting and the others
+go on; the image names that vat to it again on every later return, so
+that the host can look whether what it waits for has come, and says
+`SKEP_WAIT` on its account only when nothing else can run. An answer the
+host has at once therefore enters at a place that does not depend on how
+the run is sliced. One that comes from outside in its own time enters
+where the host happens to be, and the journal writes down where.
 
 ### Threads
 
@@ -1280,11 +1313,11 @@ Designed in December 2026 and built as designed, but for the journal's
 part, which is last in the order of work at the end of this section and
 not done. Where building it changed the design, this says so.
 
-**What stays.** A vat runs one turn at a time, to its end, whatever runs
-it. Vats share nothing they can change, so two of them can run at the
-same moment without either seeing the other. With one thread nothing
-changes at all: the scheduler above is kept as it is, and a run on one
-thread stays exactly repeatable. Threads are asked for
+**What stays.** A vat runs one turn at a time, whatever runs it. Vats
+share nothing they can change, so two of them can run at the same moment
+without either seeing the other. With one thread nothing changes at all:
+the scheduler above is kept as it is, and a run on one thread stays
+exactly repeatable. Threads are asked for
 (`SkepConfig.threads`, `--threads N`); the default is one.
 
 **Where threads come from.** The core is C99 and has neither threads nor
@@ -1459,9 +1492,24 @@ off the mailbox, which is how it is known to be looking.
 3. Done. Messages kept until the slice ends; looking at another vat by
    waiting.
 4. Done. `make tsan`, the order-free tests, the benchmark.
-5. Not done. The journal's entries for a threaded run, and putting one
-   in again. Until then a journal is kept on one thread, and the
-   command-line host refuses `--threads` with `--journal`.
+5. Not done, and wanted: a journal kept on several threads. Until then
+   a journal is kept on one thread, and the command-line host refuses
+   `--threads` with `--journal`.
+
+**A journal on several threads: the plan.** Since the scheduler for one
+thread runs vats a slice at a time, a run on several threads is the same
+slices in another order. What a slice takes from the other vats is fixed
+when it starts (it reads its mailbox once) and what it gives them is
+given when it ends, both under the lock, so the order in which slices
+start and end under the lock, with how much fuel each used, says what
+every vat was given and when. The journal is to have an entry for that
+order, a few bytes a slice, written as slices end; a rerun follows it on
+one thread in place of going round. What is still to be settled: a vat
+that looks at another reads it in the middle of its own slice, so what it
+saw has to be written down as a value, as a port's answer is; a thread
+takes several vats at once, and the entry has to say so; and whether the
+test is still that a rerun saves the same file, byte for byte, which it
+should be.
 
 ### The machine's commands
 
@@ -1638,21 +1686,14 @@ first reaches it after the last. The prompt cannot do that (it shows a
 promise with its answer because it waits), and a served image cannot do
 what the prompt does, since it is never done.
 
-How soon that is depends on the threads, and for a reason. A vat that
-asks a port is answered by the host, and on one thread the host answers
-when nothing in the image can go on, and at no other time: when an
-answer enters is then the same however the run is sliced by fuel, which
-is what invariant 5 asks and what a journal relies on. So on one thread a
-vat that computes for a second keeps every answer back for a second, the
-askers' among them. On several threads no two runs are alike anyway and
-no journal is kept, and the command-line host answers a waiting vat at
-the end of every slice while the others go on. Measured with a vat
-working out `fib: 32` (0.85 s): on one thread the asker who started it
-was answered after 0.85 s; on two, after 0.013 s, and the next asker
-after 0.020 s. A served image that is to be both kept in a journal and
-quick to answer needs the journal's entries for threaded runs (see
-Threads), or answers that enter at the end of a turn on one thread,
-which is as deterministic and is not built.
+That is soon, whatever else the image is doing, on one thread as on
+several: a vat is set down after a slice, and a vat that asks a port is
+answered when its go comes round (see Order). Measured with a vat
+working out `fib: 32` (0.85 s) on one thread, with a journal: the asker
+who started it was answered after 0.009 s, and the next asker after
+0.009 s. When a turn ran to its end and ports were answered only when
+nothing else could run, which is how this was first built, the first
+asker waited the 0.85 s.
 
 **Where.** A socket of this machine's, in the file system, made for its
 owner alone. Who may open the file may speak to the image, and nothing

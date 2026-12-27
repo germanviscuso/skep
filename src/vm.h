@@ -522,6 +522,9 @@ struct SkepVat {
     int64_t pbase;        /* primitive call window: receiver at pbase, */
     int pargc;            /* arguments after it                        */
     int waiting;          /* the vat must leave the interpreter now */
+    int shown;            /* the host has been told that this vat waits with
+                             a request (SKEP_WAIT). Not in a saved image:
+                             whoever loads one is a host that has not */
     Value prim_method;    /* wrapper method whose primitive is running, or nil */
     int nstack;
     int trapping;

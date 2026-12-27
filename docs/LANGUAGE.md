@@ -936,6 +936,42 @@ vat 2 (ended)
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
 
+**A long turn does not hold the others up.** The vats have their go one
+after another, round and round, and a go is a turn or, of a long turn, a
+slice: about a fifth of a millisecond's work. A vat in the middle of
+something long is set down and taken up again when its go comes round.
+Here one vat works out a sum while another is sent three messages and a
+third looks at the first:
+
+```
+cruncher := traits vat start: (|
+    fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+ticker := traits vat spawn: (|
+    n := 0.
+    tick = ( n := n + 1. ('tick ' , n printString) printLine ) |).
+watcher := traits vat spawn: (| look: aVat = ( ^ { aVat state. aVat doing } ) |).
+[ (cruncher root <- fib: 22) whenResolved: [ :k | k printLine ].
+  ticker <- tick.
+  ticker <- tick.
+  ticker <- tick.
+  (watcher <- look: cruncher) whenResolved: [ :seen | seen printLine ] ] value.
+```
+
+```
+tick 1
+{#busy. #fib:}
+tick 2
+tick 3
+17711
+```
+
+The ticks are not kept waiting for the sum, and the watcher sees the
+first vat in the middle of its turn. Nothing else about a turn changes:
+it is still the only thing its vat does from its start to its end, and
+no other vat can reach what it is working on. Where a turn is set down
+depends only on how much work it has done, so this prints the same lines
+in the same order every time.
+
 The vat you type into may change the built-in objects, which is why
 `traits integer addSlot: ...` works at the prompt. A vat started with
 `start:` or `spawn:` shares them with every other vat and cannot change
@@ -1046,7 +1082,9 @@ Three things to know:
   whichever thread has that vat next. By your next statement at the
   prompt they are done.
 - A journal (section 15) is kept on one thread, and `--journal` with
-  `--threads` is refused for now.
+  `--threads` is refused for now. (On one thread a long turn no longer
+  holds the others up either, so a journaled image answers quickly
+  without threads; what threads add is the use of more than one core.)
 
 Threads pay when vats have real work to do at the same time: long turns,
 or long queues of short ones. Vats that answer short messages are taken
@@ -1697,14 +1735,12 @@ why the promise above was shown before it had its answer. And code that
 comes this way cannot name a primitive (`3 _NumAdd: 4` is refused), as
 nothing that comes from outside may.
 
-Whether work in other vats keeps you waiting depends on the threads. On
-one thread a turn runs to its end before anything else happens, and that
-includes sending you your answer: a vat that computes for a second holds
-everyone up for a second. With `--threads 2` or more, a vat that reads
-and writes is seen to at the end of each slice while the others compute:
+Work in other vats does not keep you waiting. A vat that has much to
+work out is set down every fifth of a millisecond or so and the others
+have their go (section 12), the ones that answer you among them:
 
 ```
-$ build/skep --threads 2 --serve /tmp/hive &
+$ build/skep --journal hive.journal --serve /tmp/hive &
 $ build/skep --ask /tmp/hive -e "w := traits vat spawn: (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |). slow := w <- fib: 32."
 a far reference
 a promise
@@ -1714,10 +1750,8 @@ $ sleep 2; build/skep --ask /tmp/hive -e "slow"
 a promise for 2178309
 ```
 
-Here the first answer came after 13 thousandths of a second and the
-second after 20, while `fib: 32` took most of a second; on one thread
-the first took as long as the sum did. (A journal is kept on one thread
-only, for now.)
+Here each answer came after 9 thousandths of a second, while `fib: 32`
+took most of a second.
 
 The path is a socket only its owner can open; nothing is reachable from
 another machine.

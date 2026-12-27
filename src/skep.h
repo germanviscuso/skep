@@ -247,10 +247,14 @@ int skep_compile_next(SkepVat *vat, const char *src, size_t len, size_t *pos);
  * (a message send or a loop back-edge) and at the start of each turn.
  *
  *   SKEP_YIELD  the fuel is spent. Call again.
- *   SKEP_WAIT   every vat that could run has, and at least one is waiting
- *               for a port. Answer each (skep_image_waiting, skep_request,
+ *   SKEP_WAIT   a vat waits for a port and it is time the host answered:
+ *               every other vat that could run has had a go since it
+ *               asked, or nothing else can run at all. Answer each vat
+ *               the image names (skep_image_waiting_after, skep_request,
  *               skep_reply) and call again. One that cannot be answered
- *               yet may be left waiting: the others run.
+ *               yet may be left waiting: the others run, and the image
+ *               says SKEP_WAIT on its account again only when nothing
+ *               else can go on (skep_image_idle).
  *   SKEP_ERROR  the turn the host prepared ended in an error. Other vats
  *               may still have work: call again.
  *   SKEP_DONE   everything is idle.
@@ -262,6 +266,10 @@ SkepStatus skep_image_run(SkepImage *image, int64_t fuel);
 
 /* A vat with an unanswered request, or NULL. */
 SkepVat *skep_image_waiting(SkepImage *image);
+
+/* Whether nothing in the image can go on until a request is answered (or
+ * for good, if nobody waits). */
+int skep_image_idle(SkepImage *image);
 
 /* The next such vat after `after` in the image's order, or the first when
  * `after` is NULL; NULL when there is none. For a host that cannot answer

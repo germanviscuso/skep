@@ -10,24 +10,31 @@
 # pipe is a prompt for the served image, and a promise it is shown has
 # its answer by the next line; a second server at the same place is
 # refused; after `--stop` nothing is there.
-# Then the same with a journal: the server is stopped and started again
-# from its journal, and what was defined is still there.
+# Then the same with a journal: the server answers while one of its vats
+# works something out, is stopped and started again from its journal, and
+# what was defined is still there.
 skep=${1:-build/skep}
 here=$(dirname "$0")
 dir=$(mktemp -d /tmp/skep-serve.XXXXXX) || exit 1
 at=$dir/s
 trap 'kill $server 2>/dev/null; rm -rf "$dir"' EXIT
 
+# A server that goes on from a journal does again what the journal says
+# was done before it listens, the long sum below included: under a
+# sanitizer that is some seconds.
 up() {
     "$@" &
     server=$!
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    waited=0
+    while [ "$waited" -lt 600 ]; do
         [ -S "$at" ] && return 0
         sleep 0.1
+        waited=$((waited + 1))
     done
-    echo "the server did not come up"
+    echo "FAIL an image served and asked: the server did not come up" >&3
     return 1
 }
+exec 3>&1 # what the test itself says, past where the askers' output goes
 
 {
     up "$skep" --serve "$at" || exit 1
@@ -51,6 +58,11 @@ up() {
     echo "with a journal:"
     up "$skep" --journal "$dir/j" --serve "$at" || exit 1
     "$skep" --ask "$at" -e "kept := 41. kept"
+    # A vat is given a long sum to do, and the image goes on answering
+    # while it does it: the promise is asked for before it can have its
+    # answer. One thread and a journal.
+    "$skep" --ask "$at" -e "worker := traits vat spawn: (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |). slow := worker <- fib: 31."
+    "$skep" --ask "$at" -e "slow"
     "$skep" --ask "$at" --stop
     wait $server
     up "$skep" --journal "$dir/j" --serve "$at" || exit 1
