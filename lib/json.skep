@@ -1,0 +1,280 @@
+"JSON: values as text and text as values.
+
+     json parse: '[1, 2.5, null, true]'      {1. 2.5. nil. true}
+     json write: { 1. 2.5. nil. true }       '[1,2.5,null,true]'
+
+ A JSON object comes back as a `traits jsonObject`, which keeps its names
+ in the order they came (`at:`, `at:put:`, `keys`, `includesKey:`; a name
+ that is not there answers nil). An array is an array, a string a string,
+ a number an integer or a float, and null is nil. `json object` answers
+ an empty object to fill. Text that is not JSON is an error, which
+ `onError:` catches; `parse:ifBad:` hands it to a block instead.
+
+ Strings are bytes here as everywhere in Skep: text is taken to be UTF-8
+ and passed through, and a \\u escape is written out as UTF-8."
+traits _AddSlots: (| json = (| |). jsonObject = (| |). jsonReader = (| |) |).
+
+"Names and what each stands for, in the order they were put."
+traits jsonObject _AddSlots: (|
+    proto = traits jsonObject.
+    names = {}.
+    things = {}.
+    count = 0.
+    new = ( | o |
+        o := (| parent* = proto. names := nil. things := nil. count := 0 |).
+        o clear.
+        ^ o ).
+    clear = ( names := {} new: 8. things := {} new: 8. count := 0 ).
+    size = ( count ).
+    isEmpty = ( count = 0 ).
+    indexOf: name = (
+        1 to: count do: [ :i | (names at: i) = name ifTrue: [ ^ i ] ].
+        ^ 0 ).
+    includesKey: name = ( (self indexOf: name) > 0 ).
+    at: name = ( self at: name ifAbsent: [ nil ] ).
+    at: name ifAbsent: aBlock = ( | i |
+        i := self indexOf: name.
+        i = 0 ifTrue: [ ^ aBlock value ].
+        ^ things at: i ).
+    at: name put: thing = ( | i |
+        i := self indexOf: name.
+        i = 0 ifTrue: [
+            count = names size ifTrue: [ self grow ].
+            count := count + 1.
+            i := count.
+            names at: i put: name ].
+        things at: i put: thing.
+        ^ thing ).
+    grow = ( | n t |
+        n := {} new: names size * 2.
+        t := {} new: names size * 2.
+        1 to: count do: [ :i | n at: i put: (names at: i). t at: i put: (things at: i) ].
+        names := n.
+        things := t ).
+    keys = ( | k |
+        k := {} new: count.
+        1 to: count do: [ :i | k at: i put: (names at: i) ].
+        ^ k ).
+    values = ( | k |
+        k := {} new: count.
+        1 to: count do: [ :i | k at: i put: (things at: i) ].
+        ^ k ).
+    keysAndValuesDo: aBlock = (
+        1 to: count do: [ :i | aBlock value: (names at: i) value: (things at: i) ] ).
+    printString = ( 'a JSON object of ' , count printString ).
+|).
+
+traits json _AddSlots: (|
+    objects = traits jsonObject.
+    readers = traits jsonReader.
+    "An empty object to fill."
+    object = ( objects new ).
+    "The value a text spells."
+    parse: aString = ( (| parent* = readers. text = aString. at := 1 |) document ).
+    parse: aString ifBad: aBlock = (
+        ^ [ self parse: aString ] onError: [ :e | aBlock value: e ] ).
+    "The text that spells a value."
+    write: v = (
+        v isNil ifTrue: [ ^ 'null' ].
+        v == true ifTrue: [ ^ 'true' ].
+        v == false ifTrue: [ ^ 'false' ].
+        v isNumber ifTrue: [ ^ v printString ].
+        v isSymbol ifTrue: [ ^ self quote: v asString ].
+        v isString ifTrue: [ ^ self quote: v ].
+        v isArray ifTrue: [ ^ self writeArray: v ].
+        ^ self writeObject: v ).
+    writeArray: a = ( | out |
+        out := '['.
+        1 to: a size do: [ :i |
+            i > 1 ifTrue: [ out := out , ',' ].
+            out := out , (self write: (a at: i)) ].
+        ^ out , ']' ).
+    writeObject: o = ( | out first |
+        out := '{'.
+        first := true.
+        o keysAndValuesDo: [ :k :v |
+            first ifFalse: [ out := out , ',' ].
+            first := false.
+            out := out , (self quote: k) , ':' , (self write: v) ].
+        ^ out , '}' ).
+    quote: s = ( | out from c esc |
+        out := '"'.
+        from := 1.
+        1 to: s size do: [ :i |
+            c := s codeAt: i.
+            esc := nil.
+            c = 34 ifTrue: [ esc := '\\"' ].
+            c = 92 ifTrue: [ esc := '\\\\' ].
+            c = 10 ifTrue: [ esc := '\\n' ].
+            c = 13 ifTrue: [ esc := '\\r' ].
+            c = 9 ifTrue: [ esc := '\\t' ].
+            (esc isNil and: [ c < 32 ]) ifTrue: [
+                esc := '\\u00' , (self hex: c // 16) , (self hex: c % 16) ].
+            esc notNil ifTrue: [
+                out := out , (s copyFrom: from to: i - 1) , esc.
+                from := i + 1 ] ].
+        ^ out , (s copyFrom: from to: s size) , '"' ).
+    hex: n = ( '0123456789abcdef' at: n + 1 ).
+    printString = ( 'json' ).
+|).
+
+"One reading of a text: where it has got to."
+traits jsonReader _AddSlots: (|
+    objects = traits jsonObject.
+    text = ''.
+    at = 1.
+    bad: what = ( self error: 'not JSON: ' , what , ' at ' , at printString ).
+    more = ( at <= text size ).
+    code = ( self more ifTrue: [ text codeAt: at ] ifFalse: [ 0 ] ).
+    digit = ( | c | c := self code. ^ (c >= 48) and: [ c <= 57 ] ).
+    skip = ( | c |
+        [ c := self code.
+          (c = 32) or: [ (c = 10) or: [ (c = 13) or: [ c = 9 ] ] ] ]
+            whileTrue: [ at := at + 1 ] ).
+    document = ( | v |
+        v := self value.
+        self skip.
+        self more ifTrue: [ ^ self bad: 'more after the value' ].
+        ^ v ).
+    value = ( | c |
+        self skip.
+        c := self code.
+        c = 123 ifTrue: [ ^ self object ].
+        c = 91 ifTrue: [ ^ self array ].
+        c = 34 ifTrue: [ ^ self string ].
+        c = 116 ifTrue: [ ^ self word: 'true' is: true ].
+        c = 102 ifTrue: [ ^ self word: 'false' is: false ].
+        c = 110 ifTrue: [ ^ self word: 'null' is: nil ].
+        ((c = 45) or: [ self digit ]) ifTrue: [ ^ self number ].
+        ^ self bad: 'no value' ).
+    word: w is: v = (
+        (((at + w size - 1) <= text size)
+            and: [ (text copyFrom: at to: at + w size - 1) = w ])
+                ifFalse: [ ^ self bad: 'no value' ].
+        at := at + w size.
+        ^ v ).
+    number = ( | from float s v |
+        from := at.
+        float := false.
+        self code = 45 ifTrue: [ at := at + 1 ].
+        [ self digit ] whileTrue: [ at := at + 1 ].
+        self code = 46 ifTrue: [
+            float := true.
+            at := at + 1.
+            [ self digit ] whileTrue: [ at := at + 1 ] ].
+        ((self code = 101) or: [ self code = 69 ]) ifTrue: [
+            float := true.
+            at := at + 1.
+            ((self code = 43) or: [ self code = 45 ]) ifTrue: [ at := at + 1 ].
+            [ self digit ] whileTrue: [ at := at + 1 ] ].
+        s := text copyFrom: from to: at - 1.
+        v := float ifTrue: [ s asFloat ] ifFalse: [ s asInteger ].
+        v isNil ifTrue: [ v := s asFloat ].
+        v isNil ifTrue: [ ^ self bad: 'a number' ].
+        ^ v ).
+    string = ( | out from c |
+        at := at + 1.
+        out := ''.
+        from := at.
+        [ self more ifFalse: [ ^ self bad: 'a string without an end' ].
+          c := text codeAt: at.
+          c ~= 34 ] whileTrue: [
+            c = 92
+                ifTrue: [
+                    out := out , (text copyFrom: from to: at - 1).
+                    out := out , self escape.
+                    from := at ]
+                ifFalse: [ at := at + 1 ] ].
+        out := out , (text copyFrom: from to: at - 1).
+        at := at + 1.
+        ^ out ).
+    "At a backslash: what it and what follows it stand for."
+    escape = ( | c |
+        at + 1 > text size ifTrue: [ ^ self bad: 'a string without an end' ].
+        c := text codeAt: at + 1.
+        at := at + 2.
+        c = 110 ifTrue: [ ^ '\n' ].
+        c = 116 ifTrue: [ ^ '\t' ].
+        c = 114 ifTrue: [ ^ 13 asCharacter ].
+        c = 98 ifTrue: [ ^ 8 asCharacter ].
+        c = 102 ifTrue: [ ^ 12 asCharacter ].
+        c = 34 ifTrue: [ ^ '"' ].
+        c = 92 ifTrue: [ ^ '\\' ].
+        c = 47 ifTrue: [ ^ '/' ].
+        c = 117 ifTrue: [ ^ self unicode ].
+        ^ self bad: 'an escape' ).
+    "After \\u: four digits, or two such for a character beyond them."
+    unicode = ( | n low |
+        n := self hex4.
+        ((n >= 55296) and: [ n <= 56319 ]) ifTrue: [
+            ((((at + 1) <= text size) and: [ (text codeAt: at) = 92 ])
+                and: [ (text codeAt: at + 1) = 117 ])
+                    ifFalse: [ ^ self bad: 'half a character' ].
+            at := at + 2.
+            low := self hex4.
+            ((low >= 56320) and: [ low <= 57343 ])
+                ifFalse: [ ^ self bad: 'half a character' ].
+            n := 65536 + ((n - 55296) * 1024) + (low - 56320) ].
+        ^ self utf8: n ).
+    hex4 = ( | n c d |
+        at + 3 > text size ifTrue: [ ^ self bad: 'an escape' ].
+        n := 0.
+        1 to: 4 do: [ :i |
+            c := text codeAt: at.
+            d := -1.
+            ((c >= 48) and: [ c <= 57 ]) ifTrue: [ d := c - 48 ].
+            ((c >= 97) and: [ c <= 102 ]) ifTrue: [ d := c - 87 ].
+            ((c >= 65) and: [ c <= 70 ]) ifTrue: [ d := c - 55 ].
+            d < 0 ifTrue: [ ^ self bad: 'an escape' ].
+            n := (n * 16) + d.
+            at := at + 1 ].
+        ^ n ).
+    utf8: n = (
+        n < 128 ifTrue: [ ^ n asCharacter ].
+        n < 2048 ifTrue: [
+            ^ (192 + (n // 64)) asCharacter , (128 + (n % 64)) asCharacter ].
+        n < 65536 ifTrue: [
+            ^ (224 + (n // 4096)) asCharacter ,
+                (128 + ((n // 64) % 64)) asCharacter ,
+                (128 + (n % 64)) asCharacter ].
+        ^ (240 + (n // 262144)) asCharacter ,
+            (128 + ((n // 4096) % 64)) asCharacter ,
+            (128 + ((n // 64) % 64)) asCharacter ,
+            (128 + (n % 64)) asCharacter ).
+    array = ( | items n item |
+        at := at + 1.
+        items := {} new: 8.
+        n := 0.
+        self skip.
+        self code = 93 ifTrue: [ at := at + 1. ^ {} new: 0 ].
+        [ item := self value.
+          n = items size ifTrue: [ items := self copy: items size: n * 2 ].
+          n := n + 1.
+          items at: n put: item.
+          self skip.
+          self code = 44 ] whileTrue: [ at := at + 1 ].
+        self code = 93 ifFalse: [ ^ self bad: 'an array without an end' ].
+        at := at + 1.
+        ^ self copy: items size: n ).
+    copy: a size: n = ( | b |
+        b := {} new: n.
+        1 to: (n min: a size) do: [ :i | b at: i put: (a at: i) ].
+        ^ b ).
+    object = ( | o name |
+        at := at + 1.
+        o := objects new.
+        self skip.
+        self code = 125 ifTrue: [ at := at + 1. ^ o ].
+        [ self skip.
+          self code = 34 ifFalse: [ ^ self bad: 'a name' ].
+          name := self string.
+          self skip.
+          self code = 58 ifFalse: [ ^ self bad: 'a colon' ].
+          at := at + 1.
+          o at: name put: self value.
+          self skip.
+          self code = 44 ] whileTrue: [ at := at + 1 ].
+        self code = 125 ifFalse: [ ^ self bad: 'an object without an end' ].
+        at := at + 1.
+        ^ o ).
+|).

@@ -22,6 +22,7 @@ traits integer _AddSlots: (|
     % n = ( _IntMod: n ).
     \\ n = ( _IntMod: n ).
     asFloat = ( _IntAsFloat ).
+    asCharacter = ( _IntAsCharacter ).
     isEven = ( (self % 2) = 0 ).
     printString = ( _IntPrintString ).
     to: end do: aBlock = ( | i |

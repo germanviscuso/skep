@@ -50,7 +50,7 @@ for model in $models; do
     for t in "$dir"/*.skep; do
         name=$(basename "$t" .skep)
         SKEP_MODEL_NAME=$model "$bin" --keep-going --show-requests \
-            --driver "python3 \"$root/tools/skep-driver.py\"" \
+            --driver "\"$bin\" \"$root/tools/driver.skep\"" \
             --record "$out/$name.replies" "$t" > "$out/$name.log" 2>&1
         "$bin" --keep-going --replay "$out/$name.replies" "$t" \
             > "$out/$name.out" 2>&1

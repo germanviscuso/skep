@@ -34,16 +34,20 @@ lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
 lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
                 for statement, answering parts
-lib/os.skep     the machine's commands, run through a port of the host's
+lib/os.skep     the machine's commands and the program's own input,
+                each through a port of the host's
+lib/json.skep   JSON text to values and back
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
 tools/embed.c   build tool that puts the kernel inside the binary
-tools/skep-driver.py  answers the `model` port from a chat endpoint
+tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
+                program that has curl carry the request
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME; libraries.txt names the
                 tests that need something from lib/
-tests/driver/   a test that runs a driver process on a pipe
+tests/driver/   tests that run a driver process on a pipe: a shell one,
+                and tools/driver.skep with endpoint.sh in place of curl
 tests/repl/     the line editor, driven through a pseudo-terminal
 tests/image/    programs that save an image; NAME.next goes on from it in
                 another process

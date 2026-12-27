@@ -1,0 +1,8 @@
+café "here"
+7
+fenced = ( 'café "here"' )
+error: the model could not be reached: HTTP 404 for model stand-in: {"error": {"message": "no such model: stand-in"}}
+  in supply:as:on:intent:examples:with:
+  in write:for:with:
+  in unwritten:with:
+  in <top>

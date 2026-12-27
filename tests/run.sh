@@ -161,6 +161,38 @@ for how in "--driver sh\ $dir/driver/echo.sh --record $rec" "--replay $rec"; do
 done
 rm -f "$rec"
 
+# What a program is given to read: lines of standard input, one that is
+# empty, one without an end, and then no more.
+if [ "$alone" != 1 ]; then
+    count=$((count + 1))
+    out=$(printf 'first line\n\nlast' | "$bin" -e \
+        "{ console readLine. console readLine. console readLine. console readLine }" 2>&1)
+    if [ "$out" != "{'first line'. ''. 'last'. nil}" ]; then
+        echo "FAIL console"
+        echo "$out"
+        fail=1
+    fi
+fi
+
+# The driver that is a Skep program (tools/driver.skep), with a stand-in
+# for the endpoint in place of curl: a method that comes back in a code
+# fence and through JSON's escapes, a plain one, and an endpoint that
+# says no. Then the recording of it played back, which needs no driver.
+if [ "$alone" != 1 ]; then
+    for how in "--driver $bin\ $dir/../tools/driver.skep --record $rec" "--replay $rec"; do
+        count=$((count + 1))
+        out=$(export SKEP_MODEL_NAME=stand-in \
+            SKEP_MODEL_COMMAND="sh $dir/driver/endpoint.sh"
+            eval "\"\$bin\" --keep-going $how \"\$dir/driver/skep.skep\"" 2>&1)
+        if [ "$out" != "$(cat "$dir/driver/skep.expected")" ]; then
+            echo "FAIL the driver in Skep (${how%% *})"
+            echo "$out" | diff "$dir/driver/skep.expected" - | head -20
+            fail=1
+        fi
+    done
+    rm -f "$rec"
+fi
+
 # A saved image: tests/image/NAME.skep saves one, a second process goes on
 # from it with NAME.next, and a third with NAME.last from the image that
 # one saved. NAME.flags and NAME.next.flags hold options for the first two;
@@ -314,10 +346,10 @@ stage "journal asked, rerun" "$jdir/asked.expected" \
     --rerun skep-test.journal --save skep-test.end2 -e ""
 same skep-test.end skep-test.end2 "journal asked, rerun: another file"
 stage "journal asked, until" "$jdir/asked.until.expected" \
-    --rerun skep-test.journal --until 13 -e "n"
+    --rerun skep-test.journal --until 15 -e "n"
 count=$((count + 1))
-if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 15 ]; then
-    echo "FAIL journal asked: not 15 entries"
+if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 17 ]; then
+    echo "FAIL journal asked: not 17 entries"
     fail=1
 fi
 LC_ALL=C sed 's/go north/go south/' "$tmp/skep-test.journal" \

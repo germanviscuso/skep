@@ -452,8 +452,12 @@ ask                 reply               error
 ```
 
 A body line starting with a dot is sent with one more dot in front.
-`tools/skep-driver.py` is a driver for any server with an OpenAI-compatible
-chat route. The VM itself contains no network code and no knowledge of
+`tools/driver.skep` is a driver for any server with an OpenAI-compatible
+chat route. It is a Skep program run by a second `skep`: it reads the
+frames with `console`, makes and reads the endpoint's JSON with
+`lib/json.skep`, and has `curl` carry the request, run through
+`processes`. The address and the key are named in the command line and
+filled in by the shell, so the key is never in an image or a journal. The VM itself contains no network code and no knowledge of
 models.
 
 ## 7. Synthesised methods (implemented)
@@ -1473,6 +1477,19 @@ and not shell or Python: a tool mostly runs other programs. It is the
 first of the ports of L2, and the least of what "processes" is to mean
 there: a command is waited for, not started and spoken to, and one that
 writes without end is read without end.
+
+Asked `feed N`, with a command of N bytes and then any bytes at all on
+the next line, the port runs the command with those bytes to read. A
+second port, `consolePort` with the object `console`, answers the next
+line of the program's own standard input, having first sent on what the
+program printed. With the two a Skep program can stand in a pipe and
+speak to another program, which is what a driver does.
+
+For JSON and for anything else that works a string out a byte at a time
+there is one new primitive, `_IntAsCharacter` (`65 asCharacter`): the
+string of one byte. Skep code could read a string's bytes (`codeAt:`) but
+had no way to make a string of bytes that were not in its source. The
+JSON reader and writer themselves are Skep code (`lib/json.skep`).
 
 It is the widest authority a program can be given, and it is given the
 way every other is (invariant 6): to the top level, by the host, as an

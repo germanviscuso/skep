@@ -8,6 +8,35 @@ traits string _AddSlots: (|
     codeAt: index = ( _StrCodeAt: index ).
     copyFrom: start to: end = ( _StrFrom: start To: end ).
     asString = ( self ).
+    startsWith: other = (
+        other size > self size ifTrue: [ ^ false ].
+        ^ (self copyFrom: 1 to: other size) = other ).
+    endsWith: other = (
+        other size > self size ifTrue: [ ^ false ].
+        ^ (self copyFrom: self size - other size + 1 to: self size) = other ).
+    "Its lines, without their ends. An end after the last line makes no
+     empty line after it."
+    lines = ( | all from n |
+        n := 0.
+        1 to: self size do: [ :i | (self codeAt: i) = 10 ifTrue: [ n := n + 1 ] ].
+        ((self size > 0) and: [ (self codeAt: self size) ~= 10 ]) ifTrue: [ n := n + 1 ].
+        all := {} new: n.
+        n := 0.
+        from := 1.
+        1 to: self size do: [ :i |
+            (self codeAt: i) = 10 ifTrue: [
+                n := n + 1.
+                all at: n put: (self copyFrom: from to: i - 1).
+                from := i + 1 ] ].
+        from <= self size ifTrue: [ all at: n + 1 put: (self copyFrom: from to: self size) ].
+        ^ all ).
+    "Without the spaces, tabs and ends of lines at its two ends."
+    trimmed = ( | from to |
+        from := 1.
+        to := self size.
+        [ (from <= to) and: [ (self codeAt: from) <= 32 ] ] whileTrue: [ from := from + 1 ].
+        [ (to >= from) and: [ (self codeAt: to) <= 32 ] ] whileTrue: [ to := to - 1 ].
+        ^ self copyFrom: from to: to ).
     "The whole number it spells, or nil if it does not spell one."
     asInteger = ( | n i code negative |
         n := 0.

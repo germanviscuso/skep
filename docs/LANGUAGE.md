@@ -1207,7 +1207,18 @@ true
 outcome has the command's `status` (0 when it ended well; `succeeded`
 asks that), its `output` as one string and as `lines`, and the
 `micros` it took. What the command writes to its error output goes where
-Skep's own does.
+Skep's own does. `run:input:` gives the command a text to read:
+
+```
+skep> (processes run: 'sort' input: 'pear\napple\n') lines
+{'apple'. 'pear'}
+```
+
+`console readLine` answers the next line of what the program itself is
+given to read, its standard input, without the line's end, and nil when
+there is no more. (At the prompt that would take your next line, so it is
+for programs run from a file.) What the program has printed is sent on
+before it waits, so two programs can talk through a pipe.
 
 This is the widest authority there is: whoever holds `processes` can do
 whatever you can. It reaches Skep the way the clock does, as a port
@@ -1216,9 +1227,54 @@ handed to the top level, so a method has it only if you pass it in
 a journal a command's outcome is written down like any other answer, and
 a rerun does not run it again.
 
-Skep's own tools are to be written this way. `bench/threads.skep` is the
-first: it runs each benchmark on one thread and on several and prints the
-table in section 12.
+Skep's own tools are written this way. `bench/threads.skep` runs each
+benchmark on one thread and on several and prints the table in section
+12. `tools/driver.skep` is the driver of section 13: it reads requests
+with `console`, has `curl` carry them with `processes`, and makes and
+reads the endpoint's JSON with the object below.
+
+### JSON
+
+`traits json` turns values into JSON text and back.
+
+```
+skep> json := traits json.
+json
+skep> reply := json parse: '{"choices": [{"message": {"content": "hello"}}], "n": 2.5}'.
+a JSON object of 2
+skep> reply keys
+{'choices'. 'n'}
+skep> (((reply at: 'choices') at: 1) at: 'message') at: 'content'
+'hello'
+```
+
+An array comes back as an array, a string as a string, a number as an
+integer or a float, `null` as nil. An object comes back as a JSON object,
+which keeps its names in the order they came: `at:` (nil for a name that
+is not there), `at:put:`, `includesKey:`, `keys`, `values`, `size`,
+`keysAndValuesDo:`. `json object` answers an empty one to fill:
+
+```
+skep> o := json object.
+a JSON object of 0
+skep> o at: 'model' put: 'small'. o at: 'temperature' put: 0. o at: 'tags' put: { 'a'. true. nil }.
+'small'
+0
+{'a'. true. nil}
+skep> json write: o
+'{"model":"small","temperature":0,"tags":["a",true,null]}'
+```
+
+Text that is not JSON is an error, which `onError:` catches;
+`parse:ifBad:` gives it to a block instead:
+
+```
+skep> json parse: '[1, 2' ifBad: [ :e | e message ]
+'not JSON: an array without an end at 6'
+```
+
+Strings are bytes in Skep, so text is taken to be UTF-8 and passed
+through as it is; a `\u` escape is written out as UTF-8.
 
 ## 15. Saving the image
 
@@ -1357,7 +1413,7 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state eb6c352b4a228a7f
+   1                       check           state b8c1a0e016420d18
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
    4                       source   vat 0  clock := traits clock on: clockPort.
@@ -1365,16 +1421,18 @@ $ build/skep --show-journal day.journal
    6                       source   vat 0  image := traits image on: imagePort.
    7  5 fuel, done         port     vat 0  processPort is port 4
    8                       source   vat 0  processes := traits processes on: processPort.
-   9  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
-  10  2 fuel, wait         reply    vat 0  water the plants
-  11  0 fuel, done         source   vat 0  plan printLine.
-  12  5 fuel, done         source   vat 0  started := clock today.
-  13  5 fuel, wait         reply    vat 0  1798326000000000 60
+   9  5 fuel, done         port     vat 0  consolePort is port 5
+  10                       source   vat 0  console := traits console on: consolePort.
+  11  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
+  12  2 fuel, wait         reply    vat 0  water the plants
+  13  0 fuel, done         source   vat 0  plan printLine.
+  14  5 fuel, done         source   vat 0  started := clock today.
+  15  5 fuel, wait         reply    vat 0  1798326000000000 60
 ```
 
-Entries 2 to 8 are the host setting up `clock`, `image` and `processes`.
-The second column says how far the image ran before the entry came in: at
-entry 10 it had run two steps and was waiting for the model.
+Entries 2 to 10 are the host setting up `clock`, `image`, `processes` and
+`console`. The second column says how far the image ran before the entry
+came in: at entry 12 it had run two steps and was waiting for the model.
 
 `--rerun` puts a journal into an image without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
@@ -1654,15 +1712,19 @@ Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
-Dates, dateTimes and the clock: section 14. `processes`: `run:`, which
-answers an outcome: `status` `succeeded` `output` `lines` `micros`
-(section 14). The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
+Dates, dateTimes and the clock: section 14. `processes`: `run:` and
+`run:input:`, which answer an outcome: `status` `succeeded` `output`
+`lines` `micros`. `console`: `readLine`. `traits json`: `parse:`
+`parse:ifBad:` `write:` `object` (all section 14). The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
-`asSymbol` `asInteger` `asFloat`.
+`startsWith:` `endsWith:` `lines` (without their ends) `trimmed` (without
+the spaces and line ends at its two ends) `asSymbol` `asInteger`
+`asFloat`. An integer from 0 to 255 understands `asCharacter`: the string
+of the one byte with that code, which `codeAt:` undoes.
 
 Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
 `select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.

@@ -386,27 +386,75 @@ static char *clock_now(size_t *len)
  * microseconds it took, then everything it wrote to its output. What it
  * writes to its error output goes where this program's does. So a tool
  * can be a Skep program: this is what runs the others.
+ *
+ * Asked "feed N" and, on the next line, a command of N bytes followed by
+ * any bytes at all, it does the same with those bytes as the command's
+ * input. They are put in a file that is the command's standard input and
+ * is gone when the command has ended.
  */
 static int process_port; /* its number, or 0 before it is added */
+
+static int write_all(int fd, const char *p, size_t n);
 
 static char *process_run(const char *text, size_t len, size_t *blen,
                          const char **problem)
 {
-    if (len <= 4 || memcmp(text, "run ", 4) != 0) {
+    const char *line = text, *input = NULL;
+    size_t line_len = 0, input_len = 0;
+    if (len > 4 && memcmp(text, "run ", 4) == 0) {
+        line = text + 4;
+        line_len = len - 4;
+    } else if (len > 5 && memcmp(text, "feed ", 5) == 0) {
+        const char *nl = memchr(text, '\n', len);
+        char *end;
+        unsigned long count = strtoul(text + 5, &end, 10);
+        if (!nl || end != nl || count == 0 ||
+            count > len - (size_t)(nl + 1 - text)) {
+            *problem = "the process port is asked 'feed N', a line's end, "
+                       "a command of N bytes and its input";
+            return NULL;
+        }
+        line = nl + 1;
+        line_len = count;
+        input = line + count;
+        input_len = len - (size_t)(input - text);
+    } else {
         *problem = "the process port is asked 'run COMMAND'";
         return NULL;
     }
-    char *command = malloc(len - 4 + 1);
+    /* "( COMMAND\n) < FILE": the line's end lets a command end in a
+     * comment. */
+    char given[] = "/tmp/skep-input.XXXXXX";
+    int fd = input ? mkstemp(given) : -1;
+    if (input && (fd < 0 || !write_all(fd, input, input_len))) {
+        if (fd >= 0) {
+            close(fd);
+            unlink(given);
+        }
+        *problem = "the command's input could not be written";
+        return NULL;
+    }
+    if (fd >= 0)
+        close(fd);
+    char *command = malloc(line_len + sizeof given + 16);
     size_t cap = 4096, n = 64;
     char *body = malloc(cap);
     if (!command || !body) {
         free(command);
         free(body);
+        if (input)
+            unlink(given);
         *problem = "out of memory";
         return NULL;
     }
-    memcpy(command, text + 4, len - 4);
-    command[len - 4] = 0;
+    if (input) {
+        command[0] = '(';
+        memcpy(command + 1, line, line_len);
+        sprintf(command + 1 + line_len, "\n) < %s", given);
+    } else {
+        memcpy(command, line, line_len);
+        command[line_len] = 0;
+    }
     fflush(stdout);
     fflush(stderr);
     struct timespec from, to;
@@ -415,6 +463,8 @@ static char *process_run(const char *text, size_t len, size_t *blen,
     free(command);
     if (!p) {
         free(body);
+        if (input)
+            unlink(given);
         *problem = "the command could not be started";
         return NULL;
     }
@@ -425,6 +475,8 @@ static char *process_run(const char *text, size_t len, size_t *blen,
             if (!bigger) {
                 pclose(p);
                 free(body);
+                if (input)
+                    unlink(given);
                 *problem = "out of memory";
                 return NULL;
             }
@@ -437,6 +489,8 @@ static char *process_run(const char *text, size_t len, size_t *blen,
     }
     int ended = pclose(p);
     clock_gettime(CLOCK_MONOTONIC, &to);
+    if (input)
+        unlink(given);
     int status = WIFEXITED(ended)     ? WEXITSTATUS(ended)
                  : WIFSIGNALED(ended) ? 128 + WTERMSIG(ended)
                                       : 255;
@@ -447,6 +501,50 @@ static char *process_run(const char *text, size_t len, size_t *blen,
     memcpy(body + 64 - h, head, (size_t)h);
     *blen = (size_t)h + n - 64;
     memmove(body, body + 64 - h, *blen);
+    return body;
+}
+
+/* ------------------------------------------------------- the console port */
+
+/*
+ * The host offers the port `consolePort`, and the top level an object
+ * `console` that asks it (lib/os.skep). Asked "line", it answers the next
+ * line of this program's standard input after a 1, without the line's
+ * end, or a 0 when there are no more. What the program has printed is
+ * sent on first, so that whoever is at the other end has seen it: a
+ * program that is spoken to through a pipe needs nothing else.
+ */
+static int console_port; /* its number, or 0 before it is added */
+
+static char *console_line(const char *text, size_t len, size_t *blen,
+                          const char **problem)
+{
+    if (len != 4 || memcmp(text, "line", 4) != 0) {
+        *problem = "the console port is asked 'line'";
+        return NULL;
+    }
+    fflush(stdout);
+    size_t cap = 256, n = 1;
+    char *body = malloc(cap);
+    int c = EOF;
+    while (body && (c = getchar()) != EOF && c != '\n') {
+        if (n + 1 >= cap) {
+            char *bigger = realloc(body, cap *= 2);
+            if (!bigger) {
+                free(body);
+                body = NULL;
+                break;
+            }
+            body = bigger;
+        }
+        body[n++] = (char)c;
+    }
+    if (!body) {
+        *problem = "out of memory";
+        return NULL;
+    }
+    body[0] = c == EOF && n == 1 ? '0' : '1';
+    *blen = body[0] == '0' ? 1 : n;
     return body;
 }
 
@@ -599,6 +697,8 @@ static void serve(SkepVat *vat)
             problem = "the clock could not be read";
     } else if (port == process_port) {
         body = process_run(text, len, &blen, &problem);
+    } else if (port == console_port) {
+        body = console_line(text, len, &blen, &problem);
     } else if (port != model.port) {
         problem = "nothing is attached to this port";
     } else {
@@ -1952,6 +2052,15 @@ int main(int argc, char **argv)
             "processes := traits processes on: processPort.";
         size_t pos = 0;
         process_port = skep_port_add(vat, "processPort");
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
+    console_port = skep_port_find(vat, "consolePort");
+    if (!console_port) {
+        static const char wrap[] =
+            "console := traits console on: consolePort.";
+        size_t pos = 0;
+        console_port = skep_port_add(vat, "consolePort");
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
     }

@@ -10,6 +10,10 @@ r printLine.
 (processes run: 'exit 3') status printLine.
 (processes run: 'printf abc') lines printLine.
 (processes run: 'true') lines printLine.
+"A command given something to read. The command may end in a comment."
+(processes run: 'tr a-z A-Z' input: 'shout
+this') lines printLine.
+(processes run: 'wc -c # counted' input: '') output trimmed printLine.
 "A method does not see it: it is handed over or not."
 tool := (| count: p = ( (p run: 'printf "a\nb\nc\n"') lines size ).
            reach = ( processes ) |).

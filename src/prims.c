@@ -161,6 +161,18 @@ static int prim_int_print_string(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* `_IntAsCharacter`: the string of one byte whose code the integer is.
+ * It is what `codeAt:` undoes, and what lets Skep code make a string of
+ * bytes it has worked out (a JSON escape, a UTF-8 sequence). */
+static int prim_int_as_character(Vat *v, Value *res)
+{
+    if (!IS_INT(P_RECV) || INT_VAL(P_RECV) < 0 || INT_VAL(P_RECV) > 255)
+        return fail(v, "asCharacter needs an integer from 0 to 255");
+    char byte = (char)(unsigned char)INT_VAL(P_RECV);
+    *res = str_new(v, &byte, 1);
+    return PRIM_OK;
+}
+
 static int prim_int_as_float(Vat *v, Value *res)
 {
     if (!IS_INT(P_RECV))
@@ -945,6 +957,7 @@ const PrimDef skep_prims[] = {
     {"_IntDiv:", 1, prim_int_div},
     {"_IntMod:", 1, prim_int_mod},
     {"_IntPrintString", 0, prim_int_print_string},
+    {"_IntAsCharacter", 0, prim_int_as_character},
     {"_IntAsFloat", 0, prim_int_as_float},
     {"_FloatPrintString", 0, prim_float_print_string},
     {"_FloatTruncated", 0, prim_float_truncated},

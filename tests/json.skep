@@ -1,0 +1,42 @@
+"JSON, both ways (lib/json.skep), and what strings learned for it."
+json := traits json.
+v := json parse: '{"a": [1, 2.5, "x\\ny", null, true, false, -3, 1e3], "b": {"c": "\\u00e9\\ud83d\\ude00\\"\\\\/"}, "d": []}'.
+v printLine.
+v keys printLine.
+(v at: 'a') printLine.
+((v at: 'b') at: 'c') size printLine.
+(v at: 'zz') printLine.
+(v includesKey: 'd') printLine.
+(json write: v) printLine.
+(json parse: (json write: v)) keys printLine.
+(json write: { 'tab	ctl' , 1 asCharacter. #sym. 3.5. nil }) printLine.
+(json write: (json parse: '  [ ]  ')) printLine.
+"Text that is not JSON."
+(json parse: '[1, 2' ifBad: [ :e | e message ]) printLine.
+(json parse: '{"a" 1}' ifBad: [ :e | e message ]) printLine.
+(json parse: 'tru' ifBad: [ :e | e message ]) printLine.
+(json parse: '"\\ud83d x"' ifBad: [ :e | e message ]) printLine.
+(json parse: '1 2' ifBad: [ :e | e message ]) printLine.
+"An object to fill: a name put twice is there once, and it grows."
+o := json object.
+o at: 'name' put: 'skep'.
+o at: 'n' put: 1.
+o at: 'name' put: 'Skep'.
+1 to: 20 do: [ :i | o at: i printString put: i ].
+o size printLine.
+(o at: '20') printLine.
+(o at: 'name') printLine.
+"Strings."
+('  x y
+ ' trimmed) printLine.
+('abc' startsWith: 'ab') printLine.
+('abc' endsWith: 'bc') printLine.
+('a' startsWith: 'ab') printLine.
+'a
+
+b
+' lines printLine.
+'' lines printLine.
+65 asCharacter printLine.
+(233 asCharacter codeAt: 1) printLine.
+256 asCharacter.

@@ -7,6 +7,8 @@ an outcome: status 0
 3
 {'abc'}
 {}
+{'SHOUT'. 'THIS'}
+0
 3
 error: 'processes' is not understood by an object
   in reach

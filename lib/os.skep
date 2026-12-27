@@ -1,8 +1,9 @@
-"The machine outside: running its commands.
+"The machine outside: running its commands, and reading what this program
+ is given to read.
 
  What a tool does is mostly this: run other programs, look at what they
  say and how long they took, and print something. With it a tool can be a
- Skep program (bench/threads.skep is one).
+ Skep program (bench/threads.skep and tools/driver.skep are).
 
      r := processes run: 'ls src'.
      r status        0 if the command ended well, as it says itself
@@ -10,37 +11,23 @@
      r lines         the same, a line at a time
      r micros        how long it took, in microseconds
 
+     processes run: 'wc -l' input: text      the same, with text to read
+
+     console readLine    the next line of standard input, or nil
+
  Running a command is the widest authority there is: whoever holds
  `processes` can do whatever the person who started Skep can. Like every
  way out, it is a port the host hands to the top level and to nobody
  else. A method sees it only if it is passed in."
-traits _AddSlots: (| processes = (| |). outcome = (| |) |).
+traits _AddSlots: (| processes = (| |). outcome = (| |). console = (| |) |).
 
 "What became of a command."
 traits outcome _AddSlots: (|
     status = 0.
     micros = 0.
     output = ''.
-    arrays = traits array.
     succeeded = ( status = 0 ).
-    lines = ( | all from i n |
-        n := 0. i := 1.
-        [ i <= output size ] whileTrue: [
-            (output codeAt: i) = 10 ifTrue: [ n := n + 1 ].
-            i := i + 1 ].
-        ((output size > 0) and: [ (output codeAt: output size) ~= 10 ])
-            ifTrue: [ n := n + 1 ].
-        all := arrays new: n.
-        n := 0. from := 1. i := 1.
-        [ i <= output size ] whileTrue: [
-            (output codeAt: i) = 10 ifTrue: [
-                n := n + 1.
-                all at: n put: (output copyFrom: from to: i - 1).
-                from := i + 1 ].
-            i := i + 1 ].
-        from <= output size ifTrue: [
-            all at: n + 1 put: (output copyFrom: from to: output size) ].
-        ^ all ).
+    lines = ( output lines ).
     printString = ( 'an outcome: status ' , status printString ).
 |).
 
@@ -50,8 +37,12 @@ traits processes _AddSlots: (|
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     "Have the machine's shell run a command line, and wait for it."
-    run: aString = ( | reply i j how took said |
-        reply := port ask: 'run ' , aString.
+    run: aString = ( self outcomeOf: (port ask: 'run ' , aString) ).
+    "The same, with a text for the command to read."
+    run: aString input: aText = (
+        self outcomeOf:
+            (port ask: 'feed ' , aString size printString , '\n' , aString , aText) ).
+    outcomeOf: reply = ( | i j how took said |
         i := 1.
         [ (reply codeAt: i) ~= 32 ] whileTrue: [ i := i + 1 ].
         j := i + 1.
@@ -61,4 +52,18 @@ traits processes _AddSlots: (|
         said := reply copyFrom: j + 1 to: reply size.
         ^ (| parent* = outcomes. status = how. micros = took. output = said |) ).
     printString = ( 'the machine''s processes' ).
+|).
+
+"What this program is given to read: its standard input."
+traits console _AddSlots: (|
+    proto = traits console.
+    port = nil.
+    on: aPort = ( (| parent* = proto. port = aPort |) ).
+    "The next line, without its end, or nil when there are no more. What
+     the program has printed is sent on before it waits."
+    readLine = ( | reply |
+        reply := port ask: 'line'.
+        (reply codeAt: 1) = 48 ifTrue: [ ^ nil ].
+        ^ reply copyFrom: 2 to: reply size ).
+    printString = ( 'the console' ).
 |).

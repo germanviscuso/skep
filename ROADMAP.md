@@ -40,8 +40,8 @@ The design behind each item is in `SPEC.md`.
 - [x] Synthesiser in Skep (`lib/agent.skep`): request, check, retry, install on
       probation, memory of accepted replies
 - [x] Command-line host: `--driver`, `--record`, `--replay`,
-      `--show-requests`; `tools/skep-driver.py` for OpenAI-compatible
-      servers
+      `--show-requests`; `tools/driver.skep` for OpenAI-compatible
+      servers (a Python program until it could be a Skep one)
 - [x] `make live`: three programs whose methods a real model writes, with
       fixed expected output, and reference replies so `make test` can
       check them offline
@@ -373,6 +373,8 @@ a journal records.
       answers its status, its output and how long it took (`lib/os.skep`)
 - [ ] Processes of the operating system: started, written to, read from,
       waited for (the model's driver becomes one of these)
+- [x] A command given a text to read (`processes run:input:`), and the
+      program's own standard input a line at a time (`console readLine`)
 - [ ] What a script is told: the words after its name on the command
       line, and the environment
 - [ ] The threads the image runs on, and which vat each holds
@@ -391,9 +393,13 @@ with `processes`. No Python is to be left but what Skep is timed against.
 - [ ] `tests/run.sh`, `tests/threads.sh`, `tests/serve/run.sh` and the
       others: they compare what a program prints with a file, so they
       wait for the file port
-- [ ] `tools/skep-driver.py`, which answers the `model` port from a chat
-      endpoint: in Skep it needs to speak to a process (above), JSON, and
-      HTTPS, which until there are sockets is `curl` run as a command
+- [x] `tools/driver.skep`, which answers the `model` port from a chat
+      endpoint, in place of the Python driver: frames read with
+      `console`, JSON from `lib/json.skep`, and `curl` run as a command
+      for HTTPS. Its primer is the Python one's, byte for byte; it has
+      not been run against a real endpoint from here
+- [ ] `tests/repl/keys.py`, which types at the line editor through a
+      pseudo-terminal: it waits for a way to hold one from Skep
 - [ ] `tools/embed.c` stays C: it runs before there is a `skep`
 
 ### L3: images that talk to each other
@@ -421,9 +427,10 @@ take one from somebody else.
       image, several models behind one port, agents in their own vats
       under supervisors, budgets from fuel and memory limits, MCP as a
       client
+- [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
+      `lines`, `trimmed`, `startsWith:`, `endsWith:`
 - [ ] What every program wants and is missing: collections that grow,
-      dictionaries, sets, streams; strings that are text and not bytes;
-      JSON
+      dictionaries, sets, streams; strings that are text and not bytes
 - [ ] Ports of what exists, where the licence allows and with its
       notice kept: from other Smalltalks (collections, streams, a test
       framework), and from Python where a library is mostly logic

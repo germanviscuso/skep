@@ -1,0 +1,30 @@
+a JSON object of 3
+{'a'. 'b'. 'd'}
+{1. 2.5. 'x
+y'. nil. true. false. -3. 1000.0}
+9
+nil
+true
+{"a":[1,2.5,"x\ny",null,true,false,-3,1000.0],"b":{"c":"é😀\"\\/"},"d":[]}
+{'a'. 'b'. 'd'}
+["tab\tctl\u0001","sym",3.5,null]
+[]
+not JSON: an array without an end at 6
+not JSON: a colon at 6
+not JSON: no value at 1
+not JSON: half a character at 8
+not JSON: more after the value at 3
+22
+20
+Skep
+x y
+true
+true
+false
+{'a'. ''. 'b'}
+{}
+A
+233
+error: asCharacter needs an integer from 0 to 255
+  in asCharacter
+  in <top>

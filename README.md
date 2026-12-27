@@ -206,11 +206,12 @@ bot := (|
 ```
 
 The model is reached through a driver process. One for any server with an
-OpenAI-compatible chat route is included:
+OpenAI-compatible chat route is included. It is a Skep program, and has
+`curl` carry the request:
 
 ```
 SKEP_MODEL_URL=https://host/v1 SKEP_MODEL_NAME=a-model \
-    build/skep --driver "python3 tools/skep-driver.py" --record run.replies hello.skep
+    build/skep --driver "build/skep tools/driver.skep" --record run.replies hello.skep
 build/skep --replay run.replies hello.skep
 ```
 
