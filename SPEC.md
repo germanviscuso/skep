@@ -1310,6 +1310,44 @@ code, the test that it is right is a comparison of files. The image
 whose kernel it compiled compiles the kernel again and must write the
 same image.
 
+**The verifier.** The interpreter trusts a method. It does not ask at
+each instruction whether the stack has room, whether a variable's number
+is one the context has, or whether a literal is what the instruction takes
+it for. That was sound while the only maker of methods was the compiler
+inside the VM. A compiler in the image can be changed from inside the
+image, by a person or by an agent, and the VM must stay whole whatever it
+produces. So before a method made outside the VM may run it is checked
+(`src/verify.c`), and one that passes cannot make the interpreter read or
+write outside a context, a method's code or its literals:
+
+- its stack never goes below empty nor above what the method asks for,
+  less the three words the VM keeps for itself (`STACK_SLACK`: two to turn
+  a send into `notUnderstood:with:` where it stands, one for an
+  assignment to a slot of self);
+- every instruction is whole and every jump lands on one;
+- a place reached two ways is reached with the same depth of stack;
+- the code cannot run off its end;
+- each literal is what its instruction takes it for;
+- a variable of an enclosing method is one that method has, and only a
+  block's code reaches outward;
+- a primitive exists and gets the arguments it takes.
+
+It is decided (December 2026) that the check is in C and can be switched
+off (`SkepConfig.verify`, `--no-verify`), for when a build is trusted and
+the check is in the way. It is built before anything needs it, and tried
+the other way round: with `--verify` the VM holds its own compiler to the
+same rules, and one of the suite's three modes runs so, so the verifier
+passes every method of the kernel, the libraries and the tests. Its rules
+are tight: allow one word of stack less, or one variable fewer, and the
+kernel does not load. What it has not been shown yet is a method it must
+refuse, since nothing can make one until Skep code can put a method
+together; then the test is to change the bytes of good methods, and to
+run under the sanitizers whatever still passes.
+
+Two other ways for a method to come in are not checked: over the wire
+from another vat, and from a saved image. Both are the VM's own bytes
+today. A vat on another machine (M4) will make the first one matter.
+
 **Not taken.** The paper also describes images grown by running: a small
 image that fetches from a full one whatever it finds missing (Spoon). The
 hook exists here, since a message that is not understood can already be

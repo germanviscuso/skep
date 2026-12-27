@@ -270,6 +270,11 @@ static const struct {
 typedef char opcodes_match_the_enum
     [sizeof opcodes / sizeof opcodes[0] == OP_JUMP_IF_FALSE + 1 ? 1 : -1];
 
+int opcode_length(int op)
+{
+    return op >= 0 && op <= OP_JUMP_IF_FALSE ? opcodes[op].length : 0;
+}
+
 int opcodes_prim(Vat *v, Value *res)
 {
     size_t n = sizeof opcodes / sizeof opcodes[0];

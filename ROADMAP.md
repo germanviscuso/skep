@@ -177,6 +177,14 @@ Moves into Skep
         Makefile
   - [ ] The host offers `clock` only where `lib/time.skep` is built in.
         With the kernel alone its statement fails, quietly, at each start
+  - [x] A verifier in C for methods the VM did not compile itself
+        (`src/verify.c`), with a switch to turn it off. `--verify` holds
+        the C compiler to it, and the suite runs so in one of its modes
+  - [ ] A method as parts Skep code can read (code, literals, the code
+        of its blocks, maps) and put together again into a method, which
+        the verifier checks. The test: every method in the image, taken
+        apart and put together, is the same method; and methods with
+        their bytes changed are refused or run without harm
   - [ ] A compiler in Skep, in the image, written in what the C compiler
         can compile. Code compiled at run time goes through it; that a
         method made at run time cannot name a primitive (invariant 6)
@@ -258,7 +266,8 @@ Moves into Skep
 - [ ] Stopping a rerun at a count of fuel, inside a turn; stepping back
 - [ ] A check that a replay under other collector settings gives the same
       answers, where it cannot give the same bytes
-- [ ] With threads: the order of turns as an entry
+- [ ] With threads: the order of turns as an entry. Threads come right
+      after the compiler in Skep (decided December 2026)
 - [ ] An image that outlives a change of the kernel (with lineages, M4)
 
 ## M4: lineages and remote vats

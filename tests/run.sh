@@ -1,7 +1,9 @@
 #!/bin/sh
 # Run every tests/*.skep three ways and compare with its .expected file:
 #   normal, collecting on every allocation, and with 7 units of fuel per
-#   slice. All three must print exactly the same thing.
+#   slice. All three must print exactly the same thing. The third also
+#   has the VM check every method its compiler makes (--verify): the
+#   verifier must pass all that the suite compiles.
 # Files named slow_* run in normal mode only.
 # A test with a NAME.replies file is given the port `model`, answered from
 # that file, and prints each request it makes.
@@ -40,7 +42,7 @@ for t in "$dir"/*.skep; do
         case $mode in
             normal) flags="" ;;
             stress) flags="--gc-stress" ;;
-            fuel) flags="--fuel 7" ;;
+            fuel) flags="--fuel 7 --verify" ;;
         esac
         count=$((count + 1))
         out=$("$bin" --keep-going $flags $port "$t" 2>&1)

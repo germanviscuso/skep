@@ -22,6 +22,7 @@ src/debug.c     halted turns: looking at their contexts, going on from one
 src/snap.c      a whole running image as bytes, and back
 src/journal.c   what entered the image from outside, written down and
                 put in again
+src/verify.c    whether the interpreter can run a method without harm
 src/main.c      command-line host: REPL with a line editor, file runner
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
@@ -67,6 +68,7 @@ build/skep --load FILE ...     start from an image (`image save: 'FILE'`
 build/skep --journal FILE ...  keep a journal; go on from one that is there
 build/skep --rerun FILE [--until N]   apply a journal
 build/skep --show-journal FILE        list one
+build/skep --verify ...        check every method the compiler makes
 ```
 
 ## Invariants to protect
@@ -147,6 +149,12 @@ A field added to `Vat` or to the image that outlasts a call of
 `SNAP_FORMAT` raised and a line in a test under `tests/image/` that would
 fail without it. A field left out is lost when an image is saved, and
 nothing else will say so. Better: keep it in the vat's heap (invariant 4).
+
+A new instruction, or a change to what one needs on the stack or of its
+operands, is a change to `src/verify.c` and to the table in `src/debug.c`
+as well as to the interpreter. The verifier states what the interpreter
+takes on trust: if the interpreter comes to trust more, the verifier
+checks more.
 
 A new way for the host to change an image (a function in `src/skep.h`
 that is not only a question) writes a journal entry with `journal_note`

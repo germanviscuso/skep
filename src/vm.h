@@ -302,6 +302,13 @@ enum {
 enum { IC_KEY, IC_HOP, IC_HOLDER, IC_INFO, IC_EPOCH, IC_WORDS };
 enum { IC_READ_OWN = 1, IC_READ_HELD, IC_WRITE_OWN, IC_WRITE_HELD };
 #define IC_NO_SITE 255
+
+/* Words a context has beyond what its method's code can fill: two so that
+ * a send can be turned, where it stands, into a call of notUnderstood:with:
+ * or unwritten:with: (interp.c, trap), and one for the value an assignment
+ * to a slot of self holds while its setter is sent. The compiler adds
+ * them and the verifier counts on them. */
+#define STACK_SLACK 3
 #define IC_MK_INFO(kind, index, hop) \
     MK_INT((int64_t)(kind) | ((int64_t)(index) << 4) | ((int64_t)((hop) + 1) << 28))
 #define IC_KIND(info) ((int)(INT_VAL(info) & 15))
@@ -669,6 +676,11 @@ size_t template_save(const Template *t, uint64_t stamp, void **out);
 Template *template_load(const void *bytes, size_t n, uint64_t stamp);
 uint64_t prims_stamp(uint64_t h);
 uint64_t boot_stamp(void);
+/* verify.c: whether the interpreter can run this method without harm; if
+ * not, why. debug.c: how many bytes an instruction takes, 0 if there is
+ * no such instruction. */
+int method_verify(Vat *v, Value method, char *why, size_t whylen);
+int opcode_length(int op);
 /* snap.c: the image as bytes, and a number for the state they hold. */
 size_t snap_write(Image *img, uint64_t tag, void **bytes);
 uint64_t snap_sum(const void *bytes, size_t len);

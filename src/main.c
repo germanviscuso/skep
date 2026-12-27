@@ -1178,6 +1178,8 @@ static void usage(void)
 "  --rerun FILE   apply a journal first, without adding to it\n"
 "  --until N      with --rerun: stop after entry N\n"
 "  --show-journal FILE  list a journal's entries\n"
+"  --verify       check every method the compiler makes before it may run\n"
+"  --no-verify    check no method (none is checked yet without --verify)\n"
 "  --no-boot      compile the kernel at the start; do not use the boot image\n"
 "  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
@@ -1223,6 +1225,10 @@ int main(int argc, char **argv)
             no_boot = 1;
         } else if (!strcmp(argv[i], "--save") && i + 1 < argc) {
             save = argv[++i];
+        } else if (!strcmp(argv[i], "--verify")) {
+            cfg.verify = 1;
+        } else if (!strcmp(argv[i], "--no-verify")) {
+            cfg.verify = -1;
         } else if (!strcmp(argv[i], "--load") && i + 1 < argc) {
             load = argv[++i];
         } else if (!strcmp(argv[i], "--journal") && i + 1 < argc) {

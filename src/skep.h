@@ -57,6 +57,15 @@ typedef struct SkepHost {
 typedef struct SkepConfig {
     size_t heap_bytes; /* initial heap size; 0 selects the default */
     int gc_stress;     /* collect on every allocation (for testing the VM) */
+    /*
+     * Which methods are checked before the interpreter may run them
+     * (src/verify.c): that they cannot make it read or write where it
+     * should not. 0: those that Skep code puts together, which nothing
+     * does yet; the VM's own compiler is trusted. 1: what that compiler
+     * makes as well. -1: none, for when the checking itself is in the
+     * way.
+     */
+    int verify;
     SkepHost host;
     /*
      * A boot image: the built-in objects as skep_boot_image wrote them.

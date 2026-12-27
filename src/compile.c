@@ -2034,9 +2034,7 @@ static Value materialise(Vat *v, Proto *p)
     m->f[M_LITS] = ST(7);
     m->f[M_NARGS] = MK_INT(p->nargs);
     m->f[M_NTEMPS] = MK_INT(p->maxtemps);
-    /* One word of slack, and two so that a send can be turned into a
-     * call of notUnderstood:with: or unwritten:with: in place. */
-    m->f[M_MAXSTACK] = MK_INT(p->maxdepth + 3);
+    m->f[M_MAXSTACK] = MK_INT(p->maxdepth + STACK_SLACK);
     m->f[M_NAME] = ST(5);
     m->f[M_FLAGS] = MK_INT((p->is_block ? METHOD_BLOCK : 0) |
                            (p->is_unwritten ? METHOD_UNWRITTEN : 0) |
@@ -2052,6 +2050,19 @@ static Value materialise(Vat *v, Proto *p)
 }
 
 /* ------------------------------------------------------------------ entry */
+
+/* The VM's own compiler is trusted. Asked to, the VM holds it to what it
+ * asks of any other maker of methods (verify.c), which is how the
+ * verifier's rules are tried against everything this compiler makes. */
+static int checked(Vat *v, Value method)
+{
+    char why[240];
+    if (v->image->cfg.verify <= 0 ||
+        method_verify(v, method, why, sizeof why))
+        return 1;
+    return vat_error(v, "the compiler made a method the VM would not run: %s",
+                     why);
+}
 
 /*
  * Compile the next top-level statement of `src` starting at *pos. Returns 1
@@ -2098,7 +2109,7 @@ int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
         *out = materialise(v, top);
         arena_free(c);
         free(c);
-        return 1;
+        return checked(v, *out);
     }
     top->is_toplevel = 1;
     top->name = adup(c, "<top>", 5);
@@ -2116,5 +2127,5 @@ int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
     *out = materialise(v, top);
     arena_free(c);
     free(c);
-    return 1;
+    return checked(v, *out);
 }
