@@ -162,8 +162,6 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
     if (size < MIN_HEAP)
         size = MIN_HEAP;
-    if (img->kernel && owning && size < img->kernel->len * 2)
-        size = img->kernel->len * 2;
     size = (size + 7) & ~(size_t)7;
     v->space = malloc(size);
     if (!v->space) {
@@ -188,11 +186,11 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
 
+    /* Every vat starts on the shared copy. One that may change the
+     * built-in objects takes its own when it first does (vat_frozen). */
+    v->may_own = owning != 0;
     if (img->kernel) {
-        if (owning)
-            vat_adopt(v, img->kernel);
-        else
-            vat_share(v, img->kernel);
+        vat_share(v, img->kernel);
         return vat_register(img, v);
     }
 
@@ -234,11 +232,21 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
         return NULL;
     }
     v->result = V_NIL;
-    /* The first vat keeps what it built, to change as it likes. The copy
-     * is what the vats started later share, and nothing changes it. */
+    /* A copy of what the first vat built is what every vat shares, and
+     * nothing changes it. The first vat lets go of the original and
+     * shares the copy like any other, so that it is the same vat whether
+     * the kernel was compiled here or came from a boot image. */
     img->kernel = vat_capture(v);
     template_settle(img->kernel);
     kernel_ready(img);
+    free(v->symtab);
+    v->symtab = NULL;
+    v->top = v->space;
+    v->live_after_gc = 0;
+    v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
+    v->method_caches = V_NIL;
+    v->nstack = 0;
+    vat_share(v, img->kernel);
     return vat_register(img, v);
 }
 
@@ -391,8 +399,22 @@ void skep_halt_on_error(SkepVat *v, int on)
     journal_note(v->image, J_HALTS, v->id, on != 0, 0, NULL, 0);
     v->halts = on != 0;
 }
+/*
+ * A change to an object every vat shares. In a vat that may have its own
+ * built-in objects this is where it takes them: the vat copies what it
+ * shares into its own heap (objects move), and the instruction that
+ * wanted the change is run again, to find its own copy this time
+ * (the interpreter's error exit sees to that). Every caller gives up at
+ * once on what it was doing, so none is left holding a value that moved.
+ * In any other vat it is an error.
+ */
 int vat_frozen(Vat *v)
 {
+    if (v->may_own && v->in_run && v->shared_len) {
+        vat_take_copy(v);
+        v->own_retry = 1;
+        return -1;
+    }
     return vat_error(v, "that object is shared by every vat and cannot be "
                         "changed in this one. A vat started with "
                         "startOwning: has its own");

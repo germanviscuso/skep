@@ -724,8 +724,11 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
 #define LEAVE(status)    \
     do {                 \
         *fuelp = fuel;   \
+        v->in_run = 0;   \
         return (status); \
     } while (0)
+
+    v->in_run = 1;
 
     if (v->pending_error) {
         /* The host answered a request with an error. The context that
@@ -1077,6 +1080,24 @@ run:
     }
 
 error:
+    if (v->own_retry) {
+        /* Not an error: the vat has just taken its own copy of the
+         * built-in objects, because this instruction changes one. Run
+         * it again from the start. Everything has moved. */
+        v->own_retry = 0;
+        if (v->fail_retry_pc >= 0) {
+            Obj *again = OBJ(v->ctx);
+            again->f[C_PC] = MK_INT(v->fail_retry_pc);
+            again->f[C_SP] = MK_INT(v->fail_retry_sp);
+            v->fail_dirty = 0;
+            v->fail_set = 0;
+            LOAD();
+            goto run;
+        }
+        vat_error(v, "this vat took its own copy of the built-in objects "
+                     "for a change that cannot be made from here; make it "
+                     "again");
+    }
     v->fail_dirty = 0;
     v->fail_set = 0;
     /* A halt is not an error to be handled: it stops the turn where it is,

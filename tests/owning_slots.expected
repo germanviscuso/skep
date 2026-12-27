@@ -1,0 +1,8 @@
+true false 5
+true false 6
+true false 7
+true false 9
+{0. 0. 0}
+true
+that object is shared by every vat and cannot be changed in this one. A vat started with startOwning: has its own
+that object is shared by every vat and cannot be changed in this one. A vat started with startOwning: has its own

@@ -1710,7 +1710,9 @@ int vat_info_prim(Vat *v, Value *res)
                           ? 0
                           : (int64_t)obj_size(OBJ(t->halted)));
     } else if (IS("owning")) {
-        *res = MK_BOOL(t->shared_len == 0);
+        *res = MK_BOOL(t->may_own || t->shared_len == 0);
+    } else if (IS("sharing")) {
+        *res = MK_BOOL(t->shared_len != 0);
     } else if (IS("turnLimit")) {
         *res = t->turn_limit > 0 ? MK_INT(t->turn_limit) : V_NIL;
     } else if (IS("memoryLimit")) {

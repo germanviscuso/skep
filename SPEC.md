@@ -747,15 +747,17 @@ level, so anything else has it only if it was handed it.
 
 ### What vats share
 
-The first vat builds the built-in objects and keeps them as its own: at
-the prompt, `traits integer addSlot: ...` goes on working. A copy of them,
-taken when the kernel has loaded, belongs to the image. A vat started
-later points straight into that copy and has nothing of the kernel in
-its own memory but a lobby.
+One copy of the built-in objects, taken when the kernel has loaded,
+belongs to the image. Every vat points straight into that copy and
+starts with nothing of the kernel in its own memory but a lobby. That
+includes the first vat, though it may change the built-in objects, so
+that at the prompt `traits integer addSlot: ...` goes on working: such a
+vat takes its own copy when it first changes one (below).
 
 - Nothing changes the copy. A write to an object in it is an error in the
-  vat that tried: assigning a slot, adding or removing one, storing into
-  an array, changing a method's notes. The check is made where a write is
+  vat that tried, unless that vat may have its own (below): assigning a
+  slot, adding or removing one, storing into an array, changing a
+  method's notes. The check is made where a write is
   looked up, before it can be cached, so sends that hit their cache do
   not pay for it.
 - The collector does not copy it and does not look inside it. Nothing in
@@ -768,10 +770,47 @@ its own memory but a lobby.
   command-line host does. A write the VM failed to refuse then stops the
   program at that instruction instead of reaching another vat.
 
-`traits vat startOwning: anObject` starts a vat with its own copy of the
-built-in objects, as the first vat has, to change as it likes; it pays
-their memory and their copying at every collection. `aVat isOwning` says
-which a vat is.
+`traits vat startOwning: anObject` starts a vat that may change the
+built-in objects, as the first vat may. Decided (December 2026): such a
+vat shares them like any other until it first changes one. That change
+is not refused. The vat takes its own copy of all of them and the
+instruction that wanted the change is run again, to find the vat's own
+object this time; the program sees only that the change was made.
+`aVat isOwning` says whether a vat may; `aVat isSharing` whether it is
+still without a copy.
+
+Taking the copy is a collection in which what is shared is copied like
+anything else (`vat_take_copy`). Every shared object the vat can reach
+comes into its heap and every reference to one follows. Nothing may be
+written into a shared object, so where each has gone is kept beside,
+in a table that lasts as long as the collection. Running the instruction
+again is what the debugger's `retry` does, and uses the same record of
+what failed: a refused change gives up before it has changed anything,
+at each of the seven places a change is refused.
+
+Before this the first vat had its copy from its start, and its collector
+copied it at every collection, 216 KB of objects that almost no program
+changes. A program that changes none now never pays for them: the first
+vat starts with 6 KB in use, an empty top level saves as 21 KB where it
+was 136, and starting takes 0.13 ms less. A vat that has taken its copy
+is where every owning vat was before: it has their memory and copies
+them at each collection. A part of the heap that stays put would end
+that too, and is not built.
+
+Measured on the benchmarks, none of which changes a built-in object, as
+machine instructions executed, which do not vary from run to run:
+
+              instructions, millions       against the commit
+              before     now               before
+    fib       3229       3049              -5.6 %
+    sends     2880       2769              -3.9 %
+    blocks    1394       1343              -3.7 %
+    objects   1613       1569              -2.8 %
+
+In CPU time the gain is larger where there is one, since copying is
+bound by memory: fib 0.195 s to 0.176, sends 0.158 to 0.137. The suite
+gained most, because its second mode collects at every allocation: 127 s
+to 39.
 
 This is the first form of `freeze`, and coarser than the one planned. A
 vat owns all of the kernel or none of it. Owning one object of it, with
@@ -799,7 +838,7 @@ the same bytes from any build.
 The command-line program is built twice. The first build has no image and
 compiles the kernel; it is run once, by the Makefile, to write the image.
 The second build has the image inside it and starts from it: its first vat
-takes a copy, as `startOwning:` does. Starting and leaving takes 1.2 ms
+shares it, like every vat. Starting and leaving takes 1.2 ms
 where compiling the kernel takes 3.5.
 
 An image is loaded only by the VM that wrote it. It carries a stamp made
@@ -874,11 +913,11 @@ image's stamp joined with a sum over the boot image's bytes, and
 kernel and one that started from the boot image hold the same objects,
 and each loads what the other saved. A rebuilt program with a changed
 kernel does not: this is the price of keeping one copy of the built-in
-objects for every vat, and of keeping method source out of the heap. An
-owning vat (the first one, and any started with `startOwning:`) has its
-own copy of the built-in objects in its memory, so it is in the file: an
-empty top level saves as 136 KB, and each sharing vat adds what it made
-itself.
+objects for every vat, and of keeping method source out of the heap. A
+vat that has changed a built-in object has its own copy of them all in
+its memory, so it is in the file, 211 KB of it; an empty top level saves
+as 21 KB, and each vat adds what it made itself. Whether a vat may take
+a copy is in its record.
 
 **Ports** are objects in the image and keep their numbers. The host finds
 them again by the name the top level holds them under (`skep_port_find`).
@@ -1255,8 +1294,8 @@ a model writes, Smalltalk's names, dates and times, and the compiler. The
 kernel does not need them. `make test` builds a program with the kernel
 alone (`make LIBS=`) and runs on it every test that is not about a
 library, so the kernel cannot come to depend on what is built on it
-without a test saying so. A vat of that program starts with 81 KB in
-use, where one with the libraries has 216, of which the compiler is 79.
+without a test saying so. The built-in objects of that program are 81
+KB, where with the libraries they are 216, of which the compiler is 79.
 
 The kernel and the libraries are still compiled into one text and one
 boot image, and where this document says what "the kernel" holds, shares
@@ -1429,16 +1468,14 @@ written out, so that `ifTrue:` can be a jump?) reads tokens again, as it
 does in C where reading costs nothing. Keeping the tokens once read
 would halve it. The built-in image grew from 143 KB to 230, and starting
 from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
-the process). A vat that shares the built-in objects pays nothing. The
-first vat, which owns them, has that much more for its collector to
-copy, though nothing there calls the compiler: benchmarks that make many
-contexts in the first vat are 5 to 15 percent slower with it built in
-(`bench/results-m2-supervisors.txt`), and the same without. That is the
-cost of any library to the first vat, and it ends when the first vat
-stops copying what it has not changed (`ROADMAP.md`). A test that takes
-every method in the image apart with a
-collection at each allocation went from 7 s to 27. It stays in all three
-modes; under the sanitizers it is now half of the suite's time.
+the process). A vat that shares the built-in objects pays nothing, and
+since the commit after this one every vat shares them until it changes
+one (What vats share). When this was written the first vat had its own
+copy from the start, which its collector copied each time, so a library
+cost every program something though nothing called it: 2 to 3 percent
+more instructions on the benchmarks that make many contexts, and 2 to 8
+percent of CPU time (`bench/results-m2-supervisors.txt`; a first
+measurement, by the clock, said 5 to 15 and was too noisy to say it).
 
 What it does not do yet: a statement at the top level, which is what
 the prompt compiles (it differs from a method by one flag, and there is
@@ -1551,7 +1588,8 @@ and send, exposed over MCP as well, with a web or terminal front end.
 ## 11. Known simplifications
 
 - A saved image is loaded only by the very program that saved it, and
-  holds each owning vat's copy of the built-in objects. There is no way
+  holds the copy of the built-in objects of each vat that took one. There
+  is no way
   yet to carry an image over a change of the kernel.
 - A request to a port that was open when the image was saved, or when a
   journaled program stopped, is made again, so the outside may see it
@@ -1604,8 +1642,8 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A supervisor is not told when a vat it supervises ends.
 - Finding whether an object is already exported is a search of the export
   table.
-- Each vat has its own copy of the kernel, about 117 KB, until frozen
-  objects can be shared.
+- A vat that changes one built-in object takes a copy of them all, 216
+  KB, and its collector copies that at every collection from then on.
 - A value nested more than 4,000 levels deep (a long linked list held
   through slots, say) cannot be copied into another vat.
 - Skep code cannot make a promise of its own and settle it later.

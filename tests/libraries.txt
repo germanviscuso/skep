@@ -8,3 +8,4 @@ vats_agents
 vats_objects
 compiler
 slow_compiler
+owning_slots

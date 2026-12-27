@@ -528,6 +528,13 @@ struct SkepVat {
      * copies it nor looks inside. */
     uintptr_t shared_lo;
     size_t shared_len;
+    /* A vat that may change the built-in objects shares them all the
+     * same until it first does, and takes its own copy then
+     * (vat_take_copy). own_to is where each shared object has gone,
+     * while that copy is being made; own_retry says that the
+     * instruction which asked for it is to be run again. */
+    int may_own, in_run, own_retry;
+    Value *own_to;
     Value method_caches; /* this vat's inline caches for shared methods */
     Value exports;      /* objects other vats hold far references to */
     Value export_refs;  /* for each, how many references are out; -1 for
@@ -620,6 +627,7 @@ void vat_become(Vat *v, Value old, Value replacement);
 void vat_fatal(const char *msg);
 Template *vat_capture(Vat *v);                 /* collects first */
 void vat_adopt(Vat *v, const Template *t);     /* into an empty heap */
+void vat_take_copy(Vat *v);                    /* of what it shares */
 void template_free(Template *t);
 
 /* object.c */

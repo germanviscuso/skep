@@ -933,11 +933,29 @@ vat 2 (ended)
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
 
-The vat you type into owns its built-in objects, which is why
+The vat you type into may change the built-in objects, which is why
 `traits integer addSlot: ...` works at the prompt. A vat started with
-`start:` or `spawn:` shares them with every other such vat and cannot
-change them: there, that is an error. `traits vat startOwning: anObject`
-starts one that has its own. What a vat is handed and what it makes are
+`start:` or `spawn:` shares them with every other vat and cannot change
+them: there, that is an error. `traits vat startOwning: anObject` starts
+one that may.
+
+A vat that may change them shares them all the same, until it first
+does. At that moment it takes its own copy of all of them, and your
+change is made to the copy; nothing else shows. `isOwning` says whether
+a vat may, `isSharing` whether it is still without a copy:
+
+```
+skep> me := traits vat current.
+skep> { me isOwning. me isSharing. me heapUsed }
+{true. true. 8760}
+skep> traits integer addSlot: twice = ( self * 2 ).
+skep> { me isOwning. me isSharing. me heapUsed }
+{true. false. 216768}
+```
+
+The copy is the price of changing a built-in object: its memory, and
+the work of the vat's collector, which moves the copy each time it runs.
+A program that adds its behaviour to objects of its own never pays it. What a vat is handed and what it makes are
 always its own.
 
 A vat can be given limits. A turn that has used `turnLimit` of fuel, which

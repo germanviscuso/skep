@@ -39,13 +39,24 @@ static Value forward(Vat *v, Value val)
         return (Value)o->hdr;
     /* What the vats share stays where it is. Its headers can be read like
      * any other, so this is asked only of an object about to be copied. */
-    if (is_shared(v, VAL(o)))
-        return VAL(o);
+    Value *gone = NULL;
+    if (is_shared(v, VAL(o))) {
+        if (!v->own_to)
+            return VAL(o);
+        /* The vat is taking its own copy. Nothing may be written into
+         * the shared object, so where it has gone is noted beside. */
+        gone = &v->own_to[((uintptr_t)o - v->shared_lo) / 8];
+        if (*gone)
+            return *gone;
+    }
     size_t bytes = 8 * (1 + obj_size(o));
     Obj *copy = (Obj *)v->to_top;
     memcpy(copy, o, bytes);
     v->to_top += bytes;
-    o->hdr = (uint64_t)(uintptr_t)copy;
+    if (gone)
+        *gone = VAL(copy);
+    else
+        o->hdr = (uint64_t)(uintptr_t)copy;
     return VAL(copy);
 }
 
@@ -126,6 +137,37 @@ void vat_gc(Vat *v, size_t need)
         size *= 2;
     collect(v, size);
     while ((size_t)(v->limit - v->top) < need + v->space_size / 4)
+        collect(v, v->space_size * 2);
+}
+
+/*
+ * A vat that may change the built-in objects takes its own copy of them,
+ * having shared them until now. It is a collection in which what is
+ * shared is copied like anything else: every shared object the vat can
+ * reach comes into its heap, and every reference to one follows. From
+ * here on nothing of this vat's is shared, and it pays for the copy at
+ * each collection, as it did from its start before this was put off.
+ *
+ * The caches this vat kept for shared methods, in a table of its own, are
+ * let go: its methods now hold their caches themselves. A context that is
+ * running keeps the caches it has.
+ */
+void vat_take_copy(Vat *v)
+{
+    size_t shared = v->shared_len;
+    v->own_to = calloc(shared / 8 + 1, sizeof(Value));
+    if (!v->own_to)
+        vat_fatal("out of memory");
+    v->method_caches = V_NIL;
+    size_t size = v->space_size;
+    while (size < (size_t)(v->top - v->space) + shared)
+        size *= 2;
+    collect(v, size);
+    free(v->own_to);
+    v->own_to = NULL;
+    v->shared_lo = 0;
+    v->shared_len = 0;
+    while ((size_t)(v->limit - v->top) < v->space_size / 4)
         collect(v, v->space_size * 2);
 }
 
@@ -413,6 +455,11 @@ void vat_share(Vat *v, const Template *t)
     const Obj *lobby = OBJ(t->lobby);
     Obj *mine = vat_alloc(v, T_SLOTS, obj_size(lobby));
     memcpy(mine->f, lobby->f, obj_size(lobby) * sizeof(Value));
+    /* The top level names itself (`lobby`): that is this one, not the
+     * one it was copied from. */
+    for (size_t i = 0; i < obj_size(lobby); i++)
+        if (mine->f[i] == t->lobby)
+            mine->f[i] = VAL(mine);
     v->lobby = VAL(mine);
 }
 

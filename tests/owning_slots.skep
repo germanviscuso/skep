@@ -1,0 +1,35 @@
+"The other ways to change a built-in object, in a vat that may: sending a
+ slot's setter, performing it, a method of the object assigning to its
+ own slot, and putting into an array. They need a built-in object with a
+ slot that can be assigned, and the kernel has none; the compiler in the
+ libraries has. Each answers whether the vat was sharing before, whether
+ it is after, and what the change gave."
+probe := (|
+    vats = traits vat.
+    target = traits compiler.
+    report: aBlock = ( | before answer |
+        before := vats current isSharing.
+        answer := aBlock value.
+        ^ before printString , ' ' , vats current isSharing printString , ' ' , answer printString ).
+    setter = ( ^ self report: [ target len: 5. target len ] ).
+    perform = ( ^ self report: [ target perform: #len: with: { 6 }. target len ] ).
+    assign = ( ^ self report: [ target reset: { 7. #eof. 0. 0. nil }. target pos ] ).
+    element = ( ^ self report: [ target classes at: 1 put: 9. target classes at: 1 ] ).
+|).
+a := traits vat startOwning: probe.
+(a root <- setter) whenResolved: [ :text | text printLine ].
+b := traits vat startOwning: probe.
+(b root <- perform) whenResolved: [ :text | text printLine ].
+c := traits vat startOwning: probe.
+(c root <- assign) whenResolved: [ :text | text printLine ].
+d := traits vat startOwning: probe.
+(d root <- element) whenResolved: [ :text | text printLine ].
+
+"Here nothing has changed, and this vat is sharing still."
+{ traits compiler len. traits compiler pos. traits compiler classes at: 1 } printLine.
+traits vat current isSharing printLine.
+
+"A vat that may not, started in the ordinary way, is refused each of them."
+g := traits vat start: probe.
+(g root <- setter) whenBroken: [ :error | error message printLine ].
+(g root <- element) whenBroken: [ :error | error message printLine ].

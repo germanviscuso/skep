@@ -115,6 +115,8 @@ What Skep code can see of the running system, and what it cannot yet.
       exports; stopping and ending one
 - [ ] Promises as objects for inspection: who is waiting on one
 - [x] The image: the vats it holds (`traits image vats`)
+- [x] Whether a vat may change the built-in objects, and whether it has
+      taken its own copy of them yet (`isOwning`, `isSharing`)
 - [ ] The scheduler's order, and the arguments of queued messages
 - [ ] Finding things: who implements a selector, who sends it
 - [x] The compiler written in Skep (`traits compiler`), and the VM's
@@ -135,12 +137,13 @@ What Skep code can see of the running system, and what it cannot yet.
       209.
 - [x] Vats started after the first share the libraries: they neither
       hold them nor copy them when collecting
-- [ ] The first vat, and any vat that owns its built-in objects, still
-      copies them at every collection. A part of its heap that stays put
-      would end that. Measured with the compiler built in: the built-in
-      objects are 216 KB, and send-heavy code in the first vat is 5 to
-      15 percent slower than with 137 KB
-      (`bench/results-m2-supervisors.txt`).
+- [x] The first vat, and any vat that may change the built-in objects,
+      shares them until it first changes one, and takes its copy then
+      (`vat_take_copy`; `isSharing`). A program that changes none never
+      holds or copies them: the first vat starts with 6 KB in use where
+      it had 216
+- [ ] A vat that has taken its copy still copies it at every
+      collection. A part of its heap that stays put would end that
 - [ ] The method object is 16 words; four of them are small numbers that
       fit in one, and four more are nil for almost every method.
 - [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:

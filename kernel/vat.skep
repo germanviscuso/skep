@@ -22,12 +22,16 @@ traits vat _AddSlots: (|
     start: anObject supervisor: s = ( _VatStart: anObject Supervisor: s Owning: false ).
     "A vat started in the ordinary way shares the built-in objects with
      every other such vat, and cannot change them: adding a slot to traits
-     integer there is an error. One started with startOwning: has its own
-     copies, as the first vat has, to change as it likes. They cost it
-     their memory."
+     integer there is an error. One started with startOwning: may change
+     them, as the first vat may. Such a vat shares them too until it
+     first changes one, and takes its own copies of them all then; from
+     there on they cost it their memory. isOwning says whether a vat may
+     change them, isSharing whether it is still without copies of its
+     own."
     startOwning: anObject = ( _VatStart: anObject Supervisor: nil Owning: true ).
     startOwning: anObject supervisor: s = ( _VatStart: anObject Supervisor: s Owning: true ).
     isOwning = ( _VatInfo: #owning ).
+    isSharing = ( _VatInfo: #sharing ).
     current = ( _VatCurrent ).
 
     root = ( _VatRoot ).

@@ -118,8 +118,13 @@ build/skep --verify ...        check every method the compiler makes
 9. **Vats share nothing they can change.** No pointer in one heap leads
    into another. What vats share is the image's copy of the kernel,
    which nothing writes to: a primitive that changes an object must
-   refuse one that `is_shared`, and a new one needs a test in a vat that
-   shares. A value leaves a vat only as bytes written by `src/wire.c`,
+   call `vat_frozen` for one that `is_shared` and fail at once, before it
+   has changed anything and without touching a value it holds again. In
+   a vat that may have its own built-in objects `vat_frozen` takes the
+   copy, which moves every object, and the instruction is run again; in
+   any other it is the error. A new such primitive needs a test in a vat
+   that shares and may not, and one in a vat that may
+   (`tests/owning.skep`). A value leaves a vat only as bytes written by `src/wire.c`,
    and the mailbox is the only structure two vats both touch. In `src/image.c`
    every helper allocates: keep operands on the root stack, as its
    comments say.

@@ -2,3 +2,11 @@
  nothing to finish first."
 tally more printLine.
 image printLine.
+
+"The top level had changed no built-in object when the image was saved,
+ so it was sharing them, and is. That it may take its own is in the
+ image too."
+{ traits vat current isOwning. traits vat current isSharing } printLine.
+traits integer addSlot: tenfold = ( self * 10 ).
+4 tenfold printLine.
+traits vat current isSharing printLine.

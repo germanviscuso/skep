@@ -1,0 +1,69 @@
+"A vat that may change the built-in objects shares them, like every other
+ vat, until it first changes one. Then it takes its own copy of them all,
+ and what it was doing goes on as if it had always had it."
+me := traits vat current.
+{ me isOwning. me isSharing } printLine.
+(me heapUsed < 30000) printLine.
+
+"Each way there is to change a built-in object, in a vat of its own that
+ may: adding a slot, putting a method in a slot through a mirror, and
+ changing what a method records about itself. Each answers whether the
+ vat was sharing before, whether it is after, and what the change gave."
+probe := (|
+    vats = traits vat.
+    mirrors = traits mirror.
+    numbers = traits integer.
+    report: aBlock = ( | before answer |
+        before := vats current isSharing.
+        answer := aBlock value.
+        ^ before printString , ' ' , vats current isSharing printString , ' ' , answer printString ).
+    add = ( ^ self report: [ numbers addSlot: tripled = ( self * 3 ). 3 tripled ] ).
+    install = ( ^ self report: [ | m |
+        m := mirrors on: numbers.
+        m install: (m method: #isEven) as: #isEven2.
+        4 isEven2 ] ).
+    approve = ( ^ self report: [ | m |
+        m := mirrors on: numbers.
+        m approve: #isEven.
+        m statusOf: #isEven ] ).
+    nothing = ( ^ self report: [ 3 + 4 ] ).
+    twice = ( ^ self report: [
+        numbers addSlot: tripled = ( self * 3 ).
+        numbers addSlot: fourfold = ( self * 4 ).
+        3 tripled + 3 fourfold ] ).
+|).
+a := traits vat startOwning: probe.
+(a root <- add) whenResolved: [ :text | text printLine ].
+b := traits vat startOwning: probe.
+(b root <- install) whenResolved: [ :text | text printLine ].
+c := traits vat startOwning: probe.
+(c root <- approve) whenResolved: [ :text | text printLine ].
+"One that changes nothing goes on sharing."
+d := traits vat startOwning: probe.
+(d root <- nothing) whenResolved: [ :text | text printLine ].
+"The copy is taken once."
+e := traits vat startOwning: probe.
+(e root <- twice) whenResolved: [ :text | text printLine ].
+{ a isSharing. b isSharing. c isSharing. d isSharing. e isSharing } printLine.
+
+"None of that reached this vat, which is still sharing, or the shared
+ objects."
+{ me isSharing. 3 understands: #tripled. (traits mirror on: traits integer) statusOf: #isEven } printLine.
+
+"This vat takes its copy with a turn of its own kept by the debugger: an
+ error, the built-in object put right, and the turn run again. The turn
+ goes on from where it stopped, so it is the first statement that prints
+ its answer, when the last one has it run again."
+me haltOnError: true.
+shop := (| add: price = ( ^ price withTax ) |).
+(shop add: 100) printLine.
+me haltedCount printLine.
+traits integer addSlot: withTax = ( self + (self // 10) ).
+debug retry.
+{ me isOwning. me isSharing. me haltedCount } printLine.
+(me heapUsed > 60000) printLine.
+
+"A vat started now shares what this one shared at its start, not what
+ this one has made of its copy."
+f := traits vat start: (| has = ( ^ 4 understands: #withTax ) |).
+(f root <- has) whenResolved: [ :found | found printLine ].
