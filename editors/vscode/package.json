@@ -1,0 +1,28 @@
+{
+  "name": "skep",
+  "displayName": "Skep",
+  "description": "Syntax colouring for the Skep language (.skep)",
+  "version": "0.1.0",
+  "publisher": "germanviscuso",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/germanviscuso/skep" },
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "skep",
+        "aliases": ["Skep", "skep"],
+        "extensions": [".skep"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "skep",
+        "scopeName": "source.skep",
+        "path": "./syntaxes/skep.tmLanguage.json"
+      }
+    ]
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "name": "Skep",
+  "scopeName": "source.skep",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#symbol" },
+    { "include": "#number" },
+    { "include": "#primitive" },
+    { "include": "#slot-brackets" },
+    { "include": "#operators" },
+    { "include": "#block-argument" },
+    { "include": "#constants" },
+    { "include": "#parent-slot" },
+    { "include": "#keyword-part" },
+    { "include": "#name" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.block.skep",
+      "begin": "\"",
+      "end": "\""
+    },
+    "string": {
+      "name": "string.quoted.single.skep",
+      "begin": "'",
+      "end": "'(?!')",
+      "patterns": [
+        { "name": "constant.character.escape.skep", "match": "''|\\\\." }
+      ]
+    },
+    "symbol": {
+      "name": "constant.other.symbol.skep",
+      "match": "#(?:(?:[A-Za-z_][A-Za-z0-9_]*:)+|[A-Za-z_][A-Za-z0-9_]*|[-+*/<>=~,@%&?!\\\\]+)"
+    },
+    "number": {
+      "name": "constant.numeric.skep",
+      "match": "(?<![A-Za-z0-9_])\\d+(?:\\.\\d+)?(?:[eE][-+]?\\d+)?"
+    },
+    "primitive": {
+      "name": "support.function.primitive.skep",
+      "match": "(?<![A-Za-z0-9_])_(?:[A-Za-z][A-Za-z0-9]*:?)+"
+    },
+    "slot-brackets": {
+      "name": "punctuation.section.object.skep",
+      "match": "\\(\\||\\|\\)"
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.assignment.skep", "match": ":=" },
+        { "name": "keyword.operator.eventual.skep", "match": "<-" },
+        { "name": "keyword.control.return.skep", "match": "\\^" },
+        { "name": "keyword.other.unwritten.skep", "match": "(?<==\\s)\\?|(?<==)\\?" },
+        { "name": "keyword.operator.skep", "match": "[-+*/<>=~,@%&!\\\\]+" }
+      ]
+    },
+    "block-argument": {
+      "name": "variable.parameter.skep",
+      "match": ":[A-Za-z_][A-Za-z0-9_]*"
+    },
+    "constants": {
+      "patterns": [
+        { "name": "constant.language.skep", "match": "\\b(?:nil|true|false)\\b(?!:)" },
+        { "name": "variable.language.skep", "match": "\\bself\\b(?!:)" },
+        { "name": "support.class.skep", "match": "\\btraits\\b(?!:)" }
+      ]
+    },
+    "parent-slot": {
+      "name": "storage.modifier.parent.skep",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\*(?=\\s*:?=)"
+    },
+    "keyword-part": {
+      "name": "entity.name.function.skep",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*:(?!=)"
+    },
+    "name": {
+      "name": "variable.other.skep",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+    },
+    "punctuation": {
+      "patterns": [
+        { "name": "punctuation.terminator.statement.skep", "match": "\\." },
+        { "name": "punctuation.separator.cascade.skep", "match": ";" },
+        { "name": "punctuation.separator.temporaries.skep", "match": "\\|" }
+      ]
+    }
+  }
+}

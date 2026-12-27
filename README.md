@@ -115,6 +115,9 @@ skep> counter bump
 2
 ```
 
+`editors/vscode/` colours `.skep` files in Visual Studio Code; its README
+says how to install it.
+
 With `--journal FILE` everything that enters the system is written down
 as it comes in: each statement, and each answer of the clock or a model.
 If the process is killed, the same command goes on from where it was, and

@@ -33,6 +33,8 @@ lib/agent.skep  agents and the synthesiser: methods a model writes
 lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
+editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
+                build. A change to the syntax is a change there too
 tools/embed.c   build tool that puts the kernel inside the binary
 tools/skep-driver.py  answers the `model` port from a chat endpoint
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
