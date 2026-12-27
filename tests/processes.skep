@@ -1,0 +1,17 @@
+"The machine's commands, run from Skep: what one wrote, how it ended, and
+ that it took some time."
+r := processes run: 'echo hello; echo there'.
+r status printLine.
+r succeeded printLine.
+r lines printLine.
+r output size printLine.
+(r micros >= 0) printLine.
+r printLine.
+(processes run: 'exit 3') status printLine.
+(processes run: 'printf abc') lines printLine.
+(processes run: 'true') lines printLine.
+"A method does not see it: it is handed over or not."
+tool := (| count: p = ( (p run: 'printf "a\nb\nc\n"') lines size ).
+           reach = ( processes ) |).
+(tool count: processes) printLine.
+tool reach.

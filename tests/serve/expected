@@ -1,0 +1,21 @@
+7
+(| stock. sell: |)
+3
+said
+'said'
+error: 'foo' is not understood by an object
+  in <top>
+status 1
+2
+{2. 4}
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> 2
+skep> a promise for 42
+skep> 
+skep: an image is already served at PATH
+stopped 0
+skep: no image is served at PATH
+with a journal:
+41
+41
+42

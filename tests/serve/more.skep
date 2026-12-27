@@ -1,0 +1,3 @@
+"A file sent to a served image is run there, as at its prompt."
+shop sell: 1.
+{ shop stock. shop stock * 2 }

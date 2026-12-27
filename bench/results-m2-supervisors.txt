@@ -278,3 +278,36 @@ woken only when a second vat has something to do.
 
 Without --threads the scheduler is the one that was there, and none of
 this is paid: bench/run.sh times are as in the entry before.
+
+The threaded scheduler, second version (bench/threads.skep, which times
+every program of many vats on one thread and on several; fanout, chatter,
+threads/crowd and threads/mixed are new). Two cores, best of seven runs,
+seconds. "Before" is the commit before, run in turn with this one.
+
+             one thread   --threads 2   before, --threads 2
+  crowd      1.195        0.638         0.857
+  spread     0.138        0.077         0.104
+  fanout     0.218        0.107         0.199
+  mixed      0.732        0.513         0.619
+  chatter    0.052        0.064         0.060
+  ring       0.139        0.157         0.159
+  asks       0.066        0.082         0.075
+
+What changed: (1) the command-line host gave each call 100,000 units of
+fuel for all the threads together, so a call of N threads was over N
+times sooner and the first slice of each was run by one thread; it now
+gives that much for each thread, and a call starts with the helpers
+wanted if a vat was left mid-turn or with turns queued. This was most of
+what kept spread at two cores of ten on a larger machine. (2) The vats
+that are ready are kept in two rings and not searched for: those that
+talk, taken first and up to sixteen at once under one taking of the
+lock, and those that used their slice up, taken one at a time. (3) A vat
+runs its queued turns one after another for a slice. (4) The helpers
+are called in when a slice ran out with other vats ready, which a long
+queue of short turns does as well as a long turn.
+
+The second core of this machine comes and goes: crowd was 0.82 s on two
+threads in a later run, and every figure above moved by a tenth. The
+programs that cannot use a second thread (chatter, ring, asks) pay a
+tenth to a fifth for the lock, and asks about 5% more instructions than
+before (999M against 952M), in the rings.

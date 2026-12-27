@@ -1294,13 +1294,48 @@ locks (invariant 1), so the host lends them, through `SkepHost`:
   have. The command-line host keeps a pool of POSIX threads, made the
   first time they are called in.
 
-The helpers are not called in until some turn has outlasted a slice. A
-program of short turns is run by the calling thread alone, because a turn
-that is over in less time than it takes to hand a vat to another thread
-is not worth handing over: with the helpers in from the start, the ring
-benchmark ran nearly three times slower than on one thread. The price is
-that many vats each doing many very short turns are not spread over
-threads yet, though they could be.
+The helpers are not called in until there has been more to do than one
+thread does in a slice: a slice ran out of fuel while other vats were
+ready. A program of a few short turns is run by the calling thread alone,
+because a turn that is over in less time than it takes to hand a vat to
+another thread is not worth handing over: with the helpers in from the
+start, the ring benchmark ran nearly three times slower than on one
+thread. A vat left in the middle of a turn, or with turns queued, by an
+earlier call says the same at the start of the next, since a host gives
+fuel a call at a time and the threads are not to be found out again in
+each. The command-line host gives a call the fuel of one thread's call
+for each thread, so that a call lasts as long.
+
+**Which vat next.** The vats that may have something to do are kept in
+two rings, in the order they came to (`ready` in the image; a vat is put
+in when a message reaches its mailbox, when it is let go with work left,
+and when another vat resumes it or asks for its end). The first ring has
+the vats whose last slice left them with nothing to do: vats that talk.
+The second has those whose last slice ended for want of fuel: vats in a
+long turn, or with a long queue of short ones. A thread takes every vat
+in the first ring at once, up to sixteen, and they share one slice of
+fuel; when that ring is empty it takes one vat from the second. So
+
+- a vat that only answers messages is not kept waiting behind those
+  that compute, however many of them there are (it would otherwise wait
+  a slice for each of them at every message);
+- the lock is taken once for sixteen short turns and not sixteen times;
+- a vat with a long queue of short turns runs them one after another
+  for a slice, and is not handed back after each;
+- one time in eight a thread takes from the second ring first, so that
+  vats that compute are not kept waiting for ever by vats that talk.
+
+A vat in a batch whose slice another used up has not been run, and goes
+back to be first. A vat reads its mailbox once in a slice, when it first
+starts a turn in it. Of the vats a thread has taken together it runs one
+at a time, so a vat may look at another of its own batch at once, and a
+thread that waits to look at a vat elsewhere leaves its whole batch at
+rest for others to look at.
+
+What is not gained: many vats that only pass short messages to one
+another run at the speed of one thread, a little under. Each hop needs
+the lock, to put a message in another vat's mailbox, and one lock is all
+there is.
 
 A host gives all of these or none. Threads run only inside
 `skep_image_run`: it comes back when no vat can go on, or the fuel is
@@ -1380,21 +1415,32 @@ output on four threads, many times over. The suite as it is, on one
 thread, unchanged. And a benchmark of independent work in several vats,
 for what threads are for.
 
-**Measured**, on a machine with two cores, best of nine runs. `spread`
-is the same work in eight vats; the others are the benchmarks that use
-several vats, and `fib`, which uses one.
+**Measured**, on a machine with two cores, best of seven runs, by
+`bench/threads.skep`, a Skep program that times every program of many
+vats on one thread and on several (it runs them through `processes`):
 
-               one thread   --threads 2   --threads 4
-    spread     0.145 s      0.099 s       0.106 s
-    ring       0.117 s      0.142 s       0.146 s
-    asks       0.066 s      0.074 s       0.075 s
-    fib        0.191 s      0.191 s       0.198 s
+                 one thread   --threads 2
+    crowd        1.195 s      0.638 s    sixteen vats, a long turn each
+    spread       0.138 s      0.077 s    eight, with less work
+    fanout       0.218 s      0.107 s    eight, 40,000 short turns queued
+    mixed        0.732 s      0.513 s    all three kinds at once
+    chatter      0.052 s      0.064 s    eight pairs that only talk
+    ring         0.139 s      0.157 s    one message going round
+    asks         0.066 s      0.082 s    questions and answers
 
-`spread` uses both cores (its CPU time is the same, 0.15 s, however many
-threads). `ring` can only ever use one thread, and with threads asked for
-it pays for the lock six times at each hop of its message: a fifth more.
-Without `--threads` nothing is paid: the scheduler for one thread is the
-one that was there, and the suite runs on it as before.
+The machine's second core is not always there: on other runs `crowd`
+came to 0.82 s. The first four use both cores. The last three can use
+one thread only, or gain nothing from a second, and pay for the lock: a
+tenth to a fifth more time. Without `--threads` nothing is paid: the
+scheduler for one thread is the one that was there, and the suite runs
+on it as before.
+
+As first built, the helpers were called in only when a single turn
+outlasted a slice, a thread took one vat at a time, and the host's call
+of 100,000 units of fuel was shared by all the threads, so that with
+eight threads a call was over almost as soon as they were awake:
+`spread` took 0.099 s on two threads here and used two cores of ten on a
+larger machine, `fanout` gained nothing (0.199 s), and `mixed` 0.619 s.
 
 The thread sanitizer finds nothing in 187 runs of the six programs in
 `tests/threads` (`make tsan`), and reports at once when the lock is taken
@@ -1412,6 +1458,100 @@ off the mailbox, which is how it is known to be looking.
 5. Not done. The journal's entries for a threaded run, and putting one
    in again. Until then a journal is kept on one thread, and the
    command-line host refuses `--threads` with `--journal`.
+
+### The machine's commands
+
+The host hands the top level a port, `processPort`, and an object that
+asks it, `processes` (`lib/os.skep`). Asked `run COMMAND`, the port has
+the machine's shell run the command, waits, and answers its exit status,
+the microseconds it took, and what it wrote to its output. That is the
+whole mechanism; splitting the output into lines, and everything a tool
+makes of an outcome, is Skep code.
+
+It is there so that the tools of this repository can be Skep programs
+and not shell or Python: a tool mostly runs other programs. It is the
+first of the ports of L2, and the least of what "processes" is to mean
+there: a command is waited for, not started and spoken to, and one that
+writes without end is read without end.
+
+It is the widest authority a program can be given, and it is given the
+way every other is (invariant 6): to the top level, by the host, as an
+object that must be held. Code compiled at run time cannot name it. An
+answer is in the journal like any port's, so a rerun runs nothing.
+
+### An image that stays up
+
+The first step of the living system (`ROADMAP.md`, L1): a process that
+holds one image and is not restarted, and others that speak to it.
+
+    skep --serve PATH [--journal FILE] [--load FILE] [--threads N]
+    skep --ask PATH -e "3 + 4"      (or a file, or nothing: a prompt)
+    skep --ask PATH --stop
+
+**One thing is asked of a server: evaluate this.** The text is run as the
+prompt would run it, and the answer is what the prompt would have shown:
+what the statements printed, each statement's result, an error with its
+trace. Looking into an object, defining a method, going back to a turn
+the debugger kept are not requests of their own, because each is already
+Skep code (mirrors, `addSlot:`, `debug`), and behaviour belongs in Skep
+code (invariant 7). An editor or an agent's tools make their verbs out of
+expressions. When they need answers with more shape than text, an object
+in the image will make them, in a library; the host will not learn JSON.
+
+**Frames.** A request and an answer are each a line with a word and a
+count, then that many bytes:
+
+    eval 5\n3 + 4          ok 2\n7\n
+
+`eval` is answered `ok`, or `error` if a statement failed (the bytes say
+how); `stop` ends the server. A count, because source has lines and
+quotes of its own and nothing then needs escaping; a line of text before
+it, so that the exchange can be read and typed by hand.
+
+**The answer is the prompt's, exactly.** What an image prints comes from
+many places in the host (a vat's output, a statement's result, an error's
+report, an error nobody handled in another vat). For as long as a
+request is being answered the process's two outputs are a file, which is
+then read back and sent. So there is one way out, and the test of a
+served image is that it shows what the prompt shows.
+
+**Where.** A socket of this machine's, in the file system, made for its
+owner alone. Who may open the file may speak to the image, and nothing
+is reachable from another machine. That is L3, where a reference will
+have to be something that cannot be guessed.
+
+**One request at a time**, in the order they come, from any number of
+askers. Outside `skep_image_run` an image is on one thread (see Threads),
+and a request is a statement at the top level of the first vat, as at
+the prompt. With `--threads` the vats run on several threads while a
+request is answered.
+
+**The journal needs nothing new.** A statement that comes by the socket
+enters the image by the door a statement at the prompt does
+(`skep_compile_next`), which the journal already writes down. A server
+kept with `--journal` and started again from it has what it was told
+(`tests/serve`).
+
+**All of it is in the command-line host** (`src/main.c`): the core has no
+sockets and has not changed. Nothing was added that only C can see,
+except who is connected, which is the host's and is noted in the roadmap.
+
+Not built yet, in the order it is wanted:
+
+1. An answer comes when the image has nothing more to do, not when the
+   statement's own turn is over. An agent set going by one request keeps
+   its asker, and every other, waiting until it is done. The server's
+   loop is to run the image between requests and answer a statement as
+   soon as its turn ends.
+2. What other vats print later goes to the server's own output. An asker
+   should be able to ask to be told.
+3. A statement that never ends cannot be stopped from outside: a limit of
+   fuel for a request, and a request that breaks into one.
+4. The same exchange over MCP (a small adapter, as the model driver is),
+   and the VS Code extension as an asker: evaluate the selection, save a
+   method into the running object, show a halted turn.
+5. Statements compiled by the compiler in Skep, which can name no
+   primitive: right for code that arrives from outside.
 
 ### Defining Skep in itself
 

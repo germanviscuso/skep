@@ -37,6 +37,8 @@ build/skep -e "3 + 4"      run one piece of code and print each result
 build/skep --load my.image start from a saved image (section 15)
 build/skep --journal my.j  lose nothing: keep a journal (section 15)
 build/skep --threads 4 f.skep   run the vats on up to four threads (section 12)
+build/skep --serve PATH    keep the image up and answer at PATH (section 15)
+build/skep --ask PATH      speak to an image that is served (section 15)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -1024,7 +1026,7 @@ tally := (| sum := 0. left := 8. add: k = ( sum := sum + k. left := left - 1. le
 1 to: 8 do: [ :i | ((traits vat spawn: worker) <- fib: 25) whenResolved: [ :k | tally add: k ] ].
 ```
 
-It prints `600200` either way, in 0.16 s on one thread and 0.10 s on two,
+It prints `600200` either way, in 0.15 s on one thread and 0.08 s on two,
 on a machine with two cores.
 
 What you give up is the order. On one thread, which is what you get
@@ -1046,9 +1048,28 @@ Three things to know:
 - A journal (section 15) is kept on one thread, and `--journal` with
   `--threads` is refused for now.
 
-Threads pay when vats have real work to do at the same time. A program
-whose vats only pass short messages to one another runs on one thread
-whatever you ask for, and a little slower than without `--threads`.
+Threads pay when vats have real work to do at the same time: long turns,
+or long queues of short ones. Vats that answer short messages are taken
+first, so they stay quick to answer while others compute. A program whose
+vats only pass short messages to one another gains nothing, and runs a
+little slower than without `--threads`.
+
+`bench/threads.skep` times the programs that have many vats on one thread
+and on several, on the machine you run it on. It is a Skep program that
+runs the others (the end of section 14 says how):
+
+```
+$ build/skep bench/threads.skep
+2 cores, best of 5 runs, seconds (and times faster than one thread)
+program     1 thread       --threads 2
+crowd          1.212     0.652 (1.858x)
+spread         0.146     0.081 (1.806x)
+fanout         0.213     0.110 (1.941x)
+chatter        0.054     0.063 (0.854x)
+mixed          0.732     0.495 (1.479x)
+ring           0.143     0.172 (0.832x)
+asks           0.065     0.081 (0.800x)
+```
 
 ## 13. Methods a model writes
 
@@ -1165,6 +1186,39 @@ Things to know:
 `'2.5' asFloat` answers a float in the same way, from anything the
 language itself reads as a number: `'42' asFloat` is `42.0` and
 `'1e3' asFloat` is `1000.0`.
+
+### Running the machine's commands
+
+A tool is mostly a program that runs other programs and reads what they
+say. The top level holds `processes` for that:
+
+```
+skep> r := processes run: 'ls src | head -3'.
+an outcome: status 0
+skep> r status
+0
+skep> r lines
+{'compile.c'. 'debug.c'. 'heap.c'}
+skep> r micros > 0
+true
+```
+
+`run:` hands a command line to the machine's shell and waits for it. The
+outcome has the command's `status` (0 when it ended well; `succeeded`
+asks that), its `output` as one string and as `lines`, and the
+`micros` it took. What the command writes to its error output goes where
+Skep's own does.
+
+This is the widest authority there is: whoever holds `processes` can do
+whatever you can. It reaches Skep the way the clock does, as a port
+handed to the top level, so a method has it only if you pass it in
+(section 9), and a method a model wrote never has it unless you do. With
+a journal a command's outcome is written down like any other answer, and
+a rerun does not run it again.
+
+Skep's own tools are to be written this way. `bench/threads.skep` is the
+first: it runs each benchmark on one thread and on several and prints the
+table in section 12.
 
 ## 15. Saving the image
 
@@ -1303,22 +1357,24 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state 7509f3c98edb930a
+   1                       check           state eb6c352b4a228a7f
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
    4                       source   vat 0  clock := traits clock on: clockPort.
    5  5 fuel, done         port     vat 0  imagePort is port 3
    6                       source   vat 0  image := traits image on: imagePort.
-   7  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
-   8  2 fuel, wait         reply    vat 0  water the plants
-   9  0 fuel, done         source   vat 0  plan printLine.
-  10  5 fuel, done         source   vat 0  started := clock today.
-  11  5 fuel, wait         reply    vat 0  1798326000000000 60
+   7  5 fuel, done         port     vat 0  processPort is port 4
+   8                       source   vat 0  processes := traits processes on: processPort.
+   9  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
+  10  2 fuel, wait         reply    vat 0  water the plants
+  11  0 fuel, done         source   vat 0  plan printLine.
+  12  5 fuel, done         source   vat 0  started := clock today.
+  13  5 fuel, wait         reply    vat 0  1798326000000000 60
 ```
 
-Entries 2 to 6 are the host setting up `clock` and `image`. The second
-column says how far the image ran before the entry came in: at entry 8 it
-had run two steps and was waiting for the model.
+Entries 2 to 8 are the host setting up `clock`, `image` and `processes`.
+The second column says how far the image ran before the entry came in: at
+entry 10 it had run two steps and was waiting for the model.
 
 `--rerun` puts a journal into an image without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
@@ -1388,6 +1444,63 @@ true
 The image was saved in the middle of that exchange. The loaded program
 finished it, which is where `true` comes from, and the keeper has had its
 two turns.
+
+### An image that stays up
+
+A saved image is a system you come back to. A served one is a system that
+never went away: one process holds the image, and you speak to it from
+anywhere on the machine.
+
+```
+build/skep --serve /tmp/hive
+```
+
+It prints nothing and stays. From another terminal:
+
+```
+$ build/skep --ask /tmp/hive -e "3 + 4"
+7
+$ build/skep --ask /tmp/hive -e "shop := (| stock := 5. sell: n = ( stock := stock - n. ^ stock ) |)."
+(| stock. sell: |)
+$ build/skep --ask /tmp/hive -e "shop sell: 2"
+3
+```
+
+Each of those is a new process, and `shop` is there for the third because
+it is in the image, not in any of them. With no `-e` and no file, `--ask`
+is a prompt for the served image, with the line editor and its history:
+
+```
+$ build/skep --ask /tmp/hive
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> shop stock
+3
+skep> (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21
+a promise for 42
+skep> exit
+```
+
+`exit` leaves the prompt; the image stays. A file is run there too
+(`build/skep --ask /tmp/hive work.skep`). What you are shown is what the
+image's own prompt would have shown, errors included, and the command's
+status is 1 if a statement failed:
+
+```
+$ build/skep --ask /tmp/hive -e "shop foo"
+error: 'foo' is not understood by an object
+  in <top>
+```
+
+`build/skep --ask /tmp/hive --stop` ends the server. To have it keep what
+it was told, give it a journal: `build/skep --journal hive.journal --serve
+/tmp/hive` started again with the same journal has `shop` as you left it.
+`--save` and `--load` work as they do without `--serve`, and so does
+`--threads`.
+
+For now: requests are answered one at a time, and one is answered when
+the image has nothing more to do, so a long piece of work keeps its asker
+waiting. The path is a socket only its owner can open; nothing is
+reachable from another machine.
 
 ## 16. For Smalltalk developers
 
@@ -1541,8 +1654,9 @@ Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
-Dates, dateTimes and the clock: section 14. The image: `save:` `vats`
-(section 15). A mirror, besides what section 8 shows: `partsOf:`
+Dates, dateTimes and the clock: section 14. `processes`: `run:`, which
+answers an outcome: `status` `succeeded` `output` `lines` `micros`
+(section 14). The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).

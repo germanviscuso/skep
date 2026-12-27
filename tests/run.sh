@@ -314,10 +314,10 @@ stage "journal asked, rerun" "$jdir/asked.expected" \
     --rerun skep-test.journal --save skep-test.end2 -e ""
 same skep-test.end skep-test.end2 "journal asked, rerun: another file"
 stage "journal asked, until" "$jdir/asked.until.expected" \
-    --rerun skep-test.journal --until 11 -e "n"
+    --rerun skep-test.journal --until 13 -e "n"
 count=$((count + 1))
-if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 13 ]; then
-    echo "FAIL journal asked: not 13 entries"
+if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 15 ]; then
+    echo "FAIL journal asked: not 15 entries"
     fail=1
 fi
 LC_ALL=C sed 's/go north/go south/' "$tmp/skep-test.journal" \

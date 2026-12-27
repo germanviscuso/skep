@@ -27,6 +27,7 @@ best() {
 printf "%-10s %8s %8s %8s\n" benchmark skep python lua
 for f in "$dir"/*.skep; do
     name=$(basename "$f" .skep)
+    [ "$name" = threads ] && continue # a tool, not a benchmark
     s=$(best "$skep" "$f")
     p="-"; l="-"
     [ -n "$python" ] && [ -f "$dir/$name.py" ] && p=$(best $python "$dir/$name.py")

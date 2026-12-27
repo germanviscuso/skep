@@ -1,0 +1,79 @@
+"Time the programs that have many vats on one thread and on several.
+
+     build/skep bench/threads.skep        (from the top of the repository)
+
+ For each program: the best of `runs` runs on one thread, which is the
+ scheduler `skep` has without --threads, and with --threads N for 2, 4
+ and 8 as far as the machine has cores, and how many times faster that
+ is than one thread. A program must print the same on every run, or the
+ row says so. This is a Skep program: it runs the others through
+ `processes` (lib/os.skep), which also says how long each took.
+
+     crowd    sixteen vats, one long turn each: what threads are for
+     spread   the same with eight vats and less work
+     fanout   eight vats, each with a long queue of very short turns
+     chatter  eight pairs of vats that only talk: very short turns, each
+              waiting for the other vat's answer
+     mixed    long turns, long queues and pairs that talk, all at once
+     ring     one message going round: can only use one thread, so this
+              is what --threads costs a program it cannot help
+     asks     the same, with questions and answers"
+skep := 'build/skep'.
+runs := 5.
+programs := { 'threads/crowd'. 'spread'. 'fanout'. 'chatter'. 'threads/mixed'. 'ring'. 'asks' }.
+
+"Text for a table: a string made n wide, and thousandths as 0.000."
+left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
+right := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := ' ' , t ]. t ].
+thousandths := [ :k | | f |
+    f := (k \\ 1000) printString.
+    [ f size < 3 ] whileTrue: [ f := '0' , f ].
+    (k // 1000) printString , '.' , f ].
+name := [ :path | | from |
+    from := 1.
+    1 to: path size do: [ :i | (path at: i) = '/' ifTrue: [ from := i + 1 ] ].
+    path copyFrom: from to: path size ].
+
+"The best of `runs` runs of a command: { microseconds. what it printed },
+ or a word for what went wrong."
+best := [ :command | | least said bad |
+    1 to: runs do: [ :i | | r |
+        bad isNil ifTrue: [
+            r := processes run: command.
+            r succeeded ifFalse: [ bad := 'failed' ].
+            said isNil ifTrue: [ said := r output ].
+            said = r output ifFalse: [ bad := 'differs' ].
+            (least isNil or: [ r micros < least ]) ifTrue: [ least := r micros ] ] ].
+    bad isNil ifTrue: [ { least. said } ] ifFalse: [ bad ] ].
+
+cores := (processes run: 'getconf _NPROCESSORS_ONLN') lines first asInteger.
+counts := { 2 }.
+cores >= 4 ifTrue: [ counts := { 2. 4 } ].
+cores >= 8 ifTrue: [ counts := { 2. 4. 8 } ].
+
+(cores printString , ' cores, best of ' , runs printString ,
+    ' runs, seconds (and times faster than one thread)') printLine.
+head := (left value: 'program' value: 10) , (right value: '1 thread' value: 10).
+counts do: [ :n | head := head , (right value: '--threads ' , n printString value: 18) ].
+head printLine.
+
+programs do: [ :path | | file one row |
+    file := ' bench/' , path , '.skep'.
+    row := left value: (name value: path) value: 10.
+    one := best value: skep , file.
+    one isString
+        ifTrue: [ row := row , (right value: one value: 10) ]
+        ifFalse: [
+            row := row , (right value: (thousandths value: (one at: 1) // 1000) value: 10).
+            counts do: [ :n | | many |
+                many := best value: skep , ' --threads ' , n printString , file.
+                many isString
+                    ifTrue: [ row := row , (right value: many value: 18) ]
+                    ifFalse: [
+                        (many at: 2) = (one at: 2)
+                            ifFalse: [ row := row , (right value: 'differs' value: 18) ]
+                            ifTrue: [
+                                row := row ,
+                                    (right value: (thousandths value: (many at: 1) // 1000) value: 10) ,
+                                    ' (' , (thousandths value: (one at: 1) * 1000 // (many at: 1)) , 'x)' ] ] ] ].
+    row printLine ].

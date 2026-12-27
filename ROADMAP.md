@@ -118,8 +118,9 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
 - [ ] The scheduler's order, and the arguments of queued messages
-- [ ] The threads: how many there are, which vat each holds, and what a
-      vat has sent that waits for its slice to end (only C sees these)
+- [ ] The threads: how many there are, which vats each holds, the two
+      rings of vats that are ready and which a vat is in, and what a vat
+      has sent that waits for its slice to end (only C sees these)
 - [ ] Finding things: who implements a selector, who sends it
 - [x] The compiler written in Skep (`traits compiler`), and the VM's
       primitives and instructions by name (`mirror primitives`,
@@ -267,8 +268,15 @@ Moves into Skep
   - [ ] The journal for a threaded run: a slice began, a slice ended
         with the fuel it used, what a look at another vat answered. Until
         then a journal and more than one thread are refused together
-  - [ ] Many vats of short turns spread over threads: the helpers are
-        called in only once a turn has outlasted a slice
+  - [x] Vats with queues of short turns spread over threads; vats that
+        talk taken first and several at once, so that they do not wait
+        behind vats that compute; a call's fuel no longer shared out
+        between the threads. `bench/threads.skep` times every program of
+        many vats on one thread and on several
+  - [ ] Vats that only pass short messages to one another gain nothing
+        from threads, and lose a tenth to a fifth: every hop takes the
+        one lock. A lock for each mailbox, or mailboxes without locks,
+        needs more from the host than C99 gives the core
   - [ ] The suite's own programs on several threads: their expected
         output depends on the order of turns, so only `tests/threads` is
         run that way
@@ -327,12 +335,19 @@ other kind. The steps, each of which leaves something that can be used:
 
 ### L1: an image that stays up, and an editor inside it
 
-- [ ] `skep --serve`: one process that holds one image, keeps a journal
-      so that nothing is lost, and is not restarted
-- [ ] A small protocol to it: evaluate, inspect, send, define a method,
-      list and look at the turns the debugger keeps. Over a socket on
-      this machine first; the same messages over MCP, so that an agent
-      can be inside the image too
+- [x] `skep --serve PATH`: one process that holds one image and is not
+      restarted; with `--journal` nothing it was told is lost. `skep
+      --ask PATH` is the other end: a statement, a file, or a prompt
+- [x] One request, `eval`, over a socket of this machine's: the answer
+      is what the prompt would have shown. Inspecting, defining a method
+      and looking at kept turns are Skep code, asked for by evaluating
+      it (`SPEC.md`, "An image that stays up")
+- [ ] The image goes on running between requests, and a statement is
+      answered when its own turn is over; an asker can be told what vats
+      print later; a statement that does not end can be stopped
+- [ ] The same exchange over MCP, so that an agent can be inside the
+      image too; answers with more shape than text, made by an object in
+      the image
 - [ ] The VS Code extension attaches: saving a method changes the object
       that is running; a statement is evaluated where the cursor is; a
       halted turn is shown with its contexts
@@ -354,10 +369,32 @@ a journal records.
 - [ ] Sockets: listening, connecting, reading and writing as eventual
       sends
 - [ ] Timers, and a clock that only counts forward
+- [x] A command of the machine's run and waited for: `processes run:`
+      answers its status, its output and how long it took (`lib/os.skep`)
 - [ ] Processes of the operating system: started, written to, read from,
       waited for (the model's driver becomes one of these)
+- [ ] What a script is told: the words after its name on the command
+      line, and the environment
 - [ ] The threads the image runs on, and which vat each holds
+- [ ] Who is speaking to a served image (`--serve`): the host knows, the
+      image does not
 - [ ] HTTP, in Skep, on the socket port
+
+### Tools in Skep
+
+The repository's own tools are to be Skep programs, run by `build/skep`
+with `processes`. No Python is to be left but what Skep is timed against.
+
+- [x] `bench/threads.skep`: every program of many vats on one thread and
+      on several
+- [ ] `bench/run.sh`: Skep against Python and Lua (needs nothing new)
+- [ ] `tests/run.sh`, `tests/threads.sh`, `tests/serve/run.sh` and the
+      others: they compare what a program prints with a file, so they
+      wait for the file port
+- [ ] `tools/skep-driver.py`, which answers the `model` port from a chat
+      endpoint: in Skep it needs to speak to a process (above), JSON, and
+      HTTPS, which until there are sockets is `curl` run as a command
+- [ ] `tools/embed.c` stays C: it runs before there is a `skep`
 
 ### L3: images that talk to each other
 

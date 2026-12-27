@@ -35,7 +35,8 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 # The libraries built in on top of it: agents whose methods a model
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
-LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep lib/compiler.skep
+LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep lib/compiler.skep \
+           lib/os.skep
 
 all: $(BUILD)/skep
 
@@ -103,6 +104,7 @@ test: $(BUILD)/skep
 	@sh tests/run.sh $(BUILD)/alone/skep-first --kernel
 	@echo "and on several threads:"
 	@sh tests/threads.sh $(BUILD)/skep $(THREAD_RUNS)
+	@sh tests/serve/run.sh $(BUILD)/skep
 
 # How often each threaded test is run in each of its ways.
 THREAD_RUNS ?= 5

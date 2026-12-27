@@ -1,0 +1,13 @@
+0
+true
+{'hello'. 'there'}
+12
+true
+an outcome: status 0
+3
+{'abc'}
+{}
+3
+error: 'processes' is not understood by an object
+  in reach
+  in <top>

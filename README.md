@@ -134,6 +134,16 @@ skep> counter bump
 2
 ```
 
+An image can also be kept up, and spoken to from anywhere on the machine:
+`build/skep --serve /tmp/hive` holds it, and `build/skep --ask /tmp/hive`
+is a prompt for it (or runs `-e` or a file there). With a journal it has
+what it was told after a restart.
+
+The top level holds `processes`, which runs the machine's commands
+(`processes run: 'ls'` answers the status, the output and the time
+taken), so tools are Skep programs: `build/skep bench/threads.skep` times
+the benchmarks on one thread and on several.
+
 `editors/vscode/` colours `.skep` files in Visual Studio Code; its README
 says how to install it.
 

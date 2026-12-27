@@ -14,6 +14,8 @@
 
 #include "skep.h"
 
+#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -21,7 +23,10 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -371,6 +376,80 @@ static char *clock_now(size_t *len)
     return body;
 }
 
+/* ------------------------------------------------------- the process port */
+
+/*
+ * The host offers the port `processPort`, and the top level an object
+ * `processes` that asks it (lib/os.skep). Asked "run COMMAND", it has the
+ * machine's shell run the command, waits for it, and answers a line with
+ * how it ended (its exit status, or 128 and the signal's number) and the
+ * microseconds it took, then everything it wrote to its output. What it
+ * writes to its error output goes where this program's does. So a tool
+ * can be a Skep program: this is what runs the others.
+ */
+static int process_port; /* its number, or 0 before it is added */
+
+static char *process_run(const char *text, size_t len, size_t *blen,
+                         const char **problem)
+{
+    if (len <= 4 || memcmp(text, "run ", 4) != 0) {
+        *problem = "the process port is asked 'run COMMAND'";
+        return NULL;
+    }
+    char *command = malloc(len - 4 + 1);
+    size_t cap = 4096, n = 64;
+    char *body = malloc(cap);
+    if (!command || !body) {
+        free(command);
+        free(body);
+        *problem = "out of memory";
+        return NULL;
+    }
+    memcpy(command, text + 4, len - 4);
+    command[len - 4] = 0;
+    fflush(stdout);
+    fflush(stderr);
+    struct timespec from, to;
+    clock_gettime(CLOCK_MONOTONIC, &from);
+    FILE *p = popen(command, "r");
+    free(command);
+    if (!p) {
+        free(body);
+        *problem = "the command could not be started";
+        return NULL;
+    }
+    /* The first 64 bytes are kept for the line that goes before. */
+    for (;;) {
+        if (n == cap) {
+            char *bigger = realloc(body, cap *= 2);
+            if (!bigger) {
+                pclose(p);
+                free(body);
+                *problem = "out of memory";
+                return NULL;
+            }
+            body = bigger;
+        }
+        size_t got = fread(body + n, 1, cap - n, p);
+        if (got == 0)
+            break;
+        n += got;
+    }
+    int ended = pclose(p);
+    clock_gettime(CLOCK_MONOTONIC, &to);
+    int status = WIFEXITED(ended)     ? WEXITSTATUS(ended)
+                 : WIFSIGNALED(ended) ? 128 + WTERMSIG(ended)
+                                      : 255;
+    long long micros = (long long)(to.tv_sec - from.tv_sec) * 1000000 +
+                       (to.tv_nsec - from.tv_nsec) / 1000;
+    char head[64];
+    int h = snprintf(head, sizeof head, "%d %lld\n", status, micros);
+    memcpy(body + 64 - h, head, (size_t)h);
+    *blen = (size_t)h + n - 64;
+    memmove(body, body + 64 - h, *blen);
+    return body;
+}
+
 /* --------------------------------------------------------- the image port */
 
 /*
@@ -518,6 +597,8 @@ static void serve(SkepVat *vat)
         body = clock_now(&blen);
         if (!body)
             problem = "the clock could not be read";
+    } else if (port == process_port) {
+        body = process_run(text, len, &blen, &problem);
     } else if (port != model.port) {
         problem = "nothing is attached to this port";
     } else {
@@ -659,6 +740,294 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
         }
     }
     return failed;
+}
+
+/* ----------------------------------------------------------- an image served */
+
+/*
+ * `--serve PATH` keeps the image up and listens at PATH, a socket of this
+ * machine's; `--ask PATH` is the other end. What goes over it is frames:
+ * a line with a word and a count, then that many bytes.
+ *
+ *     eval 5\n3 + 4        ->   ok 2\n7\n
+ *
+ * `eval` is the one thing a server is asked for the image's sake: its
+ * bytes are run as the prompt would run them, and the answer's bytes are
+ * what the prompt would have shown, after `ok` or, if a statement failed,
+ * `error`. Everything else there is to do with an image (looking into an
+ * object, defining a method, going back to a turn that was kept) is Skep
+ * code, and is asked for by evaluating it. `stop` ends the server.
+ */
+enum { ASK_MOST = 16 * 1024 * 1024, ASK_CLIENTS = 32 };
+
+static int ask_fd = -1; /* --ask: the server that statements are sent to */
+
+static int write_all(int fd, const char *p, size_t n)
+{
+    while (n) {
+        ssize_t w = write(fd, p, n);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0)
+            return 0;
+        p += w;
+        n -= (size_t)w;
+    }
+    return 1;
+}
+
+static int read_all(int fd, char *p, size_t n)
+{
+    while (n) {
+        ssize_t r = read(fd, p, n);
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            return 0;
+        p += r;
+        n -= (size_t)r;
+    }
+    return 1;
+}
+
+static int send_frame(int fd, const char *word, const char *body, size_t n)
+{
+    char head[48];
+    int h = snprintf(head, sizeof head, "%s %lu\n", word, (unsigned long)n);
+    return write_all(fd, head, (size_t)h) && write_all(fd, body, n);
+}
+
+/* The next frame's bytes, with a 0 after them, and its word; NULL if the
+ * other end has gone or sent something else. */
+static char *recv_frame(int fd, char *word, size_t cap, size_t *n)
+{
+    char head[48];
+    size_t h = 0;
+    for (;;) {
+        if (h + 1 >= sizeof head || !read_all(fd, head + h, 1))
+            return NULL;
+        if (head[h] == '\n')
+            break;
+        h++;
+    }
+    head[h] = 0;
+    char *space = strchr(head, ' ');
+    if (!space || (size_t)(space - head) >= cap)
+        return NULL;
+    *space = 0;
+    char *end;
+    unsigned long count = strtoul(space + 1, &end, 10);
+    if (end == space + 1 || *end || count > ASK_MOST)
+        return NULL;
+    char *body = malloc(count + 1);
+    if (!body || !read_all(fd, body, count)) {
+        free(body);
+        return NULL;
+    }
+    body[count] = 0;
+    strcpy(word, head);
+    *n = count;
+    return body;
+}
+
+static int local_address(const char *path, struct sockaddr_un *a)
+{
+    memset(a, 0, sizeof *a);
+    a->sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof a->sun_path)
+        return 0;
+    strcpy(a->sun_path, path);
+    return 1;
+}
+
+/* A connection to the image served at `path`, or -1. */
+static int ask_open(const char *path)
+{
+    struct sockaddr_un a;
+    if (!local_address(path, &a))
+        return -1;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+/* Send one request and show the answer. Returns 0 if it was `ok`. */
+static int ask(const char *word, const char *src, size_t len)
+{
+    char answer[16];
+    size_t n;
+    if (!send_frame(ask_fd, word, src, len)) {
+        fprintf(stderr, "skep: the image no longer answers\n");
+        exit(1);
+    }
+    char *text = recv_frame(ask_fd, answer, sizeof answer, &n);
+    if (!text) {
+        fprintf(stderr, "skep: the image no longer answers\n");
+        exit(1);
+    }
+    fwrite(text, 1, n, stdout);
+    fflush(stdout);
+    free(text);
+    return strcmp(answer, "ok") != 0;
+}
+
+/*
+ * What is printed while a request is answered goes to the one who asked.
+ * Everything the host and the image print goes to this process's two
+ * outputs, from many places; so for that long the two are a file, which
+ * is then read back.
+ */
+static struct {
+    FILE *file;
+    int out, err;
+} kept_output;
+
+static int capture_begin(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    kept_output.file = tmpfile();
+    if (!kept_output.file)
+        return 0;
+    kept_output.out = dup(STDOUT_FILENO);
+    kept_output.err = dup(STDERR_FILENO);
+    dup2(fileno(kept_output.file), STDOUT_FILENO);
+    dup2(fileno(kept_output.file), STDERR_FILENO);
+    return 1;
+}
+
+static char *capture_end(size_t *len)
+{
+    fflush(stdout);
+    fflush(stderr);
+    dup2(kept_output.out, STDOUT_FILENO);
+    dup2(kept_output.err, STDERR_FILENO);
+    close(kept_output.out);
+    close(kept_output.err);
+    long size = 0;
+    char *text = NULL;
+    if (fseek(kept_output.file, 0, SEEK_END) == 0)
+        size = ftell(kept_output.file);
+    if (size < 0)
+        size = 0;
+    rewind(kept_output.file);
+    text = malloc((size_t)size + 1);
+    if (text)
+        size = (long)fread(text, 1, (size_t)size, kept_output.file);
+    fclose(kept_output.file);
+    *len = text ? (size_t)size : 0;
+    return text;
+}
+
+static volatile sig_atomic_t serve_over;
+
+static void on_serve_signal(int sig)
+{
+    (void)sig;
+    serve_over = 1;
+}
+
+/* Answer one request from a client. Returns 0 if the client has gone. */
+static int answer(SkepVat *vat, int fd, int64_t fuel)
+{
+    char word[16];
+    size_t n;
+    char *body = recv_frame(fd, word, sizeof word, &n);
+    if (!body)
+        return 0;
+    int alive;
+    if (!strcmp(word, "eval")) {
+        size_t len = 0;
+        char *text = NULL;
+        int failed = 1;
+        if (capture_begin()) {
+            failed = run_source(vat, body, n, fuel, 1, 1);
+            text = capture_end(&len);
+        }
+        alive = send_frame(fd, failed ? "error" : "ok", text ? text : "", len);
+        free(text);
+    } else if (!strcmp(word, "stop")) {
+        serve_over = 1;
+        alive = send_frame(fd, "ok", "", 0);
+    } else {
+        const char *no = "a server is asked to eval or to stop\n";
+        alive = send_frame(fd, "error", no, strlen(no));
+    }
+    free(body);
+    return alive;
+}
+
+/* Keep the image up at `path` until told to stop. Returns 0 if it could. */
+static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
+{
+    struct sockaddr_un a;
+    if (!local_address(path, &a)) {
+        fprintf(stderr, "skep: %s is too long a name for a socket\n", path);
+        return 1;
+    }
+    int other = ask_open(path);
+    if (other >= 0) {
+        close(other);
+        fprintf(stderr, "skep: an image is already served at %s\n", path);
+        return 1;
+    }
+    unlink(path); /* what a server that did not end well left behind */
+    int door = socket(AF_UNIX, SOCK_STREAM, 0);
+    mode_t mask = umask(077); /* the socket is its owner's alone */
+    int bound = door >= 0 && bind(door, (struct sockaddr *)&a, sizeof a) == 0;
+    umask(mask);
+    if (!bound || listen(door, 8) != 0) {
+        fprintf(stderr, "skep: cannot serve at %s: %s\n", path,
+                strerror(errno));
+        if (door >= 0)
+            close(door);
+        return 1;
+    }
+    struct sigaction act;
+    memset(&act, 0, sizeof act);
+    act.sa_handler = on_serve_signal;
+    sigaction(SIGINT, &act, NULL);
+    sigaction(SIGTERM, &act, NULL);
+    signal(SIGPIPE, SIG_IGN);
+    skep_halt_on_error(vat, 1);
+    hinting = 1;
+
+    struct pollfd fds[1 + ASK_CLIENTS];
+    int clients = 0;
+    fds[0].fd = door;
+    fds[0].events = POLLIN;
+    while (!serve_over) {
+        if (poll(fds, (nfds_t)(1 + clients), -1) < 0)
+            continue; /* a signal: the loop looks at serve_over */
+        for (int i = 1; i <= clients && !serve_over; i++) {
+            if (!fds[i].revents)
+                continue;
+            if (!answer(vat, fds[i].fd, fuel)) {
+                close(fds[i].fd);
+                fds[i--] = fds[clients--];
+            }
+        }
+        if (fds[0].revents & POLLIN) {
+            int fd = accept(door, NULL, NULL);
+            if (fd >= 0 && clients == ASK_CLIENTS)
+                close(fd);
+            else if (fd >= 0) {
+                fds[++clients].fd = fd;
+                fds[clients].events = POLLIN;
+                fds[clients].revents = 0;
+            }
+        }
+    }
+    for (int i = 1; i <= clients; i++)
+        close(fds[i].fd);
+    close(door);
+    unlink(path);
+    return 0;
 }
 
 static char *read_file(const char *path, size_t *len)
@@ -1220,11 +1589,13 @@ static void repl(SkepVat *vat, int64_t fuel)
     printf("Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n");
     /* At the prompt a turn that fails is kept, to be looked at and taken
      * up again; the prompt shows how many are being kept. */
-    skep_halt_on_error(vat, 1);
-    hinting = 1;
+    if (ask_fd < 0) {
+        skep_halt_on_error(vat, 1);
+        hinting = 1;
+    }
     for (;;) {
         char counted[32];
-        int kept = skep_halted_count(vat);
+        int kept = ask_fd >= 0 ? 0 : skep_halted_count(vat);
         const char *prompt = n ? "  ... " : "skep> ";
         if (!n && kept) {
             snprintf(counted, sizeof counted, "skep[%d]> ", kept);
@@ -1266,7 +1637,10 @@ static void repl(SkepVat *vat, int64_t fuel)
             continue;
         if (editing)
             history_add_source(buf, n, LINE_MAX_BYTES - 1);
-        run_source(vat, buf, n, fuel, 1, 1);
+        if (ask_fd >= 0)
+            ask("eval", buf, n);
+        else
+            run_source(vat, buf, n, fuel, 1, 1);
         n = 0;
     }
     paste_clear();
@@ -1290,6 +1664,12 @@ static void usage(void)
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
+"  --serve PATH   keep the image up and answer at PATH, a socket of this\n"
+"                 machine's, until asked to stop (after a file or -e, if\n"
+"                 one is given)\n"
+"  --ask PATH     speak to the image served at PATH: with -e or a file,\n"
+"                 have it run that; with neither, be a prompt for it;\n"
+"                 with --stop, end it\n"
 "  --save FILE    when done, write the whole image to FILE\n"
 "  --load FILE    start from an image written with --save or `image save:`\n"
 "  --journal FILE keep a journal of what enters the image in FILE; if it\n"
@@ -1320,6 +1700,8 @@ int main(int argc, char **argv)
     const char *driver = NULL, *replay = NULL, *record = NULL;
     const char *write_boot = NULL, *save = NULL, *load = NULL;
     const char *journal = NULL, *rerun = NULL;
+    const char *serve_path = NULL, *ask_path = NULL;
+    int ask_stop = 0;
     long until = 0;
     int no_boot = 0;
 
@@ -1350,6 +1732,12 @@ int main(int argc, char **argv)
             write_boot = argv[++i];
         } else if (!strcmp(argv[i], "--no-boot")) {
             no_boot = 1;
+        } else if (!strcmp(argv[i], "--serve") && i + 1 < argc) {
+            serve_path = argv[++i];
+        } else if (!strcmp(argv[i], "--ask") && i + 1 < argc) {
+            ask_path = argv[++i];
+        } else if (!strcmp(argv[i], "--stop")) {
+            ask_stop = 1;
         } else if (!strcmp(argv[i], "--save") && i + 1 < argc) {
             save = argv[++i];
         } else if (!strcmp(argv[i], "--verify")) {
@@ -1381,6 +1769,33 @@ int main(int argc, char **argv)
         } else {
             file = argv[i];
         }
+    }
+
+    if (ask_path) {
+        /* The other end of --serve: no image here, only a way to one. */
+        ask_fd = ask_open(ask_path);
+        if (ask_fd < 0) {
+            fprintf(stderr, "skep: no image is served at %s\n", ask_path);
+            return 1;
+        }
+        if (ask_stop) {
+            failed = ask("stop", "", 0);
+        } else if (code) {
+            failed = ask("eval", code, strlen(code));
+        } else if (file) {
+            size_t len;
+            char *src = read_file(file, &len);
+            if (!src) {
+                fprintf(stderr, "skep: cannot read %s\n", file);
+                return 1;
+            }
+            failed = ask("eval", src, len);
+            free(src);
+        } else {
+            repl(NULL, 0);
+        }
+        close(ask_fd);
+        return failed;
     }
 
     if (cfg.threads > 1 && (journal || rerun)) {
@@ -1531,6 +1946,15 @@ int main(int argc, char **argv)
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
     }
+    process_port = skep_port_find(vat, "processPort");
+    if (!process_port) {
+        static const char wrap[] =
+            "processes := traits processes on: processPort.";
+        size_t pos = 0;
+        process_port = skep_port_add(vat, "processPort");
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
     if (load && replayed < 0) {
         /* The turn that asked for the image to be saved is told that it
          * is now going on from the file. With a journal it is not: the
@@ -1561,9 +1985,11 @@ int main(int argc, char **argv)
         }
         failed = run_source(vat, src, len, fuel, 0, !keep_going);
         free(src);
-    } else {
+    } else if (!serve_path) {
         repl(vat, fuel);
     }
+    if (serve_path && serve_at(vat, serve_path, fuel))
+        failed = 1;
 
     if (stats) {
         SkepStats st;

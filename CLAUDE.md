@@ -34,6 +34,7 @@ lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
 lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
                 for statement, answering parts
+lib/os.skep     the machine's commands, run through a port of the host's
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
@@ -49,7 +50,9 @@ tests/image/    programs that save an image; NAME.next goes on from it in
 tests/journal/  programs run with a journal, which is then rerun
 tests/threads/  programs whose output does not depend on the order of
                 turns, run on several threads by tests/threads.sh
-bench/          benchmarks, each with a Python and a Lua version
+tests/serve/    an image kept up with --serve and asked with --ask
+bench/          benchmarks, each with a Python and a Lua version;
+                bench/threads/ has programs for bench/threads.skep only
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
 ```
@@ -68,6 +71,8 @@ make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
 bench/run.sh    time every benchmark against Python and Lua
+build/skep bench/threads.skep  time the programs of many vats on one
+                thread and on several
 build/skep      REPL
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
@@ -79,6 +84,8 @@ build/skep --rerun FILE [--until N]   apply a journal
 build/skep --show-journal FILE        list one
 build/skep --verify ...        check every method the compiler makes
 build/skep --threads 4 ...     run the vats on up to four threads
+build/skep --serve PATH ...    keep the image up, answering at PATH
+build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
 ```
 
 ## Invariants to protect
@@ -204,6 +211,15 @@ diff before committing it.
 `make live` talks to whatever endpoint `.env.local` or the environment
 names. Never run it against a paid endpoint without being asked to, and
 never commit `.env.local` or anything under `tests/live/out/`.
+
+## Tools are Skep programs
+
+A new tool or script is written in Skep and run by `build/skep`, with
+`processes` (lib/os.skep) to run what it needs; if Skep lacks something
+the tool needs, that is the thing to build. No Python is added. What is
+not Skep yet is listed in `ROADMAP.md` ("Tools in Skep") and is to move.
+The Python and Lua files in `bench/` are not tools: they are what Skep is
+timed against.
 
 ## Git
 
