@@ -37,6 +37,8 @@ lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
 lib/os.skep     the machine's commands and the program's own input,
                 each through a port of the host's
 lib/json.skep   JSON text to values and back
+lib/net.skep    sockets: listeners and connections, through a port of
+                the host's
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
@@ -55,6 +57,8 @@ tests/journal/  programs run with a journal, which is then rerun
 tests/threads/  programs whose output does not depend on the order of
                 turns, run on several threads by tests/threads.sh
 tests/serve/    an image kept up with --serve and asked with --ask
+tests/net/      a server program that tests/server.skep starts as a
+                process of its own
 bench/          benchmarks, each with a Python and a Lua version;
                 bench/threads/ has programs for bench/threads.skep only
 tests/live/     programs run against a real model by `make live`; each has

@@ -11,3 +11,5 @@ slow_compiler
 owning_slots
 processes
 json
+sockets
+server

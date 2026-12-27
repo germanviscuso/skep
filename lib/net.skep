@@ -1,0 +1,123 @@
+"Sockets: connections to other programs, on this machine or another.
+
+     door := sockets listenAt: '/tmp/hive'.      a path of this machine's
+     door := sockets listenOn: 8080.             a TCP port, here only
+     door := sockets listenOn: 0.                any free one: door number
+     c := door accept.                           waits for someone
+     c := sockets connectAt: '/tmp/hive'.
+     c := sockets connectTo: 'localhost' port: 8080.
+
+     c readLine          the next line without its end; nil at the end
+     c read              what has come, as soon as anything has; nil
+     c read: 12          twelve bytes, or what there was before the end
+     c write: 'text'     c writeLine: 'text'     c close
+
+ A vat that reads or accepts and finds nothing waits, by itself: the
+ other vats run. So a server is a vat that accepts, and a vat for each
+ connection if they are to be served at once.
+
+ An object does not cross to another vat, but a port and a number do. To
+ hand a connection over, send `c port` and `c id` and make it again
+ there: `traits connection on: aPort id: aNumber` (and the same for a
+ listener).
+
+ Like every way out this is a port the host hands to the top level and to
+ nobody else. Whoever holds `sockets`, or anything made from it, can
+ connect anywhere the machine can."
+traits _AddSlots: (| sockets = (| |). listener = (| |). connection = (| |) |).
+
+traits connection _AddSlots: (|
+    proto = traits connection.
+    port = nil.
+    id = 0.
+    held = ''.
+    ended = false.
+    on: aPort id: aNumber = (
+        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false |) ).
+    "What the socket has, waiting for it if it has nothing: nil at the end."
+    more = ( | reply |
+        ended ifTrue: [ ^ nil ].
+        reply := port ask: 'read ' , id printString , ' 65536'.
+        (reply codeAt: 1) = 48 ifTrue: [ ended := true. ^ nil ].
+        ^ reply copyFrom: 2 to: reply size ).
+    read = ( | out |
+        held size = 0 ifTrue: [ ^ self more ].
+        out := held.
+        held := ''.
+        ^ out ).
+    read: n = ( | out more |
+        [ held size < n ] whileTrue: [
+            more := self more.
+            more isNil ifTrue: [ out := held. held := ''. ^ out ].
+            held := held , more ].
+        out := held copyFrom: 1 to: n.
+        held := held copyFrom: n + 1 to: held size.
+        ^ out ).
+    readLine = ( | i more line |
+        [ i := self lineEnd. i = 0 ] whileTrue: [
+            more := self more.
+            more isNil ifTrue: [
+                held size = 0 ifTrue: [ ^ nil ].
+                line := held.
+                held := ''.
+                ^ line ].
+            held := held , more ].
+        line := held copyFrom: 1 to: i - 1.
+        held := held copyFrom: i + 1 to: held size.
+        ^ line ).
+    lineEnd = (
+        1 to: held size do: [ :i | (held codeAt: i) = 10 ifTrue: [ ^ i ] ].
+        ^ 0 ).
+    write: aString = (
+        port ask: 'write ' , id printString , '\n' , aString.
+        ^ self ).
+    writeLine: aString = ( self write: aString , '\n' ).
+    close = (
+        ended := true.
+        port ask: 'close ' , id printString.
+        ^ nil ).
+    printString = ( 'a connection' ).
+|).
+
+traits listener _AddSlots: (|
+    proto = traits listener.
+    connections = traits connection.
+    port = nil.
+    id = 0.
+    number = nil.
+    on: aPort id: aNumber = ( self on: aPort id: aNumber number: nil ).
+    on: aPort id: aNumber number: aTcpPort = (
+        (| parent* = proto. port = aPort. id = aNumber. number = aTcpPort |) ).
+    "The next to connect, waiting for one if there is none."
+    accept = ( connections on: port id: self acceptId ).
+    "The same as a number, which is what can be handed to another vat."
+    acceptId = ( (port ask: 'accept ' , id printString) asInteger ).
+    close = (
+        port ask: 'close ' , id printString.
+        ^ nil ).
+    printString = ( 'a listener' ).
+|).
+
+traits sockets _AddSlots: (|
+    proto = traits sockets.
+    listeners = traits listener.
+    connections = traits connection.
+    port = nil.
+    on: aPort = ( (| parent* = proto. port = aPort |) ).
+    listenAt: aPath = (
+        listeners on: port id: (port ask: 'listen unix ' , aPath) asInteger ).
+    listenOn: aNumber = ( self listenOn: aNumber host: '127.0.0.1' ).
+    listenOn: aNumber host: aHost = ( | reply i |
+        reply := port ask: 'listen tcp ' , aHost , ' ' , aNumber printString.
+        i := 1.
+        [ (reply codeAt: i) ~= 32 ] whileTrue: [ i := i + 1 ].
+        ^ listeners on: port
+            id: (reply copyFrom: 1 to: i - 1) asInteger
+            number: (reply copyFrom: i + 1 to: reply size) asInteger ).
+    connectAt: aPath = (
+        connections on: port id: (port ask: 'connect unix ' , aPath) asInteger ).
+    connectTo: aHost port: aNumber = (
+        connections on: port
+            id: (port ask: 'connect tcp ' , aHost , ' ' , aNumber printString) asInteger ).
+    printString = ( 'the machine''s sockets' ).
+|).

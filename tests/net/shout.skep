@@ -1,0 +1,32 @@
+"A server, for tests/server.skep, which starts it as a process of its own
+ with SKEP_AT naming where to listen.
+
+ One vat accepts. It gives each connection to a new vat, so that they are
+ served at once: a vat that reads waits by itself. A connection's vat
+ answers each line with `you said` and the line. A line `stop` ends the
+ server: that vat tells an object at the top level, which closes the
+ door; the vat that was waiting at it gets an error and is done. When the
+ last connection has closed nothing waits for anything, and the program
+ is over."
+path := (processes run: 'printf %s "$SKEP_AT"') output.
+door := sockets listenAt: path.
+control := (| d = door. stop = ( d close. 'stopped' printLine ) |).
+acceptor := traits vat spawn: (|
+    vats = traits vat.
+    listeners = traits listener.
+    handler = (|
+        connections = traits connection.
+        serve: aPort id: aNumber control: far = ( | c line |
+            c := connections on: aPort id: aNumber.
+            [ line := c readLine. line notNil and: [ line ~= 'stop' ] ]
+                whileTrue: [ c writeLine: 'you said ' , line ].
+            line = 'stop' ifTrue: [ c writeLine: 'stopping'. far <- stop ].
+            c close ).
+    |).
+    run: aPort door: aNumber control: far = ( | door |
+        door := listeners on: aPort id: aNumber.
+        ^ [ [ true ] whileTrue: [
+                (vats spawn: handler) <- serve: aPort id: door acceptId control: far ] ]
+            onError: [ :e | nil ] ).
+|).
+acceptor <- run: door port door: door id control: control.

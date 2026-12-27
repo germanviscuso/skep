@@ -144,6 +144,11 @@ The top level holds `processes`, which runs the machine's commands
 taken), so tools are Skep programs: `build/skep bench/threads.skep` times
 the benchmarks on one thread and on several.
 
+`sockets` connects an image to other programs (`sockets listenOn: 8080`,
+`aListener accept`, `aConnection readLine`). A vat that reads and finds
+nothing waits by itself while the others run, so a server is a vat that
+accepts and a vat for each connection.
+
 `editors/vscode/` colours `.skep` files in Visual Studio Code; its README
 says how to install it.
 

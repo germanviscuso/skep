@@ -140,6 +140,14 @@ SkepVat *skep_image_waiting(SkepImage *img)
     return NULL;
 }
 
+SkepVat *skep_image_waiting_after(SkepImage *img, SkepVat *after)
+{
+    for (int i = after ? after->id + 1 : 0; i < img->nvats; i++)
+        if (img->vats[i]->waiting)
+            return img->vats[i];
+    return NULL;
+}
+
 void skep_image_stats(SkepImage *img, SkepStats *out)
 {
     memset(out, 0, sizeof *out);

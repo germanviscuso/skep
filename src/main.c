@@ -14,10 +14,14 @@
 
 #include "skep.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -548,6 +552,264 @@ static char *console_line(const char *text, size_t len, size_t *blen,
     return body;
 }
 
+/* -------------------------------------------------------- the socket port */
+
+/*
+ * The host offers the port `socketPort`, and the top level an object
+ * `sockets` that asks it (lib/net.skep). A socket is known to Skep code by
+ * a number the host gives it. The requests:
+ *
+ *     listen unix PATH            N        a socket of this machine's
+ *     listen tcp HOST PORT        N PORT   PORT 0 asks for any that is free
+ *     connect unix PATH           N
+ *     connect tcp HOST PORT       N
+ *     accept N                    M        the next one to connect to N
+ *     read N MOST                 1BYTES   as many as are there, at most
+ *                                          MOST; 0 when the other end has
+ *                                          closed
+ *     write N<line end>BYTES      COUNT    all of them
+ *     close N                     (nothing)
+ *
+ * `accept` and `read` are the two that can find nothing to answer with
+ * yet. The vat that asked is then left waiting, as a vat waits for any
+ * port, and the others run: what is waited for is noted in `parked`, and
+ * the request is looked at again when the socket has something. So a vat
+ * that reads from a socket waits by itself, and a server is a vat that
+ * accepts and one vat for each connection.
+ */
+enum { SOCKETS_MOST = 256, READ_MOST = 65536 };
+
+static int socket_port; /* its number, or 0 before it is added */
+static struct {
+    int fd; /* 0 when the number is free: no socket is standard input */
+    int listening;
+} sockets[SOCKETS_MOST];
+
+/* What the vats that were left waiting wait for. */
+static struct pollfd parked[SOCKETS_MOST];
+static int parked_count;
+
+static int socket_new(int fd, int listening)
+{
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        if (!sockets[i].fd) {
+            sockets[i].fd = fd;
+            sockets[i].listening = listening;
+            return i + 1;
+        }
+    close(fd);
+    return 0;
+}
+
+/* The socket a request names after its first word, or -1 with the
+ * problem set. `rest` is left after the number. */
+static int socket_named(const char *text, size_t len, size_t word,
+                        const char **rest, const char **problem)
+{
+    char number[16];
+    size_t n = 0;
+    while (word + n < len && n + 1 < sizeof number &&
+           text[word + n] >= '0' && text[word + n] <= '9') {
+        number[n] = text[word + n];
+        n++;
+    }
+    number[n] = 0;
+    int id = atoi(number);
+    if (n == 0 || id < 1 || id > SOCKETS_MOST || !sockets[id - 1].fd) {
+        *problem = "that socket is not open";
+        return -1;
+    }
+    *rest = text + word + n;
+    return id - 1;
+}
+
+static int socket_address(const char *spec, struct sockaddr_storage *a,
+                          socklen_t *alen, const char **problem)
+{
+    memset(a, 0, sizeof *a);
+    if (!strncmp(spec, "unix ", 5)) {
+        struct sockaddr_un *u = (struct sockaddr_un *)a;
+        if (strlen(spec + 5) >= sizeof u->sun_path) {
+            *problem = "that is too long a name for a socket";
+            return 0;
+        }
+        u->sun_family = AF_UNIX;
+        strcpy(u->sun_path, spec + 5);
+        *alen = sizeof *u;
+        return 1;
+    }
+    if (!strncmp(spec, "tcp ", 4)) {
+        struct sockaddr_in *in = (struct sockaddr_in *)a;
+        char host[64];
+        int port = -1;
+        if (sscanf(spec + 4, "%63s %d", host, &port) != 2 || port < 0 ||
+            port > 65535) {
+            *problem = "a TCP socket is named by a host and a port";
+            return 0;
+        }
+        in->sin_family = AF_INET;
+        in->sin_port = htons((uint16_t)port);
+        if (inet_pton(AF_INET, host, &in->sin_addr) != 1) {
+            /* A name, not numbers: ask the machine. */
+            struct addrinfo hints, *found = NULL;
+            memset(&hints, 0, sizeof hints);
+            hints.ai_family = AF_INET;
+            hints.ai_socktype = SOCK_STREAM;
+            if (getaddrinfo(host, NULL, &hints, &found) != 0 || !found) {
+                *problem = "that host is not known";
+                return 0;
+            }
+            in->sin_addr = ((struct sockaddr_in *)found->ai_addr)->sin_addr;
+            freeaddrinfo(found);
+        }
+        *alen = sizeof *in;
+        return 1;
+    }
+    *problem = "a socket is 'unix PATH' or 'tcp HOST PORT'";
+    return 0;
+}
+
+static int socket_ready(int fd)
+{
+    struct pollfd p;
+    p.fd = fd;
+    p.events = POLLIN;
+    p.revents = 0;
+    return poll(&p, 1, 0) > 0;
+}
+
+/*
+ * Answer a request to the socket port. Returns the answer, or NULL with
+ * `problem` set, or NULL with `later` set when there is nothing to answer
+ * with yet: then the socket is in `parked`.
+ */
+static char *socket_ask(const char *text, size_t len, size_t *blen,
+                        const char **problem, int *later)
+{
+    char *body = malloc(64);
+    char *spec = malloc(len + 1);
+    const char *rest = NULL;
+    if (!body || !spec) {
+        free(body);
+        free(spec);
+        *problem = "out of memory";
+        return NULL;
+    }
+    memcpy(spec, text, len);
+    spec[len] = 0;
+    *blen = 0;
+    if (!strncmp(spec, "listen ", 7) || !strncmp(spec, "connect ", 8)) {
+        int listening = spec[0] == 'l';
+        const char *where = spec + (listening ? 7 : 8);
+        struct sockaddr_storage a;
+        socklen_t alen = 0;
+        int fd = -1, id = 0;
+        if (socket_address(where, &a, &alen, problem)) {
+            fd = socket(a.ss_family, SOCK_STREAM, 0);
+            if (fd >= 0 && listening && a.ss_family == AF_INET) {
+                int on = 1;
+                setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+            }
+            if (fd >= 0 && listening && a.ss_family == AF_UNIX)
+                unlink(where + 5); /* what an earlier listener left */
+            mode_t mask = umask(077); /* a path is its owner's alone */
+            int ok = fd >= 0 &&
+                     (listening
+                          ? bind(fd, (struct sockaddr *)&a, alen) == 0 &&
+                                listen(fd, 16) == 0
+                          : connect(fd, (struct sockaddr *)&a, alen) == 0);
+            umask(mask);
+            if (!ok) {
+                *problem = listening ? "cannot listen there"
+                                     : "cannot connect there";
+                if (fd >= 0)
+                    close(fd);
+            } else if (!(id = socket_new(fd, listening))) {
+                *problem = "too many sockets are open";
+            } else if (listening && a.ss_family == AF_INET) {
+                alen = sizeof a;
+                getsockname(fd, (struct sockaddr *)&a, &alen);
+                *blen = (size_t)sprintf(
+                    body, "%d %d", id,
+                    ntohs(((struct sockaddr_in *)&a)->sin_port));
+            } else {
+                *blen = (size_t)sprintf(body, "%d", id);
+            }
+        }
+    } else if (!strncmp(spec, "accept ", 7)) {
+        int s = socket_named(spec, len, 7, &rest, problem);
+        if (s >= 0 && !sockets[s].listening) {
+            *problem = "that socket does not listen";
+        } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
+            parked[parked_count].fd = sockets[s].fd;
+            parked[parked_count++].events = POLLIN;
+            *later = 1;
+        } else if (s >= 0) {
+            int fd = accept(sockets[s].fd, NULL, NULL);
+            int id = fd >= 0 ? socket_new(fd, 0) : 0;
+            if (!id)
+                *problem = fd >= 0 ? "too many sockets are open"
+                                   : "nobody could be accepted";
+            else
+                *blen = (size_t)sprintf(body, "%d", id);
+        }
+    } else if (!strncmp(spec, "read ", 5)) {
+        int s = socket_named(spec, len, 5, &rest, problem);
+        long most = s >= 0 ? atol(rest) : 0;
+        if (s >= 0 && (sockets[s].listening || most < 1)) {
+            *problem = "read is asked of a connection, with how many "
+                       "bytes at most";
+        } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
+            parked[parked_count].fd = sockets[s].fd;
+            parked[parked_count++].events = POLLIN;
+            *later = 1;
+        } else if (s >= 0) {
+            if (most > READ_MOST)
+                most = READ_MOST;
+            char *bigger = realloc(body, (size_t)most + 1);
+            if (!bigger) {
+                *problem = "out of memory";
+            } else {
+                body = bigger;
+                ssize_t got;
+                do
+                    got = read(sockets[s].fd, body + 1, (size_t)most);
+                while (got < 0 && errno == EINTR);
+                /* An end that came apart is an end. */
+                body[0] = got > 0 ? '1' : '0';
+                *blen = 1 + (got > 0 ? (size_t)got : 0);
+            }
+        }
+    } else if (!strncmp(spec, "write ", 6)) {
+        int s = socket_named(spec, len, 6, &rest, problem);
+        if (s >= 0 && (sockets[s].listening || *rest != '\n')) {
+            *problem = "write is asked of a connection: its number, a "
+                       "line's end, the bytes";
+        } else if (s >= 0) {
+            size_t count = len - (size_t)(rest + 1 - spec);
+            if (!write_all(sockets[s].fd, rest + 1, count))
+                *problem = "the other end is gone";
+            else
+                *blen = (size_t)sprintf(body, "%lu", (unsigned long)count);
+        }
+    } else if (!strncmp(spec, "close ", 6)) {
+        int s = socket_named(spec, len, 6, &rest, problem);
+        if (s >= 0) {
+            close(sockets[s].fd);
+            sockets[s].fd = 0;
+        }
+    } else {
+        *problem = "the socket port is asked to listen, connect, accept, "
+                   "read, write or close";
+    }
+    free(spec);
+    if (*problem || *later) {
+        free(body);
+        return NULL;
+    }
+    return body;
+}
+
 /* --------------------------------------------------------- the image port */
 
 /*
@@ -667,9 +929,12 @@ static int show_journal(const char *path)
 }
 
 /* Answer the request a waiting vat has made. */
-static void serve(SkepVat *vat)
+/* Answer the request a vat waits with. Returns 0 if it cannot be
+ * answered yet, and the vat is left waiting (a socket with nothing to
+ * read: see the socket port). */
+static int serve(SkepVat *vat)
 {
-    int port, is_error = 0;
+    int port, is_error = 0, later = 0;
     const char *text;
     size_t len, blen = 0;
     char *body = NULL;
@@ -685,7 +950,7 @@ static void serve(SkepVat *vat)
     }
     if (port == image_port) {
         serve_image(vat, text, len);
-        return;
+        return 1;
     }
     if (model.replay) {
         body = read_frame(model.replay, &is_error, &blen);
@@ -699,6 +964,10 @@ static void serve(SkepVat *vat)
         body = process_run(text, len, &blen, &problem);
     } else if (port == console_port) {
         body = console_line(text, len, &blen, &problem);
+    } else if (port == socket_port) {
+        body = socket_ask(text, len, &blen, &problem, &later);
+        if (later)
+            return 0;
     } else if (port != model.port) {
         problem = "nothing is attached to this port";
     } else {
@@ -709,7 +978,7 @@ static void serve(SkepVat *vat)
     }
     if (problem) {
         skep_reply_error(vat, problem);
-        return;
+        return 1;
     }
     if (model.record)
         write_frame(model.record, is_error ? "error" : "reply", body, blen);
@@ -718,6 +987,7 @@ static void serve(SkepVat *vat)
     else
         skep_reply(vat, body, blen);
     free(body);
+    return 1;
 }
 
 static SkepImage *image;
@@ -729,6 +999,12 @@ static int stopped; /* KEPT_*: how the statement just run was kept, if it was */
  * main vat, and every turn in any vat that follows from it. Requests are
  * answered as they come up. Returns SKEP_ERROR if the prepared turn failed,
  * having reported it unless `quiet`.
+ *
+ * A vat that waits for a socket with nothing to read yet is left waiting.
+ * When that is all that is left, and the main vat is not one of them,
+ * this is over: the statement has been run, and those vats are in the
+ * background (`parked` says what for). While the main vat itself waits
+ * for a socket this waits with it.
  */
 static int run_threads = 1; /* --threads, when the image runs on them */
 
@@ -740,9 +1016,20 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
          * call is to last as long on several as it does on one. */
         SkepStatus st = skep_image_run(image, fuel * run_threads);
         if (st == SKEP_WAIT) {
-            SkepVat *asking;
-            while ((asking = skep_image_waiting(image)) != NULL)
-                serve(asking);
+            SkepVat *asking = NULL;
+            int answered = 0, main_waits = 0;
+            parked_count = 0;
+            while ((asking = skep_image_waiting_after(image, asking)) != NULL) {
+                if (serve(asking))
+                    answered++;
+                else if (asking == vat)
+                    main_waits = 1;
+            }
+            if (!answered) {
+                if (!main_waits)
+                    return result;
+                poll(parked, (nfds_t)parked_count, -1);
+            }
         } else if (st == SKEP_ERROR) {
             /* A turn that was kept is shown by the image itself at the
              * prompt (show_halted). A step that reached its stop is not an
@@ -1097,13 +1384,21 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
     skep_halt_on_error(vat, 1);
     hinting = 1;
 
-    struct pollfd fds[1 + ASK_CLIENTS];
+    struct pollfd fds[1 + ASK_CLIENTS + SOCKETS_MOST];
     int clients = 0;
     fds[0].fd = door;
     fds[0].events = POLLIN;
     while (!serve_over) {
-        if (poll(fds, (nfds_t)(1 + clients), -1) < 0)
+        /* The image's own sockets too: vats that wait for them go on
+         * between requests. */
+        int waited = parked_count, woke = 0;
+        memcpy(fds + 1 + clients, parked, (size_t)waited * sizeof *parked);
+        if (poll(fds, (nfds_t)(1 + clients + waited), -1) < 0)
             continue; /* a signal: the loop looks at serve_over */
+        for (int i = 0; i < waited; i++)
+            woke |= fds[1 + clients + i].revents;
+        if (woke)
+            run_to_end(vat, fuel, 0);
         for (int i = 1; i <= clients && !serve_over; i++) {
             if (!fds[i].revents)
                 continue;
@@ -2064,6 +2359,18 @@ int main(int argc, char **argv)
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
     }
+    /* Writing to a socket whose other end has gone is an error for the
+     * Skep code that wrote, not the end of this program. */
+    signal(SIGPIPE, SIG_IGN);
+    socket_port = skep_port_find(vat, "socketPort");
+    if (!socket_port) {
+        static const char wrap[] =
+            "sockets := traits sockets on: socketPort.";
+        size_t pos = 0;
+        socket_port = skep_port_add(vat, "socketPort");
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
     if (load && replayed < 0) {
         /* The turn that asked for the image to be saved is told that it
          * is now going on from the file. With a journal it is not: the
@@ -2099,6 +2406,14 @@ int main(int argc, char **argv)
     }
     if (serve_path && serve_at(vat, serve_path, fuel))
         failed = 1;
+    /* A program that left vats waiting for sockets goes on for as long
+     * as they wait: a server is such a program. (After a prompt or a
+     * served image, leaving is leaving.) */
+    while ((code || file) && !serve_path && parked_count > 0) {
+        if (poll(parked, (nfds_t)parked_count, -1) < 0)
+            continue;
+        run_to_end(vat, fuel, 0);
+    }
 
     if (stats) {
         SkepStats st;

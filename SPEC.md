@@ -1496,6 +1496,60 @@ way every other is (invariant 6): to the top level, by the host, as an
 object that must be held. Code compiled at run time cannot name it. An
 answer is in the journal like any port's, so a rerun runs nothing.
 
+### Sockets
+
+The host hands the top level a port, `socketPort`, and `lib/net.skep` the
+objects that ask it: `sockets`, listeners and connections. The port
+listens, connects, accepts, reads, writes and closes; a socket is a
+number the host gives out. Lines, buffers and "read exactly this many"
+are Skep code.
+
+**Waiting.** A vat that asks a port waits, and the others run: that was
+already so. What is new is that the host may leave a request unanswered.
+`accept` and `read` on a socket with nothing there are not answered; the
+host notes the socket, goes past that vat to the next that waits
+(`skep_image_waiting_after`), and looks again when the socket has
+something (`poll`). So blocking is a vat's own business, as it is a
+process's in Erlang or was a Process's in Smalltalk, and nothing in the
+language had to change: there are no callbacks and no second kind of
+read. The price is the one a turn always has: a vat in a loop that waits
+hears no messages until the loop is over. A server gives the loop a vat
+of its own.
+
+**When a statement is over.** The host's loop ran until nothing in the
+image could go on. Now it runs until nothing can go on but vats that
+wait for sockets, if the main vat is not one of them: the statement is
+done and those vats are in the background. While the main vat itself
+waits, the host waits with it. A program run from a file is kept going
+after its last statement for as long as some vat waits; a served image
+watches its vats' sockets together with its askers; the prompt does not
+watch them while it waits for a line, which is a gap.
+
+**The journal.** What a socket answered is a port's reply and is written
+down with the vat it was for, so a rerun gives each vat what it was
+given, in the order it came, and opens nothing. Sockets are not in a
+saved image and are not opened again when an image goes on from its
+journal: a number that was a socket is then an error to use. Whether an
+image should take up its listening again is a question for L3.
+
+**Authority.** The port can connect anywhere, and every listener and
+connection holds the port in a slot, which whoever holds the object can
+read. So handing out one connection hands out all of them. It is the
+same for `processes` and the clock. What is wanted is an object that can
+be used and not looked into, which is the facet that `freeze` is to
+bring (see the roadmap); until then a connection is given only to code
+that may have the port.
+
+Not built: reading the console, running a command and writing to a
+socket still stop the whole image while they last (only `accept` and
+`read` wait by themselves); there is no TLS, which C99 without
+dependencies cannot have, so HTTPS stays with `curl`; and the host's
+table of open sockets is not an object Skep code can look at.
+
+The serve loop (`--serve`) is still C. Moving it into Skep needs one
+more thing than sockets: a statement compiled from Skep at the top
+level, which the compiler in Skep does not do yet.
+
 ### An image that stays up
 
 The first step of the living system (`ROADMAP.md`, L1): a process that

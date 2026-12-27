@@ -342,6 +342,9 @@ other kind. The steps, each of which leaves something that can be used:
       is what the prompt would have shown. Inspecting, defining a method
       and looking at kept turns are Skep code, asked for by evaluating
       it (`SPEC.md`, "An image that stays up")
+- [x] Vats that wait for sockets of their own go on between requests
+- [ ] The serve loop itself in Skep, on `sockets`: it needs a statement
+      compiled from Skep at the top level
 - [ ] The image goes on running between requests, and a statement is
       answered when its own turn is over; an asker can be told what vats
       print later; a statement that does not end can be stopped
@@ -373,6 +376,14 @@ a journal records.
       answers its status, its output and how long it took (`lib/os.skep`)
 - [ ] Processes of the operating system: started, written to, read from,
       waited for (the model's driver becomes one of these)
+- [x] Sockets: `sockets` listens and connects, over TCP or at a path; a
+      vat that accepts or reads and finds nothing waits by itself and
+      the others run (`lib/net.skep`; `SPEC.md`, "Sockets")
+- [ ] The rest that still stops the whole image while it lasts: the
+      console, a command that is running, a write to a slow reader
+- [ ] The prompt watching the image's sockets while it waits for a line
+- [ ] A listener or connection that can be used and not looked into: it
+      holds the whole socket port in a slot (needs facets, with `freeze`)
 - [x] A command given a text to read (`processes run:input:`), and the
       program's own standard input a line at a time (`console readLine`)
 - [ ] What a script is told: the words after its name on the command
@@ -380,6 +391,8 @@ a journal records.
 - [ ] The threads the image runs on, and which vat each holds
 - [ ] Who is speaking to a served image (`--serve`): the host knows, the
       image does not
+- [ ] The sockets that are open, and which vat waits for which: the host
+      has a table, and Skep code has only the numbers it was given
 - [ ] HTTP, in Skep, on the socket port
 
 ### Tools in Skep

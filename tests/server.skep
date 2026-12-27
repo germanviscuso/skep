@@ -1,0 +1,30 @@
+"A server in another process (tests/net/shout.skep) and this program as
+ two clients of it at once. The second to connect is answered while the
+ first is still connected and has said nothing, which a server with one
+ vat for all of them could not do. tests/run.sh says where skep and the
+ tests are."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+path := (processes run: 'mktemp -u /tmp/skep-test.XXXXXX') output trimmed.
+said := path , '.out'.
+pid := (processes run: '(SKEP_AT=' , path , ' ' , skep , ' ' , tests ,
+    '/net/shout.skep > ' , said , ' 2>&1 & echo $!)') output trimmed.
+[ (processes run: 'test -S ' , path) succeeded not ]
+    whileTrue: [ processes run: 'sleep 0.05' ].
+a := sockets connectAt: path.
+b := sockets connectAt: path.
+b writeLine: 'second first'.
+b readLine printLine.
+a writeLine: 'first second'.
+a readLine printLine.
+b writeLine: 'again'.
+b readLine printLine.
+a writeLine: 'stop'.
+a readLine printLine.
+a readLine printLine.
+a close.
+b close.
+[ (processes run: 'kill -0 ' , pid , ' 2>/dev/null') succeeded ]
+    whileTrue: [ processes run: 'sleep 0.05' ].
+(processes run: 'cat ' , said) output print.
+(processes run: 'rm -f ' , path , ' ' , said) status printLine.

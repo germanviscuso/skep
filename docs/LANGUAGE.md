@@ -1233,6 +1233,68 @@ benchmark on one thread and on several and prints the table in section
 with `console`, has `curl` carry them with `processes`, and makes and
 reads the endpoint's JSON with the object below.
 
+### Sockets
+
+`sockets` connects the image to other programs, on this machine or
+another. One side listens and accepts, the other connects, and then each
+reads and writes:
+
+```
+skep> door := sockets listenOn: 0.
+a listener
+skep> door number > 0
+true
+skep> greeter := traits vat spawn: (| listeners = traits listener. greet: aPort door: n = ( | c | c := (listeners on: aPort id: n) accept. c writeLine: 'hello, ' , c readLine. c close. ^ 'greeted one' ) |).
+a far reference
+skep> done := greeter <- greet: door port door: door id.
+a promise
+skep> c := sockets connectTo: 'localhost' port: door number.
+a connection
+skep> c writeLine: 'Ada'.
+a connection
+skep> c readLine
+'hello, Ada'
+skep> c readLine
+nil
+skep> done
+a promise for 'greeted one'
+```
+
+`listenOn:` takes a TCP port of this machine (0 asks for any that is
+free; `number` says which it got); `listenOn:host:` names the address to
+listen at, for a server that other machines are to reach. `listenAt:`
+takes a path instead, a socket only programs on this machine can open,
+and `connectAt:` connects to one. A connection understands `readLine`
+(nil at the end), `read` (what has come, as soon as anything has),
+`read:` (that many bytes), `write:`, `writeLine:` and `close`.
+
+A vat that reads or accepts and finds nothing waits, and only that vat:
+the others run. That is what happened above. The greeter waited at
+`accept` while the prompt went on to connect, and the prompt waited at
+`c readLine` while the greeter answered. So a server is a vat that
+accepts, with a vat for each connection if they are to be served at the
+same time (`tests/net/shout.skep` is one, in thirty lines). A loop that
+waits keeps its vat's turn, though: that vat hears no messages until the
+loop is over, which is why the loop gets a vat of its own.
+
+An object does not cross between vats (section 12), but a port and a
+number do. The greeter was sent `door port` and `door id` and made the
+listener again with `listeners on:id:`; a connection is handed over the
+same way, with `traits connection on: aPort id: aNumber`, and `acceptId`
+answers a new connection as its number for that.
+
+A program run from a file goes on for as long as one of its vats waits
+for a socket, so a server is a program that does not end. At the prompt
+such vats go on whenever a statement runs, and not while the prompt
+waits for you to type. In an image kept up with `--serve` they go on all
+the time.
+
+Whoever holds `sockets`, or a listener or connection made from it, can
+connect anywhere the machine can: it is handed out as `processes` is,
+and with the same care. With a journal what was read is written down,
+and a rerun reads nothing; an image started again from its journal has
+no sockets open, and using one that was is an error.
+
 ### JSON
 
 `traits json` turns values into JSON text and back.
@@ -1413,7 +1475,7 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state b8c1a0e016420d18
+   1                       check           state 2ec74751546d9858
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
    4                       source   vat 0  clock := traits clock on: clockPort.
@@ -1423,16 +1485,19 @@ $ build/skep --show-journal day.journal
    8                       source   vat 0  processes := traits processes on: processPort.
    9  5 fuel, done         port     vat 0  consolePort is port 5
   10                       source   vat 0  console := traits console on: consolePort.
-  11  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
-  12  2 fuel, wait         reply    vat 0  water the plants
-  13  0 fuel, done         source   vat 0  plan printLine.
-  14  5 fuel, done         source   vat 0  started := clock today.
-  15  5 fuel, wait         reply    vat 0  1798326000000000 60
+  11  5 fuel, done         port     vat 0  socketPort is port 6
+  12                       source   vat 0  sockets := traits sockets on: socketPort.
+  13  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
+  14  2 fuel, wait         reply    vat 0  water the plants
+  15  0 fuel, done         source   vat 0  plan printLine.
+  16  5 fuel, done         source   vat 0  started := clock today.
+  17  5 fuel, wait         reply    vat 0  1798326000000000 60
 ```
 
-Entries 2 to 10 are the host setting up `clock`, `image`, `processes` and
-`console`. The second column says how far the image ran before the entry
-came in: at entry 12 it had run two steps and was waiting for the model.
+Entries 2 to 12 are the host setting up `clock`, `image`, `processes`,
+`console` and `sockets`. The second column says how far the image ran
+before the entry came in: at entry 14 it had run two steps and was waiting
+for the model.
 
 `--rerun` puts a journal into an image without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
@@ -1714,7 +1779,10 @@ Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `run:input:`, which answer an outcome: `status` `succeeded` `output`
-`lines` `micros`. `console`: `readLine`. `traits json`: `parse:`
+`lines` `micros`. `console`: `readLine`. `sockets`: `listenOn:`
+`listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
+`accept` `acceptId` `number` `close`; a connection: `readLine` `read`
+`read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
 `parse:ifBad:` `write:` `object` (all section 14). The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`

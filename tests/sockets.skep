@@ -1,0 +1,54 @@
+"Sockets (lib/net.skep): a server in a vat of its own and the top level as
+ its client, in one image. The server answers each line with the same and
+ an exclamation mark, for two connections one after the other, and then
+ says how many lines it saw. To `bye` it says `so long` with no line end
+ and closes. Each side waits when it reads, and the other runs."
+path := (processes run: 'mktemp -u /tmp/skep-test.XXXXXX') output trimmed.
+door := sockets listenAt: path.
+server := traits vat spawn: (|
+    listeners = traits listener.
+    serve: aPort door: aNumber = ( | door c line count |
+        door := listeners on: aPort id: aNumber.
+        count := 0.
+        2 timesRepeat: [
+            c := door accept.
+            [ line := c readLine. line notNil and: [ line ~= 'bye' ] ] whileTrue: [
+                count := count + 1.
+                c writeLine: line , '!' ].
+            line = 'bye' ifTrue: [ c write: 'so long' ].
+            c close ].
+        door close.
+        ^ count ).
+|).
+seen := server <- serve: door port door: door id.
+c := sockets connectAt: path.
+c writeLine: 'hello'.
+c readLine printLine.
+c write: 'two\nthree\nbye\n'.
+c readLine printLine.
+c readLine printLine.
+c readLine printLine.
+c readLine printLine.
+c close.
+c := sockets connectAt: path.
+c writeLine: '12345678'.
+(c read: 3) printLine.
+(c read: 5) printLine.
+c readLine printLine.
+c close.
+seen whenResolved: [ :n | n printLine ].
+"The same over TCP, on a port the machine picks."
+door := sockets listenOn: 0.
+(door number > 0) printLine.
+seen := server <- serve: door port door: door id.
+c := sockets connectTo: '127.0.0.1' port: door number.
+c writeLine: 'over tcp'.
+c readLine printLine.
+c close.
+c := sockets connectTo: 'localhost' port: door number.
+c close.
+seen whenResolved: [ :n | n printLine ].
+(processes run: 'rm -f ' , path) status printLine.
+"What cannot be done says so."
+c read printLine.
+c write: 'x'.

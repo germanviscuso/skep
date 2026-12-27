@@ -22,6 +22,12 @@ count=0
 alone=0
 [ "$2" = "--kernel" ] && alone=1
 
+# For a test that starts another skep (tests/server.skep): where it is,
+# and where these tests are.
+case $bin in /*) SKEP=$bin ;; *) SKEP=$PWD/$bin ;; esac
+SKEP_TESTS=$(cd "$dir" && pwd)
+export SKEP SKEP_TESTS
+
 for t in "$dir"/*.skep; do
     name=$(basename "$t" .skep)
     exp="$dir/$name.expected"
@@ -346,10 +352,10 @@ stage "journal asked, rerun" "$jdir/asked.expected" \
     --rerun skep-test.journal --save skep-test.end2 -e ""
 same skep-test.end skep-test.end2 "journal asked, rerun: another file"
 stage "journal asked, until" "$jdir/asked.until.expected" \
-    --rerun skep-test.journal --until 15 -e "n"
+    --rerun skep-test.journal --until 17 -e "n"
 count=$((count + 1))
-if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 17 ]; then
-    echo "FAIL journal asked: not 17 entries"
+if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 19 ]; then
+    echo "FAIL journal asked: not 19 entries"
     fail=1
 fi
 LC_ALL=C sed 's/go north/go south/' "$tmp/skep-test.journal" \
