@@ -1,0 +1,70 @@
+"A method as parts: taken apart, listed, put together again, and what the
+ VM will not make a method of."
+box := (|
+    count := 0.
+    twice: n = ( ^ n * 2 ).
+    grow = ( count := count + 1. ^ count ).
+    pick: n = ( n < 3 ifTrue: [ ^ 'small' ]. ^ 'large' ).
+    each: list = ( | sum | sum := 0. list do: [ :x | sum := sum + x ]. ^ sum ).
+    pair = ( ^ (| left = 1. right := 2. both = ( ^ left + right ) |) ).
+|).
+m := traits mirror on: box.
+
+"Name, arguments, temporaries, flags, code, literals, names, source, four
+ that are nil here, and the three the VM worked out: stack, primitive,
+ send sites."
+(m partsOf: #twice:) printLine.
+(m listingOf: #twice:) print.
+
+"Put together from its own parts, a method has the same parts, and does
+ the same."
+same := (| in: aMirror is: name as: other = ( | parts |
+    parts := aMirror partsOf: name.
+    aMirror install: (aMirror methodFrom: parts) as: other.
+    ^ (aMirror partsOf: other) printString = parts printString ) |).
+(same in: m is: #twice: as: #twice2:) printLine.
+(same in: m is: #grow as: #grow2) printLine.
+(same in: m is: #pick: as: #pick2:) printLine.
+(same in: m is: #each: as: #each2:) printLine.
+(same in: m is: #pair as: #pair2) printLine.
+(box twice2: 21) printLine.
+box grow2.
+box grow2 printLine.
+(box pick2: 1) printLine.
+(box pick2: 5) printLine.
+(box each2: { 1. 2. 3 }) printLine.
+box pair2 both printLine.
+
+"What is refused, and why. Each is the parts of twice: with something
+ changed."
+try := (| in: aMirror code: bytes literals: list = ( | parts |
+    parts := aMirror partsOf: #twice:.
+    parts at: 5 put: bytes.
+    list isNil ifFalse: [ parts at: 6 put: list ].
+    ^ [ aMirror methodFrom: parts. 'accepted' ] onError: [ :e | e message ] ) |).
+"It runs off its end."
+(try in: m code: { 6. 0. 5. 2. 11. 0. 1. 0 } literals: nil) printLine.
+"It pops what is not there."
+(try in: m code: { 10. 18 } literals: nil) printLine.
+"A variable it does not have."
+(try in: m code: { 6. 1. 17 } literals: nil) printLine.
+"A literal it does not have."
+(try in: m code: { 4. 3. 17 } literals: nil) printLine.
+"A jump into the middle of an instruction."
+(try in: m code: { 20. 0. 1. 6. 0. 17 } literals: nil) printLine.
+"One place, two depths of stack."
+(try in: m code: { 6. 0. 23. 0. 1. 0. 18 } literals: nil) printLine.
+"A primitive."
+(try in: m code: { 0. 12. 0. 0. 17 } literals: nil) printLine.
+"A send of something that is not a selector."
+(try in: m code: { 6. 0. 5. 2. 11. 0. 1. 0. 17 } literals: { 'text' }) printLine.
+"A variable of a method around it, when there is none around it."
+(try in: m code: { 8. 1. 0. 17 } literals: nil) printLine.
+"Two sends that would share what one of them looked up."
+(try in: m code: { 0. 11. 0. 0. 0. 11. 0. 0. 0. 17 } literals: nil) printLine.
+"A literal that is neither a value nor a method nor a map."
+(try in: m code: { 0. 17 } literals: { { 1. 2 } }) printLine.
+"Not parts at all."
+([ m methodFrom: 3 ] onError: [ :e | e message ]) printLine.
+"And one that is fine: push self, return it."
+(try in: m code: { 0. 17 } literals: nil) printLine.

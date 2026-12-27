@@ -180,11 +180,15 @@ Moves into Skep
   - [x] A verifier in C for methods the VM did not compile itself
         (`src/verify.c`), with a switch to turn it off. `--verify` holds
         the C compiler to it, and the suite runs so in one of its modes
-  - [ ] A method as parts Skep code can read (code, literals, the code
+  - [x] A method as parts Skep code can read (code, literals, the code
         of its blocks, maps) and put together again into a method, which
-        the verifier checks. The test: every method in the image, taken
-        apart and put together, is the same method; and methods with
-        their bytes changed are refused or run without harm
+        the verifier checks (`src/parts.c`; `partsOf:`, `methodFrom:`,
+        `listingOf:` on a mirror). Every method in the image that names
+        no primitive comes back the same; methods with their bytes
+        changed are refused or run without harm
+  - [ ] Making a method that names a primitive from parts, for whoever
+        holds the right to: the bootstrap in Skep needs it
+  - [ ] The mutation test with backward jumps, run under a fuel limit
   - [ ] A compiler in Skep, in the image, written in what the C compiler
         can compile. Code compiled at run time goes through it; that a
         method made at run time cannot name a primitive (invariant 6)

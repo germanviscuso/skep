@@ -1,0 +1,33 @@
+"Every method of every object in traits, taken apart and put together. One
+ that names no primitive must come back with the same parts, down to the
+ stack and the send sites the VM counts for itself. One that names a
+ primitive, or protects, must be refused for that: only the VM's own
+ compiler may make such a method."
+walk := (|
+    mirrors = traits mirror.
+    bench = (| |).
+    same := 0.
+    refused := 0.
+    wrong := 0.
+    tail: text = ( text size < 12 ifTrue: [ ^ '' ]. ^ text copyFrom: text size - 11 to: text size ).
+    all: aMirror = (
+        aMirror names do: [ :name |
+            (aMirror kindOf: name) == #method ifTrue: [ self method: name of: aMirror ] ] ).
+    method: name of: aMirror = ( | parts again scratch |
+        parts := aMirror partsOf: name.
+        again := [ mirrors methodFrom: parts ] onError: [ :e |
+            ((parts at: 4) > 3 or: [ (self tail: e message) = 'compiler may' ])
+                ifTrue: [ refused := refused + 1 ]
+                ifFalse: [ wrong := wrong + 1. name printLine. e message printLine ].
+            ^ self ].
+        scratch := mirrors on: bench.
+        scratch install: again as: #it.
+        (scratch partsOf: #it) printString = parts printString
+            ifTrue: [ same := same + 1 ]
+            ifFalse: [ wrong := wrong + 1. name printLine ] ).
+|).
+(traits mirror on: traits) names do: [ :each |
+    walk all: (traits mirror on: (traits perform: each with: {})) ].
+walk wrong printLine.
+(walk same > 50) printLine.
+(walk refused > 100) printLine.

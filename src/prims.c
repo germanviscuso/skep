@@ -949,6 +949,8 @@ const PrimDef skep_prims[] = {
     {"_MethodStatus:", 1, prim_method_set_status},
     {"_MethodExamples", 0, prim_method_examples},
     {"_MethodExamples:", 1, prim_method_set_examples},
+    {"_MethodParts", 0, method_parts_prim},
+    {"_MethodFrom:", 1, method_from_prim},
     {"_RunOn:", 1, prim_method_run_on},
     {"_ParseMethods:", 1, prim_parse_methods},
     {"_EventualSend:With:", 2, vat_eventual_send},

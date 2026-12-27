@@ -680,6 +680,10 @@ uint64_t boot_stamp(void);
  * not, why. debug.c: how many bytes an instruction takes, 0 if there is
  * no such instruction. */
 int method_verify(Vat *v, Value method, char *why, size_t whylen);
+int method_finish(Vat *v, Value method, char *why, size_t whylen);
+/* parts.c */
+int method_parts_prim(Vat *v, Value *res);
+int method_from_prim(Vat *v, Value *res);
 int opcode_length(int op);
 /* snap.c: the image as bytes, and a number for the state they hold. */
 size_t snap_write(Image *img, uint64_t tag, void **bytes);

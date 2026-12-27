@@ -29,6 +29,41 @@ traits mirror _AddSlots: (|
         list isNil ifTrue: [ ^ {} ].
         ^ list collect: [ :each | each _MethodSource ] ).
     approve: name = ( (self method: name) _MethodStatus: #approved. ^ self ).
+    "A method as its parts: an array of its name, how many arguments and
+     temporaries it has, its flags, its code as bytes, its literals, and
+     the rest (the tutorial has the list). `methodFrom:` puts parts
+     together into a method, if the VM finds it can run them without harm,
+     and `install:as:` gives the subject a method under a name. A method
+     made this way cannot name a primitive."
+    partsOf: name = ( (self method: name) _MethodParts ).
+    methodFrom: parts = ( _MethodFrom: parts ).
+    install: aMethod as: name = ( subject _SlotAt: name Put: aMethod. ^ self ).
+    "The code of a method, an instruction to a line, in the VM's own words:
+     where it starts, its name, its operands, and after a semicolon the
+     literal it uses or the place it jumps to."
+    listingOf: name = ( self listing: (self partsOf: name) ).
+    listing: parts = ( | code ops text pc entry length |
+        code := parts at: 5.
+        code isNil ifTrue: [ ^ '' ].
+        ops := _Opcodes.
+        text := ''.
+        pc := 0.
+        [ pc < code size ] whileTrue: [
+            entry := ops at: (code at: pc + 1) + 1.
+            length := entry at: 2.
+            text := text , pc printString , ' ' , (entry at: 1) asString.
+            2 to: length do: [ :i | text := text , ' ' , (code at: pc + i) printString ].
+            text := text , (self noteOn: (entry at: 1) at: pc in: code with: (parts at: 6)) , '\n'.
+            pc := pc + length ].
+        ^ text ).
+    noteOn: what at: pc in: code with: literals = ( | k far |
+        (what == #send or: [ what == #pushLiteral ]) ifTrue: [
+            k := literals at: (code at: pc + 2) + 1.
+            ^ ' ; ' , (k _Kind == #array ifTrue: [ (k at: 1) asString ] ifFalse: [ k printString ]) ].
+        far := what == #jumpBack ifTrue: [ -1 ] ifFalse: [ 1 ].
+        (what == #jump or: [ what == #jumpBack or: [ what == #jumpIfTrue or: [ what == #jumpIfFalse ] ] ]) ifTrue: [
+            ^ ' ; to ' , (pc + 3 + (far * (((code at: pc + 2) * 256) + (code at: pc + 3)))) printString ].
+        ^ '' ).
     describeSlot: name = ( | k v |
         k := subject _SlotKind: name.
         v := subject _SlotAt: name.

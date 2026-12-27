@@ -1,0 +1,29 @@
+{#twice:. 1. 0. 0. {6. 0. 5. 2. 11. 0. 1. 0. 17}. {#*}. {#n}. 'twice: n = ( ^ n * 2 )'. nil. nil. nil. nil. 5. nil. 1}
+0 pushLocal 0
+2 pushInt 2
+4 send 0 1 0 ; #*
+8 return
+true
+true
+true
+true
+true
+42
+2
+small
+large
+6
+3
+this would not be a method the VM can run: in twice: at 4: code that runs off its end
+this would not be a method the VM can run: in twice: at 0: needs 1 on the stack and finds 0
+this would not be a method the VM can run: in twice: at 0: variable 1 of 1
+this would not be a method the VM can run: in twice: at 0: literal 3 of 1
+this would not be a method the VM can run: in twice: at 0: a jump to 4, where no instruction starts
+this would not be a method the VM can run: in twice: at 6: reached with 0 on the stack and with 1
+this would not be a method the VM can run: in twice: at 1: it names a primitive, which only the VM's own compiler may
+this would not be a method the VM can run: in twice: at 4: literal 0 is not a selector
+this would not be a method the VM can run: in twice: at 0: a variable 1 methods out, of 0
+this would not be a method the VM can run: in twice: at 5: send site 0, which another send has
+these are not the parts of a method: an array among the literals is { #method. parts } or { #map. slots }
+these are not the parts of a method: they are an array of twelve or more
+accepted

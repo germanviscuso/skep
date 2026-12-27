@@ -1,0 +1,79 @@
+"Good methods with one byte of their code changed: every byte, to each of
+ 25 values, in the methods and in the blocks and methods inside them; and
+ with other counts of arguments and temporaries. The VM refuses most of
+ them. What it lets through is run, and
+ whatever such a method does, the worst that comes of it is an error.
+ (This test is for the sanitizers, which would see the VM reading or
+ writing where it should not.) The one value left out is the backward
+ jump, which could make a loop that never ends."
+box := (|
+    count := 0.
+    twice: n = ( ^ n * 2 ).
+    pick: n = ( n < 3 ifTrue: [ ^ 'small' ]. ^ 'large' ).
+    each: list = ( | sum | sum := 0. list do: [ :x | sum := sum + x ]. ^ sum ).
+    pair: n = ( ^ (| left = n. right := 2. both = ( ^ left + right ) |) ).
+    grow: n = ( count := count + n. ^ count ).
+|).
+lab := (|
+    mirrors = traits mirror.
+    bytes = { 0. 1. 2. 3. 4. 5. 6. 7. 8. 9. 10. 11. 12. 13. 14. 15. 16. 17. 18. 19. 20. 22. 23. 24. 255 }.
+    tried := 0.
+    refused := 0.
+    ran := 0.
+    failed := 0.
+    expected := 0.
+    change: parts with: argument = ( | code |
+        code := parts at: 5.
+        expected := expected + (code size * bytes size).
+        1 to: code size do: [ :place |
+            bytes do: [ :byte | | changed |
+                changed := code copy.
+                changed at: place put: byte.
+                parts at: 5 put: changed.
+                tried := tried + 1.
+                self run: parts with: argument ] ].
+        parts at: 5 put: code.
+        "Other numbers of arguments and of temporaries than the code was
+         written for."
+        { 2. 3 } do: [ :field | | old |
+            old := parts at: field.
+            0 to: 3 do: [ :k |
+                parts at: field put: k.
+                tried := tried + 1.
+                expected := expected + 1.
+                self run: parts with: argument ].
+            parts at: field put: old ].
+        "The code of the blocks and methods inside it, in the same way."
+        (parts at: 6) isNil ifFalse: [
+            (parts at: 6) do: [ :literal |
+                ((mirrors on: literal) kind == #array and: [ (literal at: 1) == #method ])
+                    ifTrue: [ self changeInside: (literal at: 2) of: parts with: argument ] ] ] ).
+    changeInside: inner of: parts with: argument = ( | code |
+        code := inner at: 5.
+        expected := expected + (code size * bytes size).
+        1 to: code size do: [ :place |
+            bytes do: [ :byte | | changed |
+                changed := code copy.
+                changed at: place put: byte.
+                inner at: 5 put: changed.
+                tried := tried + 1.
+                self run: parts with: argument ] ].
+        inner at: 5 put: code ).
+    run: parts with: argument = ( | made bench |
+        made := [ mirrors methodFrom: parts ] onError: [ :e | refused := refused + 1. ^ self ].
+        bench := (| count := 0 |).
+        (mirrors on: bench) install: made as: #mutant:.
+        [ bench mutant: argument. ran := ran + 1 ] onError: [ :e | failed := failed + 1 ] ).
+|).
+m := traits mirror on: box.
+lab change: (m partsOf: #twice:) with: 3.
+lab change: (m partsOf: #pick:) with: 3.
+lab change: (m partsOf: #each:) with: { 1. 2. 3 }.
+lab change: (m partsOf: #pair:) with: 3.
+lab change: (m partsOf: #grow:) with: 3.
+(lab tried = lab expected) printLine.
+((lab refused + lab ran + lab failed) = lab tried) printLine.
+(lab refused > 0) printLine.
+(lab ran > 0) printLine.
+(lab failed > 0) printLine.
+'the VM is whole' printLine.

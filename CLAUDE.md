@@ -23,6 +23,8 @@ src/snap.c      a whole running image as bytes, and back
 src/journal.c   what entered the image from outside, written down and
                 put in again
 src/verify.c    whether the interpreter can run a method without harm
+src/parts.c     a method as parts Skep code can read, and parts made
+                into a method
 src/main.c      command-line host: REPL with a line editor, file runner
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
@@ -152,7 +154,9 @@ nothing else will say so. Better: keep it in the vat's heap (invariant 4).
 
 A new instruction, or a change to what one needs on the stack or of its
 operands, is a change to `src/verify.c` and to the table in `src/debug.c`
-as well as to the interpreter. The verifier states what the interpreter
+as well as to the interpreter. A new field of a method is a new place in
+its parts (`src/parts.c`), or it is lost when a method is taken apart and
+put together. The verifier states what the interpreter
 takes on trust: if the interpreter comes to trust more, the verifier
 checks more.
 

@@ -42,6 +42,11 @@ typedef struct Check {
     int locals[MAX_NEST]; /* of this method and of those around it */
     int nest;             /* how many are around it */
     int depth;            /* methods inside literals inside methods */
+    /* For a method that Skep code has put together (parts.c): it may not
+     * name a primitive, and how much stack it needs and how many send
+     * sites it has are worked out here and written into it, so that they
+     * cannot be wrong. */
+    int made;
 } Check;
 
 static int fail(Check *c, const char *name, long pc, const char *fmt, long a,
@@ -111,7 +116,10 @@ static int check_code(Check *c, Obj *m, const char *name)
     Obj *lits = m->f[M_LITS] == V_NIL ? NULL : OBJ(m->f[M_LITS]);
     long nlits = lits ? (long)obj_size(lits) : 0;
     long locals = c->locals[0];
-    long room = (long)INT_VAL(m->f[M_MAXSTACK]) - STACK_SLACK;
+    long room = c->made ? 4096 - STACK_SLACK
+                        : (long)INT_VAL(m->f[M_MAXSTACK]) - STACK_SLACK;
+    long deepest = 0, last_site = -1;
+    uint8_t site_used[256] = {0};
     int is_block = (INT_VAL(m->f[M_FLAGS]) & METHOD_BLOCK) != 0;
     Value caches = m->f[M_CACHES];
     long nsites = caches == V_NIL  ? 0
@@ -219,12 +227,24 @@ static int check_code(Check *c, Obj *m, const char *name)
             LITERAL(a1);
             if (!is_type(lits->f[a1], T_SYMBOL))
                 FAIL(pc, "literal %ld is not a selector", a1, 0);
-            if (a3 != IC_NO_SITE && a3 >= nsites)
+            if (a3 != IC_NO_SITE && !c->made && a3 >= nsites)
                 FAIL(pc, "send site %ld of %ld", a3, nsites);
+            /* A site remembers what one send found. Two sends with one
+             * site would each be handed what the other looked up. */
+            if (a3 != IC_NO_SITE && site_used[a3])
+                FAIL(pc, "send site %ld, which another send has", a3, 0);
+            if (a3 != IC_NO_SITE) {
+                site_used[a3] = 1;
+                if (a3 > last_site)
+                    last_site = a3;
+            }
             NEED(a2 + 1);
             after = d - a2;
             break;
         case OP_PRIM:
+            if (c->made)
+                FAIL(pc, "it names a primitive, which only the VM's own "
+                         "compiler may", 0, 0);
             if (a1 >= skep_nprims)
                 FAIL(pc, "primitive %ld of %ld", a1, skep_nprims);
             if (skep_prims[a1].argc != a2)
@@ -284,6 +304,8 @@ static int check_code(Check *c, Obj *m, const char *name)
         if (after > room)
             FAIL(pc, "a stack %ld deep where the method allows %ld", after,
                  room);
+        if (after > deepest)
+            deepest = after;
         for (int way = 0; way < 2; way++) {
             long next = way ? jump : pc + n;
             if (way ? jump == -1 : !falls)
@@ -300,6 +322,16 @@ static int check_code(Check *c, Obj *m, const char *name)
                      depth[next], after);
             }
         }
+    }
+    if (c->made) {
+        /* Sites are numbered from 0 with none left out, as the VM's
+         * compiler numbers them: the caches are an array of that many. */
+        for (long s = 0; s <= last_site; s++)
+            if (!site_used[s])
+                FAIL(-1, "send sites up to %ld, but none numbered %ld",
+                     last_site, s);
+        m->f[M_MAXSTACK] = MK_INT(deepest + STACK_SLACK);
+        m->f[M_CACHES] = last_site < 0 ? V_NIL : MK_INT(last_site + 1);
     }
 #undef NEED
 #undef LITERAL
@@ -334,8 +366,12 @@ static int check_method(Check *c, Value method, int as_block)
         INT_VAL(m->f[M_NARGS]) + INT_VAL(m->f[M_NTEMPS]) > 255)
         return fail(c, name, -1, "more variables than a context can number",
                     0, 0);
-    if (!small(m->f[M_MAXSTACK], STACK_SLACK, 4096))
+    if (!c->made && !small(m->f[M_MAXSTACK], STACK_SLACK, 4096))
         return fail(c, name, -1, "a stack of no size the VM would give", 0, 0);
+    if (c->made && (m->f[M_PRIM] != V_NIL ||
+                    (INT_VAL(m->f[M_FLAGS]) & METHOD_PROTECTS)))
+        return fail(c, name, -1, "it claims what only the VM's own compiler "
+                                 "may give a method", 0, 0);
     if (m->f[M_PRIM] != V_NIL &&
         (!small(m->f[M_PRIM], 0, skep_nprims - 1) ||
          skep_prims[INT_VAL(m->f[M_PRIM])].argc != INT_VAL(m->f[M_NARGS])))
@@ -402,14 +438,29 @@ static int check_method(Check *c, Value method, int as_block)
     return 1;
 }
 
-int method_verify(Vat *v, Value method, char *why, size_t whylen)
+static int verify(Vat *v, Value method, int made, char *why, size_t whylen)
 {
     Check c;
     memset(&c, 0, sizeof c);
     c.v = v;
     c.why = why;
     c.whylen = whylen;
+    c.made = made;
     if (whylen)
         why[0] = 0;
     return check_method(&c, method, 0);
+}
+
+int method_verify(Vat *v, Value method, char *why, size_t whylen)
+{
+    return verify(v, method, 0, why, whylen);
+}
+
+/* The same for a method put together from parts, which is also finished
+ * here: its stack and its send sites are counted and written into it, and
+ * those of the methods inside it. Nothing is written if it does not pass
+ * as far as the place that fails; it is then not to be used. */
+int method_finish(Vat *v, Value method, char *why, size_t whylen)
+{
+    return verify(v, method, 1, why, whylen);
 }

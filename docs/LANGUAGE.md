@@ -458,6 +458,82 @@ skep> (traits mirror on: rect) describe
 '
 ```
 
+### A method's code
+
+A mirror also shows what a method was compiled to. `listingOf:` gives the
+VM's instructions for it, one to a line: where the instruction starts, its
+name, its operands, and after the semicolon the literal it uses or the
+place it jumps to.
+
+```
+skep> box := (| pick: n = ( n < 3 ifTrue: [ ^ 'small' ]. ^ 'large' ) |).
+skep> m := traits mirror on: box.
+skep> (m listingOf: #pick:) print
+0 pushLocal 0
+2 pushInt 3
+4 send 0 1 0 ; #<
+8 jumpIfFalse 0 6 ; to 17
+11 pushLiteral 1 ; 'small'
+13 return
+14 jump 0 1 ; to 18
+17 pushNil
+18 pop
+19 pushLiteral 2 ; 'large'
+21 return
+```
+
+`ifTrue:` with a block written in place is not a send: the compiler turns
+it into a jump.
+
+`partsOf:` gives the method as an array you can read and change, and
+`methodFrom:` makes a method of such an array:
+
+```
+skep> (traits mirror on: (| twice: n = ( ^ n * 2 ) |)) partsOf: #twice:
+{#twice:. 1. 0. 0. {6. 0. 5. 2. 11. 0. 1. 0. 17}. {#*}. {#n}. 'twice: n = ( ^ n * 2 )'. nil. nil. nil. nil. 5. nil. 1}
+```
+
+| Place | What |
+|---|---|
+| 1 | its name |
+| 2, 3 | how many arguments, how many temporaries |
+| 4 | flags: 1 for a block's code, 2 for a method declared with `?` and not written |
+| 5 | the code, as bytes |
+| 6 | the literals. A number, string or symbol is itself. `{ #method. parts }` is the code of a block, or a method of an object the code makes. `{ #map. { {name. flags} ... } }` is the shape of such an object |
+| 7 | the names of the arguments and temporaries |
+| 8 | the source |
+| 9 to 12 | intent, origin, status, examples (section 13) |
+| 13 to 15 | worked out by the VM, and not taken from you: the stack it needs, the primitive it only wraps, its number of send sites |
+
+Change the parts, make a method of them, and give it to an object:
+
+```
+skep> parts := m partsOf: #pick:.
+skep> parts at: 6 put: { #<. 'tiny'. 'huge' }.
+skep> m install: (m methodFrom: parts) as: #size:.
+skep> box size: 1
+'tiny'
+skep> box size: 9
+'huge'
+```
+
+The VM does not take your word for it. Before parts become a method it
+checks that the code cannot harm it: the stack never goes below empty or
+above what it works out the method needs, every jump lands on an
+instruction, every literal is what its instruction takes it for. What
+fails is refused, with the place:
+
+```
+skep> parts at: 5 put: { 6. 0. 10. 10. 17 }.
+skep> m methodFrom: parts
+error: this would not be a method the VM can run: in pick: at 3: needs 1 on the stack and finds 0
+  in methodFrom:
+  in <top>
+```
+
+A method made this way cannot name a primitive. This is what a compiler
+written in Skep is built on.
+
 ## 9. What a method can see
 
 A method sees its arguments, its temporaries, its receiver and literals.
@@ -1319,7 +1395,8 @@ Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. The image: `save:` `vats`
-(section 15).
+(section 15). A mirror, besides what section 8 shows: `partsOf:`
+`listingOf:` `listing:` `methodFrom:` `install:as:`.
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
 `asSymbol`.

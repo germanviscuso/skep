@@ -1339,10 +1339,40 @@ the other way round: with `--verify` the VM holds its own compiler to the
 same rules, and one of the suite's three modes runs so, so the verifier
 passes every method of the kernel, the libraries and the tests. Its rules
 are tight: allow one word of stack less, or one variable fewer, and the
-kernel does not load. What it has not been shown yet is a method it must
-refuse, since nothing can make one until Skep code can put a method
-together; then the test is to change the bytes of good methods, and to
-run under the sanitizers whatever still passes.
+kernel does not load. What it must refuse is tried below.
+
+**A method as parts.** `_MethodParts` gives a method as an array, and
+`_MethodFrom:` makes a method of one (`src/parts.c`; `partsOf:` and
+`methodFrom:` on a mirror). The array holds the name, the counts of
+arguments and temporaries, the flags, the code as bytes, the literals, the
+names of the variables, the source, and what agents record (intent,
+origin, status, examples). A block's code and the methods of an object
+that the code makes are parts inside the literals, and so is the shape of
+such an object, so nothing of the compiler's own material is handed out
+as a value that could be put where it does not belong.
+
+Three things are read from a method and never taken from its maker: how
+much stack it needs, how many send sites it has, and the primitive it
+does nothing but call. The verifier counts the first two and writes them
+into the method, so they cannot be wrong. The third stays empty: a method
+made from parts cannot name a primitive at all, which is invariant 6. The
+bootstrap written in Skep will need a way to make methods that do, and
+that way is not built; until then the comparison of what a Skep compiler
+produces with what the C compiler produced is a comparison of parts,
+which needs nothing to be made.
+
+The tests take every method of every object in `traits` apart and put it
+together: the 199 that name no primitive come back with the same parts,
+the VM's own counts included, and the 188 that do are refused for that.
+Then they change good methods: each byte of the code, in the method and
+in the blocks inside it, to each of 25 values, and the counts of
+arguments and temporaries. Of 2715 such methods the verifier refuses
+2022; the 693 it lets through are run, 132 of them ending in an ordinary
+error, and none does anything the sanitizers object to, in any of the
+three modes. The backward jump is left out of the values, since it makes
+loops that do not end. One rule came from writing this: a send site
+belongs to one send, because two sends sharing a site would each be given
+what the other looked up.
 
 Two other ways for a method to come in are not checked: over the wire
 from another vat, and from a saved image. Both are the VM's own bytes
