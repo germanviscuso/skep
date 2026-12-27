@@ -317,13 +317,96 @@ Moves into Skep
       after the compiler in Skep (decided December 2026)
 - [ ] An image that outlives a change of the kernel (with lineages, M4)
 
-## M4: lineages and remote vats
+## The living system
+
+Decided, December 2026: this is what Skep is for, and the order it is
+built in. A Smalltalk is a system you are inside of whenever you open the
+editor; GNU Smalltalk, which reads files and stops, is not that, and
+Skep as it stands is used like GNU Smalltalk though it is built like the
+other kind. The steps, each of which leaves something that can be used:
+
+### L1: an image that stays up, and an editor inside it
+
+- [ ] `skep --serve`: one process that holds one image, keeps a journal
+      so that nothing is lost, and is not restarted
+- [ ] A small protocol to it: evaluate, inspect, send, define a method,
+      list and look at the turns the debugger keeps. Over a socket on
+      this machine first; the same messages over MCP, so that an agent
+      can be inside the image too
+- [ ] The VS Code extension attaches: saving a method changes the object
+      that is running; a statement is evaluated where the cursor is; a
+      halted turn is shown with its contexts
+- [ ] The compiler in Skep is what compiles there (it can name no
+      primitive, which is right for code that arrives from outside), and
+      it learns to compile a statement
+- [ ] Work written out as source: an object's methods to a file, and
+      back. The kernel's files stay its definition
+- [ ] The tools in the image, in Skep, on mirrors: an inspector, a
+      browser of who understands and who sends, the debugger's views
+
+### L2: the world outside as objects
+
+Everything outside comes in as a port the host hands to the top level,
+as the clock does: an object that must be held to be used, whose answers
+a journal records.
+
+- [ ] Files and directories
+- [ ] Sockets: listening, connecting, reading and writing as eventual
+      sends
+- [ ] Timers, and a clock that only counts forward
+- [ ] Processes of the operating system: started, written to, read from,
+      waited for (the model's driver becomes one of these)
+- [ ] The threads the image runs on, and which vat each holds
+- [ ] HTTP, in Skep, on the socket port
+
+### L3: images that talk to each other
+
+The same far references and the same `<-`, between two images. Nothing
+new to write in a program.
+
+- [ ] A wire format with a version, that two builds can both read
+- [ ] A connection between two images over the socket port; a far
+      reference names an image as well as a vat
+- [ ] References that cannot be guessed: holding one is the right to use
+      it. Ones that outlast a connection, to come back to
+- [ ] A lost connection breaks the promises that were waiting on it,
+      where the program can see it
+- [ ] The journal's entries for what arrives from another image
+
+### L4: libraries
+
+A library is Skep code that can name no primitive, so it can do only
+what the objects it is handed let it do. That is what makes it safe to
+take one from somebody else.
+
+- [ ] Agents first, on what `lib/agent.skep` has: tools as objects an
+      agent is handed, conversations and memory as objects in the
+      image, several models behind one port, agents in their own vats
+      under supervisors, budgets from fuel and memory limits, MCP as a
+      client
+- [ ] What every program wants and is missing: collections that grow,
+      dictionaries, sets, streams; strings that are text and not bytes;
+      JSON
+- [ ] Ports of what exists, where the licence allows and with its
+      notice kept: from other Smalltalks (collections, streams, a test
+      framework), and from Python where a library is mostly logic
+
+### L5: packages
+
+- [ ] A package is source and a description: its name and version, the
+      packages it needs, and the ports it asks to be handed. Source, not
+      compiled code, so that it does not depend on a build; the compiler
+      in the image compiles it on arrival
+- [ ] Installing one into a running image, and taking it out
+- [ ] A place to get them from, and versions that can be told apart
+- [ ] What a package may do is what its description asks for and its
+      user grants, and nothing else
+
+## M4: lineages
 
 - [ ] Named, versioned lineages of frozen traits
 - [ ] Upgrade turns with a migration block
 - [ ] Content-addressed frozen objects
-- [ ] Transport between machines; references break on partition
-- [ ] Persistent references for reconnecting
 
 ## Later
 
@@ -332,8 +415,7 @@ Moves into Skep
 - Constant slots in maps
 - A compiled tier. `RESEARCH.md` sets out the candidates
 - Contexts on a stack, made into heap objects only when captured
-- Compiler written in Skep, living in the image
-- Environment: wire protocol, MCP, web or terminal front end
+- A web or terminal front end to a served image, beside the editor's
 - Optional type checking
 - NPU and model drivers as capability objects
 

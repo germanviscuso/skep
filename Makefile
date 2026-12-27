@@ -125,6 +125,6 @@ live: $(BUILD)/skep
 	@sh tests/live/run.sh $(BUILD)/skep $(MODELS)
 
 clean:
-	rm -rf build build-san
+	rm -rf build build-san build-tsan
 
 .PHONY: all test san tsan live clean
