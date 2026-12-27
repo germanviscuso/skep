@@ -1,0 +1,20 @@
+"Many vats that only talk: eight pairs, each passing one message back and
+ forth 20,000 times. A turn is a few sends, and each waits for the other
+ vat's answer, so a pair can never use more than one thread; the eight
+ pairs have nothing to do with one another and could use eight."
+talker := (|
+    other := nil.
+    home := nil.
+    meet: aTalker home: aTally = ( other := aTalker. home := aTally ).
+    ping: n = ( n = 0 ifTrue: [ ^ home <- add: 1 ]. other <- ping: n - 1 ).
+|).
+tally := (|
+    sum := 0.
+    add: k = ( sum := sum + k. sum = 8 ifTrue: [ sum printLine ] ).
+|).
+1 to: 8 do: [ :i | | a b |
+    a := traits vat spawn: talker.
+    b := traits vat spawn: talker.
+    a <- meet: b home: tally.
+    b <- meet: a home: tally.
+    a <- ping: 20000 ].

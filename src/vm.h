@@ -491,9 +491,19 @@ struct SkepImage {
     int t_status;      /* why, if not for want of anything to do */
     int t_active;      /* how many vats are held */
     int t_helping;     /* the host's other threads have been asked in */
-    int t_long;        /* some turn has outlasted a slice in this call */
+    int t_long;        /* there has been more to do than one thread does
+                          in a slice: vats were ready when it ran out */
     int t_idle;        /* threads waiting for a vat with something to do */
     int t_lookers;     /* threads waiting to look at a vat that is held */
+    /* The vats that may have something to do, in the order they came to:
+     * two rings of their numbers. The first has those whose last slice
+     * left them with nothing to do, which are taken first and several at
+     * once; the second those that used their slice up. One that turns
+     * out to have nothing to do is dropped when it is taken off. */
+    struct {
+        int *at;
+        int head, count, cap;
+    } ready[2];
 };
 
 struct SkepVat {
@@ -562,6 +572,13 @@ struct SkepVat {
      * outlasts skep_image_run.
      */
     int taken, resting, end_asked, collect_asked, locked;
+    int queued;     /* it is in one of the image's rings of ready vats */
+    int spent;      /* its last slice ended for want of fuel: it is in the
+                       middle of a long turn or of a long queue of them */
+    int slice_read; /* its mailbox has been read in the slice it is in */
+    struct SkepVat *looked; /* the vat a primitive of its is looking at */
+    struct SkepVat *lead;   /* the first of the vats its thread took with
+                               it; of those, one is run at a time */
     struct Msg *out_head, *out_tail;
     struct RefNote *outref_head, *outref_tail;
     uint64_t msgs_read; /* not yet added to the image's count */

@@ -549,11 +549,15 @@ static int stopped; /* KEPT_*: how the statement just run was kept, if it was */
  * answered as they come up. Returns SKEP_ERROR if the prepared turn failed,
  * having reported it unless `quiet`.
  */
+static int run_threads = 1; /* --threads, when the image runs on them */
+
 static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 {
     SkepStatus result = SKEP_DONE;
     for (;;) {
-        SkepStatus st = skep_image_run(image, fuel);
+        /* The fuel of a call is spent by all its threads together: a
+         * call is to last as long on several as it does on one. */
+        SkepStatus st = skep_image_run(image, fuel * run_threads);
         if (st == SKEP_WAIT) {
             SkepVat *asking;
             while ((asking = skep_image_waiting(image)) != NULL)
@@ -1392,6 +1396,7 @@ int main(int argc, char **argv)
         cfg.host.helpers = host_helpers;
         cfg.host.rest = host_rest;
         pool.wanted = cfg.threads - 1;
+        run_threads = cfg.threads;
         atexit(pool_end);
     }
 

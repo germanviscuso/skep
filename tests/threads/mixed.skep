@@ -1,0 +1,33 @@
+"Vats of three kinds at once: two with a long turn, two with a long queue
+ of short turns, and three pairs that pass a message back and forth. The
+ threads take those that talk several at a time and those that compute
+ one at a time; the sum is the same however they do."
+worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+counter := (|
+    count := 0.
+    tick = ( count := count + 1 ).
+    total = ( count ).
+|).
+talker := (|
+    other := nil.
+    home := nil.
+    meet: aTalker home: aTally = ( other := aTalker. home := aTally ).
+    ping: n = ( n = 0 ifTrue: [ ^ home <- add: 1 ]. other <- ping: n - 1 ).
+|).
+tally := (|
+    sum := 0.
+    left := 7.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 2 do: [ :i |
+    ((traits vat spawn: worker) <- fib: 20) whenResolved: [ :k | tally add: k ] ].
+counters := traits array new: 2.
+1 to: 2 do: [ :i | counters at: i put: (traits vat spawn: counter) ].
+1 to: 3 do: [ :i | | a b |
+    a := traits vat spawn: talker.
+    b := traits vat spawn: talker.
+    a <- meet: b home: tally.
+    b <- meet: a home: tally.
+    a <- ping: 500 ].
+1 to: 2000 do: [ :n | 1 to: 2 do: [ :i | (counters at: i) <- tick ] ].
+1 to: 2 do: [ :i | ((counters at: i) <- total) whenResolved: [ :k | tally add: k ] ].

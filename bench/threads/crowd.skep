@@ -1,0 +1,10 @@
+"Sixteen vats, each with one long turn: the work that several threads are
+ for. Long enough to be timed on a machine with many cores."
+worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+tally := (|
+    sum := 0.
+    left := 16.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 16 do: [ :i |
+    ((traits vat spawn: worker) <- fib: 28) whenResolved: [ :k | tally add: k ] ].

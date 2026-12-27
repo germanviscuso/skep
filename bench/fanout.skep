@@ -1,0 +1,18 @@
+"Many vats, each with a long queue of very short turns: eight counters
+ are sent 40,000 messages apiece. A turn here is three sends. On one
+ thread the vats take their turns in order; with --threads N each can
+ work through its own queue on a thread of its own."
+counter := (|
+    count := 0.
+    tick = ( count := count + 1 ).
+    total = ( count ).
+|).
+tally := (|
+    sum := 0.
+    left := 8.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+all := traits array new: 8.
+1 to: 8 do: [ :i | all at: i put: (traits vat spawn: counter) ].
+1 to: 40000 do: [ :n | 1 to: 8 do: [ :i | (all at: i) <- tick ] ].
+1 to: 8 do: [ :i | ((all at: i) <- total) whenResolved: [ :k | tally add: k ] ].
