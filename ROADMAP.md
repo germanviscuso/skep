@@ -249,7 +249,22 @@ Moves into Skep
 - [x] A vat waiting for a port does not hold up the others
 - [x] Later vats start from a copy of the first one's memory
 - [x] Benchmarks `ring` and `asks`, with Python and Lua versions
-- [ ] Scheduler: a pool of threads, one vat on at most one thread
+- [ ] Scheduler: a pool of threads, one vat on at most one thread.
+      Designed (`SPEC.md`, section 8, Threads); in this order:
+  - [ ] The host lends a lock, a way to wait and be woken, and helper
+        threads (`SkepHost`); the command-line host keeps a pool
+        (`--threads N`, one by default, and then nothing changes)
+  - [ ] A threaded scheduler beside the present one: a thread holds a
+        vat for a slice of fuel; one lock for the table of vats and the
+        mailboxes, never held while Skep code runs
+  - [ ] What a vat sends is delivered when its slice ends; looking at
+        another vat waits until nobody holds it
+  - [ ] `make tsan`: the suite on four threads under the thread
+        sanitizer; tests whose answer does not depend on order; a
+        benchmark of independent work in several vats
+  - [ ] The journal for a threaded run: a slice began, a slice ended
+        with the fuel it used, what a look at another vat answered. Until
+        then a journal and more than one thread are refused together
 - [x] The built-in objects shared between vats and never changed; a vat
       that wants its own asks for them (`startOwning:`)
 - [x] Inline caches kept per vat for shared methods, and found through

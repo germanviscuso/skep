@@ -1270,6 +1270,112 @@ does not depend on how the host slices fuel or on when a collector runs,
 and the test suite checks that an image with several vats executes the
 same bytecodes, turns and messages in all three modes.
 
+### Threads
+
+Designed, December 2026. Not built: this is what is to be built, written
+down first, in the order it will be built.
+
+**What stays.** A vat runs one turn at a time, to its end, whatever runs
+it. Vats share nothing they can change, so two of them can run at the
+same moment without either seeing the other. With one thread nothing
+changes at all: the scheduler above is kept as it is, and a run on one
+thread stays exactly repeatable. Threads are asked for
+(`SkepConfig.threads`, `--threads N`); the default is one.
+
+**Where threads come from.** The core is C99 and has neither threads nor
+locks (invariant 1), so the host lends them, through `SkepHost`:
+
+- `lock` and `unlock`: one lock for the image.
+- `wait`, called with the lock held, gives it up, sleeps until `wake`,
+  and takes it again; `wake` wakes every thread that waits.
+- `helpers(work, arg)` has each other thread the host keeps run
+  `work(arg)` beside the caller, and `rest` comes back when they all
+  have. The command-line host keeps a pool of POSIX threads.
+
+A host gives all of these or none. Threads run only inside
+`skep_image_run`: it comes back when no vat can go on, or the fuel is
+spent, with every helper at rest. So everything else the host does with
+an image stays on one thread: answering ports, compiling a statement,
+saving the image, applying a journal. Saving needs no stopping of the
+world, because outside `skep_image_run` the world is stopped.
+
+**One lock, held briefly.** The lock guards what belongs to the image
+and not to a vat: the table of vats, each vat's mailbox, which thread
+has which vat, how much fuel is left, the count of vats that have ended.
+It is never held while Skep code runs. A thread takes it to choose a vat,
+gives it up, runs that vat, and takes it again to put the vat back.
+
+C99 has no atomic operations either, so there is no cheaper way to share
+a word than under the lock. Finer locks (one for each mailbox) or
+lock-free mailboxes would need C11 or the host again, and are worth it
+only if the one lock is seen to be in the way. Where it will be felt is a
+program of very short turns, like the ring benchmark, which passes one
+message round and can only ever use one thread: it will be measured, and
+is expected to lose something.
+
+**Holding a vat.** A thread that runs a vat holds it, and only the
+holder touches its memory. Holding is granted under the lock, for a slice
+of fuel and not for a whole turn: a turn that outlasts its slice goes
+back and is taken up again, by any thread, where it stopped. That is
+possible because a vat between two instructions that can yield has
+everything in its heap (invariant 4), which is what already lets a turn
+be cut for fuel, saved, and stepped.
+
+**Messages.** What a vat sends during a slice is kept by the vat and put
+into the mailboxes of the others when the slice ends, under the lock, in
+the order it was sent. A vat reads its mailbox when a slice of its own
+begins. So everything a slice takes from outside is fixed when it
+begins, and everything it gives is given when it ends. It costs a
+message at most one slice of delay, and it is what makes a threaded run
+something that can be written down: two lists of moments, slices
+beginning and slices ending, in the order the lock saw them.
+
+**Looking at another vat.** `aVat doing`, `queue`, `heapUsed`, `stop`,
+`end`, `collect` and the rest read or change another vat's record where
+it stands. With one thread that is sound, because the other vat is
+between turns. With several, the asker waits until nobody holds the
+other vat, which is at most one slice, and looks under the lock. While it
+waits its own vat can be looked at in turn, being at rest inside a
+primitive, so two vats that look at each other do not wait for ever.
+Ending a vat that is held is asked of its holder, which does it when the
+slice ends. This departs from what this document said before, that such
+messages would become requests answered with promises: waiting one slice
+keeps them the plain messages they are, in every program written so far.
+
+**What is given up.** With more than one thread, which vat goes next is
+not the same from run to run (decided above), so what several vats print
+comes in an order that varies, and `aVat doing` asked of a busy vat may
+answer either way. Each vat by itself still does the same thing with the
+same messages in the same order.
+
+**The journal.** A journal places what enters the image by the fuel
+spent before it, which only means something on one thread. At first a
+journal and more than one thread are refused together. Then the journal
+gets its entries for a threaded run: a slice began (which vat), a slice
+ended (which vat, the fuel it used), and what a look at another vat
+answered. Putting such a journal in again needs one thread and no luck:
+at "began" the vat runs its slice with exactly that fuel and its
+messages are held back, and at "ended" they are delivered.
+
+**How it will be shown right.** A build under the thread sanitizer
+(`make tsan`) that runs every program of the suite on four threads,
+which finds a word touched by two threads without the lock whether or
+not it went wrong that time. Programs whose answer does not depend on
+order (a sum gathered from many vats) compared with their expected
+output on four threads, many times over. The suite as it is, on one
+thread, unchanged. And a benchmark of independent work in several vats,
+for what threads are for.
+
+**The order of work.**
+
+1. The host's six functions, and the pool in the command-line host.
+2. The threaded scheduler beside the present one: holding, slices, the
+   lock around mailboxes and the table of vats.
+3. Messages kept until the slice ends; looking at another vat by
+   waiting.
+4. `make tsan`, the order-free tests, the benchmark.
+5. The journal's entries for a threaded run, and putting one in again.
+
 ### Defining Skep in itself
 
 The aim is a system defined in itself: the compiler, the bootstrap and the
@@ -1515,8 +1621,8 @@ beside a full system. It is not a way to define the kernel.
   interpreter (`src/debug.c`).
 - The messages a vat object answers read the other vat's record and queue
   directly. That is sound while one thread runs every vat, since the other
-  vat is then between turns or waiting. With several threads they become
-  requests to that vat.
+  vat is then between turns or waiting. With several threads the asker
+  will wait until nobody holds the other vat (section 8, Threads).
 
 ## 9. Planned, not built
 
