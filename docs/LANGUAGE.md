@@ -483,7 +483,21 @@ skep> (m listingOf: #pick:) print
 ```
 
 `ifTrue:` with a block written in place is not a send: the compiler turns
-it into a jump.
+it into a jump. Where a method of the kernel calls a primitive, the
+listing names it:
+
+```
+skep> ((traits mirror on: traits number) listingOf: #+) print
+0 pushSelf
+1 pushLocal 0
+3 primitive 0 1 ; _NumAdd:
+6 return
+```
+
+`traits mirror instructions` and `traits mirror primitives` are the VM's
+own lists of both, in the order of their numbers: each instruction as its
+name and how many bytes it takes, each primitive as its name and how many
+arguments.
 
 `partsOf:` gives the method as an array you can read and change, and
 `methodFrom:` makes a method of such an array:
@@ -533,6 +547,73 @@ error: this would not be a method the VM can run: in pick: at 3: needs 1 on the 
 
 A method made this way cannot name a primitive. This is what a compiler
 written in Skep is built on.
+
+### The compiler, in Skep
+
+There is one, and it is an object in the image: `traits compiler`
+(`lib/compiler.skep`). It reads text and answers parts. Give it the
+methods of an object, written as they would be between `(|` and `|)`:
+
+```
+skep> made := traits compiler objectFrom: 'double: n = ( n * 2 ). half: n = ( n // 2 )'.
+skep> made double: 21
+42
+skep> (traits mirror on: made) names
+{#double:. #half:}
+skep> ((traits mirror on: made) listingOf: #half:) print
+0 pushLocal 0
+2 pushInt 2
+4 send 0 1 0 ; #//
+8 return
+```
+
+Nothing of the VM's own compiler ran there. The text was read and turned
+into code by Skep code, and the VM's part was to check the code before
+making methods of it, as it does for parts from anyone.
+
+`objectFrom:` is three steps you can take one at a time. `methods:`
+answers the parts of a method that makes the object; its literals hold
+the parts of each method written, and last the object's shape:
+
+```
+skep> (((traits compiler methods: 'half: n = ( n // 2 )') at: 6) at: 1) at: 2
+{#half:. 1. 0. 0. {6. 0. 5. 2. 11. 0. 1. 0. 17}. {#//}. {#n}. 'half: n = ( n // 2 )'. nil. nil. nil. nil. 5. nil. 1}
+```
+
+`methodFrom:` on a mirror makes that a method, and running it makes the
+object.
+
+What is wrong with a text is an error, with the line counted from the
+start of the text:
+
+```
+skep> traits compiler objectFrom: 'double: n = ( n * )'
+error: line 1: expected an expression
+  in error:
+  in a block in objectFrom:
+  in objectFrom:
+  in <top>
+```
+
+`methods:` takes what the VM takes from code handed to it while it runs:
+methods written in full, and no primitives. `slots:` takes anything an
+object can hold: data slots, declarations with `?`, primitives. It can
+afford to, because it only answers parts, which are arrays; whether parts
+may become a method is not the compiler's to say:
+
+```
+skep> traits mirror methodFrom: (traits compiler slots: 'copy = ( _Clone )')
+error: this would not be a method the VM can run: in copy at 1: it names a primitive, which only the VM's own compiler may
+  in methodFrom:
+  in <top>
+```
+
+This compiler makes, of any text, exactly what the VM's own makes of it:
+the same bytes, literals, names and counts, and for a text that is wrong
+the same complaint. The tests hold the two to each other over every
+method in the image, this compiler's own among them. It is some fifty
+times slower than the one in C, and nothing uses it yet but you: the
+prompt and the kernel are still compiled by the VM's.
 
 ## 9. What a method can see
 
@@ -1018,6 +1099,9 @@ Things to know:
   the date again there.
 
 `'42' asInteger` answers the number a string spells, or `nil`.
+`'2.5' asFloat` answers a float in the same way, from anything the
+language itself reads as a number: `'42' asFloat` is `42.0` and
+`'1e3' asFloat` is `1000.0`.
 
 ## 15. Saving the image
 
@@ -1396,10 +1480,12 @@ Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. The image: `save:` `vats`
 (section 15). A mirror, besides what section 8 shows: `partsOf:`
-`listingOf:` `listing:` `methodFrom:` `install:as:`.
+`listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
+`primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
+`slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=`
-`asSymbol`.
+`asSymbol` `asInteger` `asFloat`.
 
 Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
 `select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.

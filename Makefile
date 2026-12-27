@@ -34,7 +34,7 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 # The libraries built in on top of it: agents whose methods a model
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
-LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep
+LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep lib/compiler.skep
 
 all: $(BUILD)/skep
 

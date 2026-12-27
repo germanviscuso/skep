@@ -32,6 +32,8 @@ kernel/*.skep   the kernel: behaviour of the built-in objects, written in
 lib/agent.skep  agents and the synthesiser: methods a model writes
 lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
+lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
+                for statement, answering parts
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
@@ -144,6 +146,14 @@ then check that the VM agrees; do not accept whatever the VM prints.
 A change to how the language behaves, or to what the built-in objects
 understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
 show real output: run each one you add or touch.
+
+A change to what `src/compile.c` makes of any text, or to what it says
+of a text that is wrong, is the same change to `lib/compiler.skep`, and
+the other way round. `tests/slow_compiler.skep` compares the two over
+every method in the image and fails on the first byte of difference; a
+new piece of syntax also gets a method in `tests/compiler.skep`. Keep the
+two shaped alike, function for function, so that a difference can be
+found.
 
 A change to what a compiled kernel means that the boot image's stamp
 would not see (`boot_stamp` in `src/vat.c`) needs `BOOT_FORMAT` raised.

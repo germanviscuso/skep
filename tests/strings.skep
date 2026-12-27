@@ -36,3 +36,9 @@ nil isNil printLine.
 ('hello' codeAt: 9) printLine.
 ('hello' at: 0) printLine.
 'hello' at: 'x'.
+
+"A string as a float: what the language reads as a number, and nil for
+ anything else. It is the same float the same text is as a literal."
+{ '2.5' asFloat. '42' asFloat. '-0.125' asFloat. '1e3' asFloat. '1.5e-2' asFloat } printLine.
+{ '.5' asFloat. '5.' asFloat. '' asFloat. '-' asFloat. '1e' asFloat. ' 1' asFloat. '1x' asFloat. 'inf' asFloat } printLine.
+{ '0.1' asFloat = 0.1. '123456789.123456789' asFloat = 123456789.123456789. '6.02e23' asFloat = 6.02e23 } printLine.

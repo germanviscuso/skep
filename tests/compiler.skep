@@ -1,0 +1,123 @@
+"The compiler written in Skep (lib/compiler.skep), measured against the
+ VM's own. `box` is compiled by the VM's compiler when this file is read.
+ Each of its methods is then compiled again from its text by the one in
+ Skep, and the parts of the two must be equal: code, literals, names,
+ stack, send sites, all of them. There is a method here for each thing
+ the language can say."
+box := (|
+    count := 0.
+    plain = ( 42 ).
+    numbers = ( 1000000 + -129 + 127 + -128 + 128 + 4611686018427387903 + -4611686018427387904 ).
+    floats = ( 2.5 + 1e3 + 6.02e23 + -0.5 + 1.5e-2 ).
+    text = ( 'it''s\n\ta \\ and \q' , '' , 'x' ).
+    symbols = ( { #a. #at:put:. #+. #<-. #a } ).
+    literals = ( #(1 -2 2.5 'three' #four five at:put: + (6 7) #(8) nil true false - 3) ).
+    + other = ( count + other ).
+    at: i put: v = ( | old | old := count. count := v. ^ old ).
+    grow = ( count := count + 1 ).
+    choose: n = ( n < 3 ifTrue: [ ^ 'small' ]. ^ n > 9 ifFalse: [ 'mid' ] ifTrue: [ 'large' ] ).
+    logic: a with: b = ( (a and: [ b ]) or: [ a not and: [ b not ] ] ).
+    loops: n = ( | sum |
+        sum := 0.
+        1 to: n do: [ :i | | sq | sq := i * i. sum := sum + sq ].
+        n timesRepeat: [ sum := sum + 1 ].
+        [ sum > 100 ] whileTrue: [ sum := sum - 100 ].
+        [ sum < 0 ] whileFalse: [ sum := sum - 1 ].
+        ^ sum ).
+    blocks = ( | k | k := 2. ^ [ :x :y | | t | t := x * k. [ :z | z + t + y + k ] ] ).
+    escape: list = ( list do: [ :x | x isNil ifTrue: [ ^ x ] ]. ^ list ).
+    "Inlining that has to be undone: a real block takes a variable of a
+     block that was being inlined, and blocks with the wrong number of
+     parameters."
+    captured: list = ( 1 to: 3 do: [ :i | list add: [ i ] ]. ^ list ).
+    miscounted: x = ( 1 to: 3 do: [ 7 ]. x ifTrue: [ :a | a ]. ^ x timesRepeat: [ :b | b ] ).
+    cascade: s = ( s add: 1; add: 2; yourself. 1 to: 2 do: [ :i | s add: i; add: i ]. ^ s size + 1; printString; size ).
+    eventual: far = ( far <- ping. far <- at: 1 put: 2. ^ far <- + 3 ).
+    tell: far = ( far <- ping ).
+    nested = ( (| parent* = self. a = 1. b := 2. c. sum = ( a + b ). set: x = ( b := x ) |) ).
+    define: target = ( target addSlot: twice: n = ( n * 2 ). target addSlot: flag := true. ^ target ).
+    primitive = ( _Clone ).
+    restarts = ( _Restart ).
+    protect: aBlock = ( _Protect. ^ aBlock value ).
+    declared: n = ? 'Twice n' example: (declared: 3) = 6 example: (declared: 0) = 0.
+    outer = ( | a | a := 1. ^ [ [ [ a := a + 1. a ] ] ] ).
+    empty = ( ).
+    emptyBlock = ( [ ] ).
+    toSelf = ( at: 1 put: 2 ).
+    brace = ( { 1. count. 'x'. { } } ).
+    deep = ( "one" ((((1 + 2) * 3) - 4) / 5) "two" ).
+|).
+walk := (|
+    compiler = traits compiler.
+    same := 0.
+    wrong := 0.
+    all: aMirror = (
+        aMirror names do: [ :name | | kind |
+            kind := aMirror kindOf: name.
+            (kind == #method or: [ kind == #unwritten ]) ifTrue: [ self method: name of: aMirror ] ] ).
+    method: name of: aMirror = ( | theirs mine |
+        theirs := aMirror partsOf: name.
+        mine := [ (((compiler slots: (theirs at: 8)) at: 6) at: 1) at: 2 ] onError: [ :e | e message ].
+        mine = theirs
+            ifTrue: [ same := same + 1 ]
+            ifFalse: [ wrong := wrong + 1. name printLine. mine printLine. theirs printLine ] ).
+|).
+m := traits mirror on: box.
+walk all: m.
+walk same printLine.
+walk wrong printLine.
+
+"What it makes of a small method, to be read: n, then 2, then the send."
+(m listing: ((((traits compiler methods: 'half: n = ( n // 2 )') at: 6) at: 1) at: 2)) print.
+
+"From text to a method that runs, with no compiler of the VM's between:
+ the compiler in Skep makes the parts, the VM checks them and makes the
+ method."
+made := traits compiler methods: 'triple: n = ( | t | t := 0. 3 timesRepeat: [ t := t + n ]. ^ t )'.
+m install: (m methodFrom: (((made at: 6) at: 1) at: 2)) as: #triple:.
+(box triple: 14) printLine.
+
+"The same in one message: an object that holds the methods."
+made := traits compiler objectFrom: 'double: n = ( n * 2 ). name = ( ''made'' )'.
+(made double: 21) printLine.
+made name printLine.
+(traits mirror on: made) names printLine.
+[ traits compiler objectFrom: 'clone = ( _Clone )' ] onError: [ :e | e message printLine ].
+
+"It says what the VM's compiler says of text that is wrong, in the same
+ words. Each line is what it said, then whether the VM's said the same."
+judge := (|
+    compiler = traits compiler.
+    of: source = ( | mine theirs |
+        mine := [ compiler methods: source. 'compiled' ] onError: [ :e | e message ].
+        theirs := _ParseMethods: source.
+        (mine , ' | ' , (theirs = mine) printString) printLine ).
+|).
+judge of: 'a = ( 1 '.
+judge of: 'a = ( _Clone )'.
+judge of: 'a = ( 1 _NoSuch: 2 )'.
+judge of: 'a = 3'.
+judge of: 'a = ? ''x'''.
+judge of: '3'.
+judge of: 'a = ( 1 ) |) b'.
+judge of: 'a = ( x := )'.
+judge of: 'a = ( ''abc )'.
+judge of: 'a = ( "abc )'.
+judge of: 'a = ( | t t | 1 )'.
+judge of: 'a = ( 1 ). a = ( 2 )'.
+judge of: 'a = ( 1 ; foo )'.
+judge of: 'a = ( x <- )'.
+judge of: 'a = ( x <- _Clone )'.
+judge of: 'a = ( self := 1 )'.
+judge of: 'a = ( #( 1 [ ) )'.
+judge of: 'a = ( 4611686018427387904 )'.
+judge of: 'a = (
+    1
+    2 )'.
+judge of: 'a = ( $ )'.
+judge of: 'a: = ( 1 )'.
+judge of: '+ = ( 1 )'.
+judge of: 'a = ( [ :x 1 ] )'.
+judge of: 'a = ( x foo: )'.
+judge of: 'a = ( x addSlot: 3 )'.
+judge of: 'a = ( 1 ). | t | 2'.

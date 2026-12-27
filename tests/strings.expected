@@ -43,3 +43,6 @@ error: string index out of bounds
 error: a string is indexed with an integer
   in at:
   in <top>
+{2.5. 42.0. -0.125. 1000.0. 0.015}
+{nil. nil. nil. nil. nil. nil. nil. nil}
+{true. true. true}

@@ -319,6 +319,54 @@ static int prim_str_as_symbol(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/*
+ * `_StrAsFloat`: the float a string spells, or nil. What it takes is what
+ * the compiler takes for a number: digits, a fraction, an exponent, and a
+ * minus sign before them, with nothing else around. Rounding a decimal to
+ * the nearest double takes more than 64 bits of arithmetic in general,
+ * which Skep code does not have, so the C library does it.
+ */
+static int prim_str_as_float(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING))
+        return fail(v, "not a string");
+    char buf[64];
+    size_t n = bytes_len(OBJ(P_RECV)), i = 0, digits = 0;
+    const char *s = bytes_ptr(OBJ(P_RECV));
+    *res = V_NIL;
+    if (n == 0 || n >= sizeof buf)
+        return PRIM_OK;
+    if (s[i] == '-')
+        i++;
+    for (; i < n && s[i] >= '0' && s[i] <= '9'; i++)
+        digits++;
+    if (digits == 0)
+        return PRIM_OK;
+    if (i < n && s[i] == '.') {
+        digits = 0;
+        for (i++; i < n && s[i] >= '0' && s[i] <= '9'; i++)
+            digits++;
+        if (digits == 0)
+            return PRIM_OK;
+    }
+    if (i < n && (s[i] == 'e' || s[i] == 'E')) {
+        size_t from;
+        i++;
+        if (i < n && (s[i] == '-' || s[i] == '+'))
+            i++;
+        for (from = i; i < n && s[i] >= '0' && s[i] <= '9'; i++)
+            ;
+        if (i == from)
+            return PRIM_OK;
+    }
+    if (i != n)
+        return PRIM_OK;
+    memcpy(buf, s, n);
+    buf[n] = 0;
+    *res = float_new(v, strtod(buf, NULL));
+    return PRIM_OK;
+}
+
 static int prim_sym_as_string(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_SYMBOL))
@@ -908,6 +956,7 @@ const PrimDef skep_prims[] = {
     {"_StrCodeAt:", 1, prim_str_code_at},
     {"_StrFrom:To:", 2, prim_str_from_to},
     {"_StrAsSymbol", 0, prim_str_as_symbol},
+    {"_StrAsFloat", 0, prim_str_as_float},
     {"_StrPrintString", 0, prim_str_print_string},
     {"_StrPrint", 0, prim_str_print},
     {"_SymAsString", 0, prim_sym_as_string},

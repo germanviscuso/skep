@@ -1,0 +1,1413 @@
+"The compiler, in Skep.
+
+ It reads the text of slots and answers the parts of a method (the array
+ a mirror's partsOf: answers, and methodFrom: takes) that makes an object
+ with those slots:
+
+     traits compiler slots: 'double: n = ( n * 2 )'
+
+ What it answers for a text is what the VM's own compiler makes of the
+ same text, byte for byte: it is that compiler, statement for statement,
+ so that each can be measured against the other (tests/slow_compiler.skep
+ does that for every method in the image). It makes parts and not
+ methods. Whether parts may become a method is the VM's to say, in
+ methodFrom:, and parts that name a primitive may not.
+
+ One pass, recursive descent, writing code as it reads. Places in the
+ text are counted from 0, as the VM's compiler counts them."
+
+traits _AddSlots: (| compiler = (| |) |).
+
+traits compiler _AddSlots: (|
+    arrays = traits array.
+    mirrors = traits mirror.
+    "The VM's primitives, { name. arguments } in the order of their numbers."
+    prims = traits mirror primitives.
+    "What kind of character each byte is: 1 space, 2 one that an operator
+     is made of, 3 a digit, 4 a letter or an underscore, 0 anything else."
+    classes = traits array new: 256.
+    "The token a byte is by itself: ( ) [ ] { } . ^ ; |"
+    marks = traits array new: 256.
+    least = -4611686018427387904.
+
+    "A list that grows."
+    lists = (|
+        add: item = (
+            count = items size ifTrue: [ self grow ].
+            count := count + 1.
+            items at: count put: item ).
+        grow = ( | bigger |
+            bigger := items new: items size * 2.
+            1 to: count do: [ :i | bigger at: i put: (items at: i) ].
+            items := bigger ).
+        at: index = ( items at: index ).
+        size = ( count ).
+        cutTo: n = ( count := n ).
+        asArray = ( | all |
+            all := items new: count.
+            1 to: count do: [ :i | all at: i put: (items at: i) ].
+            ^ all ).
+    |).
+    newList = ( (| parent* = lists. items := arrays new: 8. count := 0 |) ).
+
+    "What is known of a method or a block while its text is being read."
+    functions = (|
+        emit: byte = (
+            ncode = code size ifTrue: [ self grow ].
+            ncode := ncode + 1.
+            code at: ncode put: byte ).
+        grow = ( | bigger |
+            bigger := code new: code size * 2.
+            1 to: ncode do: [ :i | bigger at: i put: (code at: i) ].
+            code := bigger ).
+        "The first name a place was given is kept, for a debugger."
+        see: name at: place = (
+            (seen at: place) isNil ifTrue: [
+                seen at: place put: name.
+                seenLog add: place ] ).
+        forgetSeenAfter: n = (
+            n + 1 to: seenLog size do: [ :i | seen at: (seenLog at: i) put: nil ].
+            seenLog cutTo: n ).
+    |).
+    newFunction: enclosing block: block = (
+        (| parent* = functions.
+           outer = enclosing.
+           isBlock = block.
+           isToplevel := false.
+           isUnwritten := false.
+           protects := false.
+           intent.
+           examples.
+           name.
+           source.
+           names = arrays new: 64.
+           inl = arrays new: 64.
+           seen = arrays new: 64.
+           seenLog = self newList.
+           nargs := 0.
+           ntemps := 0.
+           maxtemps := 0.
+           nsites := 0.
+           code := arrays new: 32.
+           ncode := 0.
+           lits = self newList.
+           kinds = self newList.
+           depth := 0.
+           maxdepth := 0 |) ).
+
+    "The text, where the reader is in it, and the token it has read."
+    src.
+    len := 0.
+    pos := 0.
+    tokType := #eof.
+    tokStart := 0.
+    tokLen := 0.
+    tokValue.
+
+    fn.
+    nesting := 0.
+    "Compiling at run time: methods only, and no primitives."
+    runtime := false.
+    "Where the last eventual send was compiled and where its code ends;
+     the send compiled last, for a cascade that may follow it."
+    tellFn.
+    tellEnd := 0.
+    sendFn.
+    sendAt := -1.
+    sendRecvAt := 0.
+    "Inlining attempts in progress, and which must be abandoned."
+    inlineDepth := 0.
+    viol.
+    openFirst := 0.
+    openFirstTemp := 0.
+    openTemps := 0.
+    argCount := 0.
+    sendNumber.
+    tellNumber.
+
+    "------------------------------------------------------------ entry"
+
+    "The parts of a method that makes an object with the slots in `text`.
+     slots: takes whatever an object can hold. methods: takes methods
+     written in full and nothing else, and no primitives: what the VM
+     takes from code it is handed while it runs."
+    slots: text = ( self clone object: text runtime: false ).
+    methods: text = ( self clone object: text runtime: true ).
+
+    "An object that holds the methods written in `text`: read here, and
+     made into methods by the VM once it has checked them. Nothing of the
+     VM's own compiler is used."
+    objectFrom: text = ( | scratch parts |
+        "What is wrong with the text is the caller's error, raised here:
+         where in the compiler it was found is no use to them."
+        parts := [ self methods: text ] onError: [ :e | ^ self error: e message ].
+        scratch := (| |).
+        (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
+        ^ scratch make ).
+
+    object: text runtime: flag = ( | top |
+        src := '(|' , text , '|)'.
+        len := src size.
+        pos := 0.
+        runtime := flag.
+        viol := arrays new: 25.
+        self next.
+        top := self newFunction: nil block: false.
+        top name: '<compiled>' asSymbol.
+        fn := top.
+        self parseObject.
+        self op: 17 delta: 0.
+        tokType == #eof ifFalse: [ ^ self fail: 'unexpected text after the method' ].
+        ^ self partsOf: top ).
+
+    fail: message = ( | line |
+        line := 1.
+        1 to: (tokStart min: len) do: [ :i |
+            (src codeAt: i) = 10 ifTrue: [ line := line + 1 ] ].
+        ^ self error: 'line ' , line printString , ': ' , message ).
+
+    "------------------------------------------------------------ reader"
+
+    peek: offset = ( | at |
+        at := pos + offset.
+        ^ at < len ifTrue: [ src codeAt: at + 1 ] ifFalse: [ 0 ] ).
+    classAt: offset = ( classes at: (self peek: offset) + 1 ).
+
+    mark = ( { pos. tokType. tokStart. tokLen. tokValue } ).
+    reset: saved = (
+        pos := saved at: 1.
+        tokType := saved at: 2.
+        tokStart := saved at: 3.
+        tokLen := saved at: 4.
+        tokValue := saved at: 5 ).
+    peekType = ( | saved type |
+        saved := self mark.
+        self next.
+        type := tokType.
+        self reset: saved.
+        ^ type ).
+    "Is the next token := ? Asked of every statement that starts with a
+     name, so it looks without reading a token."
+    peekIsAssign = ( | p q ch |
+        p := pos.
+        [ p < len ] whileTrue: [
+            ch := src codeAt: p + 1.
+            (classes at: ch + 1) = 1
+                ifTrue: [ p := p + 1 ]
+                ifFalse: [
+                    ch = 34 ifFalse: [
+                        ^ ch = 58 and: [ (p + 1) < len and: [ (src codeAt: p + 2) = 61 ] ] ].
+                    q := p + 1.
+                    [ q < len and: [ ((src codeAt: q + 1) = 34) not ] ] whileTrue: [ q := q + 1 ].
+                    q >= len ifTrue: [ ^ self peekType == #assign ].
+                    p := q + 1 ] ].
+        ^ false ).
+
+    skipSpace = ( | p ch |
+        p := pos.
+        [ p < len ] whileTrue: [
+            ch := src codeAt: p + 1.
+            (classes at: ch + 1) = 1
+                ifTrue: [ p := p + 1 ]
+                ifFalse: [
+                    ch = 34 ifFalse: [ pos := p. ^ self ].
+                    tokStart := p.
+                    p := p + 1.
+                    [ p < len and: [ ((src codeAt: p + 1) = 34) not ] ] whileTrue: [ p := p + 1 ].
+                    p >= len ifTrue: [ pos := p. ^ self fail: 'unterminated comment' ].
+                    p := p + 1 ] ].
+        pos := p ).
+
+    "After one of these a minus sign is an operator, not part of a number."
+    isOperand: type = (
+        type == #ident or: [ type == #int or: [ type == #float or: [
+        type == #string or: [ type == #symbol or: [ type == #rparen or: [
+        type == #rbrack or: [ type == #rbrace ] ] ] ] ] ] ] ).
+
+    next = ( | prev ch class |
+        prev := tokType.
+        self skipSpace.
+        tokValue := nil.
+        tokStart := pos.
+        tokLen := 0.
+        pos >= len ifTrue: [ tokType := #eof. ^ self ].
+        ch := src codeAt: pos + 1.
+        class := classes at: ch + 1.
+        class = 4 ifTrue: [ ^ self readWord ].
+        class = 3 ifTrue: [ ^ self readNumber ].
+        (ch = 45 and: [ (self classAt: 1) = 3 and: [ (self isOperand: prev) not ] ])
+            ifTrue: [ ^ self readNumber ].
+        ch = 39 ifTrue: [ ^ self readString ].
+        ch = 35 ifTrue: [ ^ self readHash ].
+        pos := pos + 1.
+        tokLen := 1.
+        tokType := marks at: ch + 1.
+        tokType notNil ifTrue: [ ^ self ].
+        ch = 58 ifTrue: [
+            (self peek: 0) = 61
+                ifTrue: [ pos := pos + 1. tokLen := 2. tokType := #assign ]
+                ifFalse: [ tokType := #colon ].
+            ^ self ].
+        class = 2 ifTrue: [
+            [ (self classAt: 0) = 2 ] whileTrue: [ pos := pos + 1 ].
+            tokType := #binop.
+            tokLen := pos - tokStart.
+            tokValue := (src copyFrom: tokStart + 1 to: pos) asSymbol.
+            ^ self ].
+        ^ self fail: 'unexpected character ''' , (src copyFrom: pos to: pos) , '''' ).
+
+    readWord = ( | p |
+        p := pos.
+        [ p < len and: [ (classes at: (src codeAt: p + 1) + 1) >= 3 ] ] whileTrue: [ p := p + 1 ].
+        pos := p.
+        ((self peek: 0) = 58 and: [ ((self peek: 1) = 61) not ])
+            ifTrue: [ pos := pos + 1. tokType := #keyword ]
+            ifFalse: [ tokType := #ident ].
+        tokLen := pos - tokStart.
+        tokValue := (src copyFrom: tokStart + 1 to: pos) asSymbol ).
+
+    skipDigits = ( [ (self classAt: 0) = 3 ] whileTrue: [ pos := pos + 1 ] ).
+
+    readNumber = ( | isFloat e e1 text |
+        isFloat := false.
+        (self peek: 0) = 45 ifTrue: [ pos := pos + 1 ].
+        self skipDigits.
+        ((self peek: 0) = 46 and: [ (self classAt: 1) = 3 ]) ifTrue: [
+            isFloat := true.
+            pos := pos + 1.
+            self skipDigits ].
+        e := self peek: 0.
+        e1 := self peek: 1.
+        ((e = 101 or: [ e = 69 ]) and: [
+            (classes at: e1 + 1) = 3 or: [
+                (e1 = 45 or: [ e1 = 43 ]) and: [ (self classAt: 2) = 3 ] ] ]) ifTrue: [
+            isFloat := true.
+            pos := pos + 2.
+            self skipDigits ].
+        tokLen := pos - tokStart.
+        tokLen >= 64 ifTrue: [ ^ self fail: 'number literal is too long' ].
+        text := src copyFrom: tokStart + 1 to: pos.
+        isFloat
+            ifTrue: [ tokType := #float. tokValue := text asFloat ]
+            ifFalse: [ tokType := #int. tokValue := self integerFrom: text ] ).
+
+    "Counted downwards, since the least integer has no positive twin."
+    integerFrom: text = ( | n i d negative |
+        n := 0.
+        i := 1.
+        negative := (text codeAt: 1) = 45.
+        negative ifTrue: [ i := 2 ].
+        [ i <= text size ] whileTrue: [
+            d := (text codeAt: i) - 48.
+            n < ((least + d + 9) // 10) ifTrue: [ ^ self fail: 'integer literal is too large' ].
+            n := (n * 10) - d.
+            i := i + 1 ].
+        negative ifTrue: [ ^ n ].
+        n = least ifTrue: [ ^ self fail: 'integer literal is too large' ].
+        ^ 0 - n ).
+
+    readString = ( | text from ch e |
+        text := ''.
+        pos := pos + 1.
+        from := pos.
+        [ true ] whileTrue: [
+            pos >= len ifTrue: [ ^ self fail: 'unterminated string' ].
+            ch := src codeAt: pos + 1.
+            pos := pos + 1.
+            ch = 39 ifTrue: [
+                (self peek: 0) = 39 ifFalse: [
+                    tokType := #string.
+                    tokValue := text , (src copyFrom: from + 1 to: pos - 1).
+                    tokLen := pos - tokStart.
+                    ^ self ].
+                "Two quotes are one: keep the first and pass the second."
+                text := text , (src copyFrom: from + 1 to: pos).
+                pos := pos + 1.
+                from := pos ].
+            (ch = 92 and: [ pos < len ]) ifTrue: [
+                text := text , (src copyFrom: from + 1 to: pos - 1).
+                e := src codeAt: pos + 1.
+                pos := pos + 1.
+                text := text , (e = 110 ifTrue: [ '\n' ] ifFalse: [
+                    e = 116 ifTrue: [ '\t' ] ifFalse: [
+                    e = 114 ifTrue: [ '\r' ] ifFalse: [ src copyFrom: pos to: pos ] ] ]).
+                from := pos ] ] ).
+
+    readHash = ( | from |
+        (self peek: 1) = 40 ifTrue: [
+            pos := pos + 2.
+            tokType := #litarray.
+            tokLen := 2.
+            ^ self ].
+        pos := pos + 1.
+        from := pos.
+        (self classAt: 0) = 4
+            ifTrue: [ [ (self classAt: 0) >= 3 or: [ (self peek: 0) = 58 ] ] whileTrue: [ pos := pos + 1 ] ]
+            ifFalse: [ [ (self classAt: 0) = 2 ] whileTrue: [ pos := pos + 1 ] ].
+        pos = from ifTrue: [ ^ self fail: 'expected a name after ''#''' ].
+        tokType := #symbol.
+        tokValue := (src copyFrom: from + 1 to: pos) asSymbol.
+        tokLen := pos - tokStart ).
+
+    isBinop: name = ( tokType == #binop and: [ tokValue == name ] ).
+    isKeyword: name = ( tokType == #keyword and: [ tokValue == name ] ).
+    expect: type or: what = (
+        tokType == type ifFalse: [ ^ self fail: 'expected ' , what ].
+        self next ).
+
+    "------------------------------------------------------------ writer"
+
+    emit: byte = ( fn emit: byte ).
+    adjust: delta = ( | f d |
+        f := fn.
+        d := f depth + delta.
+        f depth: d.
+        d > f maxdepth ifTrue: [ f maxdepth: d ].
+        d > 240 ifTrue: [ ^ self fail: 'expression is nested too deeply' ] ).
+    op: opcode delta: delta = ( fn emit: opcode. self adjust: delta ).
+
+    "Kinds of literal: 0 integer, 1 float, 2 string, 3 symbol, 4 a method
+     or a block, 5 the shape of an object. An integer or a symbol that the
+     function has already is used again."
+    addLit: value kind: kind = ( | f lits kinds n |
+        f := fn.
+        lits := f lits.
+        kinds := f kinds.
+        n := lits size.
+        kind = 3 ifTrue: [
+            1 to: n do: [ :i |
+                ((lits at: i) == value and: [ (kinds at: i) = 3 ]) ifTrue: [ ^ i - 1 ] ] ].
+        kind = 0 ifTrue: [
+            1 to: n do: [ :i |
+                ((kinds at: i) = 0 and: [ (lits at: i) = value ]) ifTrue: [ ^ i - 1 ] ] ].
+        n = 255 ifTrue: [ ^ self fail: 'too many literals in one method (the limit is 255)' ].
+        lits add: value.
+        kinds add: kind.
+        ^ n ).
+    symLit: name = ( self addLit: name kind: 3 ).
+    pushLit: value kind: kind = ( | k |
+        k := self addLit: value kind: kind.
+        fn emit: 4.
+        fn emit: k.
+        self adjust: 1 ).
+
+    primitive: name args: argc = ( | entry |
+        1 to: prims size do: [ :i |
+            entry := prims at: i.
+            ((entry at: 1) == name and: [ (entry at: 2) = argc ]) ifTrue: [ ^ i - 1 ] ].
+        ^ nil ).
+    sendPrim = (
+        sendNumber isNil ifTrue: [ sendNumber := self primitive: #_EventualSend:With: args: 2 ].
+        ^ sendNumber ).
+    tellPrim = (
+        tellNumber isNil ifTrue: [ tellNumber := self primitive: #_EventualTell:With: args: 2 ].
+        ^ tellNumber ).
+
+    "A send of `name`, whose text starts at `start`: a primitive if that
+     starts with an underscore."
+    send: name args: argc from: start = (
+        (src codeAt: start + 1) = 95
+            ifTrue: [ self emitPrim: name args: argc ]
+            ifFalse: [ self emitSend: name args: argc ] ).
+    emitPrim: name args: argc = ( | p |
+        runtime ifTrue: [
+            ^ self fail: '''' , name asString , ''': primitives cannot be used in code compiled at run time' ].
+        p := self primitive: name args: argc.
+        p isNil ifTrue: [ ^ self fail: 'unknown primitive ''' , name asString , '''' ].
+        fn emit: 12.
+        fn emit: p.
+        sendAt := -1.
+        name == #_Protect ifTrue: [ fn protects: true ].
+        fn emit: argc.
+        self adjust: 0 - argc ).
+    emitSend: name args: argc = ( | f site |
+        f := fn.
+        sendFn := f.
+        sendAt := f ncode.
+        sendRecvAt := f ncode.
+        f emit: 11.
+        f emit: (self symLit: name).
+        f emit: argc.
+        site := f nsites.
+        site < 255 ifTrue: [ f nsites: site + 1 ] ifFalse: [ site := 255 ].
+        f emit: site.
+        self adjust: 0 - argc ).
+
+    addLocal: name arg: isArg = ( | f count names |
+        f := fn.
+        count := f nargs + f ntemps.
+        count = 64 ifTrue: [ ^ self fail: 'too many arguments and temporaries (the limit is 64)' ].
+        names := f names.
+        1 to: count do: [ :i |
+            (names at: i) == name ifTrue: [
+                ^ self fail: '''' , name asString , ''' is declared twice' ] ].
+        names at: count + 1 put: name.
+        f inl at: count + 1 put: 0.
+        f see: name at: count + 1.
+        isArg
+            ifTrue: [ f nargs: f nargs + 1 ]
+            ifFalse: [ f ntemps: f ntemps + 1 ].
+        f ntemps > f maxtemps ifTrue: [ f maxtemps: f ntemps ] ).
+
+    "A temporary of the enclosing function that stands in for a parameter
+     or temporary of an inlined block, or, with no name, for something
+     hidden such as a loop's counter. It may shadow an outer name. Answers
+     its place, counted from 0."
+    addInlineLocal: name = ( | f count |
+        f := fn.
+        count := f nargs + f ntemps.
+        count = 64 ifTrue: [ ^ self fail: 'too many arguments and temporaries (the limit is 64)' ].
+        f names at: count + 1 put: name.
+        f inl at: count + 1 put: (name isNil ifTrue: [ 0 ] ifFalse: [ inlineDepth ]).
+        name notNil ifTrue: [ f see: name at: count + 1 ].
+        f ntemps: f ntemps + 1.
+        f ntemps > f maxtemps ifTrue: [ f maxtemps: f ntemps ].
+        ^ count ).
+
+    "A variable of this function or, for a block, of those around it:
+     how many functions out, times 64, plus its place; nil if there is
+     none. A real block that captures a variable of an inlined block
+     means that attempt at inlining must be abandoned: each activation of
+     a real block gets fresh variables, and an inlined one does not."
+    resolve: name = ( | d p i names |
+        d := 0.
+        p := fn.
+        [ p notNil ] whileTrue: [
+            names := p names.
+            i := p nargs + p ntemps.
+            [ i > 0 ] whileTrue: [
+                (names at: i) == name ifTrue: [
+                    (d > 0 and: [ (p inl at: i) > 0 ]) ifTrue: [ viol at: (p inl at: i) put: true ].
+                    ^ (d * 64) + i - 1 ].
+                i := i - 1 ].
+            p isBlock ifFalse: [ ^ nil ].
+            p := p outer.
+            d := d + 1 ].
+        ^ nil ).
+
+    "------------------------------------------------------------ parser"
+
+    parseTemps = (
+        self next.
+        [ tokType == #ident ] whileTrue: [
+            self addLocal: tokValue arg: false.
+            self next.
+            tokType == #dot ifTrue: [ self next ] ].
+        self expect: #bar or: '''|'' to close the temporaries' ).
+
+    parseBlock = ( | enclosing b k |
+        enclosing := fn.
+        b := self newFunction: enclosing block: true.
+        b isToplevel: enclosing isToplevel.
+        b name: enclosing name.
+        self next.
+        fn := b.
+        [ tokType == #colon ] whileTrue: [
+            self next.
+            tokType == #ident ifFalse: [ ^ self fail: 'expected a parameter name after '':''' ].
+            self addLocal: tokValue arg: true.
+            self next ].
+        (b nargs > 0 and: [ (tokType == #rbrack) not ]) ifTrue: [
+            self expect: #bar or: '''|'' after the block parameters' ].
+        tokType == #bar ifTrue: [ self parseTemps ].
+        self parseBody: #rbrack what: ''']'' to close the block'.
+        self next.
+        fn := enclosing.
+        k := self addLit: b kind: 4.
+        fn emit: 16.
+        fn emit: k.
+        self adjust: 1 ).
+
+    "The token is ( and the next is |. Is this a method with temporaries,
+     ( | t | code ), or an object, (| slots |)? The closing bar says: a
+     method has something after it."
+    parenBarIsMethod = ( | saved depth type result |
+        saved := self mark.
+        depth := 0.
+        self next.
+        self next.
+        [ type := tokType. type == #eof ] whileFalse: [
+            (type == #lparen or: [ type == #lbrack or: [ type == #lbrace ] ])
+                ifTrue: [ depth := depth + 1 ]
+                ifFalse: [
+                    (type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ])
+                        ifTrue: [
+                            depth = 0 ifTrue: [ self reset: saved. ^ false ].
+                            depth := depth - 1 ]
+                        ifFalse: [
+                            (type == #bar and: [ depth = 0 ]) ifTrue: [
+                                self next.
+                                result := (tokType == #rparen) not.
+                                self reset: saved.
+                                ^ result ] ] ].
+            self next ].
+        self reset: saved.
+        ^ false ).
+
+    parseMethod: name args: args from: slotStart = ( | enclosing m end |
+        enclosing := fn.
+        m := self newFunction: nil block: false.
+        m name: name.
+        fn := m.
+        1 to: args size do: [ :i | self addLocal: (args at: i) arg: true ].
+        self next.
+        tokType == #bar ifTrue: [ self parseTemps ].
+        self parseBody: #rparen what: ''')'' to close the method'.
+        end := tokStart + 1.
+        self next.
+        m source: (src copyFrom: slotStart + 1 to: end).
+        fn := enclosing.
+        self pushLit: m kind: 4 ).
+
+    "`name = ? 'what it should do'` declares a method without writing it.
+     Examples may follow, each an expression that must answer true once
+     the method exists; each is compiled as a method of no arguments."
+    parseUnwritten: name args: args from: slotStart = ( | enclosing m end ex from |
+        runtime ifTrue: [ ^ self fail: 'code compiled at run time must define its methods in full' ].
+        self next.
+        tokType == #string ifFalse: [ ^ self fail: 'expected a description in quotes after ''?''' ].
+        enclosing := fn.
+        m := self newFunction: nil block: false.
+        m name: name.
+        m isUnwritten: true.
+        m intent: tokValue.
+        m examples: self newList.
+        fn := m.
+        1 to: args size do: [ :i | self addLocal: (args at: i) arg: true ].
+        self op: 18 delta: 0.
+        end := tokStart + tokLen.
+        self next.
+        [ self isKeyword: #example: ] whileTrue: [
+            m examples size = 16 ifTrue: [ ^ self fail: 'a declared method can have at most 16 examples' ].
+            self next.
+            from := tokStart.
+            ex := self newFunction: nil block: false.
+            ex name: #example.
+            fn := ex.
+            self parseBinary.
+            self op: 17 delta: 0.
+            end := tokStart.
+            [ end > from and: [ (classes at: (src codeAt: end) + 1) = 1 ] ] whileTrue: [ end := end - 1 ].
+            ex source: (src copyFrom: from + 1 to: end).
+            m examples add: ex ].
+        m source: (src copyFrom: slotStart + 1 to: end).
+        fn := enclosing.
+        self pushLit: m kind: 4 ).
+
+    "The shape of an object being written is a list of { name. flags }:
+     1 for a parent slot, 2 for one that can be assigned."
+    noteSlot: name flags: flags in: shape = (
+        1 to: shape size do: [ :i |
+            ((shape at: i) at: 1) == name ifTrue: [
+                ^ self fail: 'slot ''' , name asString , ''' is defined twice' ] ].
+        shape add: { name. flags } ).
+
+    "Keyword parts, each followed by one thing that `each` reads: the
+     selector they make. How many there were is left in argCount."
+    keywords: each = ( | name text length |
+        name := tokValue.
+        length := 0.
+        argCount := 0.
+        [ tokType == #keyword ] whileTrue: [
+            (length + tokLen) >= 256 ifTrue: [ ^ self fail: 'selector is too long' ].
+            length := length + tokLen.
+            argCount = 1 ifTrue: [ text := name asString ].
+            argCount > 0 ifTrue: [ text := text , tokValue asString ].
+            self next.
+            each value.
+            argCount := argCount + 1 ].
+        text notNil ifTrue: [ ^ text asSymbol ].
+        ^ name ).
+
+    parseSlot: shape = ( | type start name flags isMethod args count |
+        type := tokType.
+        start := tokStart.
+        name := tokValue.
+        type == #ident ifTrue: [
+            flags := 0.
+            isMethod := false.
+            self next.
+            (self isBinop: #*) ifTrue: [ flags := 1. self next ].
+            tokType == #assign
+                ifTrue: [ self next. self parseExpr. flags := flags + 2 ]
+                ifFalse: [
+                    (self isBinop: #=)
+                        ifTrue: [
+                            self next.
+                            (self isBinop: #?)
+                                ifTrue: [
+                                    self parseUnwritten: name args: {} from: start.
+                                    isMethod := true ]
+                                ifFalse: [
+                                    (tokType == #lparen and: [
+                                        (self peekType == #bar) not or: [ self parenBarIsMethod ] ])
+                                        ifTrue: [
+                                            self parseMethod: name args: {} from: start.
+                                            isMethod := true ]
+                                        ifFalse: [ self parseExpr ] ] ]
+                        ifFalse: [ self op: 1 delta: 1. flags := flags + 2 ] ].
+            (runtime and: [ isMethod not or: [ flags > 0 ] ]) ifTrue: [
+                ^ self fail: '''' , name asString , ''': code compiled at run time can only define methods' ].
+            ^ self noteSlot: name flags: flags in: shape ].
+        type == #binop
+            ifTrue: [
+                self next.
+                tokType == #ident ifFalse: [
+                    ^ self fail: 'expected an argument name after ''' , name asString , '''' ].
+                args := { tokValue }.
+                self next ]
+            ifFalse: [
+                type == #keyword ifFalse: [
+                    runtime ifTrue: [
+                        ^ self fail: 'a method must start with its name and parameters, as in ''name: x = ( ... )''' ].
+                    ^ self fail: 'expected a slot definition' ].
+                args := self newList.
+                name := self keywords: [
+                    args size = 16 ifTrue: [ self fail: 'selector is too long' ].
+                    tokType == #ident ifFalse: [ self fail: 'expected an argument name after the keyword' ].
+                    args add: tokValue.
+                    self next ].
+                args := args asArray ].
+        (self isBinop: #=) ifFalse: [
+            ^ self fail: 'expected ''='' and a method body after ''' , name asString , '''' ].
+        self next.
+        (self isBinop: #?) ifTrue: [
+            self parseUnwritten: name args: args from: start.
+            ^ self noteSlot: name flags: 0 in: shape ].
+        tokType == #lparen ifFalse: [
+            ^ self fail: 'expected ''('' to start the method body, or ''?'' and a description' ].
+        self parseMethod: name args: args from: start.
+        self noteSlot: name flags: 0 in: shape ).
+
+    "The slot values are on the stack: make the object that holds them."
+    makeObject: shape = ( | k |
+        k := self addLit: shape kind: 5.
+        fn emit: 14.
+        fn emit: k.
+        self adjust: 1 - shape size ).
+
+    parseObject = ( | shape going |
+        self parenBarIsMethod ifTrue: [
+            ^ self fail: 'a method body must come straight after a slot''s name and ''='', as in ''name = ( ... )'' or ''name: x = ( ... )''' ].
+        self next.
+        self next.
+        shape := self newList.
+        going := true.
+        [ going and: [ (tokType == #bar) not ] ] whileTrue: [
+            shape size = 255 ifTrue: [ ^ self fail: 'too many slots in one object literal' ].
+            self parseSlot: shape.
+            tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
+        self expect: #bar or: '''.'' between slots or ''|'' to close the slot list'.
+        self expect: #rparen or: ''')'' after ''|'''.
+        self makeObject: shape ).
+
+    "`target addSlot: slot`, where the slot is written as it would be
+     inside an object. The target has been compiled. It means
+     `target addSlots: (| slot |)` and compiles to exactly that."
+    parseDefine = ( | shape |
+        self next.
+        (tokType == #ident or: [ tokType == #keyword or: [
+            tokType == #binop and: [ (tokValue == #<-) not ] ] ]) ifFalse: [
+            ^ self fail: 'expected a slot after ''addSlot:'', as in ''target addSlot: name = ( ... )''' ].
+        shape := self newList.
+        self parseSlot: shape.
+        self makeObject: shape.
+        self emitSend: #addSlots: args: 1 ).
+
+    "A literal array, #(1 2.5 'three' #four five (6 7)): nothing in it is
+     evaluated, and a bare name or operator is a symbol, except true,
+     false and nil. It compiles to the code of { 1. 2.5. 'three' }."
+    parseLiteralArray = ( | n |
+        n := 0.
+        self next.
+        [ tokType == #rparen ] whileFalse: [
+            n = 255 ifTrue: [ ^ self fail: 'too many elements in one array literal' ].
+            self literalElement.
+            n := n + 1 ].
+        self next.
+        fn emit: 15.
+        fn emit: n.
+        self adjust: 1 - n ).
+    literalElement = ( | type start length value end |
+        type := tokType.
+        start := tokStart.
+        length := tokLen.
+        value := tokValue.
+        type == #eof ifTrue: [
+            ^ self fail: 'expected '')'' to close the array that starts with ''#(''' ].
+        (type == #int or: [ type == #float or: [ type == #string or: [ type == #symbol ] ] ])
+            ifTrue: [ ^ self parsePrimary ].
+        (type == #litarray or: [ type == #lparen ]) ifTrue: [ ^ self parseLiteralArray ].
+        type == #ident ifTrue: [
+            self next.
+            value == #nil ifTrue: [ ^ self op: 1 delta: 1 ].
+            value == #true ifTrue: [ ^ self op: 2 delta: 1 ].
+            value == #false ifTrue: [ ^ self op: 3 delta: 1 ].
+            ^ self pushLit: value kind: 3 ].
+        type == #keyword ifTrue: [
+            "at:put: is one symbol when written without a gap."
+            end := start + length.
+            self next.
+            [ tokType == #keyword and: [ tokStart = end ] ] whileTrue: [
+                end := end + tokLen.
+                self next ].
+            ^ self pushLit: (src copyFrom: start + 1 to: end) asSymbol kind: 3 ].
+        type == #binop ifTrue: [
+            "A minus sign right before a number makes it negative here,
+             where there is no subtraction it could mean instead."
+            (length = 1 and: [ (src codeAt: start + 1) = 45 and: [
+                (self classAt: 0) = 3 and: [ pos = (start + 1) ] ] ]) ifTrue: [
+                pos := start.
+                tokType := #eof.
+                self next.
+                ^ self parsePrimary ].
+            self next.
+            ^ self pushLit: value kind: 3 ].
+        ^ self fail: 'only numbers, strings, symbols, true, false, nil and nested arrays can appear in ''#( )''' ).
+
+    parsePrimary = ( | type value start r d n going |
+        type := tokType.
+        value := tokValue.
+        start := tokStart.
+        type == #ident ifTrue: [
+            self next.
+            value == #self ifTrue: [ self op: 0 delta: 1. sendAt := -1. ^ self ].
+            value == #nil ifTrue: [ self op: 1 delta: 1. sendAt := -1. ^ self ].
+            value == #true ifTrue: [ self op: 2 delta: 1. sendAt := -1. ^ self ].
+            value == #false ifTrue: [ self op: 3 delta: 1. sendAt := -1. ^ self ].
+            r := self resolve: value.
+            r isNil ifTrue: [
+                "Not a variable: a message to self. A cascade may follow it."
+                self op: 0 delta: 1.
+                ^ self send: value args: 0 from: start ].
+            d := r // 64.
+            d = 0
+                ifTrue: [ fn emit: 6 ]
+                ifFalse: [ fn emit: 8. fn emit: d ].
+            fn emit: r % 64.
+            self adjust: 1.
+            sendAt := -1.
+            ^ self ].
+        type == #int ifTrue: [
+            self next.
+            (value >= -128 and: [ value <= 127 ]) ifFalse: [ ^ self pushLit: value kind: 0 ].
+            fn emit: 5.
+            fn emit: (value < 0 ifTrue: [ value + 256 ] ifFalse: [ value ]).
+            ^ self adjust: 1 ].
+        type == #float ifTrue: [ self next. ^ self pushLit: value kind: 1 ].
+        type == #string ifTrue: [ self next. ^ self pushLit: value kind: 2 ].
+        type == #symbol ifTrue: [ self next. ^ self pushLit: value kind: 3 ].
+        type == #lparen ifTrue: [
+            self peekType == #bar ifTrue: [ ^ self parseObject ].
+            self next.
+            self parseExpr.
+            self expect: #rparen or: ''')'''.
+            "'(a foo); bar' is not a cascade to a."
+            sendAt := -1.
+            ^ self ].
+        type == #lbrack ifTrue: [ ^ self parseBlock ].
+        type == #litarray ifTrue: [ ^ self parseLiteralArray ].
+        type == #lbrace ifTrue: [
+            n := 0.
+            going := true.
+            self next.
+            [ going and: [ (tokType == #rbrace) not ] ] whileTrue: [
+                n = 255 ifTrue: [ ^ self fail: 'too many elements in one array literal' ].
+                self parseExpr.
+                n := n + 1.
+                tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
+            self expect: #rbrace or: '''.'' between elements or ''}'' to close the array'.
+            fn emit: 15.
+            fn emit: n.
+            ^ self adjust: 1 - n ].
+        "| a b | after a statement: temporaries written too late."
+        type == #bar ifTrue: [
+            r := self peekType.
+            (r == #ident or: [ r == #bar ]) ifTrue: [
+                ^ self fail: 'temporaries must be declared at the start of the method or block, before its first statement' ] ].
+        ^ self fail: 'expected an expression' ).
+
+    parseUnary = ( | name start |
+        self parsePrimary.
+        [ tokType == #ident ] whileTrue: [
+            name := tokValue.
+            start := tokStart.
+            self next.
+            self send: name args: 0 from: start ] ).
+
+    parseBinary = ( | name recvAt |
+        self parseUnary.
+        [ tokType == #binop and: [ (tokValue == #<-) not ] ] whileTrue: [
+            name := tokValue.
+            recvAt := fn ncode.
+            self next.
+            self parseUnary.
+            self emitSend: name args: 1.
+            sendRecvAt := recvAt ] ).
+
+    "------------------------------------------- control flow, inlined
+
+     ifTrue:, ifFalse:, and:, or:, whileTrue:, whileFalse:, to:do: and
+     timesRepeat: are compiled to jumps when their block arguments are
+     written out. The blocks' code goes straight into the enclosing
+     function and no block is made. If a real block inside an inlined one
+     captures one of its variables, or a block has the wrong number of
+     parameters, the attempt is undone and the message is compiled as an
+     ordinary send."
+
+    "What to go back to if the attempt is undone."
+    inlineBegin = ( | f |
+        f := fn.
+        inlineDepth := inlineDepth + 1.
+        viol at: inlineDepth put: false.
+        ^ { self mark. f ncode. f lits size. f nsites. f depth. f ntemps. nesting. f seenLog size } ).
+
+    "True if the inlined code stands, false if it was undone."
+    inlineEnd: cp = ( | f undone |
+        f := fn.
+        f ntemps: (cp at: 6).
+        undone := viol at: inlineDepth.
+        inlineDepth := inlineDepth - 1.
+        undone ifFalse: [ ^ true ].
+        "The code the last eventual send was in is being taken back."
+        tellFn := nil.
+        f forgetSeenAfter: (cp at: 8).
+        self reset: (cp at: 1).
+        f ncode: (cp at: 2).
+        f lits cutTo: (cp at: 3).
+        f kinds cutTo: (cp at: 3).
+        f nsites: (cp at: 4).
+        f depth: (cp at: 5).
+        nesting := cp at: 7.
+        ^ false ).
+
+    emitJump: opcode = (
+        fn emit: opcode.
+        fn emit: 0.
+        fn emit: 0.
+        ^ fn ncode ).
+    patchJump: after = ( | offset |
+        offset := fn ncode - after.
+        offset > 65535 ifTrue: [ ^ self fail: 'block is too long to inline' ].
+        fn code at: after - 1 put: offset // 256.
+        fn code at: after put: offset % 256 ).
+    emitJumpBack: target = ( | offset |
+        offset := fn ncode + 3 - target.
+        offset > 65535 ifTrue: [ ^ self fail: 'loop body is too long' ].
+        fn emit: 21.
+        fn emit: offset // 256.
+        fn emit: offset % 256 ).
+    pushLocal: place = ( fn emit: 6. fn emit: place. self adjust: 1 ).
+    storeLocal: place = ( fn emit: 7. fn emit: place ).
+
+    "With [ as the token, move past the matching ]."
+    skipBlock = ( | depth type |
+        depth := 0.
+        [ true ] whileTrue: [
+            type := tokType.
+            type == #eof ifTrue: [ ^ false ].
+            (type == #lparen or: [ type == #lbrack or: [ type == #lbrace ] ])
+                ifTrue: [ depth := depth + 1 ]
+                ifFalse: [
+                    (type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ]) ifTrue: [
+                        depth := depth - 1.
+                        depth = 0 ifTrue: [ self next. ^ true ] ] ].
+            self next ] ).
+    "Is the token a block written out that is the whole argument?"
+    skipBlockArg = (
+        (tokType == #lbrack and: [ self skipBlock ]) ifFalse: [ ^ false ].
+        ^ (tokType == #ident or: [ tokType == #binop ]) not ).
+
+    "The token is a keyword: does a message that can be inlined start
+     here? 1 ifTrue:, 2 ifFalse:, 3 and:, 4 or:, 5 timesRepeat:,
+     6 ifTrue:ifFalse:, 7 ifFalse:ifTrue:, 0 for none."
+    inlinePattern = ( | name first pattern saved |
+        name := tokValue.
+        first := 0.
+        name == #ifTrue: ifTrue: [ first := 1 ].
+        name == #ifFalse: ifTrue: [ first := 2 ].
+        name == #and: ifTrue: [ first := 3 ].
+        name == #or: ifTrue: [ first := 4 ].
+        name == #timesRepeat: ifTrue: [ first := 5 ].
+        first = 0 ifTrue: [ ^ 0 ].
+        saved := self mark.
+        pattern := 0.
+        self next.
+        self skipBlockArg ifTrue: [
+            tokType == #keyword
+                ifFalse: [ pattern := first ]
+                ifTrue: [
+                    (first <= 2 and: [ tokValue == (first = 1 ifTrue: [ #ifFalse: ] ifFalse: [ #ifTrue: ]) ]) ifTrue: [
+                        self next.
+                        (self skipBlockArg and: [ (tokType == #keyword) not ]) ifTrue: [
+                            pattern := first + 5 ] ] ] ].
+        self reset: saved.
+        ^ pattern ).
+
+    "[ is the token: 1 for [..] whileTrue: [..], 2 for whileFalse:, else 0."
+    whilePattern = ( | saved which pattern |
+        saved := self mark.
+        pattern := 0.
+        self skipBlock ifTrue: [
+            which := 0.
+            (self isKeyword: #whileTrue:) ifTrue: [ which := 1 ].
+            (self isKeyword: #whileFalse:) ifTrue: [ which := 2 ].
+            which > 0 ifTrue: [
+                self next.
+                (self skipBlockArg and: [ (tokType == #keyword) not ]) ifTrue: [ pattern := which ] ] ].
+        self reset: saved.
+        ^ pattern ).
+
+    "do: is the token, after to: limit. Is its argument a block written out?"
+    doPattern = ( | saved found |
+        saved := self mark.
+        self next.
+        found := self skipBlockArg and: [ (tokType == #keyword) not ].
+        self reset: saved.
+        ^ found ).
+
+    "Read [, the parameters and the temporaries of a block being inlined.
+     Leaves in openFirst the place of its first variable, in openFirstTemp
+     that of its first temporary, and in openTemps how many of those."
+    inlineOpen: wanted = ( | f nparams |
+        f := fn.
+        nparams := 0.
+        self next.
+        openFirst := f nargs + f ntemps.
+        [ tokType == #colon ] whileTrue: [
+            self next.
+            tokType == #ident ifFalse: [ ^ self fail: 'expected a parameter name after '':''' ].
+            self addInlineLocal: tokValue.
+            nparams := nparams + 1.
+            self next ].
+        (nparams > 0 and: [ (tokType == #rbrack) not ]) ifTrue: [
+            self expect: #bar or: '''|'' after the block parameters' ].
+        "With the wrong number, let the real send complain."
+        nparams = wanted ifFalse: [ viol at: inlineDepth put: true ].
+        openFirstTemp := f nargs + f ntemps.
+        openTemps := 0.
+        tokType == #bar ifTrue: [
+            self next.
+            [ tokType == #ident ] whileTrue: [
+                self addInlineLocal: tokValue.
+                openTemps := openTemps + 1.
+                self next.
+                tokType == #dot ifTrue: [ self next ] ].
+            self expect: #bar or: '''|'' to close the temporaries' ] ).
+
+    "Drop the value of the statement just compiled. If that statement was
+     an eventual send, nobody can ever see its promise, so the send is
+     changed to the form that makes none."
+    discard = ( | f n code |
+        f := fn.
+        n := f ncode.
+        (tellFn == f and: [ tellEnd = n and: [ n >= 3 ] ]) ifTrue: [
+            code := f code.
+            ((code at: n - 2) = 12 and: [ (code at: n - 1) = self sendPrim ]) ifTrue: [
+                code at: n - 1 put: self tellPrim ] ].
+        self op: 10 delta: -1 ).
+
+    "The statements of a block being inlined, through ]. Leaves the
+     block's value on the stack and takes its variables out of scope."
+    inlineBody: first temp: firstTemp count: ntemps = ( | f count going |
+        f := fn.
+        count := 0.
+        0 to: ntemps - 1 do: [ :i |
+            "Temporaries start out nil every time."
+            self op: 1 delta: 1.
+            self storeLocal: firstTemp + i.
+            self op: 10 delta: -1 ].
+        going := true.
+        [ going and: [ (tokType == #rbrack) not ] ] whileTrue: [
+            count > 0 ifTrue: [ self discard ].
+            count := count + 1.
+            tokType == #caret
+                ifTrue: [
+                    self next.
+                    self parseExpr.
+                    self op: (f isBlock ifTrue: [ 19 ] ifFalse: [ 17 ]) delta: 0 ]
+                ifFalse: [ self parseExpr ].
+            tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
+        tokType == #rbrack ifFalse: [
+            ^ self fail: 'expected ''.'' between statements or '']'' to close the block' ].
+        count = 0 ifTrue: [ self op: 1 delta: 1 ].
+        self next.
+        f ntemps: first - f nargs ).
+
+    inlineBlock = (
+        self inlineOpen: 0.
+        self inlineBody: openFirst temp: openFirstTemp count: openTemps ).
+
+    "The receiver is on the stack and the token is the keyword."
+    tryInlineCond: pattern = ( | cp f depth a b limit count top |
+        f := fn.
+        depth := f depth.
+        cp := self inlineBegin.
+        self next.
+        pattern = 5 ifTrue: [
+            limit := self addInlineLocal: nil.
+            count := self addInlineLocal: nil.
+            "The receiver stays as the value."
+            self storeLocal: limit.
+            fn emit: 5.
+            fn emit: 0.
+            self adjust: 1.
+            self storeLocal: count.
+            self op: 10 delta: -1.
+            top := f ncode.
+            self pushLocal: count.
+            self pushLocal: limit.
+            self emitSend: #< args: 1.
+            a := self emitJump: 23.
+            self adjust: -1.
+            self inlineBlock.
+            self discard.
+            self pushLocal: count.
+            fn emit: 5.
+            fn emit: 1.
+            self adjust: 1.
+            self emitSend: #+ args: 1.
+            self storeLocal: count.
+            self op: 10 delta: -1.
+            self emitJumpBack: top.
+            self patchJump: a.
+            ^ self inlineEnd: cp ].
+        a := self emitJump: ((pattern = 1 or: [ pattern = 3 or: [ pattern = 6 ] ])
+            ifTrue: [ 23 ] ifFalse: [ 22 ]).
+        self adjust: -1.
+        self inlineBlock.
+        b := self emitJump: 20.
+        self patchJump: a.
+        f depth: depth - 1.
+        pattern >= 6
+            ifTrue: [ self next. self inlineBlock ]
+            ifFalse: [
+                self op: (pattern = 3 ifTrue: [ 3 ] ifFalse: [ pattern = 4 ifTrue: [ 2 ] ifFalse: [ 1 ] ])
+                     delta: 1 ].
+        self patchJump: b.
+        ^ self inlineEnd: cp ).
+
+    "The token is the [ of the condition."
+    tryInlineWhile: which = ( | cp top a |
+        cp := self inlineBegin.
+        top := fn ncode.
+        self inlineBlock.
+        self next.
+        a := self emitJump: (which = 1 ifTrue: [ 23 ] ifFalse: [ 22 ]).
+        self adjust: -1.
+        self inlineBlock.
+        self discard.
+        self emitJumpBack: top.
+        self patchJump: a.
+        self op: 1 delta: 1.
+        ^ self inlineEnd: cp ).
+
+    "Start and limit are on the stack and the token is do:."
+    tryInlineToDo = ( | cp limit count first firstTemp ntemps top a |
+        cp := self inlineBegin.
+        self next.
+        limit := self addInlineLocal: nil.
+        count := self addInlineLocal: nil.
+        self storeLocal: limit.
+        self op: 10 delta: -1.
+        "The start stays as the value."
+        self storeLocal: count.
+        self inlineOpen: 1.
+        first := openFirst.
+        firstTemp := openFirstTemp.
+        ntemps := openTemps.
+        top := fn ncode.
+        self pushLocal: count.
+        self pushLocal: limit.
+        self emitSend: #<= args: 1.
+        a := self emitJump: 23.
+        self adjust: -1.
+        "The block's parameter is a copy, as it would be for a real block."
+        self pushLocal: count.
+        self storeLocal: first.
+        self op: 10 delta: -1.
+        self inlineBody: first temp: firstTemp count: ntemps.
+        self discard.
+        self pushLocal: count.
+        fn emit: 5.
+        fn emit: 1.
+        self adjust: 1.
+        self emitSend: #+ args: 1.
+        self storeLocal: count.
+        self op: 10 delta: -1.
+        self emitJumpBack: top.
+        self patchJump: a.
+        ^ self inlineEnd: cp ).
+
+    parseKeyword = ( | canInline which pattern name text length argc recvAt isTo start |
+        canInline := inlineDepth < 24.
+        (tokType == #lbrack and: [ canInline ]) ifTrue: [
+            which := self whilePattern.
+            (which > 0 and: [ self tryInlineWhile: which ]) ifTrue: [ ^ self ] ].
+        tokType == #keyword
+            ifTrue: [ self op: 0 delta: 1 ]
+            ifFalse: [ self parseBinary ].
+        tokType == #keyword ifFalse: [ ^ self ].
+        tokValue == #addSlot: ifTrue: [ ^ self parseDefine ].
+        canInline ifTrue: [
+            pattern := self inlinePattern.
+            (pattern > 0 and: [ self tryInlineCond: pattern ]) ifTrue: [ ^ self ] ].
+        start := tokStart.
+        name := tokValue.
+        length := 0.
+        argc := 0.
+        recvAt := fn ncode.
+        [ tokType == #keyword ] whileTrue: [
+            isTo := argc = 0 and: [ tokValue == #to: ].
+            (length + tokLen) >= 256 ifTrue: [ ^ self fail: 'selector is too long' ].
+            length := length + tokLen.
+            argc = 1 ifTrue: [ text := name asString ].
+            argc > 0 ifTrue: [ text := text , tokValue asString ].
+            self next.
+            self parseBinary.
+            argc := argc + 1.
+            (isTo and: [ canInline and: [ (self isKeyword: #do:) and: [
+                self doPattern and: [ self tryInlineToDo ] ] ] ]) ifTrue: [ ^ self ] ].
+        text notNil ifTrue: [ name := text asSymbol ].
+        self send: name args: argc from: start.
+        sendRecvAt := recvAt ).
+
+    "The selector and arguments of one message of a cascade, or of an
+     eventual send, whose receiver is on the stack. Answers the selector
+     and leaves the number of arguments in argCount; nil if no message
+     starts here."
+    message = ( | name |
+        name := tokValue.
+        tokType == #ident ifTrue: [
+            tokLen >= 256 ifTrue: [ ^ self fail: 'selector is too long' ].
+            self next.
+            argCount := 0.
+            ^ name ].
+        (tokType == #binop and: [ (name == #<-) not ]) ifTrue: [
+            tokLen >= 256 ifTrue: [ ^ self fail: 'selector is too long' ].
+            self next.
+            self parseUnary.
+            argCount := 1.
+            ^ name ].
+        tokType == #keyword ifTrue: [ ^ self keywords: [ self parseBinary ] ].
+        ^ nil ).
+
+    "A cascade: `a foo; bar: 1; baz` sends each message to the receiver
+     of the first one, and its value is what the last answers. The first
+     send has been compiled. Its receiver is kept in a hidden temporary,
+     by a store put in where the receiver had just been pushed, and
+     pushed again for each message that follows."
+    parseCascade = ( | f at scope slot code i name start |
+        f := fn.
+        (sendFn == f and: [ sendAt >= 0 and: [ (sendAt + 4) = f ncode ] ]) ifFalse: [
+            ^ self fail: ''';'' must come after a message: ''a foo; bar'' sends both to a' ].
+        at := sendRecvAt.
+        "A place nothing has used: code between the receiver and here may
+         have had hidden temporaries of its own, since given back. Their
+         names go, so that nothing resolves to them while the count is
+         raised."
+        scope := f ntemps.
+        f nargs + scope to: f nargs + f maxtemps - 1 do: [ :k | f names at: k + 1 put: nil ].
+        f ntemps: f maxtemps.
+        slot := self addInlineLocal: nil.
+        f emit: 0.
+        f emit: 0.
+        code := f code.
+        i := f ncode - 2.
+        [ i > at ] whileTrue: [
+            code at: i + 2 put: (code at: i).
+            i := i - 1 ].
+        code at: at + 1 put: 7.
+        code at: at + 2 put: slot.
+        [ tokType == #semi ] whileTrue: [
+            self next.
+            self op: 10 delta: -1.
+            fn emit: 6.
+            fn emit: slot.
+            self adjust: 1.
+            start := tokStart.
+            (self isKeyword: #addSlot:) ifTrue: [ ^ self fail: 'addSlot: cannot be part of a cascade' ].
+            name := self message.
+            name isNil ifTrue: [ ^ self fail: 'expected a message after '';''' ].
+            self send: name args: argCount from: start ].
+        f ntemps: scope.
+        sendAt := -1 ).
+
+    "An eventual send: `receiver <- message`. The receiver has been
+     compiled. It compiles to the selector, an array of the arguments,
+     and the primitive that puts the message on the receiver's vat's
+     queue; its value is a promise for the answer."
+    parseEventual = ( | at name start argc |
+        self next.
+        fn emit: 4.
+        "The selector is known only after the arguments."
+        at := fn ncode.
+        fn emit: 0.
+        self adjust: 1.
+        start := tokStart.
+        name := self message.
+        name isNil ifTrue: [ ^ self fail: 'expected a message after ''<-''' ].
+        argc := argCount.
+        (src codeAt: start + 1) = 95 ifTrue: [
+            ^ self fail: '''' , name asString , ''': a primitive cannot be sent with ''<-''' ].
+        fn code at: at + 1 put: (self symLit: name).
+        fn emit: 15.
+        fn emit: argc.
+        self adjust: 1 - argc.
+        fn emit: 12.
+        fn emit: self sendPrim.
+        fn emit: 2.
+        self adjust: -2.
+        tellFn := fn.
+        tellEnd := fn ncode ).
+
+    "Every nested construct comes back through here, so this is where
+     the depth of the text is bounded."
+    parseExpr = (
+        nesting := nesting + 1.
+        nesting > 200 ifTrue: [ ^ self fail: 'source is nested too deeply' ].
+        self parseExprInner.
+        nesting := nesting - 1 ).
+
+    parseExprInner = ( | name r d ks kn |
+        (tokType == #ident and: [ self peekIsAssign ]) ifTrue: [
+            name := tokValue.
+            (name == #self or: [ name == #nil or: [ name == #true or: [ name == #false ] ] ]) ifTrue: [
+                ^ self fail: 'cannot assign to ''' , name asString , '''' ].
+            self next.
+            self next.
+            self parseExpr.
+            r := self resolve: name.
+            r notNil ifTrue: [
+                d := r // 64.
+                d = 0
+                    ifTrue: [ fn emit: 7 ]
+                    ifFalse: [ fn emit: 9. fn emit: d ].
+                fn emit: r % 64.
+                ^ self ].
+            "Not a variable: assign to a slot reachable from self."
+            name size >= 255 ifTrue: [ ^ self fail: 'name is too long' ].
+            ks := self symLit: (name asString , ':') asSymbol.
+            kn := self symLit: name.
+            fn emit: 13.
+            fn emit: ks.
+            fn emit: kn.
+            fn emit: (fn isToplevel ifTrue: [ 1 ] ifFalse: [ 0 ]).
+            "The instruction needs one word of headroom."
+            self adjust: 1.
+            self adjust: -1.
+            ^ self ].
+        self parseKeyword.
+        tokType == #semi ifTrue: [ self parseCascade ].
+        [ self isBinop: #<- ] whileTrue: [ self parseEventual ] ).
+
+    "Statements up to `terminator`, and what the body answers. A block
+     answers its last statement, and nil if it has none. A method answers
+     what it says it answers and nothing else: ^ expr anywhere answers
+     expr, a body that is one expression answers it, and anything else
+     answers nil. One assignment, or one eventual send, is a thing done
+     and not a value."
+    parseBody: terminator what: what = ( | f count returned assigns going |
+        f := fn.
+        count := 0.
+        returned := false.
+        assigns := false.
+        going := true.
+        [ going and: [ (tokType == terminator) not ] ] whileTrue: [
+            count > 0 ifTrue: [ self discard ].
+            count := count + 1.
+            returned := false.
+            assigns := false.
+            tokType == #caret
+                ifTrue: [
+                    self next.
+                    self parseExpr.
+                    self op: (f isBlock ifTrue: [ 19 ] ifFalse: [ 17 ]) delta: 0.
+                    returned := true ]
+                ifFalse: [
+                    assigns := tokType == #ident and: [ self peekIsAssign ].
+                    self parseExpr ].
+            tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
+        tokType == terminator ifFalse: [
+            ^ self fail: 'expected ''.'' between statements or ' , what ].
+        returned ifTrue: [ ^ self ].
+        f isBlock ifTrue: [
+            count = 0 ifTrue: [ self op: 1 delta: 1 ].
+            ^ self op: 17 delta: 0 ].
+        (count = 1 and: [ assigns not and: [ (tellFn == f and: [ tellEnd = f ncode ]) not ] ])
+            ifTrue: [ ^ self op: 17 delta: 0 ].
+        "Which makes a last eventual send a tell."
+        count > 0 ifTrue: [ self discard ].
+        self op: 1 delta: 1.
+        self op: 17 delta: 0 ).
+
+    "------------------------------------------------------------ parts"
+
+    "The primitive a method does nothing but pass self and its arguments
+     to, in order, or nil. The interpreter runs such a method without
+     making a context for it."
+    wrapped: f = ( | code n at |
+        (f isBlock or: [ f isUnwritten ]) ifTrue: [ ^ nil ].
+        n := f nargs.
+        (f maxtemps = 0 and: [ f ncode = ((2 * n) + 5) ]) ifFalse: [ ^ nil ].
+        code := f code.
+        (code at: 1) = 0 ifFalse: [ ^ nil ].
+        0 to: n - 1 do: [ :a |
+            ((code at: (2 * a) + 2) = 6 and: [ (code at: (2 * a) + 3) = a ]) ifFalse: [ ^ nil ] ].
+        at := (2 * n) + 2.
+        ((code at: at) = 12 and: [ (code at: at + 2) = n and: [ (code at: at + 3) = 17 ] ])
+            ifFalse: [ ^ nil ].
+        ((prims at: (code at: at + 1) + 1) at: 1) == #_Restart ifTrue: [ ^ nil ].
+        ^ code at: at + 1 ).
+
+    partsOf: f = ( | parts lits code names count all |
+        parts := arrays new: 15.
+        parts at: 1 put: f name.
+        parts at: 2 put: f nargs.
+        parts at: 3 put: f maxtemps.
+        parts at: 4 put: (f isBlock ifTrue: [ 1 ] ifFalse: [ 0 ])
+            + (f isUnwritten ifTrue: [ 2 ] ifFalse: [ 0 ])
+            + (f protects ifTrue: [ 4 ] ifFalse: [ 0 ]).
+        code := arrays new: f ncode.
+        1 to: f ncode do: [ :i | code at: i put: (f code at: i) ].
+        parts at: 5 put: code.
+        count := f lits size.
+        lits := arrays new: count.
+        1 to: count do: [ :i |
+            lits at: i put: (self literal: (f lits at: i) kind: (f kinds at: i)) ].
+        parts at: 6 put: lits.
+        count := f nargs + f maxtemps.
+        count > 0 ifTrue: [
+            names := arrays new: count.
+            1 to: count do: [ :i | names at: i put: (f seen at: i) ].
+            parts at: 7 put: names ].
+        parts at: 8 put: f source.
+        f isUnwritten ifTrue: [
+            parts at: 9 put: f intent.
+            f examples size > 0 ifTrue: [
+                all := arrays new: f examples size.
+                1 to: all size do: [ :i | all at: i put: (self partsOf: (f examples at: i)) ].
+                parts at: 12 put: all ] ].
+        parts at: 13 put: f maxdepth + 3.
+        parts at: 14 put: (self wrapped: f).
+        parts at: 15 put: f nsites.
+        ^ parts ).
+
+    literal: value kind: kind = (
+        kind = 4 ifTrue: [ ^ { #method. self partsOf: value } ].
+        kind = 5 ifTrue: [ ^ { #map. value asArray } ].
+        ^ value ).
+|).
+
+1 to: 256 do: [ :i | traits compiler classes at: i put: 0 ].
+#(9 10 11 12 13 32) do: [ :code | traits compiler classes at: code + 1 put: 1 ].
+#(43 45 42 47 60 62 61 126 44 64 37 38 63 33 92) do: [ :code |
+    traits compiler classes at: code + 1 put: 2 ].
+48 to: 57 do: [ :code | traits compiler classes at: code + 1 put: 3 ].
+65 to: 90 do: [ :code | traits compiler classes at: code + 1 put: 4 ].
+97 to: 122 do: [ :code | traits compiler classes at: code + 1 put: 4 ].
+traits compiler classes at: 96 put: 4.
+traits compiler marks
+    at: 41 put: #lparen; at: 42 put: #rparen; at: 92 put: #lbrack; at: 94 put: #rbrack;
+    at: 124 put: #lbrace; at: 126 put: #rbrace; at: 47 put: #dot; at: 95 put: #caret;
+    at: 60 put: #semi; at: 125 put: #bar.

@@ -21,6 +21,9 @@ traits string _AddSlots: (|
             n := (n * 10) + code - 48.
             i := i + 1 ].
         ^ negative ifTrue: [ n negated ] ifFalse: [ n ] ).
+    "The number it spells, as a float, or nil: digits, with a fraction
+     or an exponent or neither, and a minus sign before them if any."
+    asFloat = ( _StrAsFloat ).
     asSymbol = ( _StrAsSymbol ).
     printString = ( _StrPrintString ).
 |).

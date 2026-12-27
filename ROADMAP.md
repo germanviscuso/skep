@@ -117,7 +117,11 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] The image: the vats it holds (`traits image vats`)
 - [ ] The scheduler's order, and the arguments of queued messages
 - [ ] Finding things: who implements a selector, who sends it
-- [ ] The compiler written in Skep
+- [x] The compiler written in Skep (`traits compiler`), and the VM's
+      primitives and instructions by name (`mirror primitives`,
+      `mirror instructions`)
+- [ ] What the compiler knows while it reads (its functions, their
+      literals and names) is in objects, but private to one compilation
 
 ## Libraries
 
@@ -189,10 +193,21 @@ Moves into Skep
   - [ ] Making a method that names a primitive from parts, for whoever
         holds the right to: the bootstrap in Skep needs it
   - [ ] The mutation test with backward jumps, run under a fuel limit
-  - [ ] A compiler in Skep, in the image, written in what the C compiler
-        can compile. Code compiled at run time goes through it; that a
-        method made at run time cannot name a primitive (invariant 6)
-        becomes something the compiler is handed or not
+  - [x] A compiler in Skep, in the image, written in what the C compiler
+        can compile (`lib/compiler.skep`, `traits compiler`). Of every
+        method in the image it makes what the C compiler made, part for
+        part, and of damaged text the same methods or the same refusal.
+        It answers parts; that a method made at run time cannot name a
+        primitive (invariant 6) stays with the VM, where parts become a
+        method, and the compiler has nothing to guard
+  - [ ] Code compiled at run time goes through it: agents' methods
+        (`lib/agent.skep` uses `_ParseMethods:`; `objectFrom:` does the
+        same in Skep, some fifty times slower), then the prompt
+  - [ ] It compiles a statement at the top level, and there is a way to
+        compare what it makes of one with what the C compiler makes
+  - [ ] It keeps the tokens it has read: looking ahead reads the text
+        again, about three times in all
+  - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the VM
   - [ ] The fixed point: the image whose kernel the Skep compiler
         compiled, compiling the kernel again, writes the same boot image
         byte for byte. The C compiler then compiles the compiler and

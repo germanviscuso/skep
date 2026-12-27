@@ -1,0 +1,37 @@
+31
+0
+0 pushLocal 0
+2 pushInt 2
+4 send 0 1 0 ; #//
+8 return
+42
+42
+made
+{#double:. #name}
+line 1: '_Clone': primitives cannot be used in code compiled at run time
+line 1: expected '.' between statements or ')' to close the method | true
+line 1: '_Clone': primitives cannot be used in code compiled at run time | true
+line 1: '_NoSuch:': primitives cannot be used in code compiled at run time | true
+line 1: 'a': code compiled at run time can only define methods | true
+line 1: code compiled at run time must define its methods in full | true
+line 1: a method must start with its name and parameters, as in 'name: x = ( ... )' | true
+line 1: unexpected text after the method | true
+line 1: expected an expression | true
+line 1: unterminated string | true
+line 1: unterminated comment | true
+line 1: 't' is declared twice | true
+line 1: slot 'a' is defined twice | true
+line 1: ';' must come after a message: 'a foo; bar' sends both to a | true
+line 1: expected a message after '<-' | true
+line 1: '_Clone': a primitive cannot be sent with '<-' | true
+line 1: cannot assign to 'self' | true
+line 1: only numbers, strings, symbols, true, false, nil and nested arrays can appear in '#( )' | true
+line 1: integer literal is too large | true
+line 3: expected '.' between statements or ')' to close the method | true
+line 1: unexpected character '$' | true
+line 1: expected an argument name after the keyword | true
+line 1: expected an argument name after '+' | true
+line 1: expected '|' after the block parameters | true
+line 1: expected an expression | true
+line 1: expected a slot after 'addSlot:', as in 'target addSlot: name = ( ... )' | true
+line 1: a method body must come straight after a slot's name and '=', as in 'name = ( ... )' or 'name: x = ( ... )' | true

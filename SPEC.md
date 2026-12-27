@@ -1250,13 +1250,13 @@ and need not be the thing being built. The VM is none of these.
 The kernel is fourteen files, one for each kind of object, 578 lines
 together: objects, booleans, numbers, blocks, strings, arrays, errors,
 ports, vats, the image, the debugger, promises, mirrors and resolvers.
-On top of it three libraries are built in (`lib/`): agents whose methods
-a model writes, Smalltalk's names, and dates and times. The kernel does
-not need them. `make test` builds a program with the kernel alone
-(`make LIBS=`) and runs on it every test that is not about a library,
-so the kernel cannot come to depend on what is built on it without a
-test saying so. A vat of that program starts with 88 KB in use, where
-one with the libraries has 130.
+On top of it four libraries are built in (`lib/`): agents whose methods
+a model writes, Smalltalk's names, dates and times, and the compiler. The
+kernel does not need them. `make test` builds a program with the kernel
+alone (`make LIBS=`) and runs on it every test that is not about a
+library, so the kernel cannot come to depend on what is built on it
+without a test saying so. A vat of that program starts with 81 KB in
+use, where one with the libraries has 216, of which the compiler is 79.
 
 The kernel and the libraries are still compiled into one text and one
 boot image, and where this document says what "the kernel" holds, shares
@@ -1362,8 +1362,8 @@ produces with what the C compiler produced is a comparison of parts,
 which needs nothing to be made.
 
 The tests take every method of every object in `traits` apart and put it
-together: the 199 that name no primitive come back with the same parts,
-the VM's own counts included, and the 188 that do are refused for that.
+together: the 284 that name no primitive come back with the same parts,
+the VM's own counts included, and the 191 that do are refused for that.
 Then they change good methods: each byte of the code, in the method and
 in the blocks inside it, to each of 25 values, and the counts of
 arguments and temporaries. Of 2715 such methods the verifier refuses
@@ -1377,6 +1377,71 @@ what the other looked up.
 Two other ways for a method to come in are not checked: over the wire
 from another vat, and from a saved image. Both are the VM's own bytes
 today. A vat on another machine (M4) will make the first one matter.
+
+**The compiler in Skep.** `lib/compiler.skep` is the VM's compiler
+written again in Skep: `traits compiler`, 1410 lines against the 2131 of
+`src/compile.c`. It reads the text of slots and answers the parts of a
+method that makes an object with those slots. `slots:` takes whatever an
+object can hold; `methods:` takes what the VM takes at run time, methods
+written in full and no primitives; `objectFrom:` goes on to make the
+methods and the object, and is `_ParseMethods:` with no C in it but the
+verifier.
+
+It answers parts and never a method, and that settles who may compile
+what. Parts are arrays, and anyone may make arrays; parts that name a
+primitive are refused where parts become a method, by the VM, whoever
+made them. So this compiler needs no authority and has none to guard,
+and the rule that code compiled at run time cannot name a primitive
+(invariant 6) does not rest on it. Its own `methods:` refuses a primitive
+only so that the complaint names the line.
+
+It is the same compiler, statement for statement: one pass, code written
+as the text is read, control flow inlined by trying and undoing, the
+same literal tables and the same numbering of send sites. A compiler
+shaped differently, one that built a tree first, could make code as good
+that differed in a byte, and then nothing could be concluded from a
+difference. Made this way it has a judge. For every method in the image
+(485 of them, its own included) the parts it makes of the method's text
+equal the parts of the method the C compiler made, in all fifteen
+places: code, literals, the blocks and objects inside, names, source,
+stack, send sites (`tests/slow_compiler.skep`). It agreed on the first
+run. Then the texts were damaged, one character at a time taken out and
+one swapped with its neighbour, at every place of every method, and each
+result given to both compilers as code is at run time: of 166,064 texts
+both made the same methods of 109,103 and refused 56,961 in the same
+words, the line included, and they differed on none. The suite keeps
+every hundred-and-first of those (1,632 texts). `tests/compiler.skep` has
+a method for each thing the language can say, in all three modes.
+
+What the VM had to give for this was two primitives. `_Primitives` is
+the table of primitives by name, as `_Opcodes` is for instructions.
+`_StrAsFloat` reads a float from its digits: rounding a decimal to the
+nearest double takes more than 64 bits of arithmetic, and the C library
+has it. Everything else was there: strings by the byte, arrays, symbols.
+A list that grows is a few lines in the library.
+
+It is slow, and nothing yet depends on its speed. The 485 methods take
+0.24 s, 7.2 million sends; the C compiler compiles and runs the kernel
+and the libraries, 2610 lines, in 5 ms, so the factor is about fifty.
+Reading one token costs 112 sends, and the text is read about three
+times over, because looking ahead (is this `(|` an object? is this block
+written out, so that `ifTrue:` can be a jump?) reads tokens again, as it
+does in C where reading costs nothing. Keeping the tokens once read
+would halve it. The built-in image grew from 143 KB to 230, and starting
+from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
+the process). A vat that shares the built-in objects pays nothing; the
+first vat, which owns them, has that much more for its collector to
+copy, and a test that takes every method in the image apart with a
+collection at each allocation went from 7 s to 27. It stays in all three
+modes; under the sanitizers it is now half of the suite's time.
+
+What it does not do yet: a statement at the top level, which is what
+the prompt compiles (it differs from a method by one flag, and there is
+no way yet to get at what the C compiler made of one, to compare).
+Nothing uses it: agents' methods still come through `_ParseMethods:`,
+and the kernel is compiled by C. Moving the first is a decision about
+speed. The second needs methods that name primitives to be made from
+parts, by whoever is given the right to.
 
 **Not taken.** The paper also describes images grown by running: a small
 image that fetches from a full one whatever it finds missing (Spoon). The

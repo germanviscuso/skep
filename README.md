@@ -103,6 +103,20 @@ skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
 2027-02-26
 ```
 
+The compiler is in the image as well, written in Skep
+(`lib/compiler.skep`), beside the one in C that still builds the system
+and runs the prompt. It turns text into the code of methods, and the VM
+checks that code before it makes methods of it:
+
+```
+skep> made := traits compiler objectFrom: 'double: n = ( n * 2 )'.
+skep> made double: 21
+42
+```
+
+The tests hold the two compilers to making the same code of every method
+in the image, the Skep compiler's own included.
+
 The whole running system can be saved and gone on with later: objects,
 vats, messages on their way, and the turns the debugger keeps.
 
