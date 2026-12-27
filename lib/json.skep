@@ -7,8 +7,10 @@
  in the order they came (`at:`, `at:put:`, `keys`, `includesKey:`; a name
  that is not there answers nil). An array is an array, a string a string,
  a number an integer or a float, and null is nil. `json object` answers
- an empty object to fill. Text that is not JSON is an error, which
- `onError:` catches; `parse:ifBad:` hands it to a block instead.
+ an empty object to fill, `json object: { 'a'. 1 }` one with names in it,
+ and `json isObject:` says whether a value is one. Text that is not JSON
+ is an error, which `onError:` catches; `parse:ifBad:` hands it to a
+ block instead.
 
  Strings are bytes here as everywhere in Skep: text is taken to be UTF-8
  and passed through, and a \\u escape is written out as UTF-8."
@@ -67,8 +69,20 @@ traits jsonObject _AddSlots: (|
 traits json _AddSlots: (|
     objects = traits jsonObject.
     readers = traits jsonReader.
+    streams = traits writeStream.
     "An empty object to fill."
     object = ( objects new ).
+    "An object with names and what each stands for, given in turn:
+     `json object: { 'a'. 1. 'b'. 2 }`."
+    object: pairs = ( | o |
+        o := objects new.
+        1 to: pairs size by: 2 do: [ :i | o at: (pairs at: i) put: (pairs at: i + 1) ].
+        ^ o ).
+    "Whether a value is written as a JSON object, which is whatever is
+     none of the other things JSON has."
+    isObject: v = (
+        (v isNil or: [ (v == true) or: [ v == false ] ]) ifTrue: [ ^ false ].
+        ^ (v isNumber or: [ v isString or: [ v isArray ] ]) not ).
     "The value a text spells."
     parse: aString = ( (| parent* = readers. text = aString. at := 1 |) document ).
     parse: aString ifBad: aBlock = (
@@ -83,22 +97,28 @@ traits json _AddSlots: (|
         v isString ifTrue: [ ^ self quote: v ].
         v isArray ifTrue: [ ^ self writeArray: v ].
         ^ self writeObject: v ).
+    "The pieces of a text go to a stream and are joined once: a long
+     text with many line ends in it is then not copied at each of them."
     writeArray: a = ( | out |
-        out := '['.
+        out := streams new.
+        out nextPutAll: '['.
         1 to: a size do: [ :i |
-            i > 1 ifTrue: [ out := out , ',' ].
-            out := out , (self write: (a at: i)) ].
-        ^ out , ']' ).
+            i > 1 ifTrue: [ out nextPutAll: ',' ].
+            out nextPutAll: (self write: (a at: i)) ].
+        out nextPutAll: ']'.
+        ^ out contents ).
     writeObject: o = ( | out first |
-        out := '{'.
+        out := streams new.
+        out nextPutAll: '{'.
         first := true.
         o keysAndValuesDo: [ :k :v |
-            first ifFalse: [ out := out , ',' ].
+            first ifFalse: [ out nextPutAll: ',' ].
             first := false.
-            out := out , (self quote: k) , ':' , (self write: v) ].
-        ^ out , '}' ).
+            out nextPutAll: (self quote: k); nextPutAll: ':'; nextPutAll: (self write: v) ].
+        out nextPutAll: '}'.
+        ^ out contents ).
     quote: s = ( | out from c esc |
-        out := '"'.
+        out := nil.
         from := 1.
         1 to: s size do: [ :i |
             c := s codeAt: i.
@@ -111,9 +131,12 @@ traits json _AddSlots: (|
             (esc isNil and: [ c < 32 ]) ifTrue: [
                 esc := '\\u00' , (self hex: c // 16) , (self hex: c % 16) ].
             esc notNil ifTrue: [
-                out := out , (s copyFrom: from to: i - 1) , esc.
+                out isNil ifTrue: [ out := streams new. out nextPutAll: '"' ].
+                out nextPutAll: (s copyFrom: from to: i - 1); nextPutAll: esc.
                 from := i + 1 ] ].
-        ^ out , (s copyFrom: from to: s size) , '"' ).
+        out isNil ifTrue: [ ^ '"' , s , '"' ].
+        out nextPutAll: (s copyFrom: from to: s size); nextPutAll: '"'.
+        ^ out contents ).
     hex: n = ( '0123456789abcdef' at: n + 1 ).
     printString = ( 'json' ).
 |).
@@ -121,6 +144,7 @@ traits json _AddSlots: (|
 "One reading of a text: where it has got to."
 traits jsonReader _AddSlots: (|
     objects = traits jsonObject.
+    streams = traits writeStream.
     text = ''.
     at = 1.
     bad: what = ( self error: 'not JSON: ' , what , ' at ' , at printString ).
@@ -174,20 +198,22 @@ traits jsonReader _AddSlots: (|
         ^ v ).
     string = ( | out from c |
         at := at + 1.
-        out := ''.
+        out := nil.
         from := at.
         [ self more ifFalse: [ ^ self bad: 'a string without an end' ].
           c := text codeAt: at.
           c ~= 34 ] whileTrue: [
             c = 92
                 ifTrue: [
-                    out := out , (text copyFrom: from to: at - 1).
-                    out := out , self escape.
+                    out isNil ifTrue: [ out := streams new ].
+                    out nextPutAll: (text copyFrom: from to: at - 1).
+                    out nextPutAll: self escape.
                     from := at ]
                 ifFalse: [ at := at + 1 ] ].
-        out := out , (text copyFrom: from to: at - 1).
         at := at + 1.
-        ^ out ).
+        out isNil ifTrue: [ ^ text copyFrom: from to: at - 2 ].
+        out nextPutAll: (text copyFrom: from to: at - 2).
+        ^ out contents ).
     "At a backslash: what it and what follows it stand for."
     escape = ( | c |
         at + 1 > text size ifTrue: [ ^ self bad: 'a string without an end' ].

@@ -1434,6 +1434,16 @@ skep> json write: o
 '{"model":"small","temperature":0,"tags":["a",true,null]}'
 ```
 
+`json object:` takes names and what each stands for, in turn, and
+`json isObject:` says whether a value is an object:
+
+```
+skep> json write: (json object: { 'model'. 'small'. 'n'. 2 })
+'{"model":"small","n":2}'
+skep> json isObject: (json parse: '[]')
+false
+```
+
 Text that is not JSON is an error, which `onError:` catches;
 `parse:ifBad:` gives it to a block instead:
 
@@ -1444,6 +1454,56 @@ skep> json parse: '[1, 2' ifBad: [ :e | e message ]
 
 Strings are bytes in Skep, so text is taken to be UTF-8 and passed
 through as it is; a `\u` escape is written out as UTF-8.
+
+### MCP: tools for a model's program
+
+MCP, the Model Context Protocol, is how a model's program (an agent, an
+editor) is offered tools by another program. `traits mcpServer` is the
+side that offers them. A tool is any object that understands `name`,
+`description`, `schema` (a JSON Schema for its arguments, as text) and
+`call:`, which is given the arguments as a JSON object:
+
+```
+skep> server := traits mcpServer named: 'shop' version: '1'.
+an MCP server
+skep> server add: (| name = 'stock'. description = 'How many are left.'. schema = '{"type":"object"}'. left := 5. call: arguments = ( left printString , ' left' ) |).
+(| name. description. schema. left. call: |)
+```
+
+Each message of the protocol is a line of JSON, and `answer:` gives the
+line to send back, or nil when the line wants no answer:
+
+```
+skep> server answer: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}'
+'{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"shop","version":"1"}}}'
+skep> server answer: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"stock"}}'
+'{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"5 left"}],"isError":false}}'
+```
+
+`server serve: console` answers the lines of the program's input and
+prints the answers until there are no more, which is all a program a
+client starts has to do; `serveFrom:to:` does it between any two things
+that understand `nextLine` and `nextPutAll:`, a connection for one.
+`server instructions: 'text'` is what a model is told before it starts. A
+tool may also understand `title`.
+
+`call:` answers a text, or `{ ok. text }` where `ok` is whether it went
+well. An error in it is caught and becomes its answer, as one that did
+not go well: the model is told and can try again.
+
+The protocol changed in 2026. Until then a client opened with
+`initialize`, as above, and a version was agreed for the connection.
+From the revision of 2026-07-28 there is no opening: every request says
+its version, and nothing is remembered between requests. A server
+answers clients of both kinds and tells them apart by the request:
+
+```
+skep> server answer: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+'{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"5 left"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}'
+```
+
+Tools are all it offers so far: no resources or prompts, and a call that
+is under way cannot be stopped.
 
 ## 15. Saving the image
 
@@ -1756,11 +1816,47 @@ took most of a second.
 The path is a socket only its owner can open; nothing is reachable from
 another machine.
 
+**An agent in the image.** A model's program that speaks MCP (section
+14) reaches a served image through `tools/mcp.skep`, a Skep program the
+client starts. It offers one tool, `eval`, which is `--ask` for a model:
+statements in, what the prompt would show out, and a failed statement
+marked as an error so that the model tries again. It tells the model
+what Skep is, in the server's instructions. `SKEP_ASK` is the path the
+image is served at:
+
+```
+$ build/skep --serve /tmp/hive &
+$ claude mcp add --env SKEP_ASK=/tmp/hive --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep
+```
+
+That line is for Claude Code. A client that keeps its servers in a file
+wants the same three things there:
+
+```
+{ "mcpServers": { "skep": {
+    "command": "/path/to/skep/build/skep",
+    "args": ["/path/to/skep/tools/mcp.skep"],
+    "env": { "SKEP_ASK": "/tmp/hive" } } } }
+```
+
+What the client and the program say to each other is lines of JSON, and
+you can say them yourself:
+
+```
+$ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | SKEP_ASK=/tmp/hive build/skep tools/mcp.skep
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"2\n"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+```
+
+The agent, you at a prompt and any other asker are in one image
+together: what one defines the others find. With `--journal` what the
+agent did is kept like anything else the image was told.
+
 The serving is Skep code (`lib/serve.skep`), and you can have it without
 `--serve`: `(traits server on: lobby sockets: sockets image: image)
 serveAt: '/tmp/hive'` is what the option says. One vat waits at the
-socket, each asker has a vat of its own, and the vat you made the server
-in runs the statements, with an *evaluator*:
+socket, each asker has a vat of its own, which ends when the asker has
+gone, and the vat you made the server in runs the statements, with an
+*evaluator*:
 
 ```
 skep> (traits evaluator on: lobby) evaluate: 'answer := 6 * 7. answer + 1. answer zork'
@@ -1778,6 +1874,23 @@ parts of the first and how far it read, and `run: parts in: lobby` runs
 them at that top level. `image leave` ends the program that holds the
 image when the statement is done; it is what a served image does when it
 is told to stop.
+
+The asking can be Skep code too, from another image. An *asker* is what
+`tools/mcp.skep` is built on:
+
+```
+skep> hive := traits asker at: '/tmp/hive' sockets: sockets.
+an asker of the image at /tmp/hive
+skep> hive evaluate: 'shop stock'
+{true. '2
+'}
+skep> hive evaluate: 'shop zork'
+{false. 'error: ''zork'' is not understood by an object
+  in <top>
+'}
+```
+
+`hive stop` ends the server.
 
 ## 16. For Smalltalk developers
 
@@ -1937,7 +2050,10 @@ Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
 `accept` `acceptId` `number` `close`; a connection: `readLine` `read`
 `read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
-`parse:ifBad:` `write:` `object`. `traits writeStream`: `new` `on:`
+`parse:ifBad:` `write:` `object` `object:` `isObject:`. `traits
+mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
+`serveFrom:to:`. `traits asker`: `at:sockets:` `evaluate:` `stop`
+(section 15). `traits writeStream`: `new` `on:`
 `nextPutAll:` `nextPut:` `print:` `nl` `tab` `space` `contents` `reset`;
 `traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also

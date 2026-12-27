@@ -1,0 +1,76 @@
+"An MCP server: lines of JSON in, lines of JSON out. Three tools: one
+ that keeps something and can fail in two ways, one that answers what is
+ not a text, one whose text is two lines. A client of 2026-07-28 says its
+ version in every request; an older one opens with initialize; the same
+ server answers both."
+server := traits mcpServer named: 'shop' version: '1'.
+server instructions: 'Ask before you sell.'.
+server add: (|
+    name = 'sell'.
+    title = 'Sell'.
+    description = 'Sell some, and say how many are left.'.
+    schema = '{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}'.
+    stock := 5.
+    call: arguments = ( | n |
+        n := arguments at: 'count'.
+        n isInteger ifFalse: [ ^ { false. 'count is an integer' } ].
+        n > stock ifTrue: [ ^ self error: 'only ' , stock printString , ' left' ].
+        stock := stock - n.
+        ^ stock printString , ' left' ) |).
+server add: (|
+    name = 'count'.
+    description = 'How many tools.'.
+    schema = '{"type":"object","additionalProperties":false}'.
+    call: arguments = ( 42 ) |).
+server add: (|
+    name = 'note'.
+    description = 'A note.'.
+    schema = '{"type":"object"}'.
+    call: arguments = ( 'it''s\ntwo lines' ) |).
+[ server add: (| name = 'bad'. description = ''. schema = '[]'. call: arguments = ( 1 ) |) ]
+    onError: [ :e | e message printLine ].
+
+say := [ :line | (server answer: line) printLine ].
+meta := '"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'.
+ask := [ :id :method :more |
+    say value: '{"jsonrpc":"2.0","id":' , id , ',"method":"' , method , '","params":{' , more , meta , '}}' ].
+[
+'a request that names its version:' printLine.
+ask value: '"d1"' value: 'server/discover' value: ''.
+ask value: '1' value: 'tools/list' value: ''.
+ask value: '2' value: 'tools/call' value: '"name":"sell","arguments":{"count":2},'.
+ask value: '3' value: 'tools/call' value: '"name":"sell","arguments":{"count":9},'.
+ask value: '4' value: 'tools/call' value: '"name":"sell","arguments":{"count":"two"},'.
+ask value: '5' value: 'tools/call' value: '"name":"count",'.
+ask value: '6' value: 'tools/call' value: '"name":"note","arguments":{},'.
+ask value: '7' value: 'tools/call' value: '"name":"buy",'.
+ask value: '8' value: 'tools/call' value: '"name":"sell","arguments":[2],'.
+ask value: '9' value: 'tools/list' value: '"cursor":"x",'.
+ask value: '10' value: 'ping' value: ''.
+say value: '{"jsonrpc":"2.0","id":11,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}'.
+say value: '{"jsonrpc":"2.0","id":12,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}'.
+
+'one that names none, before initialize and after:' printLine.
+say value: '{"jsonrpc":"2.0","id":20,"method":"tools/list"}'.
+say value: '{"jsonrpc":"2.0","id":21,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}'.
+say value: '{"jsonrpc":"2.0","method":"notifications/initialized"}'.
+say value: '{"jsonrpc":"2.0","id":22,"method":"tools/list"}'.
+say value: '{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"sell","arguments":{"count":1}}}'.
+say value: '{"jsonrpc":"2.0","id":24,"method":"ping"}'.
+say value: '{"jsonrpc":"2.0","id":25,"method":"resources/list"}'.
+say value: '{"jsonrpc":"2.0","id":26,"method":"initialize","params":{"protocolVersion":"2030-01-01"}}'.
+
+'what is not a request:' printLine.
+say value: '{"jsonrpc":'.
+say value: '[1,2]'.
+say value: '{"jsonrpc":"2.0","id":null,"method":"ping"}'.
+say value: '{"jsonrpc":"2.0","id":30}'.
+say value: '{"jsonrpc":"2.0","id":31,"result":{}}'.
+say value: '   '.
+say value: '{"jsonrpc":"2.0","id":32,"method":"ping","params":[1]}'.
+
+'lines read from one thing and written to another:' printLine.
+in := traits readStream on: '{"jsonrpc":"2.0","id":40,"method":"ping"}\n{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":40}}\n{"jsonrpc":"2.0","id":41,"method":"ping"}\n'.
+out := traits writeStream new.
+server serveFrom: in to: out.
+out contents show ] value.

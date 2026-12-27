@@ -20,8 +20,17 @@
  Three kinds of vat do it. The one the server was made in has the
  evaluator, which runs the statements: it is the vat whose top level is
  being spoken to. One vat waits at the door. And each asker has a vat of
- its own, which waits for its next request while the others go on."
-traits _AddSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serverAsker = (| |) |).
+ its own, which waits for its next request while the others go on, and
+ ends when its asker has gone.
+
+ The other end can be Skep code too, in another image:
+
+     hive := traits asker at: '/tmp/hive' sockets: sockets.
+     hive evaluate: '3 + 4'        { true. '7\n' }: whether all went
+                                   well, and what a prompt would show
+     hive stop"
+traits _AddSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serverAsker = (| |).
+                     asker = (| |) |).
 
 "Runs texts at the top level of the vat it is in."
 traits evaluator _AddSlots: (|
@@ -118,6 +127,7 @@ traits serverDoor _AddSlots: (|
  vat waits for nothing, and when it reads it waits alone."
 traits serverAsker _AddSlots: (|
     connections = traits connection.
+    vats = traits vat.
     most = 16777216.
     serve: aPort id: aNumber evaluator: anEvaluator server: aServer = (
         c := connections on: aPort id: aNumber.
@@ -154,5 +164,46 @@ traits serverAsker _AddSlots: (|
     answer: word with: text = (
         ^ [ c write: word , ' ' , text size printString , '\n' , text ]
             onError: [ :e | nil ] ).
-    done = ( ^ [ c close ] onError: [ :e | nil ] ).
+    "The asker has gone, and this vat was only for it."
+    done = (
+        [ c close ] onError: [ :e | nil ].
+        vats current end ).
+|).
+
+"One who asks a served image: the other end of what a server answers.
+ Each thing asked is a connection of its own, so an image that was
+ stopped and started again in between is found again."
+traits asker _AddSlots: (|
+    proto = traits asker.
+    sockets = nil.
+    path = ''.
+    at: aPath sockets: someSockets = ( (| parent* = proto. sockets = someSockets. path = aPath |) ).
+    "Have the image run a text as statements at its top level. Answers
+     whether all went well, and what its prompt would have shown."
+    evaluate: aText = ( self ask: 'eval' with: aText ).
+    "Have the server end. The image is saved or not as it was started."
+    stop = ( self ask: 'stop' with: '' ).
+    ask: aWord with: aText = ( | c answer |
+        c := [ sockets connectAt: path ]
+            onError: [ :e | ^ self error: 'no image is served at ' , path ].
+        answer := [ self ask: aWord with: aText over: c ]
+            onError: [ :e | [ c close ] onError: [ :x | nil ]. ^ self error: e message ].
+        c close.
+        ^ answer ).
+    ask: aWord with: aText over: c = ( | head space count body |
+        c write: aWord , ' ' , aText size printString , '\n' , aText.
+        head := c readLine.
+        head isNil ifTrue: [ ^ self error: 'the image at ' , path , ' went away before it answered' ].
+        space := 0.
+        1 to: head size do: [ :i |
+            (space = 0 and: [ (head codeAt: i) = 32 ]) ifTrue: [ space := i ] ].
+        count := space = 0
+            ifTrue: [ nil ]
+            ifFalse: [ (head copyFrom: space + 1 to: head size) asInteger ].
+        count isNil ifTrue: [ ^ self error: 'what is at ' , path , ' does not answer as a served image does' ].
+        body := c read: count.
+        body size < count
+            ifTrue: [ ^ self error: 'the image at ' , path , ' went away in the middle of its answer' ].
+        ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body } ).
+    printString = ( 'an asker of the image at ' , path ).
 |).

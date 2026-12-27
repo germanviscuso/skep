@@ -15,9 +15,14 @@ skep> 2
 skep> a promise
 skep> a promise for 42
 skep> 
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"skep","version":"0.3"},"instructions":"..."}}
+{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"1\n"}],"isError":false}}
+{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"1\n1\nerror: 'foo' is not understood by an object\n  in <top>\n"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+1
 skep: an image is already served at PATH
 stopped 0
 skep: no image is served at PATH
+{"jsonrpc":"2.0","id":4,"result":{"resultType":"complete","content":[{"type":"text","text":"error: no image is served at PATH"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
 with a journal:
 41
 41

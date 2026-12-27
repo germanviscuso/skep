@@ -365,17 +365,26 @@ other kind. The steps, each of which leaves something that can be used:
       and a vat that asks a port is answered when its go comes round
       (`SPEC.md`, "Order"). `fib: 32` under way, 0.85 s: askers answered
       in 0.009 s
-- [ ] Next here, in this order (decided December 2026): the same
-      exchange over MCP, by an adapter that is a Skep program; a file
-      port and what a script is told on its command line, so that the
-      test scripts and `--ask` can be Skep programs; turns that fail in
-      a served image kept for the debugger; then the libraries for
-      agents
+- [ ] Next here, in this order (decided December 2026): a file port
+      and what a script is told on its command line, so that the test
+      scripts and `--ask` can be Skep programs and `tools/mcp.skep` is
+      told its image there; turns that fail in a served image kept for
+      the debugger; then the libraries for agents
 - [ ] An asker can be told what vats print later; a statement that does
       not end can be stopped
-- [ ] The same exchange over MCP, so that an agent can be inside the
-      image too; answers with more shape than text, made by an object in
-      the image
+- [x] The same exchange over MCP, so that an agent can be inside the
+      image too: `tools/mcp.skep`, a Skep program the agent's client
+      starts, with one tool, `eval`. The side of MCP that offers tools
+      is a library (`lib/mcp.skep`: a tool is an object, a line is
+      answered with a line), for clients that open with `initialize`
+      and for those of 2026-07-28 that name a version in every request;
+      the asking is `traits asker` (`lib/serve.skep`). Tried with the
+      protocol's own clients of both kinds
+- [x] An asker's vat ends when its asker has gone (an image kept one for
+      each who had ever asked)
+- [ ] Over MCP: answers with more shape than text, made by an object in
+      the image; the tutorial as a resource; a call that can be stopped;
+      the image offering its tools itself, at a socket or over HTTP
 - [ ] The VS Code extension attaches: saving a method changes the object
       that is running; a statement is evaluated where the cursor is; a
       halted turn is shown with its contexts
@@ -434,8 +443,9 @@ with `processes`. No Python is to be left but what Skep is timed against.
 - [x] `tools/driver.skep`, which answers the `model` port from a chat
       endpoint, in place of the Python driver: frames read with
       `console`, JSON from `lib/json.skep`, and `curl` run as a command
-      for HTTPS. Its primer is the Python one's, byte for byte; it has
-      not been run against a real endpoint from here
+      for HTTPS. Its primer is the Python one's, byte for byte, and
+      `make live` passes with it (arith, state and text, December 2026)
+- [x] `tools/mcp.skep`, an MCP server for a served image (see L1)
 - [ ] `tests/repl/keys.py`, which types at the line editor through a
       pseudo-terminal: it waits for a way to hold one from Skep
 - [ ] `tools/embed.c` stays C: it runs before there is a `skep`
@@ -464,7 +474,7 @@ take one from somebody else.
       agent is handed, conversations and memory as objects in the
       image, several models behind one port, agents in their own vats
       under supervisors, budgets from fuel and memory limits, MCP as a
-      client
+      client (the side that offers tools is `lib/mcp.skep`)
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
       `lines`, `trimmed`, `startsWith:`, `endsWith:`
 - [ ] What every program wants and is missing: collections that grow,

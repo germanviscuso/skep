@@ -41,13 +41,18 @@ lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/stream.skep streams to write to and to read from
 lib/serve.skep  an image served at a socket (--serve): the evaluator,
-                and the vats that wait for askers
+                the vats that wait for askers, and an asker
+lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
+                with a line
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
 tools/embed.c   build tool that puts the kernel inside the binary
 tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
                 program that has curl carry the request
+tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
+                change to the language a model must know is a change to
+                its primer
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME; libraries.txt names the
                 tests that need something from lib/
@@ -97,6 +102,8 @@ build/skep --verify ...        check every method the compiler makes
 build/skep --threads 4 ...     run the vats on up to four threads
 build/skep --serve PATH ...    keep the image up, answering at PATH
 build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
+SKEP_ASK=PATH build/skep tools/mcp.skep   the same for an MCP client,
+                               which starts it and writes to its input
 ```
 
 ## Invariants to protect

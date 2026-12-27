@@ -1,0 +1,35 @@
+a tool's schema is a JSON object
+a request that names its version:
+{"jsonrpc":"2.0","id":"d1","result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"instructions":"Ask before you sell.","ttlMs":3600000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","tools":[{"name":"sell","title":"Sell","description":"Sell some, and say how many are left.","inputSchema":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}},{"name":"count","description":"How many tools.","inputSchema":{"type":"object","additionalProperties":false}},{"name":"note","description":"A note.","inputSchema":{"type":"object"}}],"ttlMs":300000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","content":[{"type":"text","text":"3 left"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"error: only 3 left"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":4,"result":{"resultType":"complete","content":[{"type":"text","text":"count is an integer"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":5,"result":{"resultType":"complete","content":[{"type":"text","text":"42"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":6,"result":{"resultType":"complete","content":[{"type":"text","text":"it's\ntwo lines"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+{"jsonrpc":"2.0","id":7,"error":{"code":-32602,"message":"Unknown tool: buy"}}
+{"jsonrpc":"2.0","id":8,"error":{"code":-32602,"message":"Invalid params: arguments is an object"}}
+{"jsonrpc":"2.0","id":9,"error":{"code":-32602,"message":"Invalid params: the tools are one page, and it has no cursor"}}
+{"jsonrpc":"2.0","id":10,"error":{"code":-32601,"message":"Method not found: ping"}}
+{"jsonrpc":"2.0","id":11,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"1900-01-01"}}}
+{"jsonrpc":"2.0","id":12,"error":{"code":-32602,"message":"Invalid params: _meta has no io.modelcontextprotocol/clientCapabilities"}}
+one that names none, before initialize and after:
+{"jsonrpc":"2.0","id":20,"error":{"code":-32602,"message":"Invalid params: a request names its protocol version in _meta (io.modelcontextprotocol/protocolVersion: 2026-07-28), or follows initialize (2025-11-25 and earlier)"}}
+{"jsonrpc":"2.0","id":21,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"shop","version":"1"},"instructions":"Ask before you sell."}}
+nil
+{"jsonrpc":"2.0","id":22,"result":{"tools":[{"name":"sell","title":"Sell","description":"Sell some, and say how many are left.","inputSchema":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]}},{"name":"count","description":"How many tools.","inputSchema":{"type":"object","additionalProperties":false}},{"name":"note","description":"A note.","inputSchema":{"type":"object"}}]}}
+{"jsonrpc":"2.0","id":23,"result":{"content":[{"type":"text","text":"2 left"}],"isError":false}}
+{"jsonrpc":"2.0","id":24,"result":{}}
+{"jsonrpc":"2.0","id":25,"error":{"code":-32601,"message":"Method not found: resources/list"}}
+{"jsonrpc":"2.0","id":26,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"shop","version":"1"},"instructions":"Ask before you sell."}}
+what is not a request:
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error: not JSON: no value at 12"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request: a message is an object"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request: an id is a string or an integer"}}
+{"jsonrpc":"2.0","id":30,"error":{"code":-32600,"message":"Invalid Request: no method"}}
+nil
+nil
+{"jsonrpc":"2.0","id":32,"error":{"code":-32602,"message":"Invalid params: params is an object"}}
+lines read from one thing and written to another:
+{"jsonrpc":"2.0","id":40,"result":{}}
+{"jsonrpc":"2.0","id":41,"result":{}}

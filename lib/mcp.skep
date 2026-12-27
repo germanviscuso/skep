@@ -1,0 +1,217 @@
+"MCP, the Model Context Protocol: the side that offers tools.
+
+ A model's program (the client) asks which tools there are and has them
+ run. Each message is one line of JSON, each answer another, and the
+ server is given the lines and answers them:
+
+     server := traits mcpServer named: 'shop' version: '1'.
+     server instructions: 'What a model should know before it starts.'.
+     server add: aTool.
+     server answer: aLine          the line to send back, or nil for none
+     server serve: console         answer the lines of this program's
+                                   input, printing, until there are none
+
+ A tool is any object that understands
+
+     name            what it is asked for by: letters, digits, _ - .
+     description     what a model reads to decide whether to use it
+     schema          a JSON Schema for its arguments, as text
+     call: arguments the arguments are a JSON object (lib/json.skep)
+
+ and may understand `title`. `call:` answers a text, or `{ ok. text }`
+ where `ok` is whether it went well; an error in it is caught and is its
+ answer, as one that did not go well. Either way the model is told and
+ can try again: that a tool failed is an answer, not a fault of the
+ exchange. Anything else a tool answers is shown as it prints.
+
+ Two generations of the protocol are spoken. In the one of 2026-07-28
+ every request says which version it is in, under `_meta`, and nothing
+ is remembered between requests; the versions named when a client asks
+ (`server/discover`) or names one that is not spoken are the ones a
+ request may name. Before that a client opened with `initialize` and
+ the two agreed on a version for as long as the connection lasted:
+ 2025-11-25 and the three before it. Which generation a request belongs
+ to is seen from the request, so one server answers both, and the one
+ thing it remembers is whether `initialize` has been said.
+
+ A server knows nothing of where its lines come from. `serve:` reads
+ them from anything that understands `nextLine` (the console, a
+ connection) and prints the answers; `serveFrom:to:` writes them to
+ anything that understands `nextPutAll:`."
+traits _AddSlots: (| mcpServer = (| |) |).
+
+traits mcpServer _AddSlots: (|
+    proto = traits mcpServer.
+    json = traits json.
+    name = ''.
+    version = ''.
+    "The versions a request may name, and those `initialize` settles on."
+    modern = #('2026-07-28').
+    legacy = #('2025-11-25' '2025-06-18' '2025-03-26' '2024-11-05').
+    versionKey = 'io.modelcontextprotocol/protocolVersion'.
+    clientKey = 'io.modelcontextprotocol/clientCapabilities'.
+    serverKey = 'io.modelcontextprotocol/serverInfo'.
+    named: aName version: aVersion = ( | s |
+        s := (| parent* = proto. name = aName. version = aVersion.
+                instructions := nil. tools := nil. schemas := nil. opened := false |).
+        s empty.
+        ^ s ).
+    empty = ( tools := json object. schemas := json object ).
+    "Offer a tool. Its schema is read now, so that one that is not JSON
+     is found out here and not by a client."
+    add: aTool = ( | schema |
+        schema := json parse: aTool schema.
+        (json isObject: schema) ifFalse: [ ^ self error: 'a tool''s schema is a JSON object' ].
+        tools at: aTool name put: aTool.
+        schemas at: aTool name put: schema.
+        ^ aTool ).
+
+    "Answer the lines `input` has, printing, until it has no more."
+    serve: input = ( | line reply |
+        [ line := input nextLine. line notNil ] whileTrue: [
+            reply := self answer: line.
+            reply notNil ifTrue: [ reply printLine ] ] ).
+    serveFrom: input to: output = ( | line reply |
+        [ line := input nextLine. line notNil ] whileTrue: [
+            reply := self answer: line.
+            reply notNil ifTrue: [ output nextPutAll: reply , '\n' ] ] ).
+
+    "The line that answers a line, or nil if it wants no answer. Nothing
+     a client sends is an error here: it is answered with one."
+    answer: aLine = (
+        ^ [ self read: aLine ]
+            onError: [ :e | self refuse: nil code: -32603 saying: 'Internal error: ' , e message ] ).
+    read: aLine = ( | message |
+        aLine trimmed isEmpty ifTrue: [ ^ nil ].
+        message := json parse: aLine
+            ifBad: [ :e | ^ self refuse: nil code: -32700 saying: 'Parse error: ' , e message ].
+        (json isObject: message)
+            ifFalse: [ ^ self refuse: nil code: -32600 saying: 'Invalid Request: a message is an object' ].
+        ^ self message: message ).
+    message: m = ( | id method params meta asked |
+        "What has no id is told, not asked: it gets no answer."
+        (m includesKey: 'id') ifFalse: [ ^ nil ].
+        id := m at: 'id'.
+        (id isString or: [ id isInteger ]) ifFalse: [
+            ^ self refuse: nil code: -32600 saying: 'Invalid Request: an id is a string or an integer' ].
+        method := m at: 'method'.
+        method isString ifFalse: [
+            "An answer to something. This server asks nothing."
+            ((m includesKey: 'result') or: [ m includesKey: 'error' ]) ifTrue: [ ^ nil ].
+            ^ self refuse: id code: -32600 saying: 'Invalid Request: no method' ].
+        params := m at: 'params'.
+        params isNil ifTrue: [ params := json object ].
+        (json isObject: params)
+            ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: params is an object' ].
+        meta := params at: '_meta'.
+        meta isNil ifTrue: [ meta := json object ].
+        (json isObject: meta)
+            ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: _meta is an object' ].
+        (meta includesKey: versionKey) ifFalse: [ ^ self unstated: method params: params id: id ].
+        asked := meta at: versionKey.
+        (self is: asked among: modern) ifFalse: [
+            ^ self refuse: id code: -32022 saying: 'Unsupported protocol version'
+                data: (json object: { 'supported'. modern. 'requested'. asked }) ].
+        (meta includesKey: clientKey) ifFalse: [
+            ^ self refuse: id code: -32602
+                saying: 'Invalid params: _meta has no ' , clientKey ].
+        ^ self stated: method params: params id: id ).
+
+    "A request that names its version: nothing before it matters."
+    stated: method params: params id: id = ( | r |
+        method = 'server/discover' ifTrue: [
+            r := json object: { 'resultType'. 'complete'. 'supportedVersions'. modern.
+                                'capabilities'. self capabilities }.
+            instructions notNil ifTrue: [ r at: 'instructions' put: instructions ].
+            r at: 'ttlMs' put: 3600000.
+            r at: 'cacheScope' put: 'public'.
+            ^ self reply: id with: (self signed: r) ].
+        method = 'tools/list' ifTrue: [
+            (params at: 'cursor') notNil ifTrue: [ ^ self noCursor: id ].
+            r := json object: { 'resultType'. 'complete'. 'tools'. self listed.
+                                'ttlMs'. 300000. 'cacheScope'. 'public' }.
+            ^ self reply: id with: (self signed: r) ].
+        method = 'tools/call' ifTrue: [
+            r := json object: { 'resultType'. 'complete' }.
+            ^ self call: params into: r id: id signed: true ].
+        ^ self refuse: id code: -32601 saying: 'Method not found: ' , method ).
+
+    "A request that names no version: one of a connection that was
+     opened with `initialize`, or the opening itself."
+    unstated: method params: params id: id = ( | r asked |
+        method = 'initialize' ifTrue: [
+            opened := true.
+            asked := params at: 'protocolVersion'.
+            (self is: asked among: legacy) ifFalse: [ asked := legacy first ].
+            r := json object: { 'protocolVersion'. asked. 'capabilities'. self capabilities.
+                                'serverInfo'. self about }.
+            instructions notNil ifTrue: [ r at: 'instructions' put: instructions ].
+            ^ self reply: id with: r ].
+        method = 'ping' ifTrue: [ ^ self reply: id with: json object ].
+        opened ifFalse: [
+            ^ self refuse: id code: -32602
+                saying: 'Invalid params: a request names its protocol version in _meta (' ,
+                    versionKey , ': ' , modern first ,
+                    '), or follows initialize (' , legacy first , ' and earlier)' ].
+        method = 'tools/list' ifTrue: [
+            (params at: 'cursor') notNil ifTrue: [ ^ self noCursor: id ].
+            ^ self reply: id with: (json object: { 'tools'. self listed }) ].
+        method = 'tools/call' ifTrue: [
+            ^ self call: params into: json object id: id signed: false ].
+        ^ self refuse: id code: -32601 saying: 'Method not found: ' , method ).
+
+    "Have a tool run, and put what came of it into `r`."
+    call: params into: r id: id signed: isSigned = ( | called tool arguments outcome ok text |
+        called := params at: 'name'.
+        called isString
+            ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: tools/call names a tool' ].
+        tool := tools at: called.
+        tool isNil ifTrue: [ ^ self refuse: id code: -32602 saying: 'Unknown tool: ' , called ].
+        arguments := params at: 'arguments'.
+        arguments isNil ifTrue: [ arguments := json object ].
+        (json isObject: arguments)
+            ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: arguments is an object' ].
+        outcome := [ tool call: arguments ] onError: [ :e | { false. 'error: ' , e message } ].
+        ok := true.
+        text := outcome.
+        (outcome isArray and: [ outcome size = 2 and: [ (outcome at: 2) isString ] ]) ifTrue: [
+            ok := (outcome at: 1) == true.
+            text := outcome at: 2 ].
+        text isString ifFalse: [ text := text printString ].
+        r at: 'content' put: { json object: { 'type'. 'text'. 'text'. text } }.
+        r at: 'isError' put: ok not.
+        ^ self reply: id with: (isSigned ifTrue: [ self signed: r ] ifFalse: [ r ]) ).
+
+    "The tools, as a client is told of them, in the order they were added."
+    listed = ( | out i each |
+        out := {} new: tools size.
+        i := 0.
+        tools keysAndValuesDo: [ :called :tool |
+            each := json object: { 'name'. called }.
+            (tool understands: #title) ifTrue: [ each at: 'title' put: tool title ].
+            each at: 'description' put: tool description.
+            each at: 'inputSchema' put: (schemas at: called).
+            i := i + 1.
+            out at: i put: each ].
+        ^ out ).
+    is: aVersion among: some = (
+        1 to: some size do: [ :i | (some at: i) = aVersion ifTrue: [ ^ true ] ].
+        ^ false ).
+    capabilities = ( json object: { 'tools'. json object } ).
+    about = ( json object: { 'name'. name. 'version'. version } ).
+    "A result that says who made it."
+    signed: r = (
+        r at: '_meta' put: (json object: { serverKey. self about }).
+        ^ r ).
+    noCursor: id = (
+        ^ self refuse: id code: -32602 saying: 'Invalid params: the tools are one page, and it has no cursor' ).
+
+    reply: id with: result = (
+        json write: (json object: { 'jsonrpc'. '2.0'. 'id'. id. 'result'. result }) ).
+    refuse: id code: aNumber saying: aText = ( self refuse: id code: aNumber saying: aText data: nil ).
+    refuse: id code: aNumber saying: aText data: more = ( | e |
+        e := json object: { 'code'. aNumber. 'message'. aText }.
+        more notNil ifTrue: [ e at: 'data' put: more ].
+        ^ json write: (json object: { 'jsonrpc'. '2.0'. 'id'. id. 'error'. e }) ).
+    printString = ( 'an MCP server' ).
+|).

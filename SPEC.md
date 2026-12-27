@@ -1639,7 +1639,10 @@ when first built, and is now three kinds of vat:
 - an asker's vat reads a request, sends it to the evaluator, and writes
   the answer when the evaluator's promise has it. It reads in one turn
   and answers in another, so it waits for nothing in between, and when
-  it reads it waits alone (see Sockets);
+  it reads it waits alone (see Sockets). When its asker has gone it ends
+  itself: it was only for that asker. (It did not at first, and an image
+  kept one idle vat for everyone who had ever asked it anything.) What
+  is left is the record every ended vat leaves, about 8 KB;
 - the vat the server was made in has the *evaluator*, which runs the
   statements. It is the vat whose top level is spoken to.
 
@@ -1707,6 +1710,66 @@ what it was told (`tests/serve`), by reading its requests again from the
 journal. The vats that waited at sockets then find their sockets gone
 and end, and the host starts the serving afresh.
 
+**The asker's side in Skep.** `traits asker` (`lib/serve.skep`) is the
+other end of the frames: `(traits asker at: path sockets: sockets)
+evaluate: text` answers whether all went well and what a prompt would
+have shown. Each thing asked is a connection of its own, so an image
+that was stopped and started in between is found again, and nothing is
+sent a second time: an `eval` that may have run is never repeated.
+
+**Over MCP.** A model's program (an agent, an editor) reaches the image
+as any asker does. `tools/mcp.skep` is a Skep program its client starts;
+it speaks MCP on its input and output and asks the image at its socket.
+Nothing was added to the image for it and nothing to the VM: the side of
+MCP that offers tools is a library (`lib/mcp.skep`), the asking is
+`traits asker`, and the program is the two joined, with a text that
+tells a model what Skep is.
+
+- *One tool, `eval`*, because the image is asked one thing. Looking at
+  an object, defining a method, reading a kept turn are Skep code, which
+  a model writes as a person does; it is told the language in the
+  server's instructions and looks around with mirrors.
+- *A statement that fails is an answer.* The protocol has two ways to
+  say something went wrong: an error of the exchange, and a tool's
+  answer marked as an error, which is the one a model is shown so that
+  it can try again. A failed statement, an image that is not there and
+  an argument of the wrong kind are all the second.
+- *A tool is an object*: whatever understands `name`, `description`,
+  `schema` and `call:`. `call:` answers a text, or `{ ok. text }` as the
+  evaluator does. The server knows nothing of where its lines come from:
+  it is given a line and answers one, so the same server can be at a
+  program's input, at a socket, or in a test with no process at all
+  (`tests/mcp.skep`).
+- *Two generations of the protocol.* Until the revision of 2025-11-25 a
+  client opened with `initialize` and a version was agreed for the
+  connection. From 2026-07-28 nothing is opened: every request names
+  its version under `_meta`, the server remembers nothing between
+  requests, and it must answer `server/discover`. Clients of both kinds
+  are in use, so the server answers both and tells them apart by the
+  request. It remembers one thing, whether `initialize` has been said,
+  because a request that names no version is right only after it. The
+  versions it names when asked, or when a request names one it does not
+  speak, are the ones a request may name; the older ones are reached by
+  `initialize` and are not in that list, so that a client is never sent
+  to a version it cannot then use in a request.
+
+It was tried with the protocol's own clients of both generations (the
+TypeScript SDK 1.32, which opens with `initialize`, and 2.6 both finding
+the version out and held to 2026-07-28): listing, calling, a failed
+statement and a tool that is not there all came out as each expects.
+Those clients are not Skep programs and are not in the repository, so
+`make test` has the lines themselves instead (`tests/mcp.skep`, and
+`tests/serve` for the program against a served image).
+
+Not there: resources and prompts (the tutorial would be a resource);
+answers with more shape than text; stopping a call that is under way
+(the notice that asks for it is taken and nothing is done); more than
+one request at a time, since the program is one vat that waits for each
+answer. The path of the image comes from the environment, read by
+running a command, because a Skep program cannot yet be told anything
+on its command line. And MCP over HTTP waits for HTTP in Skep, when the
+image could offer its tools at a port with no program in between.
+
 Not built yet, in the order it is wanted:
 
 1. A statement that fails is reported, but its turn is not kept for the
@@ -1717,8 +1780,8 @@ Not built yet, in the order it is wanted:
 3. A statement that never ends cannot be stopped from outside, and while
    it runs no other request is evaluated (the askers' vats go on
    reading).
-4. The same exchange over MCP, and the VS Code extension as an asker:
-   evaluate the selection, save a method into the running object.
+4. The VS Code extension as an asker: evaluate the selection, save a
+   method into the running object.
 5. The asker's side (`--ask`) is still C: it needs what a script is
    told on its command line.
 

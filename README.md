@@ -141,6 +141,12 @@ what it was told after a restart. The serving is itself Skep code in the
 image: vats that wait at a socket, and statements compiled by the
 compiler in Skep.
 
+An agent can be in the image too. `tools/mcp.skep` is an MCP server, a
+Skep program, that gives a model's program one tool: evaluate statements
+in the served image. For Claude Code:
+
+    claude mcp add --env SKEP_ASK=/tmp/hive --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep
+
 The top level holds `processes`, which runs the machine's commands
 (`processes run: 'ls'` answers the status, the output and the time
 taken), so tools are Skep programs: `build/skep bench/threads.skep` times
