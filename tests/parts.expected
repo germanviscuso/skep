@@ -27,3 +27,10 @@ this would not be a method the VM can run: in twice: at 5: send site 0, which an
 these are not the parts of a method: an array among the literals is { #method. parts } or { #map. slots }
 these are not the parts of a method: they are an array of twelve or more
 accepted
+0 pushSelf
+1 pushLocal 0
+3 primitive 0 1 ; _NumAdd:
+6 return
+{#send. 4}
+_NumAdd:
+true

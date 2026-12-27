@@ -56,7 +56,13 @@ traits mirror _AddSlots: (|
             text := text , (self noteOn: (entry at: 1) at: pc in: code with: (parts at: 6)) , '\n'.
             pc := pc + length ].
         ^ text ).
+    "The VM's instructions and its primitives, each as { name. size } and
+     { name. arguments }, in the order of their numbers."
+    instructions = ( _Opcodes ).
+    primitives = ( _Primitives ).
     noteOn: what at: pc in: code with: literals = ( | k far |
+        what == #primitive ifTrue: [
+            ^ ' ; ' , ((_Primitives at: (code at: pc + 2) + 1) at: 1) asString ].
         (what == #send or: [ what == #pushLiteral ]) ifTrue: [
             k := literals at: (code at: pc + 2) + 1.
             ^ ' ; ' , (k _Kind == #array ifTrue: [ (k at: 1) asString ] ifFalse: [ k printString ]) ].

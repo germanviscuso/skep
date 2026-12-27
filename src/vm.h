@@ -685,6 +685,7 @@ int method_finish(Vat *v, Value method, char *why, size_t whylen);
 int method_parts_prim(Vat *v, Value *res);
 int method_from_prim(Vat *v, Value *res);
 int opcode_length(int op);
+int primitives_prim(Vat *v, Value *res);
 /* snap.c: the image as bytes, and a number for the state they hold. */
 size_t snap_write(Image *img, uint64_t tag, void **bytes);
 uint64_t snap_sum(const void *bytes, size_t len);

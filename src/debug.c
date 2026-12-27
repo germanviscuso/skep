@@ -270,6 +270,28 @@ static const struct {
 typedef char opcodes_match_the_enum
     [sizeof opcodes / sizeof opcodes[0] == OP_JUMP_IF_FALSE + 1 ? 1 : -1];
 
+/*
+ * `_Primitives`: the VM's primitives in the order of their numbers, each
+ * as { name. how many arguments }. With `_Opcodes` this is what a compiler
+ * outside the VM needs to know of it, and what a listing of code needs to
+ * say which primitive an instruction calls.
+ */
+int primitives_prim(Vat *v, Value *res)
+{
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)skep_nprims)));
+    for (int i = 0; i < skep_nprims; i++) {
+        PUSH(intern(v, skep_prims[i].name));
+        Obj *pair = vat_alloc_values(v, T_ARRAY, 2);
+        pair->f[0] = ST(0);
+        pair->f[1] = MK_INT(skep_prims[i].argc);
+        POPN(1);
+        OBJ(ST(0))->f[i] = VAL(pair);
+    }
+    *res = ST(0);
+    POPN(1);
+    return PRIM_OK;
+}
+
 int opcode_length(int op)
 {
     return op >= 0 && op <= OP_JUMP_IF_FALSE ? opcodes[op].length : 0;

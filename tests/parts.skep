@@ -68,3 +68,11 @@ try := (| in: aMirror code: bytes literals: list = ( | parts |
 ([ m methodFrom: 3 ] onError: [ :e | e message ]) printLine.
 "And one that is fine: push self, return it."
 (try in: m code: { 0. 17 } literals: nil) printLine.
+
+"A method of the kernel that only calls a primitive, and how the VM names
+ its instructions and its primitives: every primitive an instruction can
+ call has a name, and an instruction is { name. bytes }."
+((traits mirror on: traits number) listingOf: #+) print.
+(traits mirror instructions at: 12) printLine.
+((traits mirror primitives at: 1) at: 1) printLine.
+(traits mirror primitives size > 100) printLine.

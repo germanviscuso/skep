@@ -997,6 +997,7 @@ const PrimDef skep_prims[] = {
     {"_CtxLiteralAt:", 1, ctx_literal_prim},
     {"_CtxStackAt:", 1, ctx_stack_prim},
     {"_Opcodes", 0, opcodes_prim},
+    {"_Primitives", 0, primitives_prim},
     {"_HaltArm:", 1, halt_arm_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
