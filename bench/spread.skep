@@ -1,0 +1,10 @@
+"The same work in eight vats, gathered: what threads are for. On one
+ thread the vats take turns; with --threads N they run side by side."
+worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+tally := (|
+    sum := 0.
+    left := 8.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 8 do: [ :i |
+    ((traits vat spawn: worker) <- fib: 25) whenResolved: [ :k | tally add: k ] ].

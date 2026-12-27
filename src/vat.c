@@ -81,12 +81,20 @@ static void bootstrap(Vat *v)
     v->wk[WK_SYM_ENDED] = sym_intern(v, "ended:", 6);
 }
 
+/* The table of vats is the image's. With several threads a new vat goes
+ * into it held by whoever is making it, who lets it go when it is whole
+ * (vat_start_prim). */
 static Vat *vat_register(Image *img, Vat *v)
 {
+    int threaded = img->threaded;
+    if (threaded)
+        img->cfg.host.lock(img->cfg.host.ud);
     if (img->nvats == img->cap) {
         int cap = img->cap ? img->cap * 2 : 8;
         Vat **vats = realloc(img->vats, (size_t)cap * sizeof *vats);
         if (!vats) {
+            if (threaded)
+                img->cfg.host.unlock(img->cfg.host.ud);
             vat_destroy(v);
             return NULL;
         }
@@ -94,7 +102,10 @@ static Vat *vat_register(Image *img, Vat *v)
         img->cap = cap;
     }
     v->id = img->nvats;
+    v->taken = threaded;
     img->vats[img->nvats++] = v;
+    if (threaded)
+        img->cfg.host.unlock(img->cfg.host.ud);
     return v;
 }
 

@@ -1,0 +1,17 @@
+"Six vats under one supervisor. Each fails once, and the supervisor hears
+ of all six; then each is ended, and it hears of that."
+boss := (|
+    failures := 0.
+    endings := 0.
+    failed: anError in: aVat = (
+        failures := failures + 1.
+        failures = 6 ifTrue: [ 'six failed' printLine ] ).
+    ended: aVat = (
+        endings := endings + 1.
+        endings = 6 ifTrue: [ 'six ended' printLine ] ).
+|).
+clumsy := (| trip = ( ^ nil stumble ) |).
+vats := traits array new: 6.
+1 to: 6 do: [ :i | vats at: i put: (traits vat start: clumsy supervisor: boss) ].
+1 to: 6 do: [ :i | (vats at: i) root <- trip ].
+1 to: 6 do: [ :i | (vats at: i) end ].

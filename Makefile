@@ -13,7 +13,8 @@ CC      ?= cc
 # for another compiler, set CFLAGS yourself.
 CFLAGS  ?= -O2 -g -falign-functions=64 -falign-loops=32
 WARN     = -std=c99 -pedantic -Wall -Wextra -Wshadow -Wstrict-prototypes
-LDLIBS   = -lm
+# Threads are the command-line host's (src/main.c), not the VM's.
+LDLIBS   = -lm -pthread
 
 BUILD   ?= build
 SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
@@ -100,10 +101,22 @@ test: $(BUILD)/skep
 	    $(BUILD)/alone/skep-first > /dev/null
 	@echo "and the kernel alone, with no library built in:"
 	@sh tests/run.sh $(BUILD)/alone/skep-first --kernel
+	@echo "and on several threads:"
+	@sh tests/threads.sh $(BUILD)/skep $(THREAD_RUNS)
+
+# How often each threaded test is run in each of its ways.
+THREAD_RUNS ?= 5
 
 san:
 	@$(MAKE) --no-print-directory BUILD=build-san \
 	    CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" test
+
+# The threaded tests under the thread sanitizer, which reports memory two
+# threads touch without the lock, whether or not it went wrong this time.
+tsan:
+	@$(MAKE) --no-print-directory BUILD=build-tsan \
+	    CFLAGS="-O1 -g -fsanitize=thread" build-tsan/skep > /dev/null
+	@sh tests/threads.sh build-tsan/skep 10
 
 # Run tests/live against a real model. See tests/live/run.sh.
 #   make live                      the default model
@@ -114,4 +127,4 @@ live: $(BUILD)/skep
 clean:
 	rm -rf build build-san
 
-.PHONY: all test san live clean
+.PHONY: all test san tsan live clean

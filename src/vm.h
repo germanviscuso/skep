@@ -424,6 +424,7 @@ typedef struct Msg {
     struct Msg *next;
     int kind;       /* MSG_* */
     int from;       /* the sending vat */
+    int to;         /* while it waits in the sender for its slice to end */
     int64_t target; /* MSG_SEND: an export of the receiver; otherwise the
                        id the receiver is waiting under */
     int64_t reply;  /* MSG_SEND: the id the sender waits under, or -1 */
@@ -479,6 +480,20 @@ struct SkepImage {
     int ran;           /* skep_image_run was called since the last entry */
     int ran_status;    /* what its last call answered */
     uint64_t ran_fuel; /* the fuel those calls used, together */
+    /*
+     * Threads (image.c). Set only while skep_image_run is running the
+     * image on more than one thread, and, but for `threaded`, read and
+     * written under the host's lock. Nothing here outlasts the call.
+     */
+    int threaded;      /* constant while any helper is at work */
+    int64_t t_fuel;    /* what is left of the fuel the call was given */
+    int t_stop;        /* every thread is to leave when its slice ends */
+    int t_status;      /* why, if not for want of anything to do */
+    int t_active;      /* how many vats are held */
+    int t_helping;     /* the host's other threads have been asked in */
+    int t_long;        /* some turn has outlasted a slice in this call */
+    int t_idle;        /* threads waiting for a vat with something to do */
+    int t_lookers;     /* threads waiting to look at a vat that is held */
 };
 
 struct SkepVat {
@@ -535,6 +550,21 @@ struct SkepVat {
      * instruction which asked for it is to be run again. */
     int may_own, in_run, own_retry;
     Value *own_to;
+    /*
+     * Threads (image.c). `taken`: a thread holds this vat, and nobody
+     * else may touch its memory. `resting`: its holder is waiting inside
+     * a primitive to look at another vat, so this one may be looked at.
+     * `end_asked`, `collect_asked`: another vat asked for it to be ended
+     * or collected, which whoever holds it next does. `locked` counts how
+     * often its holder has taken the image's lock. `out_*`: what it has
+     * sent in this slice, delivered when the slice ends. All but
+     * `locked` and `out_*` are read and written under the lock, and none
+     * outlasts skep_image_run.
+     */
+    int taken, resting, end_asked, collect_asked, locked;
+    struct Msg *out_head, *out_tail;
+    struct RefNote *outref_head, *outref_tail;
+    uint64_t msgs_read; /* not yet added to the image's count */
     Value method_caches; /* this vat's inline caches for shared methods */
     Value exports;      /* objects other vats hold far references to */
     Value export_refs;  /* for each, how many references are out; -1 for
@@ -663,11 +693,19 @@ int vat_start(Vat *v, Value method);
 typedef struct RefNote {
     struct RefNote *next;
     int64_t id, delta;
+    int vat; /* while it waits in the sender for its slice to end */
 } RefNote;
 Value far_make(Vat *v, int vat, int64_t id, int weight);
 void fars_sweep(Vat *v);                 /* the collector, when it is done */
 void fars_release(Vat *v);               /* a vat that is ending */
-void refs_post(Image *img, int vat, int64_t id, int64_t delta);
+void refs_post(Vat *by, int vat, int64_t id, int64_t delta);
+/* The image's lock, for a thread that is running vat `v`. Nothing when
+ * the image runs on one thread. A primitive that looks at another vat
+ * comes back from finding it with the lock held (image.c, vat_of), and
+ * the interpreter gives it up when the primitive is over. */
+void vat_lock(Vat *v);
+void vat_unlock(Vat *v);
+void vat_looked(Vat *v);
 void refs_apply(Vat *v);
 int64_t exports_live(const Vat *v);
 int vat_collect_prim(Vat *v, Value *res);

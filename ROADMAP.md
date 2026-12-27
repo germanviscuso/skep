@@ -118,6 +118,8 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
 - [ ] The scheduler's order, and the arguments of queued messages
+- [ ] The threads: how many there are, which vat each holds, and what a
+      vat has sent that waits for its slice to end (only C sees these)
 - [ ] Finding things: who implements a selector, who sends it
 - [x] The compiler written in Skep (`traits compiler`), and the VM's
       primitives and instructions by name (`mirror primitives`,
@@ -249,22 +251,27 @@ Moves into Skep
 - [x] A vat waiting for a port does not hold up the others
 - [x] Later vats start from a copy of the first one's memory
 - [x] Benchmarks `ring` and `asks`, with Python and Lua versions
-- [ ] Scheduler: a pool of threads, one vat on at most one thread.
-      Designed (`SPEC.md`, section 8, Threads); in this order:
-  - [ ] The host lends a lock, a way to wait and be woken, and helper
+- [x] Scheduler: a pool of threads, one vat on at most one thread
+      (`SPEC.md`, section 8, Threads):
+  - [x] The host lends a lock, a way to wait and be woken, and helper
         threads (`SkepHost`); the command-line host keeps a pool
         (`--threads N`, one by default, and then nothing changes)
-  - [ ] A threaded scheduler beside the present one: a thread holds a
+  - [x] A threaded scheduler beside the present one: a thread holds a
         vat for a slice of fuel; one lock for the table of vats and the
         mailboxes, never held while Skep code runs
-  - [ ] What a vat sends is delivered when its slice ends; looking at
+  - [x] What a vat sends is delivered when its slice ends; looking at
         another vat waits until nobody holds it
-  - [ ] `make tsan`: the suite on four threads under the thread
-        sanitizer; tests whose answer does not depend on order; a
-        benchmark of independent work in several vats
+  - [x] `make tsan`: programs whose answer does not depend on order, on
+        several threads under the thread sanitizer (`tests/threads`); a
+        benchmark of the same work in several vats (`bench/spread`)
   - [ ] The journal for a threaded run: a slice began, a slice ended
         with the fuel it used, what a look at another vat answered. Until
         then a journal and more than one thread are refused together
+  - [ ] Many vats of short turns spread over threads: the helpers are
+        called in only once a turn has outlasted a slice
+  - [ ] The suite's own programs on several threads: their expected
+        output depends on the order of turns, so only `tests/threads` is
+        run that way
 - [x] The built-in objects shared between vats and never changed; a vat
       that wants its own asks for them (`startOwning:`)
 - [x] Inline caches kept per vat for shared methods, and found through

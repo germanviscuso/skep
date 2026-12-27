@@ -47,6 +47,8 @@ tests/repl/     the line editor, driven through a pseudo-terminal
 tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
 tests/journal/  programs run with a journal, which is then rerun
+tests/threads/  programs whose output does not depend on the order of
+                turns, run on several threads by tests/threads.sh
 bench/          benchmarks, each with a Python and a Lua version
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
@@ -62,6 +64,7 @@ make test       run every test three ways, on both stages, and those not
                 about a library on a program with the kernel alone
 make LIBS=      build with the kernel and no library
 make san        the same under ASan and UBSan
+make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
 bench/run.sh    time every benchmark against Python and Lua
@@ -75,6 +78,7 @@ build/skep --journal FILE ...  keep a journal; go on from one that is there
 build/skep --rerun FILE [--until N]   apply a journal
 build/skep --show-journal FILE        list one
 build/skep --verify ...        check every method the compiler makes
+build/skep --threads 4 ...     run the vats on up to four threads
 ```
 
 ## Invariants to protect
@@ -128,6 +132,17 @@ build/skep --verify ...        check every method the compiler makes
    and the mailbox is the only structure two vats both touch. In `src/image.c`
    every helper allocates: keep operands on the root stack, as its
    comments say.
+10. **A thread touches only the vat it holds.** With `--threads` several
+   threads run `work` in `src/image.c`. What belongs to the image and
+   not to one vat (the table of vats, a mailbox, the list of changes to
+   export counts, how many vats have ended) is read and written under
+   the host's lock: `vat_lock(v)` for a thread running vat `v`. Another
+   vat's record is read only after `vat_of`, which waits until nobody
+   holds that vat and keeps the lock; its memory is never changed from
+   outside (ask, as `end` and `collect` do). The lock is never held
+   while Skep code runs. C99 has no atomics: there is no such thing as a
+   harmless unlocked read of a word another thread writes. The core has
+   no C statics that change; keep it so.
 
 ## Reflection
 
@@ -140,8 +155,9 @@ see without recording that it is a gap.
 
 ## Before every commit
 
-`make test` and `make san` must both pass. A new feature needs a test in
-`tests/`. After a change to the interpreter or to message passing, run
+`make test` and `make san` must both pass, and `make tsan` after a change
+to `src/image.c`, to what vats share, or to anything a thread other than
+a vat's holder could reach. A new feature needs a test in `tests/`. After a change to the interpreter or to message passing, run
 `bench/run.sh` and compare with the latest `bench/results-*.txt`. The
 machine's noise is a few percent, so for a close call build the commit
 before with the same options and run the two in turn, as the latest

@@ -51,6 +51,30 @@ typedef struct SkepHost {
      * is handed over until skep_journal_begin. May be NULL.
      */
     void (*journal)(void *ud, const void *bytes, size_t len);
+    /*
+     * Threads. The VM has none and no locks: a host that wants an image
+     * run on more than one thread lends them here, all six or none, and
+     * sets SkepConfig.threads. They are used only inside skep_image_run,
+     * which comes back with every helper at rest, so whatever else is
+     * done with an image is done on the thread that does it now.
+     *
+     * lock, unlock: one lock for the image. Not taken twice by a thread.
+     * wait: called with the lock held. Give it up, sleep until wake, take
+     *       it again, come back. Coming back early is allowed.
+     * wake: wake every thread that is in wait.
+     * helpers: have each other thread the host keeps call work(arg),
+     *       once, beside the calling thread, and come back at once.
+     * rest: come back when every one of them has returned from work.
+     *
+     * write, unhandled and halted are then called from any of those
+     * threads, one at a time for each vat but not for the image.
+     */
+    void (*lock)(void *ud);
+    void (*unlock)(void *ud);
+    void (*wait)(void *ud);
+    void (*wake)(void *ud);
+    void (*helpers)(void *ud, void (*work)(void *arg), void *arg);
+    void (*rest)(void *ud);
     void *ud;
 } SkepHost;
 
@@ -66,6 +90,16 @@ typedef struct SkepConfig {
      * way.
      */
     int verify;
+    /*
+     * How many threads may run the image's vats at once, counting the
+     * one that calls skep_image_run. 0 or 1: one, and then the order of
+     * turns is the same on every run. More needs the host's threads
+     * (SkepHost.lock and the rest), and is not used while a journal is
+     * kept. `slice` is how much fuel a thread runs a vat for before it
+     * lets others have it; 0 selects the default.
+     */
+    int threads;
+    int64_t slice;
     SkepHost host;
     /*
      * A boot image: the built-in objects as skep_boot_image wrote them.

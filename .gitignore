@@ -3,3 +3,4 @@ build-san/
 .env
 .env.*
 tests/live/out/
+build-tsan/

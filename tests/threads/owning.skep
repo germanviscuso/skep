@@ -1,0 +1,14 @@
+"Four vats that may change the built-in objects, each taking its own copy
+ of them at the same time as the others, from the one all of them share."
+keen := (|
+    numbers = traits integer.
+    grow = ( numbers addSlot: tripled = ( self * 3 ). ^ 3 tripled ).
+|).
+tally := (|
+    sum := 0.
+    left := 4.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 4 do: [ :i |
+    ((traits vat startOwning: keen) root <- grow) whenResolved: [ :k | tally add: k ] ].
+(3 understands: #tripled) printLine.

@@ -278,6 +278,8 @@ static int activate(Vat *v, Value method, int argc)
         v->prim_method = method;
         Value res = V_NIL;
         int r = skep_prims[INT_VAL(m->f[M_PRIM])].fn(v, &res);
+        if (v->locked)
+            vat_looked(v);
         if (r == PRIM_FAIL)
             return -1;
         v->prim_method = V_NIL;
@@ -902,6 +904,8 @@ run:
             v->pargc = argc;
             Value res = V_NIL;
             int r = skep_prims[p].fn(v, &res);
+            if (v->locked)
+                vat_looked(v);
             if (r == PRIM_FAIL) {
                 FAILED(pc - 3, sp, sp - argc - 1, pc);
                 goto error;

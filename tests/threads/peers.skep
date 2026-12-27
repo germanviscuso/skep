@@ -1,0 +1,31 @@
+"Five vats that each hold references to the other four and ask them all
+ something at once. Each gathers the four answers into one, and the top
+ level gathers the five: 4 times (1 + 2 + 3 + 4 + 5)."
+peer := (|
+    resolvers = traits resolver.
+    id := 0.
+    peers := nil.
+    go = ( | r sum left |
+        r := resolvers new.
+        sum := 0.
+        left := peers size.
+        peers do: [ :p |
+            (p <- id) whenResolved: [ :k |
+                sum := sum + k.
+                left := left - 1.
+                left = 0 ifTrue: [ r resolve: sum ] ] ].
+        ^ r promise ).
+|).
+all := traits array new: 5.
+1 to: 5 do: [ :i | all at: i put: (traits vat spawn: peer). (all at: i) <- id: i ].
+1 to: 5 do: [ :i | | others at |
+    others := traits array new: 4.
+    at := 0.
+    1 to: 5 do: [ :j | j = i ifFalse: [ at := at + 1. others at: at put: (all at: j) ] ].
+    (all at: i) <- peers: others ].
+tally := (|
+    sum := 0.
+    left := 5.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 5 do: [ :i | ((all at: i) <- go) whenResolved: [ :k | tally add: k ] ].

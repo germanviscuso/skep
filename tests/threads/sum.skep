@@ -1,0 +1,10 @@
+"Work in eight vats at once, gathered into one number. The order in which
+ the answers come back does not matter to it."
+worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+tally := (|
+    sum := 0.
+    left := 8.
+    add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ).
+|).
+1 to: 8 do: [ :i |
+    ((traits vat spawn: worker) <- fib: 12 + i) whenResolved: [ :k | tally add: k ] ].

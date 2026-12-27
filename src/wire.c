@@ -318,7 +318,7 @@ void fars_sweep(Vat *v)
                          INT_VAL(m->f[FAR_ID]))] = moved;
             n++;
         } else if (INT_VAL(o->f[FAR_WEIGHT]) > 0) {
-            refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+            refs_post(v, (int)INT_VAL(o->f[FAR_VAT]),
                       INT_VAL(o->f[FAR_ID]), -INT_VAL(o->f[FAR_WEIGHT]));
         }
     }
@@ -348,7 +348,7 @@ void fars_release(Vat *v)
         if (v->fars[i]) {
             const Obj *o = OBJ(v->fars[i]);
             if (INT_VAL(o->f[FAR_WEIGHT]) > 0)
-                refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+                refs_post(v, (int)INT_VAL(o->f[FAR_VAT]),
                           INT_VAL(o->f[FAR_ID]), -INT_VAL(o->f[FAR_WEIGHT]));
         }
     free(v->fars);
@@ -361,11 +361,18 @@ void fars_release(Vat *v)
  * anyone outside, and its place in the table can be used again. */
 void refs_apply(Vat *v)
 {
-    while (v->refs_head) {
+    for (;;) {
+        /* Other vats add to this list: it is the image's, like a mailbox. */
+        vat_lock(v);
         RefNote *n = v->refs_head;
-        v->refs_head = n->next;
-        if (!v->refs_head)
-            v->refs_tail = NULL;
+        if (n) {
+            v->refs_head = n->next;
+            if (!v->refs_head)
+                v->refs_tail = NULL;
+        }
+        vat_unlock(v);
+        if (!n)
+            break;
         if (n->id >= 1 && n->id <= v->nexports) {
             Obj *e = OBJ(v->exports), *r = OBJ(v->export_refs);
             int64_t i = n->id - 1;
@@ -474,7 +481,7 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
         /* Passing on a reference to something in a third vat: that vat
          * is told there is one more, before the one it goes to can
          * possibly give it up. */
-        refs_post(v->image, (int)INT_VAL(o->f[FAR_VAT]),
+        refs_post(v, (int)INT_VAL(o->f[FAR_VAT]),
                   INT_VAL(o->f[FAR_ID]), 1);
         put8(w, 'r');
         put32(w, (uint32_t)INT_VAL(o->f[FAR_VAT]));
@@ -666,7 +673,7 @@ static Value dec(Reader *r)
              * here may have said "one more" and not yet been heard. */
             if (id < 1 || id > v->nexports)
                 return V_NIL;
-            refs_post(v->image, v->id, id, -1);
+            refs_post(v, v->id, id, -1);
             return OBJ(v->exports)->f[id - 1];
         }
         return far_make(v, vat, id, 1);

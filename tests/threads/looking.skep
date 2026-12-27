@@ -1,0 +1,40 @@
+"Four vats that are busy and that look at each other while they are:
+ whether another has ended, what it holds, what it has to do and what it
+ is doing. Each look at three others counts six things that are so
+ whenever it is made. Then the top level ends them all, and by its next
+ statement they have ended."
+worker := (|
+    others := nil.
+    fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ).
+    work = ( ^ self fib: 18 ).
+    look = ( | n |
+        n := 0.
+        others do: [ :o |
+            o isEnded ifFalse: [ n := n + 1 ].
+            o heapUsed > 0 ifTrue: [ n := n + 1 ].
+            o queue.
+            o doing.
+            o turns ].
+        ^ n ).
+|).
+vats := traits array new: 4.
+1 to: 4 do: [ :i | vats at: i put: (traits vat start: worker) ].
+1 to: 4 do: [ :i | | others at |
+    others := traits array new: 3.
+    at := 0.
+    1 to: 4 do: [ :j | j = i ifFalse: [ at := at + 1. others at: at put: (vats at: j) ] ].
+    (vats at: i) root <- others: others ].
+tally := (|
+    looks := 0.
+    works := 0.
+    left := 24.
+    look: k = ( looks := looks + k. self one ).
+    work: k = ( works := works + k. self one ).
+    one = ( left := left - 1. left = 0 ifTrue: [ { looks. works } printLine ] ).
+|).
+1 to: 3 do: [ :round |
+    1 to: 4 do: [ :i |
+        ((vats at: i) root <- work) whenResolved: [ :k | tally work: k ].
+        ((vats at: i) root <- look) whenResolved: [ :k | tally look: k ] ] ].
+1 to: 4 do: [ :i | (vats at: i) end ].
+{ (vats at: 1) isEnded. (vats at: 2) isEnded. (vats at: 3) isEnded. (vats at: 4) isEnded } printLine.

@@ -5,14 +5,16 @@
  * the image in slices of fuel and answers the requests its vats make.
  *
  * It is also the only file that needs more than C99: starting a driver
- * process uses POSIX pipes, and editing a line at the prompt uses the POSIX
- * terminal interface. A host without either can leave them out and still
- * answer ports from a recording or from its own code.
+ * process uses POSIX pipes, editing a line at the prompt uses the POSIX
+ * terminal interface, and running the image on several threads uses POSIX
+ * threads. A host without any of them can leave them out and still answer
+ * ports from a recording or from its own code, on one thread.
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include "skep.h"
 
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +31,110 @@ static void host_write(void *ud, const char *buf, size_t len)
 {
     (void)ud;
     fwrite(buf, 1, len, stdout);
+}
+
+/* ---------------------------------------------------------------- threads */
+
+/*
+ * What the VM is lent to run an image on several threads (SkepHost in
+ * skep.h): one lock with a way to wait on it, and a pool of helper
+ * threads, made the first time there is work for them and kept until the
+ * program ends. Between two calls of `helpers` they sleep.
+ */
+static struct {
+    pthread_mutex_t lock; /* the image's */
+    pthread_cond_t woken;
+    pthread_mutex_t own;  /* the pool's: all below */
+    pthread_cond_t start, done;
+    pthread_t *threads;
+    int wanted;           /* helpers to keep: --threads less one */
+    int made;
+    void (*work)(void *);
+    void *arg;
+    unsigned long round;  /* raised for each call of helpers */
+    int busy;             /* helpers that have not come back from work */
+    int quit;
+    pthread_mutex_t say;  /* one thread at a time reports to the terminal */
+} pool = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER,
+          PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER,
+          PTHREAD_COND_INITIALIZER, NULL, 0, 0, NULL, NULL, 0, 0, 0,
+          PTHREAD_MUTEX_INITIALIZER};
+
+static void host_lock(void *ud) { (void)ud; pthread_mutex_lock(&pool.lock); }
+static void host_unlock(void *ud) { (void)ud; pthread_mutex_unlock(&pool.lock); }
+static void host_wait(void *ud)
+{
+    (void)ud;
+    pthread_cond_wait(&pool.woken, &pool.lock);
+}
+static void host_wake(void *ud)
+{
+    (void)ud;
+    pthread_cond_broadcast(&pool.woken);
+}
+
+static void *helper_main(void *unused)
+{
+    unsigned long seen = 0;
+    (void)unused;
+    pthread_mutex_lock(&pool.own);
+    for (;;) {
+        while (!pool.quit && pool.round == seen)
+            pthread_cond_wait(&pool.start, &pool.own);
+        if (pool.quit)
+            break;
+        seen = pool.round;
+        void (*work)(void *) = pool.work;
+        void *arg = pool.arg;
+        pthread_mutex_unlock(&pool.own);
+        work(arg);
+        pthread_mutex_lock(&pool.own);
+        if (--pool.busy == 0)
+            pthread_cond_broadcast(&pool.done);
+    }
+    pthread_mutex_unlock(&pool.own);
+    return NULL;
+}
+
+static void host_helpers(void *ud, void (*work)(void *), void *arg)
+{
+    (void)ud;
+    pthread_mutex_lock(&pool.own);
+    if (!pool.threads && pool.wanted > 0) {
+        pool.threads = calloc((size_t)pool.wanted, sizeof *pool.threads);
+        while (pool.threads && pool.made < pool.wanted &&
+               pthread_create(&pool.threads[pool.made], NULL, helper_main,
+                              NULL) == 0)
+            pool.made++;
+    }
+    pool.work = work;
+    pool.arg = arg;
+    pool.busy = pool.made;
+    pool.round++;
+    pthread_cond_broadcast(&pool.start);
+    pthread_mutex_unlock(&pool.own);
+}
+
+static void host_rest(void *ud)
+{
+    (void)ud;
+    pthread_mutex_lock(&pool.own);
+    while (pool.busy)
+        pthread_cond_wait(&pool.done, &pool.own);
+    pthread_mutex_unlock(&pool.own);
+}
+
+static void pool_end(void)
+{
+    pthread_mutex_lock(&pool.own);
+    pool.quit = 1;
+    pthread_cond_broadcast(&pool.start);
+    pthread_mutex_unlock(&pool.own);
+    for (int i = 0; i < pool.made; i++)
+        pthread_join(pool.threads[i], NULL);
+    free(pool.threads);
+    pool.threads = NULL;
+    pool.made = 0;
 }
 
 static void report(SkepVat *vat)
@@ -49,8 +155,10 @@ static void host_unhandled(void *ud, int vat, const char *message,
     (void)ud;
     if (is_result && echoing)
         return;
+    pthread_mutex_lock(&pool.say);
     fflush(stdout);
     fprintf(stderr, "unhandled error in vat %d: %s\n%s", vat, message, trace);
+    pthread_mutex_unlock(&pool.say);
 }
 
 /*
@@ -73,8 +181,10 @@ static void host_halted(void *ud, int vat, const char *message,
                         const char *trace, int host_turn, int stepped)
 {
     (void)ud;
+    pthread_mutex_lock(&pool.say);
     if (host_turn) {
         kept_statement = stepped ? KEPT_STEP : KEPT_ERROR;
+        pthread_mutex_unlock(&pool.say);
         return;
     }
     fflush(stdout);
@@ -82,6 +192,7 @@ static void host_halted(void *ud, int vat, const char *message,
         fprintf(stderr, "vat %d stopped at a step\n%s", vat, trace);
     else
         fprintf(stderr, "vat %d halted: %s\n%s", vat, message, trace);
+    pthread_mutex_unlock(&pool.say);
 }
 
 /* ------------------------------------------------------------ the model port */
@@ -1166,6 +1277,10 @@ static void usage(void)
             "usage: skep [options] [file.skep]\n"
             "  -e CODE        run CODE and print each result\n"
             "  --fuel N       sends and loop turns per run slice (default 100000)\n"
+            "  --threads N    run the vats on up to N threads (default 1, and\n"
+            "                 then the order of turns is the same on every run)\n"
+            "  --slice N      with --threads: fuel a thread runs a vat for before\n"
+            "                 others may have it (default 20000; small for tests)\n"
             "  --heap BYTES   initial heap size (default 1048576)\n"
             "  --gc-stress    collect on every allocation\n"
             "  --keep-going   continue a file after a runtime error\n"
@@ -1213,6 +1328,14 @@ int main(int argc, char **argv)
             fuel = strtoll(argv[++i], NULL, 10);
             if (fuel < 1)
                 fuel = 1;
+        } else if (!strcmp(argv[i], "--threads") && i + 1 < argc) {
+            cfg.threads = atoi(argv[++i]);
+            if (cfg.threads < 1)
+                cfg.threads = 1;
+            if (cfg.threads > 64)
+                cfg.threads = 64;
+        } else if (!strcmp(argv[i], "--slice") && i + 1 < argc) {
+            cfg.slice = strtoll(argv[++i], NULL, 10);
         } else if (!strcmp(argv[i], "--heap") && i + 1 < argc) {
             cfg.heap_bytes = (size_t)strtoull(argv[++i], NULL, 10);
         } else if (!strcmp(argv[i], "--keep-going")) {
@@ -1254,6 +1377,22 @@ int main(int argc, char **argv)
         } else {
             file = argv[i];
         }
+    }
+
+    if (cfg.threads > 1 && (journal || rerun)) {
+        fprintf(stderr, "skep: a journal is kept and put in again on one "
+                        "thread; --threads cannot be used with it yet\n");
+        return 2;
+    }
+    if (cfg.threads > 1) {
+        cfg.host.lock = host_lock;
+        cfg.host.unlock = host_unlock;
+        cfg.host.wait = host_wait;
+        cfg.host.wake = host_wake;
+        cfg.host.helpers = host_helpers;
+        cfg.host.rest = host_rest;
+        pool.wanted = cfg.threads - 1;
+        atexit(pool_end);
     }
 
     /* The built-in objects come ready made inside the program, as the

@@ -1,0 +1,11 @@
+"A message passed round a ring of six vats three hundred times. Only one
+ vat has anything to do at any moment, whichever thread it is on, and the
+ answer comes back through three hundred promises."
+link := (|
+    next := nil.
+    pass: n = ( n = 0 ifTrue: [ ^ 'round' ]. ^ next <- pass: n - 1 ).
+|).
+ring := traits array new: 6.
+1 to: 6 do: [ :i | ring at: i put: (traits vat spawn: link) ].
+1 to: 6 do: [ :i | (ring at: i) <- next: (ring at: i \\ 6 + 1) ].
+((ring at: 1) <- pass: 300) whenResolved: [ :word | word printLine ].

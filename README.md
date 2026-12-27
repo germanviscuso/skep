@@ -117,6 +117,11 @@ skep> made double: 21
 The tests hold the two compilers to making the same code of every method
 in the image, the Skep compiler's own included.
 
+Vats share nothing they can change, so they can run at the same moment:
+`build/skep --threads 4 program.skep` runs them on up to four threads,
+with no change to the program. Without it the vats take their turns on
+one thread, in the same order on every run.
+
 The whole running system can be saved and gone on with later: objects,
 vats, messages on their way, and the turns the debugger keeps.
 

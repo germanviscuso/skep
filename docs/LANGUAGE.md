@@ -36,6 +36,7 @@ build/skep file.skep       run a file
 build/skep -e "3 + 4"      run one piece of code and print each result
 build/skep --load my.image start from a saved image (section 15)
 build/skep --journal my.j  lose nothing: keep a journal (section 15)
+build/skep --threads 4 f.skep   run the vats on up to four threads (section 12)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -955,8 +956,8 @@ skep> { me isOwning. me isSharing. me heapUsed }
 
 The copy is the price of changing a built-in object: its memory, and
 the work of the vat's collector, which moves the copy each time it runs.
-A program that adds its behaviour to objects of its own never pays it. What a vat is handed and what it makes are
-always its own.
+A program that adds its behaviour to objects of its own never pays it.
+What a vat is handed and what it makes are always its own.
 
 A vat can be given limits. A turn that has used `turnLimit` of fuel, which
 is counted in sends and turns of loops, is stopped, and no `onError:`
@@ -1004,6 +1005,50 @@ Hand out `r promise` and keep `r`. Whoever holds the promise can wait on
 it and send to it with `<-`, and cannot settle it. `r break: 'why'` breaks
 it instead. It is settled once; a second `resolve:` or `break:` is an
 error.
+
+### On several threads
+
+Vats share nothing they can change, so they can run at the same moment.
+They do when you ask for threads:
+
+```
+build/skep --threads 4 work.skep
+```
+
+Nothing in the program changes. This one does the same work in eight
+vats and gathers the answers:
+
+```
+worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
+tally := (| sum := 0. left := 8. add: k = ( sum := sum + k. left := left - 1. left = 0 ifTrue: [ sum printLine ] ) |).
+1 to: 8 do: [ :i | ((traits vat spawn: worker) <- fib: 25) whenResolved: [ :k | tally add: k ] ].
+```
+
+It prints `600200` either way, in 0.16 s on one thread and 0.10 s on two,
+on a machine with two cores.
+
+What you give up is the order. On one thread, which is what you get
+without `--threads`, the vats take their turns in the same order on every
+run, and so does everything they print. On several, which vat goes next
+differs from run to run. Each vat still takes its own messages one at a
+time and in the order they came, so a program that gathers answers, as
+this one does, comes to the same result; one that prints from several
+vats prints the same lines in an order that varies.
+
+Three things to know:
+
+- A message a vat sends goes out when the vat next pauses, which is at
+  the end of its turn or after a fixed amount of work, whichever is
+  first. Nothing is lost or reordered by that.
+- `aVat end` and `aVat collect`, asked of another vat, are done by
+  whichever thread has that vat next. By your next statement at the
+  prompt they are done.
+- A journal (section 15) is kept on one thread, and `--journal` with
+  `--threads` is refused for now.
+
+Threads pay when vats have real work to do at the same time. A program
+whose vats only pass short messages to one another runs on one thread
+whatever you ask for, and a little slower than without `--threads`.
 
 ## 13. Methods a model writes
 

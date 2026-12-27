@@ -1272,8 +1272,9 @@ same bytecodes, turns and messages in all three modes.
 
 ### Threads
 
-Designed, December 2026. Not built: this is what is to be built, written
-down first, in the order it will be built.
+Designed in December 2026 and built as designed, but for the journal's
+part, which is last in the order of work at the end of this section and
+not done. Where building it changed the design, this says so.
 
 **What stays.** A vat runs one turn at a time, to its end, whatever runs
 it. Vats share nothing they can change, so two of them can run at the
@@ -1290,7 +1291,16 @@ locks (invariant 1), so the host lends them, through `SkepHost`:
   and takes it again; `wake` wakes every thread that waits.
 - `helpers(work, arg)` has each other thread the host keeps run
   `work(arg)` beside the caller, and `rest` comes back when they all
-  have. The command-line host keeps a pool of POSIX threads.
+  have. The command-line host keeps a pool of POSIX threads, made the
+  first time they are called in.
+
+The helpers are not called in until some turn has outlasted a slice. A
+program of short turns is run by the calling thread alone, because a turn
+that is over in less time than it takes to hand a vat to another thread
+is not worth handing over: with the helpers in from the start, the ring
+benchmark ran nearly three times slower than on one thread. The price is
+that many vats each doing many very short turns are not spread over
+threads yet, though they could be.
 
 A host gives all of these or none. Threads run only inside
 `skep_image_run`: it comes back when no vat can go on, or the fuel is
@@ -1337,8 +1347,12 @@ between turns. With several, the asker waits until nobody holds the
 other vat, which is at most one slice, and looks under the lock. While it
 waits its own vat can be looked at in turn, being at rest inside a
 primitive, so two vats that look at each other do not wait for ever.
-Ending a vat that is held is asked of its holder, which does it when the
-slice ends. This departs from what this document said before, that such
+A look may read the other vat's record and memory and change its record;
+it may not change its memory, which is its holder's. So ending another
+vat, and collecting it, are asked for and done by whichever thread takes
+the vat up next, or when the threads come to rest, which is before
+`skep_image_run` returns: by the host's next statement `isEnded` is
+true. This departs from what this document said before, that such
 messages would become requests answered with promises: waiting one slice
 keeps them the plain messages they are, in every program written so far.
 
@@ -1366,15 +1380,38 @@ output on four threads, many times over. The suite as it is, on one
 thread, unchanged. And a benchmark of independent work in several vats,
 for what threads are for.
 
+**Measured**, on a machine with two cores, best of nine runs. `spread`
+is the same work in eight vats; the others are the benchmarks that use
+several vats, and `fib`, which uses one.
+
+               one thread   --threads 2   --threads 4
+    spread     0.145 s      0.099 s       0.106 s
+    ring       0.117 s      0.142 s       0.146 s
+    asks       0.066 s      0.074 s       0.075 s
+    fib        0.191 s      0.191 s       0.198 s
+
+`spread` uses both cores (its CPU time is the same, 0.15 s, however many
+threads). `ring` can only ever use one thread, and with threads asked for
+it pays for the lock six times at each hop of its message: a fifth more.
+Without `--threads` nothing is paid: the scheduler for one thread is the
+one that was there, and the suite runs on it as before.
+
+The thread sanitizer finds nothing in 187 runs of the six programs in
+`tests/threads` (`make tsan`), and reports at once when the lock is taken
+off the mailbox, which is how it is known to be looking.
+
 **The order of work.**
 
-1. The host's six functions, and the pool in the command-line host.
-2. The threaded scheduler beside the present one: holding, slices, the
-   lock around mailboxes and the table of vats.
-3. Messages kept until the slice ends; looking at another vat by
+1. Done. The host's six functions, and the pool in the command-line
+   host.
+2. Done. The threaded scheduler beside the present one: holding, slices,
+   the lock around mailboxes and the table of vats.
+3. Done. Messages kept until the slice ends; looking at another vat by
    waiting.
-4. `make tsan`, the order-free tests, the benchmark.
-5. The journal's entries for a threaded run, and putting one in again.
+4. Done. `make tsan`, the order-free tests, the benchmark.
+5. Not done. The journal's entries for a threaded run, and putting one
+   in again. Until then a journal is kept on one thread, and the
+   command-line host refuses `--threads` with `--journal`.
 
 ### Defining Skep in itself
 
@@ -1739,7 +1776,8 @@ and send, exposed over MCP as well, with a web or terminal front end.
   and so no examples.
 - An example's arguments and expected value are whatever the expression
   computes; there is no shorter notation for a table of cases.
-- One thread runs every vat.
+- One thread runs every vat unless more are asked for, and then a
+  journal cannot be kept (section 8, Threads).
 - An object another vat has been given a reference to is kept for as long
   as its vat lives. Releasing exports needs the two vats to agree that no
   reference is left.
