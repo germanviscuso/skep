@@ -185,3 +185,31 @@ runs; one costs a write for each thing that enters the image and nothing
 while the image runs.
 
 What these notes call the prelude is `lib/kernel.skep` from here on.
+
+With the compiler in Skep built in (lib/compiler.skep). Nothing calls it
+in these runs, and each benchmark executes the same bytecodes and the
+same sends as before. Three programs, built alike and run in turn eleven
+times each, best times: the commit before; this commit's C code with the
+compiler left out of the libraries; this commit.
+
+             before   no compiler   with
+  fib        0.212    0.203         0.222
+  sends      0.144    0.150         0.166
+  loop       0.189    0.194         0.189
+  blocks     0.072    0.074         0.084
+  objects    0.096    0.097         0.100
+  arrays     0.245    0.213         0.255
+  ring       0.126    0.114         0.126
+  asks       0.068    0.068         0.066
+
+fib, sends and blocks are slower with it, by 5 to 15 percent. The cause
+is the collector of the first vat, which owns the built-in objects and
+copies them each time it runs: they are 216 KB where they were 137, so
+each collection copies 79 KB more, and with that much less room in the
+heap there are more collections (fib 426 to 466, sends 263 to 288). loop
+makes no contexts and is the same. ring and asks run mostly in vats that
+share the built-in objects and do not copy them, and are the same.
+
+So this is the cost of a larger built-in image to the first vat, which
+any library has, and not of the compiler. The remedy is on the roadmap:
+a first vat that does not copy what it has not changed.

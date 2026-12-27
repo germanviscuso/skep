@@ -137,7 +137,10 @@ What Skep code can see of the running system, and what it cannot yet.
       hold them nor copy them when collecting
 - [ ] The first vat, and any vat that owns its built-in objects, still
       copies them at every collection. A part of its heap that stays put
-      would end that.
+      would end that. Measured with the compiler built in: the built-in
+      objects are 216 KB, and send-heavy code in the first vat is 5 to
+      15 percent slower than with 137 KB
+      (`bench/results-m2-supervisors.txt`).
 - [ ] The method object is 16 words; four of them are small numbers that
       fit in one, and four more are nil for almost every method.
 - [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:

@@ -1429,9 +1429,14 @@ written out, so that `ifTrue:` can be a jump?) reads tokens again, as it
 does in C where reading costs nothing. Keeping the tokens once read
 would halve it. The built-in image grew from 143 KB to 230, and starting
 from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
-the process). A vat that shares the built-in objects pays nothing; the
+the process). A vat that shares the built-in objects pays nothing. The
 first vat, which owns them, has that much more for its collector to
-copy, and a test that takes every method in the image apart with a
+copy, though nothing there calls the compiler: benchmarks that make many
+contexts in the first vat are 5 to 15 percent slower with it built in
+(`bench/results-m2-supervisors.txt`), and the same without. That is the
+cost of any library to the first vat, and it ends when the first vat
+stops copying what it has not changed (`ROADMAP.md`). A test that takes
+every method in the image apart with a
 collection at each allocation went from 7 s to 27. It stays in all three
 modes; under the sanitizers it is now half of the suite's time.
 
