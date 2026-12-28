@@ -1858,6 +1858,63 @@ Not built yet, in the order it is wanted:
    lacks is the prompt's line editor, which only the host's own prompt
    has.
 
+### Code that hardens
+
+Decided in December 2026, after weighing six proposals for what a
+language of this kind could do that none could before models wrote
+code. What follows is the stance; `ROADMAP.md` has the order.
+
+**The stance.** New behaviour may begin as a model's guess, and the
+system's work is to turn a guess into ordinary code: write it once,
+check it against something, keep with it the reason it exists, and take
+it back when it proves wrong. After that it is a method like any other
+and costs what a method costs. Four things Skep already has make this
+safe to do while a system runs, and are why it belongs here:
+
+- code that arrives at run time can name no primitive and sees only its
+  receiver and its arguments, so a method a model wrote can do what the
+  object it was written for can do and no more (invariant 6);
+- a model's answer is something that entered the image, so it is in the
+  journal, and a rerun asks no model (invariant 5);
+- a vat is a place apart, with its own memory and limits on fuel and
+  memory, which is what a trial needs;
+- a turn is atomic: nothing else in the vat sees a change half made.
+
+**What checks a guess.** A method is as good as what it was checked
+against. One declared with examples was checked against them. One that
+an open agent did not understand has only its name: it compiled and ran
+once without failing. That is the weak place, and the plan is about it:
+the reason for a method (its intent, examples that must hold) is kept
+as part of the method, for hand-written ones too; a written method
+says where it came from and what it passed; and one that has passed
+nothing is provisional and is taken back when it fails.
+
+**A trial is a vat.** Trying a change with the real objects, and going
+back if it is no good, are one mechanism: a vat copied as it stands.
+The copy is run under its own limits; what comes of it is sent back, or
+the copy is let go. An attempt that is undone inside one vat is the
+same with the copy kept as the way back. What a vat sent during the
+attempt had not gone out and is dropped. What it asked of a port was
+done: a file was written, a model was asked. So an attempt says which
+ports it may ask, and the rest are refused while it runs.
+
+**Names.** Two agents written apart will not use the same names.
+Lookup stays exact all the same: which method runs for a send must not
+depend on a model, and a model that guesses wrong about which method was
+meant would be wrong silently. The help is given once, where it can be
+read: when a message is not understood the synthesiser is shown what the
+receiver does understand and why, and may write a method that passes
+the message on. It is a method, with source, in the journal. And an
+object can be asked, across vats and images, what it offers.
+
+**Not taken up.** `become:` as a message: a method replaced in a
+prototype is seen at once by all that inherit from it, which is most of
+what it was wanted for. Syntax that agents change: a dialect is one
+more language for a model to be taught, and what new syntax is usually
+wanted for, control, is already messages and blocks here; it stays
+possible, since a compiler is an object that answers parts and the VM
+checks parts whoever made them.
+
 ### Defining Skep in itself
 
 The aim is a system defined in itself: the compiler, the bootstrap and the

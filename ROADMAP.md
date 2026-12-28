@@ -518,6 +518,60 @@ take one from somebody else.
 - [ ] What a package may do is what its description asks for and its
       user grants, and nothing else
 
+## Code that hardens
+
+What a model writes starts as a guess and should end as ordinary code:
+written once, checked against something, kept with the reason it exists,
+and taken back when it turns out wrong. `lib/agent.skep` has the first
+of that (a method declared with an intent and examples, or one an open
+agent does not understand, is written by a model, checked, installed
+and remembered). Decided December 2026, in this order (`SPEC.md`, "Code
+that hardens"):
+
+- [ ] Before these, as planned: a turn that fails in a served image is
+      kept for the debugger (L1). A kept turn is the account of a
+      failure that a model is given to try again with
+- [ ] **Why, as part of the code.** Intent and examples on a method
+      that was written by hand, and on an object, not only on one
+      declared with `= ?`. `regenerate`: the same intent and examples, a
+      new body, with the reason for asking. All of it through mirrors,
+      and so through the MCP tool
+- [ ] Where a method came from: who wrote it (a person, which model),
+      from what request, which checks it passed, how often it has run
+- [ ] **A vat forked.** A copy of a vat as it stands, under limits of
+      fuel and memory of its own: somewhere to try a change with the
+      real objects, and either send the result back or let the copy go.
+      The mechanism is the VM's (a vat's memory copied, which saving an
+      image nearly is); what is tried and what is kept is Skep code
+- [ ] `attempt:ensuring:otherwise:` on it: a change that is undone if
+      what was to hold does not. What a vat sent is undone with it,
+      since it had not gone out; what it asked of a port is not, and an
+      attempt says which ports it may ask
+- [ ] **A message understood by another name**: when a message is not
+      understood, the synthesiser is shown what the receiver does
+      understand, with the intents, and may answer with a method that
+      passes the message on. The method is installed and can be read;
+      lookup stays exact. Arguments made into others need an example
+- [ ] What an object offers, asked across vats and images: its messages
+      and their intents, so that an agent need not guess a name
+- [ ] **Provisional, then kept.** A written method is provisional until
+      it has examples it passes; one that fails later is taken back and
+      the model is given the failure to write it again
+
+Looked at and not planned:
+
+- A lookup that asks a model which method was meant. Which method runs
+  would then depend on a model at every send that misses, and a wrong
+  guess is silent. The passing-on method above is the same help, given
+  once and left where it can be read
+- `become:` for Skep code. A method replaced in a prototype is seen at
+  once by everything that inherits from it, and a turn is atomic, so
+  the cases that want it are few; the VM has one for its own use
+- Syntax that agents change. It is possible (a compiler is an object
+  that answers parts, and the VM checks parts whoever made them), but
+  each dialect is one more language to teach a model that was trained
+  on none of them, and control flow here is already messages
+
 ## M4: lineages
 
 - [ ] Named, versioned lineages of frozen traits
