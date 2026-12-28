@@ -1,0 +1,6 @@
+reply
+restock: n = ( ^ source <- order: n )
+.
+reply
+costOf: n = ( ^ (source <- price) whenResolved: [ :each | each * n ] )
+.

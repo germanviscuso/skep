@@ -1,0 +1,73 @@
+"What an object offers whoever holds it: for each message it understands
+ by a slot of its own or of a parent, its name, how it is called, why it
+ is there and the kind of slot. It is data, so it crosses to another vat
+ as a copy, and an object far away can be asked what it can be asked."
+goods := (|
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        (
+            n > stock ifTrue: [ ^ nil ].
+            stock := stock - n.
+            ^ stock ).
+    count = ? 'How many are left'
+        ( stock ).
+    price: n at: each = ( n * each ).
+    limit = 9.
+|).
+shop := (|
+    parent* = goods.
+    stock := 5.
+    limit = 3.
+    + other = ( stock + other ).
+    later: x = ? 'Not written yet'.
+|).
+
+"Its own slots first, then its parents'. A slot that can be assigned to
+ is two messages. The limit of its parent is hidden by its own, and is
+ not offered. What every value understands is left out."
+shop offers do: [ :each | each printLine ].
+(| |) offers printLine.
+
+"Not the source of a method, and not what a slot holds."
+(shop offers collect: [ :each | each size ]) printLine.
+
+"A value that is not made of slots offers what its kind understands."
+(3 offers select: [ :each | (each at: 1) == #isEven or: [ (each at: 1) == #+ ] ]) printLine.
+('abc' offers select: [ :each | (each at: 1) == #codeAt: ]) printLine.
+
+"An object far away is asked the same way, and says the same. Asked of
+ the far reference itself, the answer is a promise for it."
+there := traits vat start: shop.
+far := there root.
+(far <- offers) whenResolved: [ :told |
+    (told = shop offers) printLine.
+    (told at: 6) printLine ].
+far offers whenResolved: [ :told | told size printLine ].
+
+"It is the object's own account. One that defines `offers` says what it
+ chooses to, here and from far away."
+desk := (|
+    parent* = goods.
+    stock := 2.
+    offers = ( { { #count. 'count'. 'How many are left'. #method } } ).
+|).
+desk offers printLine.
+((traits vat start: desk) root <- offers) whenResolved: [ :told | told printLine ].
+(desk sell: 1) printLine.
+
+"How a selector is written as a message, given names for its arguments."
+{ #at:put: spelledWith: { #index. #value }.
+  #+ spelledWith: { #other }.
+  #size spelledWith: nil.
+  #size spelledWith: { #unused }.
+  #at:put: spelledWith: { #index }.
+  #_Thing spelledWith: nil } printLine.
+
+"Parents are followed, nearest first, and one that comes round again is
+ not followed for ever."
+a := (| one = 1 |).
+b := (| parent* = a. two = 2 |).
+c := (| parent* = b. other* = a. three = 3 |).
+(c offers collect: [ :each | each at: 1 ]) printLine.
+loop := (| around = 1 |).
+loop addSlots: (| parent* = loop |).
+(loop offers collect: [ :each | each at: 1 ]) printLine.

@@ -1,0 +1,47 @@
+nil
+--- request
+skep synthesise 1
+kind: declared
+selector: #restock:
+intent: Order n from the source and answer a promise for how many are on the way
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  source = <far>
+  backup = <far>
+  other = <nil>
+  stock := <integer>
+  restock: n = ? 'Order n from the source and answer a promise for how many are on the way'
+  costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'
+---
+2
+{'onHand'. 'onHand: value'. 'order: n'. 'price'}
+true
+--- request
+skep synthesise 1
+kind: declared
+selector: #costOf:
+intent: Answer a promise for what n of them cost at the price of the source
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  source = <far>
+  backup = <far>
+  other = <nil>
+  stock := <integer>
+  restock: n = ( ^ source <- order: n )
+  costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'
+source offers:
+  onHand
+  onHand: value
+  order: n ? 'Send n of them, if there are that many, and answer how many are on the way'
+  price ? 'What one of them costs'
+backup offers:
+  onHand
+  onHand: value
+  order: n ? 'Send n of them, if there are that many, and answer how many are on the way'
+  price ? 'What one of them costs'
+---
+12

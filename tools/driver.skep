@@ -63,6 +63,20 @@ at least one example between the `=` and the body.
 An example is an expression that must come out true with your method in
 place. Any method may be written with a reason and examples in this way.
 
+A slot shown as `<far>` holds a reference to an object that lives somewhere
+else. It cannot be sent an ordinary message. Send to it with `<-`, which
+does not wait: `supplier <- order: n` answers a promise for the answer at
+once. Lines under `supplier offers:` are the messages that object
+understands, each as it is called; send it only those. A method that
+only needs to hand the answer on answers the promise:
+
+    restock: n = ( ^ supplier <- order: n )
+
+To do something with the answer when it comes, give the promise a block;
+that answers a promise for what the block answers:
+
+    priceOf: n = ( ^ (supplier <- price) whenResolved: [ :each | each * n ] )
+
 Skep is close to Smalltalk and Self.
 
 A method is written as a slot definition:

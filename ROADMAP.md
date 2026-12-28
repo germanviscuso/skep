@@ -125,6 +125,8 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] The image: the vats it holds (`traits image vats`)
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
+- [x] What an object can be asked, from the object itself and so from
+      another vat (`offers`)
 - [x] How a method is called, with its arguments' names
       (`signatureOf:`); whether it only passes its message on, and to
       what (`passOnOf:`, `passesOnAsIs:`); the methods of an object
@@ -649,8 +651,18 @@ that hardens"):
       interpreter's local); trying each example in an attempt of its
       own instead of on a shallow copy, which needs an undo that can
       carry more than a string back
-- [ ] What an object offers, asked across vats and images: its messages
-      and their intents, so that an agent need not guess a name
+- [x] **What an object offers**, asked across vats: `offers`, of every
+      object, answers its messages as data (name, how each is called,
+      intent, kind of slot), so `aFar <- offers` asks an object far
+      away. It is the object's own account and may be defined
+      otherwise, as in E. A synthesiser learns what an agent's far
+      collaborators offer (`learn:`) and shows it in requests, and the
+      primer teaches `<-`. Left: across images it is `--ask` and the
+      MCP tool until images hold references into each other (L3); what
+      was learned is as old as the asking; an example cannot yet say
+      what a promise comes to, so a method that answers one is checked
+      only by the call that waited; only the receiver's own slots are
+      looked at for far references, not its parents'
 - [ ] **Provisional, then kept.** A written method is provisional until
       it has examples it passes; one that fails later is taken back and
       the model is given the failure to write it again

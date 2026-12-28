@@ -862,6 +862,50 @@ run. The main vat cannot be ended.
 `traits vat`, it can be named only where `traits` can, which is at the top
 level, so anything else has it only if it was handed it.
 
+### What an object offers
+
+`anObject offers` answers what the object can be asked, as data: an
+array with, for each message it understands by a slot of its own or of
+a parent, `{ selector. how it is called. intent or nil. kind of slot }`.
+How it is called is the selector written out with the names of its
+arguments (`'sell: n'`), the kind is `#method`, `#unwritten`,
+`#constant` or `#assignable`, and an assignable slot is two entries.
+Because it is strings, symbols and arrays it crosses between vats as a
+copy (the table under "What crosses"), so `aFarReference <- offers`
+asks an object of another vat, and the answer can be kept, printed or
+put in a request to a model. `offers` sent to a far reference itself
+answers that promise.
+
+It is a method of `traits object`, written in Skep over the primitives
+a mirror uses, and so an object may define its own. That is on purpose,
+and is what E does with the messages every object answers about itself
+(`__getAllegedType`): the answer is what the object alleges. A holder
+of a reference can send it any message whatever `offers` says, and an
+object's authority is what its methods do, not what it lists; so
+listing is no check and hiding is no protection, and neither is
+pretended. What it is for is the opposite of guessing: two agents
+written apart, one holding a reference to the other, and no shared
+names.
+
+Left out, by the method of `traits object`: the source of methods and
+what slots hold; what every value understands; a name hidden by a
+nearer slot; the parent slots themselves. Parents are followed nearest
+first, eight deep, each once however it is reached.
+
+Across images there is nothing more to it yet than this and an image
+that stays up: `--ask PATH -e "shop offers"`, or the MCP tool `eval`.
+An image that holds a far reference into another image (L3 in
+`ROADMAP.md`) will ask the same message the same way.
+
+**Used by the synthesiser.** `aSynthesiser learn: aFarReference` asks
+the object and keeps what it said; a request then shows it under each
+slot of the receiver that holds that object (`source offers:` and the
+entries as they are called, with intents), after `receiver:` and
+`inherits:`. It is asked once and shown as it was: a turn cannot wait
+for another vat, so the synthesiser cannot ask while it writes. The
+driver's primer says what `<far>` is, that such an object is sent to
+with `<-`, and what a promise is.
+
 ### What vats share
 
 One copy of the built-in objects, taken when the kernel has loaded,

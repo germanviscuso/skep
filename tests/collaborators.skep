@@ -1,0 +1,38 @@
+"An agent that holds objects of other vats, and has methods written that
+ speak to them. What such an object offers is asked of it once
+ (`learn:`), and from then on a request shows it for each slot that
+ holds that object, so the model need not guess a name. The replies come
+ from collaborators.replies, and each request is printed."
+synth := traits synthesiser on: model.
+supplier := (traits vat start: (|
+    onHand := 40.
+    order: n = ? 'Send n of them, if there are that many, and answer how many are on the way'
+        (
+            n > onHand ifTrue: [ ^ 0 ].
+            onHand := onHand - n.
+            ^ n ).
+    price = ? 'What one of them costs'
+        ( 3 ).
+|)) root.
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    source = supplier.
+    backup = supplier.
+    other = nil.
+    stock := 5.
+    restock: n = ? 'Order n from the source and answer a promise for how many are on the way'.
+    costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'.
+|).
+
+"Before it has learned of the supplier, a request shows only that the
+ slot holds something far away."
+(synth offersOf: supplier) printLine.
+(shop restock: 2) whenResolved: [ :n | n printLine ].
+
+"Once it has, the request shows what the supplier offers, under each
+ slot that holds it."
+(synth learn: supplier) whenResolved: [ :told |
+    (told collect: [ :each | each at: 2 ]) printLine.
+    ((synth offersOf: supplier) = told) printLine.
+    (shop costOf: 4) whenResolved: [ :cost | cost printLine ] ].

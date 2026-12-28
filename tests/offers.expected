@@ -1,0 +1,21 @@
+{#stock. 'stock'. nil. #assignable}
+{#stock:. 'stock: value'. nil. #assignable}
+{#limit. 'limit'. nil. #constant}
+{#+. '+ other'. nil. #method}
+{#later:. 'later: x'. 'Not written yet'. #unwritten}
+{#sell:. 'sell: n'. 'Take n from stock; with fewer than n, sell nothing and answer nil'. #method}
+{#count. 'count'. 'How many are left'. #method}
+{#price:at:. 'price: n at: each'. nil. #method}
+{}
+{4. 4. 4. 4. 4. 4. 4. 4}
+{{#isEven. 'isEven'. nil. #method}. {#+. '+ n'. nil. #method}}
+{{#codeAt:. 'codeAt: index'. nil. #method}}
+true
+{#sell:. 'sell: n'. 'Take n from stock; with fewer than n, sell nothing and answer nil'. #method}
+8
+{{#count. 'count'. 'How many are left'. #method}}
+{{#count. 'count'. 'How many are left'. #method}}
+1
+{'at: index put: value'. '+ other'. 'size'. 'size'. 'at: index put: _'. '_Thing'}
+{#three. #two. #one}
+{#around}

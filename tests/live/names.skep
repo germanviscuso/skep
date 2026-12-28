@@ -44,3 +44,24 @@ till rewrite: #total: because: 'it answers one more than the sum'
 (till total: { 4. 5 }) printLine.
 (m failingOf: #total:) size printLine.
 (m originOf: #total:) printLine.
+
+"A method that speaks to an object of another vat, by the names that
+ object gave for itself."
+supplier := (traits vat start: (|
+    onHand := 40.
+    order: n = ? 'Send n of them, if there are that many, and answer how many are on the way'
+        (
+            n > onHand ifTrue: [ ^ 0 ].
+            onHand := onHand - n.
+            ^ n ).
+    price = ? 'What one of them costs'
+        ( 3 ).
+|)) root.
+buyer := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    source = supplier.
+    costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'.
+|).
+(synth learn: supplier) whenResolved: [ :told |
+    (buyer costOf: 4) whenResolved: [ :cost | cost printLine ] ].

@@ -914,6 +914,74 @@ copied. Any other object stays where it is, and the other side gets a far
 reference to it. This is why a method's answer matters (section 6): to
 answer an object is to hand out a reference to it.
 
+### What an object offers
+
+Whoever holds an object can ask it what it can be asked. `offers` answers
+an array with an entry for each message the object understands by a slot
+of its own or of a parent: its name, how it is called, why it is there
+if it says, and the kind of slot.
+
+```
+skep> shop := (|
+  ...     stock := 5.
+  ...     sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  ...         (
+  ...             n > stock ifTrue: [ ^ nil ].
+  ...             stock := stock - n.
+  ...             ^ stock ).
+  ...     count = ? 'How many are left'
+  ...         ( stock ).
+  ...     price: n at: each = ( n * each ).
+  ... |).
+(| stock. sell:. count. price:at: |)
+skep> shop offers collect: [ :each | each at: 2 ]
+{'stock'. 'stock: value'. 'sell: n'. 'count'. 'price: n at: each'}
+skep> shop offers at: 3
+{#sell:. 'sell: n'. 'Take n from stock; with fewer than n, sell nothing and answer nil'. #method}
+```
+
+The answer is data, so it crosses to another vat as a copy, and an
+object far away is asked the same way. This is what lets an agent find
+the name another agent uses instead of guessing one:
+
+```
+skep> there := traits vat start: shop.
+vat 2 (idle)
+skep> (there root <- offers) whenResolved: [ :list | list at: 4 ]
+a promise for {#count. 'count'. 'How many are left'. #method}
+```
+
+Things to know:
+
+- A slot that can be assigned to is two messages, `stock` and `stock:`.
+  The kind is `#method`, `#unwritten` (declared, and a model writes it
+  when it is first called), `#constant` or `#assignable`.
+- The source of a method is not offered, and neither is what a slot
+  holds.
+- What every value understands (`printString`, `isNil` and the rest) is
+  left out, and so is a name that a nearer slot hides. A value that is
+  not made of slots offers what its kind understands: `3 offers`.
+- `offers` sent to a far reference itself answers a promise for what
+  the object it leads to offers.
+- It is the object's own account of itself. An object that defines
+  `offers` says what it chooses to, and is still sent whatever its
+  holder likes:
+
+```
+skep> desk := (|
+  ...     parent* = shop.
+  ...     offers = ( { { #count. 'count'. 'How many are left'. #method } } ).
+  ... |).
+(| parent*. offers |)
+skep> desk offers
+{{#count. 'count'. 'How many are left'. #method}}
+skep> desk sell: 1
+4
+```
+
+An image that stays up (section 15) is asked the same thing through
+`--ask`: `build/skep --ask PATH -e "shop offers"`.
+
 ### When nobody is listening
 
 A vat can have a **supervisor**, which is told of errors that had nowhere
@@ -1672,6 +1740,62 @@ error: #remainng is not understood; did you mean #remaining?
 
 `signatureOf:` of a mirror answers how a method is called, with the
 names of its arguments: `(m signatureOf: #cost:)` is `'cost: n'`.
+
+### Speaking to an object in another vat
+
+An agent may hold objects of other vats, and a method written for it may
+have to speak to them. A request shows such a slot as `<far>` and no
+more, so the model would have to guess what the object is called by.
+`learn:` has the synthesiser ask the object what it offers (section 12,
+"What an object offers"), once; from then on a request shows it under
+every slot of the receiver that holds that object.
+
+```
+synth := traits synthesiser on: model.
+supplier := (traits vat start: (|
+    onHand := 40.
+    order: n = ? 'Send n of them, if there are that many, and answer how many are on the way'
+        (
+            n > onHand ifTrue: [ ^ 0 ].
+            onHand := onHand - n.
+            ^ n ).
+    price = ? 'What one of them costs'
+        ( 3 ).
+|)) root.
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    source = supplier.
+    costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'.
+|).
+(synth learn: supplier) whenResolved: [ :told |
+    (shop costOf: 4) whenResolved: [ :cost | cost printLine ] ].
+```
+
+```
+12
+```
+
+The request ended with what the supplier had said of itself, and the
+method that came back sends with `<-`, as it must to an object far away:
+
+```
+source offers:
+  onHand
+  onHand: value
+  order: n ? 'Send n of them, if there are that many, and answer how many are on the way'
+  price ? 'What one of them costs'
+```
+
+```
+costOf: n = ( ^ (source <- price) whenResolved: [ :each | each * n ] )
+```
+
+`learn:` answers a promise for what the object offers, and the request
+is only as new as the last time it was asked. A method of this kind
+answers a promise, so an example in its declaration cannot say what the
+promise will come to; what holds it to its reason is the call that was
+waiting, and whoever reads it.
 
 An object says why it is there the way it says anything else, in a slot
 named `intent`: `(| intent = 'A shop that never sells what it has not
@@ -2763,7 +2887,8 @@ Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
 `error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`
 `refuse:with:` `childMustImplement` `shouldNotImplement`
-`attempt:ensuring:otherwise:` `attempt:asking:ensuring:otherwise:`.
+`attempt:ensuring:otherwise:` `attempt:asking:ensuring:otherwise:`
+`offers`.
 
 These lists are Skep's own names. Smalltalk's names for the same things
 are in section 16.
@@ -2808,7 +2933,9 @@ string first is, or 0) `includesSubstring:` `copyReplaceAll:with:`
 `lines` (without their ends) `trimmed` (without
 the spaces and line ends at its two ends) `asSymbol` `asInteger`
 `asFloat`. An integer from 0 to 255 understands `asCharacter`: the string
-of the one byte with that code, which `codeAt:` undoes.
+of the one byte with that code, which `codeAt:` undoes. A symbol understands
+`spelledWith:`: `#at:put: spelledWith: { #index. #value }` is
+`'at: index put: value'`.
 
 Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
 `select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.

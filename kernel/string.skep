@@ -91,5 +91,32 @@ traits symbol _AddSlots: (|
     asString = ( _SymAsString ).
     asSymbol = ( self ).
     printString = ( '#' , self asString ).
+    "A selector as a message is written with it, given names for the
+     arguments: `#at:put: spelledWith: { #index. #value }` is
+     'at: index put: value', `#+ spelledWith: { #other }` is '+ other',
+     and a selector that takes no argument is its own name. Names that
+     are not needed are left; one that is missing is written `_`."
+    spelledWith: names = ( | word first text k from |
+        word := self asString.
+        word size = 0 ifTrue: [ ^ word ].
+        (word at: word size) = ':' ifFalse: [
+            first := word codeAt: 1.
+            ((first >= 97 and: [ first <= 122 ]) or: [ (first >= 65 and: [ first <= 90 ]) or: [ first = 95 ] ])
+                ifTrue: [ ^ word ].
+            ^ word , ' ' , (self nameAt: 1 of: names) ].
+        text := ''.
+        k := 0.
+        from := 1.
+        1 to: word size do: [ :i |
+            (word at: i) = ':' ifTrue: [
+                k := k + 1.
+                k > 1 ifTrue: [ text := text , ' ' ].
+                text := text , (word copyFrom: from to: i) , ' ' , (self nameAt: k of: names).
+                from := i + 1 ] ].
+        ^ text ).
+    nameAt: k of: names = (
+        ^ (names notNil and: [ k <= names size ])
+            ifTrue: [ (names at: k) asString ]
+            ifFalse: [ '_' ] ).
 |).
 

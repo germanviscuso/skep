@@ -66,7 +66,30 @@ traits synthesiser _AddSlots: (|
     mirrors = traits mirror.
     plainAgent = traits agent.
     openAgent = traits openAgent.
-    on: aPort = ( (| parent* = self. port = aPort. memory. attempts := 3 |) ).
+    on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3 |) ).
+
+    "An agent may hold objects of other vats, as far references, and a
+     method written for it may have to speak to them. What such an
+     object offers is asked of it once, here, and from then on a request
+     for a method shows it for each slot of the receiver that holds that
+     object. Answers a promise for what it offers.
+
+         synth learn: supplier"
+    learn: aFarReference = (
+        ^ (aFarReference <- offers) whenResolved: [ :told |
+            self offersOf: aFarReference put: told.
+            told ] ).
+    offersOf: aFarReference put: told = (
+        known := { aFarReference. told. known }.
+        ^ self ).
+    "What it was told that object offers, most lately; nil if it never
+     asked."
+    offersOf: aFarReference = ( | entry |
+        entry := known.
+        [ entry notNil ] whileTrue: [
+            (entry at: 1) == aFarReference ifTrue: [ ^ entry at: 2 ].
+            entry := entry at: 3 ].
+        ^ nil ).
 
     write: method for: agent with: arguments = ( | selector request |
         selector := method _MethodName.
@@ -108,7 +131,27 @@ traits synthesiser _AddSlots: (|
                 ((m kindOf: name) == #parent
                     ifTrue: [ name asString , '* = <' , (agent _SlotAt: name) _Kind asString , '>' ]
                     ifFalse: [ m describeSlot: name ]) , '\n' ].
-        ^ text , (self inherited: agent asking: selector) ).
+        ^ text , (self inherited: agent asking: selector) , (self collaborators: agent) ).
+    "For each slot of the receiver that holds an object of another vat
+     this synthesiser has learned of: what that object offers, as it
+     said itself."
+    collaborators: agent = ( | text value told shown |
+        text := ''.
+        agent _SlotNames do: [ :name |
+            value := agent _SlotAt: name.
+            told := value _Kind == #far ifTrue: [ self offersOf: value ] ifFalse: [ nil ].
+            told notNil ifTrue: [
+                text := text , name asString , ' offers:\n'.
+                shown := 0.
+                told do: [ :each |
+                    shown := shown + 1.
+                    shown <= most ifTrue: [
+                        text := text , '  ' , (each at: 2) ,
+                            ((each at: 3) isString ifTrue: [ ' ? ' , (each at: 3) printString ] ifFalse: [ '' ]) ,
+                            '\n' ] ].
+                shown > most ifTrue: [
+                    text := text , '  and ' , (shown - most) printString , ' more\n' ] ] ].
+        ^ text ).
     "What the receiver understands through its parents, a message to a
      line as it is called, with why it is there if it says. What makes
      it an agent is left out. No more than `most` are listed."

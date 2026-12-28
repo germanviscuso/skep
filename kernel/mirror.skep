@@ -62,25 +62,10 @@ traits mirror _AddSlots: (|
     "The words a method is called by, with the names of its arguments:
      'sell: n at: place'. A slot that is not a method is called by its
      name."
-    signatureOf: name = ( | m parts count arguments word text k from |
+    signatureOf: name = ( | m |
         m := subject _SlotAt: name.
-        word := name asString.
-        m _Kind == #method ifFalse: [ ^ word ].
-        parts := m _MethodParts.
-        count := parts at: 2.
-        count = 0 ifTrue: [ ^ word ].
-        arguments := parts at: 7.
-        (word at: word size) = ':' ifFalse: [ ^ word , ' ' , (arguments at: 1) asString ].
-        text := ''.
-        k := 0.
-        from := 1.
-        1 to: word size do: [ :i |
-            (word at: i) = ':' ifTrue: [
-                k := k + 1.
-                k > 1 ifTrue: [ text := text , ' ' ].
-                text := text , (word copyFrom: from to: i) , ' ' , (arguments at: k) asString.
-                from := i + 1 ] ].
-        ^ text ).
+        m _Kind == #method ifFalse: [ ^ name asString ].
+        ^ name spelledWith: (m _MethodParts at: 7) ).
     "A method that does nothing but pass its message on to the same
      object under another name, as `remaining = ( ^ self stock )` does,
      answers that other name here. Any other method answers nil: this

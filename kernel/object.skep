@@ -80,6 +80,64 @@ traits object _AddSlots: (|
     childMustImplement = ( ^ _Error: 'an object that inherits this method must define its own' ).
     shouldNotImplement = ( ^ _Error: 'this object does not take this message, though a parent of it does' ).
     understands: selector = ( _Understands: selector ).
+    "What this object offers whoever holds it: for each message it
+     understands by a slot of its own or of a parent, an array of
+
+         { its name. how it is called. why it is there, or nil. the kind of slot }
+
+     all of them in one array, which is data and so crosses to another
+     vat as a copy: `aFarReference <- offers` asks an object far away
+     what it can be asked. The source of a method is not in it, nor what
+     a slot holds. What every value understands (this object's own
+     messages) is left out, and so is a name that a nearer slot hides.
+
+     It is the object's own account of itself, and an object may define
+     `offers` to say less or to say it otherwise: whoever asks is told
+     what the object chooses to tell."
+    offers = ( | root first last node holder kind value list count out seen parent |
+        root := (| |) _HolderOf: #yourself.
+        "The objects still to look at, nearest first: each { the object.
+         how many parents away. the next }."
+        first := { self _Behavior. 0. nil }.
+        node := first.
+        last := node.
+        count := 0.
+        [ node notNil ] whileTrue: [
+            holder := node at: 1.
+            (holder _Kind == #object and: [ (holder == root) not ]) ifTrue: [
+                holder _SlotNames do: [ :name |
+                    kind := holder _SlotKind: name.
+                    kind == #parent
+                        ifTrue: [
+                            "A parent reached a second way is looked at once."
+                            parent := holder _SlotAt: name.
+                            seen := first.
+                            [ seen notNil and: [ ((seen at: 1) == parent) not ] ]
+                                whileTrue: [ seen := seen at: 3 ].
+                            (seen isNil and: [ (node at: 2) < 8 ]) ifTrue: [
+                                last at: 3 put: { parent. (node at: 2) + 1. nil }.
+                                last := last at: 3 ] ]
+                        ifFalse: [
+                            (self _HolderOf: name) == holder ifTrue: [
+                                value := holder _SlotAt: name.
+                                list := {
+                                    value _Kind == #method
+                                        ifTrue: [ { name. name spelledWith: (value _MethodParts at: 7). value _MethodIntent. kind } ]
+                                        ifFalse: [ { name. name asString. nil. kind } ].
+                                    list }.
+                                count := count + 1.
+                                kind == #assignable ifTrue: [
+                                    list := {
+                                        { (name asString , ':') asSymbol. name asString , ': value'. nil. kind }.
+                                        list }.
+                                    count := count + 1 ] ] ] ] ].
+            node := node at: 3 ].
+        out := _ArrayNew: count.
+        [ list notNil ] whileTrue: [
+            out at: count put: (list at: 1).
+            count := count - 1.
+            list := list at: 2 ].
+        ^ out ).
     yourself = ( self ).
     "Anything can be waited for as a promise is. A value that is already
      here is handed to the block in a later turn."
