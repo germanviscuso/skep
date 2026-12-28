@@ -24,6 +24,27 @@ traits string _AddSlots: (|
         ^ (self copyFrom: self size - other size + 1 to: self size) = other ).
     "Its lines, without their ends. An end after the last line makes no
      empty line after it."
+    "Where another string first is in this one, from a place on: its
+     position, or 0 if it is nowhere."
+    indexOf: part = ( self indexOf: part from: 1 ).
+    indexOf: part from: start = ( | first last |
+        part size = 0 ifTrue: [ ^ start ].
+        first := part codeAt: 1.
+        last := self size - part size + 1.
+        start to: last do: [ :i |
+            (((self codeAt: i) = first) and: [ (self copyFrom: i to: i + part size - 1) = part ])
+                ifTrue: [ ^ i ] ].
+        ^ 0 ).
+    includesSubstring: part = ( (self indexOf: part from: 1) > 0 ).
+    "This string with every `part` made `other`."
+    copyReplaceAll: part with: other = ( | out from at |
+        part size = 0 ifTrue: [ ^ self ].
+        out := ''.
+        from := 1.
+        [ at := self indexOf: part from: from. at > 0 ] whileTrue: [
+            out := out , (self copyFrom: from to: at - 1) , other.
+            from := at + part size ].
+        ^ out , (self copyFrom: from to: self size) ).
     lines = ( | all from n |
         n := 0.
         1 to: self size do: [ :i | (self codeAt: i) = 10 ifTrue: [ n := n + 1 ] ].

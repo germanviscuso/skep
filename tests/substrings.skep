@@ -1,0 +1,17 @@
+"A string looked for in another, and made another throughout."
+('hello world' indexOf: 'o') printLine.
+('hello world' indexOf: 'o' from: 6) printLine.
+('hello world' indexOf: 'world') printLine.
+('hello world' indexOf: 'worlds') printLine.
+('hello world' indexOf: 'h' from: 2) printLine.
+('hello' indexOf: 'hello') printLine.
+('hello' indexOf: '') printLine.
+('' indexOf: 'a') printLine.
+('hello world' includesSubstring: 'lo w') printLine.
+('hello world' includesSubstring: 'low') printLine.
+('a-b-c' copyReplaceAll: '-' with: ' and ') printLine.
+('aaa' copyReplaceAll: 'aa' with: 'b') printLine.
+('abc' copyReplaceAll: 'x' with: 'y') printLine.
+('abc' copyReplaceAll: 'abc' with: '') size printLine.
+('abc' copyReplaceAll: '' with: 'y') printLine.
+('one\ntwo\n' copyReplaceAll: '\n' with: '; ') printLine.

@@ -9,6 +9,9 @@ an outcome: status 0
 {}
 {'SHOUT'. 'THIS'}
 0
+one
+'it'\''s'
+it's $HOME "here"
 3
 error: 'processes' is not understood by an object
   in reach

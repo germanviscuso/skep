@@ -241,4 +241,4 @@ double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 ```
 
 `make live` runs three programs whose methods are all written by a model and
-checks the results; `tests/live/run.sh` says how to point it at an endpoint.
+checks the results; `tests/run_live.skep` says how to point it at an endpoint.

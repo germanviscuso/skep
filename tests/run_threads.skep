@@ -26,11 +26,7 @@ failed := false.
 count := 0.
 
 "A word as the shell takes it whole, whatever is in it."
-quoted := [ :s | | out |
-    out := ''''.
-    1 to: s size do: [ :i |
-        out := out , ((s at: i) = '''' ifTrue: [ '''\\''''' ] ifFalse: [ s at: i ]) ].
-    out , '''' ].
+quoted := [ :s | processes quote: s ].
 "A text without the line ends at its end."
 trimmedEnd := [ :s | | n |
     n := s size.
@@ -41,8 +37,8 @@ trimmedEnd := [ :s | | n |
 one := [ :name :flags | | wanted out same |
     count := count + 1.
     wanted := dir , '/' , name , '.expected'.
-    out := trimmedEnd value: (processes run: (quoted value: bin) , ' --keep-going ' , flags , ' ' ,
-        (quoted value: dir , '/' , name , '.skep') , ' 2>&1') output.
+    out := (processes run: (quoted value: bin) , ' --keep-going ' , flags , ' ' ,
+        (quoted value: dir , '/' , name , '.skep') , ' 2>&1') text.
     same := out = (trimmedEnd value: (files read: wanted)).
     same ifFalse: [
         ('FAIL threads ' , name , ' (' , flags , ')') printLine.
@@ -65,11 +61,7 @@ one := [ :name :flags | | wanted out same |
 "With a journal the image runs on one thread, and the program says so."
 count := count + 1.
 said := (processes run: (quoted value: bin) , ' --threads 2 --journal /dev/null -e 1 2>&1') output.
-found := false.
-needle := '--threads cannot be used with it yet'.
-1 to: said size - needle size + 1 do: [ :i |
-    (said copyFrom: i to: i + needle size - 1) = needle ifTrue: [ found := true ] ].
-found ifFalse: [
+(said includesSubstring: '--threads cannot be used with it yet') ifFalse: [
     ('FAIL threads with a journal: ' , said) printLine.
     failed := true ].
 

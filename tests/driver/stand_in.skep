@@ -1,0 +1,17 @@
+"A stand-in for a model, for testing the pipe to a driver. It answers each
+ request with a method that returns the selector's own name as a string,
+ which only makes sense for selectors without arguments."
+[ | line sel going |
+    [ line := console readLine. line notNil ] whileTrue: [
+        line = 'ask' ifTrue: [
+            sel := ''.
+            going := true.
+            [ going and: [ line := console readLine. line notNil ] ] whileTrue: [
+                line = '.'
+                    ifTrue: [ going := false ]
+                    ifFalse: [
+                        (line startsWith: 'selector: #')
+                            ifTrue: [ sel := line copyFrom: 12 to: line size ] ] ].
+            'reply' printLine.
+            (sel , ' = ( ''' , sel , ''' )') printLine.
+            '.' printLine ] ] ] value.

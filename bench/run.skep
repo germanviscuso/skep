@@ -15,11 +15,7 @@ python := (processes run: 'printf %s "${PYTHON:-$(command -v python3)}"') output
 lua := (processes run: 'printf %s "${LUA:-$(command -v lua5.4 || command -v lua || (command -v luatex >/dev/null && echo "luatex --luaonly"))}"') output trimmed.
 
 "A word as the shell takes it whole, whatever is in it."
-quoted := [ :s | | out |
-    out := ''''.
-    1 to: s size do: [ :i |
-        out := out , ((s at: i) = '''' ifTrue: [ '''\\''''' ] ifFalse: [ s at: i ]) ].
-    out , '''' ].
+quoted := [ :s | processes quote: s ].
 left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
 right := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := ' ' , t ]. t ].
 "Microseconds as seconds to the nearest thousandth."

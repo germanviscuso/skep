@@ -14,6 +14,11 @@ r printLine.
 (processes run: 'tr a-z A-Z' input: 'shout
 this') lines printLine.
 (processes run: 'wc -c # counted' input: '') output trimmed printLine.
+"What a command wrote as a shell would take it, without the line ends at
+ its end; and a word made whole for the shell, whatever is in it."
+(processes run: 'printf "one\n\n\n"') text printLine.
+(processes quote: 'it''s') printLine.
+(processes run: 'printf %s ' , (processes quote: 'it''s $HOME "here"')) output printLine.
 "A method does not see it: it is handed over or not."
 tool := (| count: p = ( (p run: 'printf "a\nb\nc\n"') lines size ).
            reach = ( processes ) |).

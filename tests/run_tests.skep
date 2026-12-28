@@ -1,0 +1,417 @@
+"Run every tests/*.skep three ways and compare with its .expected file:
+   normal, collecting on every allocation, and with 7 units of fuel per
+   slice. All three must print exactly the same thing. The third also
+   has the VM check every method its compiler makes (--verify): the
+   verifier must pass all that the suite compiles.
+ Files named slow_* run in normal mode only. Files named run_* are not
+ tests but programs that run tests, as this one is, and are passed over.
+ A test with a NAME.replies file is given the port `model`, answered from
+ that file, and prints each request it makes.
+
+     build/skep tests/run_tests.skep path/to/skep [--update | --kernel]
+
+ The program named is the one that is tested; the one that runs this
+ file only has to be a whole Skep. --kernel is for a program built with
+ the kernel alone: the tests named in libraries.txt, which are about a
+ library, are left out, and so is everything after the first loop, which
+ uses the clock. --update writes every .expected file again from what
+ the program prints: read the diff before committing it.
+
+ This is a Skep program. It runs the others with `processes`, reads and
+ writes files with `files`, and leaves with status 1 if anything failed."
+told := console arguments.
+told isEmpty ifTrue: [
+    'usage: skep tests/run_tests.skep path/to/skep [--update | --kernel]' printLine.
+    image leave: 2 ].
+bin := told at: 1.
+mode := told size > 1 ifTrue: [ told at: 2 ] ifFalse: [ '' ].
+alone := mode = '--kernel'.
+dir := console folder.
+failed := false.
+count := 0.
+
+"A word as the shell takes it whole, whatever is in it."
+quoted := [ :s | processes quote: s ].
+"A text without the line ends at its end, which is what the shell makes
+ of what a command printed."
+chomp := [ :s | | n |
+    n := s size.
+    [ (n > 0) and: [ (s codeAt: n) = 10 ] ] whileTrue: [ n := n - 1 ].
+    s copyFrom: 1 to: n ].
+find := [ :part :text :from | text indexOf: part from: from ].
+"The number written after a label, or nil."
+numberAfter := [ :label :text | | at n any c |
+    at := find value: label value: text value: 1.
+    n := 0.
+    any := false.
+    at > 0 ifTrue: [
+        at := at + label size.
+        [ (at <= text size) and: [ c := text codeAt: at. (c >= 48) and: [ c <= 57 ] ] ] whileTrue: [
+            n := (n * 10) + (c - 48).
+            any := true.
+            at := at + 1 ] ].
+    any ifTrue: [ n ] ifFalse: [ nil ] ].
+"A text cut at its line ends, which are kept out; what follows the last
+ one is a piece too, even when it is empty."
+pieces := [ :text | | out from |
+    out := traits writeStream on: {}.
+    from := 1.
+    1 to: text size do: [ :i |
+        (text codeAt: i) = 10 ifTrue: [
+            out nextPut: (text copyFrom: from to: i - 1).
+            from := i + 1 ] ].
+    out nextPut: (text copyFrom: from to: text size).
+    out contents ].
+replaceAll := [ :part :other :text | text copyReplaceAll: part with: other ].
+
+"For a test that starts another skep (tests/server.skep): where it is,
+ and where these tests are."
+here := (processes run: 'pwd') output trimmed.
+abin := (bin startsWith: '/') ifTrue: [ bin ] ifFalse: [ here , '/' , bin ].
+adir := (dir startsWith: '/') ifTrue: [ dir ] ifFalse: [ here , '/' , dir ].
+given := 'export SKEP=' , (quoted value: abin) , ' SKEP_TESTS=' , (quoted value: adir) , '; '.
+
+"What a command printed, on both its outputs."
+run := [ :command | (processes run: given , command , ' 2>&1') text ].
+"Whether a command ended well, whatever it printed."
+went := [ :command | (processes run: given , command , ' > /dev/null 2>&1') succeeded ].
+fail := [ :what |
+    ('FAIL ' , what) printLine.
+    failed := true ].
+"One check: what was printed against a file of what should be."
+check := [ :what :out :wanted |
+    count := count + 1.
+    out = (chomp value: (files read: wanted)) ifFalse: [
+        fail value: what.
+        (processes run: 'diff ' , (quoted value: wanted) , ' - | head -20' input: out , '\n') output show ] ].
+same := [ :a :b | (processes run: 'cmp -s ' , (quoted value: a) , ' ' , (quoted value: b)) succeeded ].
+skep := quoted value: bin.
+
+names := traits writeStream on: {}.
+(files list: dir) do: [ :each |
+    ((each endsWith: '.skep') and: [ (each startsWith: 'run_') not ])
+        ifTrue: [ names nextPut: (each copyFrom: 1 to: each size - 5) ] ].
+names := names contents.
+libraries := (files read: dir , '/libraries.txt') lines.
+isLibrary := [ :name | | found |
+    found := false.
+    libraries do: [ :each | each = name ifTrue: [ found := true ] ].
+    found ].
+
+names do: [ :name | | file port |
+    (alone and: [ isLibrary value: name ]) ifFalse: [
+        file := quoted value: dir , '/' , name , '.skep'.
+        port := (files isFile: dir , '/' , name , '.replies')
+            ifTrue: [ '--replay ' , (quoted value: dir , '/' , name , '.replies') , ' --show-requests ' ]
+            ifFalse: [ '' ].
+        mode = '--update'
+            ifTrue: [
+                files write: (processes run: given , skep , ' --keep-going ' , port , file , ' 2>&1') output
+                    to: dir , '/' , name , '.expected'.
+                ('updated ' , name) printLine ]
+            ifFalse: [
+                ((name startsWith: 'slow_')
+                    ifTrue: [ { { 'normal'. '' } } ]
+                    ifFalse: [ { { 'normal'. '' }. { 'stress'. '--gc-stress ' }. { 'fuel'. '--fuel 7 --verify ' } } ])
+                    do: [ :how |
+                        check value: name , ' (' , (how at: 1) , ')'
+                            value: (run value: skep , ' --keep-going ' , (how at: 2) , port , file)
+                            value: dir , '/' , name , '.expected' ] ] ] ].
+mode = '--update' ifTrue: [ image leave ].
+alone ifTrue: [
+    failed
+        ifTrue: [ 'some tests FAILED' printLine ]
+        ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
+    image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]) ].
+
+"What --stats says of a run: its last line that counts things."
+stats := [ :flags | | line |
+    line := ''.
+    (run value: skep , ' --keep-going --stats ' , flags) lines do: [ :each |
+        (each startsWith: 'collections ') ifTrue: [ line := each ] ].
+    line ].
+
+"Fuel slicing must really be slicing: a low-fuel run has to yield."
+count := count + 1.
+((numberAfter value: 'yields ' value: (stats value: '--fuel 7 ' , (quoted value: dir , '/blocks.skep'))) > 0)
+    ifFalse: [ fail value: 'fuel run did not yield' ].
+
+"Inline caches must really be answering sends."
+count := count + 1.
+((numberAfter value: 'cache hits ' value: (stats value: (quoted value: dir , '/caches.skep'))) > 0)
+    ifFalse: [ fail value: 'no inline cache hits' ].
+
+"The same program must execute the same bytecodes however it is sliced
+ and whenever the collector runs."
+count := count + 1.
+counts := { '' . '--fuel 7 '. '--gc-stress ' } collect: [ :flags |
+    numberAfter value: 'bytecodes ' value: (stats value: flags , (quoted value: dir , '/blocks.skep')) ].
+(((counts at: 1) notNil and: [ (counts at: 1) = (counts at: 2) ]) and: [ (counts at: 1) = (counts at: 3) ])
+    ifFalse: [ fail value: 'bytecode counts differ between modes: ' , counts printString ].
+
+"The same holds with several vats: which turn runs next must not depend
+ on the slicing, so the image as a whole executes the same bytecodes. That
+ includes vats being stopped and ended, errors going to supervisors, and
+ turns being halted and taken up again."
+{ 'vats'. 'vats_objects'. 'debug'. 'debug_edges'. 'stepping' } do: [ :name | | port three |
+    count := count + 1.
+    port := (files isFile: dir , '/' , name , '.replies')
+        ifTrue: [ '--replay ' , (quoted value: dir , '/' , name , '.replies') , ' ' ]
+        ifFalse: [ '' ].
+    three := { ''. '--fuel 7 '. '--gc-stress ' } collect: [ :flags | | line |
+        line := stats value: flags , port , (quoted value: dir , '/' , name , '.skep').
+        { 'bytecodes '. 'vats '. 'turns '. 'messages ' } collect: [ :label |
+            numberAfter value: label value: line ] ].
+    ((((three at: 1) at: 1) notNil and: [ (three at: 1) = (three at: 2) ]) and: [ (three at: 1) = (three at: 3) ])
+        ifFalse: [
+            fail value: name , ': bytecode, vat, turn or message counts differ between modes:'.
+            three do: [ :each | ('  ' , each printString) printLine ] ].
+    ((name startsWith: 'vats') and: [ (((three at: 1) at: 2) = 1) or: [ ((three at: 1) at: 4) = 0 ] ])
+        ifTrue: [ fail value: 'the ' , name , ' test did not use several vats: ' , (three at: 1) printString ] ].
+
+"The programs that are run against real models (tests/live) must be
+ satisfiable: each has reference replies that produce its expected output."
+(files list: dir , '/live') do: [ :each | | name |
+    (each endsWith: '.skep') ifTrue: [
+        name := dir , '/live/' , (each copyFrom: 1 to: each size - 5).
+        check value: 'live/' , (each copyFrom: 1 to: each size - 5) , ' (reference replies)'
+            value: (run value: skep , ' --keep-going --replay ' , (quoted value: name , '.reference') , ' ' ,
+                (quoted value: name , '.skep'))
+            value: name , '.expected' ] ].
+
+"When an object's own printString fails, the host shows its plain form."
+count := count + 1.
+shown := (run value: skep , ' -e ''traits integer addSlots: (| twice = ( self * 2 ) |). 3 twice''') lines.
+(((shown size = 2) and: [ ((shown at: 1) startsWith: '(|') and: [ (shown at: 1) endsWith: '|)' ] ])
+    and: [ (shown at: 2) = '6' ])
+    ifFalse: [
+        fail value: 'echo of an object whose printString fails'.
+        shown printLine ].
+
+"The prompt: `exit` leaves it, and what follows is not run."
+count := count + 1.
+shown := replaceAll value: '\n' value: ''
+    value: (processes run: skep , ' 2>&1' input: '3 + 4\nexit\n9 + 9\n') output.
+(shown endsWith: 'skep> 7skep> ') ifFalse: [
+    fail value: 'exit at the prompt'.
+    shown printLine ].
+
+"The line editor, driven through a pseudo-terminal: arrow keys, history,
+ editing inside the line. That is still a Python program, since Skep
+ cannot hold a terminal for another program yet; it is passed over where
+ there is no python3."
+(processes run: 'command -v python3 > /dev/null 2>&1') succeeded ifTrue: [
+    count := count + 1.
+    (processes run: 'python3 ' , (quoted value: dir , '/repl/keys.py') , ' ' , skep) succeeded
+        ifFalse: [ fail value: 'line editor' ] ].
+
+tmp := (processes run: 'mktemp -d "${TMPDIR:-/tmp}/skep-test.XXXXXX"') output trimmed.
+clean := [
+    (files list: tmp) do: [ :each |
+        (each startsWith: 'skep-test.') ifTrue: [ files remove: tmp , '/' , each ] ] ].
+
+"A driver process on a pipe, and a recording of it played back, must give
+ the same run. The driver is a Skep program that stands in for a model."
+rec := quoted value: tmp , '/recorded.replies'.
+{ { 'driver'. '--driver ' , (quoted value: skep , ' ' , (quoted value: dir , '/driver/stand_in.skep')) , ' --record ' , rec }.
+  { 'replay'. '--replay ' , rec } } do: [ :how |
+    check value: 'driver (' , (how at: 1) , ')'
+        value: (run value: skep , ' --keep-going ' , (how at: 2) , ' ' , (quoted value: dir , '/driver/echo.skep'))
+        value: dir , '/driver/echo.expected' ].
+
+"What a program is given to read: lines of standard input, one that is
+ empty, one without an end, and then no more."
+count := count + 1.
+shown := chomp value: (processes
+    run: skep , ' -e "{ console readLine. console readLine. console readLine. console readLine }" 2>&1'
+    input: 'first line\n\nlast') output.
+shown = '{''first line''. ''''. ''last''. nil}' ifFalse: [
+    fail value: 'console'.
+    shown printLine ].
+
+"What a program is told on its command line: whatever follows its file,
+ options and all. And the status it says it leaves with, after which
+ nothing more of the file is run."
+count := count + 1.
+shown := run value: skep , ' ' , (quoted value: dir , '/tool/told.skep') ,
+    ' one "two words" --threads "" 2>&1; echo "status $?"'.
+shown = '{''one''. ''two words''. ''--threads''. ''''}\n4\nstatus 4' ifFalse: [
+    fail value: 'a program told its arguments'.
+    shown printLine ].
+
+"The driver that is a Skep program (tools/driver.skep), with a stand-in
+ for the endpoint in place of curl: a method that comes back in a code
+ fence and through JSON's escapes, a plain one, and an endpoint that
+ says no. Then the recording of it played back, which needs no driver."
+endpoint := 'export SKEP_MODEL_NAME=stand-in SKEP_MODEL_COMMAND=' ,
+    (quoted value: skep , ' ' , (quoted value: dir , '/driver/endpoint.skep')) , '; '.
+{ { 'driver'. '--driver ' , (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' --record ' , rec }.
+  { 'replay'. '--replay ' , rec } } do: [ :how |
+    check value: 'the driver in Skep (' , (how at: 1) , ')'
+        value: (run value: endpoint , skep , ' --keep-going ' , (how at: 2) , ' ' , (quoted value: dir , '/driver/skep.skep'))
+        value: dir , '/driver/skep.expected' ].
+
+"A saved image: tests/image/NAME.skep saves one, a second process goes on
+ from it with NAME.next, and a third with NAME.last from the image that
+ one saved. NAME.flags and NAME.next.flags hold options for the first two;
+ an @ in them stands for the directory of these tests."
+idir := adir , '/image'.
+"What the tested program prints when run where the files are kept."
+there := [ :arguments | run value: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) , ' ' , arguments ].
+stage := [ :what :wanted :arguments | check value: what value: (there value: '--keep-going ' , arguments) value: wanted ].
+flagsIn := [ :file |
+    (files isFile: file)
+        ifTrue: [ (replaceAll value: '\n' value: ' '
+            value: (replaceAll value: '@' value: idir value: (chomp value: (files read: file)))) , ' ' ]
+        ifFalse: [ '' ] ].
+images := traits writeStream on: {}.
+(files list: idir) do: [ :each |
+    (each endsWith: '.skep') ifTrue: [ images nextPut: (each copyFrom: 1 to: each size - 5) ] ].
+images := images contents.
+images do: [ :name | | more next |
+    more := flagsIn value: idir , '/' , name , '.flags'.
+    next := flagsIn value: idir , '/' , name , '.next.flags'.
+    { ''. '--gc-stress'. '--fuel 7' } do: [ :flags |
+        clean value.
+        stage value: 'image ' , name , ' (' , flags , ')' value: idir , '/' , name , '.expected'
+            value: flags , ' ' , more , (quoted value: idir , '/' , name , '.skep').
+        stage value: 'image ' , name , ', loaded (' , flags , ')' value: idir , '/' , name , '.next.expected'
+            value: flags , ' ' , next , '--load skep-test.image ' , (quoted value: idir , '/' , name , '.next').
+        (files isFile: idir , '/' , name , '.last') ifTrue: [
+            stage value: 'image ' , name , ', loaded again (' , flags , ')'
+                value: idir , '/' , name , '.last.expected'
+                value: flags , ' --load skep-test.again ' , (quoted value: idir , '/' , name , '.last') ] ] ].
+
+"One state of an image is one file, byte for byte: the same program run
+ in two processes saves the same bytes, and an image that is loaded and
+ saved at once is the file it was loaded from."
+images do: [ :name | | more |
+    more := flagsIn value: idir , '/' , name , '.flags'.
+    count := count + 1.
+    { 'one'. 'two' } do: [ :copy |
+        (files exists: tmp , '/skep-test.image') ifTrue: [ files remove: tmp , '/skep-test.image' ].
+        there value: '--keep-going ' , more , (quoted value: idir , '/' , name , '.skep').
+        (files exists: tmp , '/skep-test.image')
+            ifTrue: [ files rename: tmp , '/skep-test.image' to: tmp , '/skep-test.' , copy ] ].
+    (same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
+        ifFalse: [ fail value: 'image ' , name , ': two runs saved different files' ] ].
+count := count + 1.
+there value: '--save skep-test.image ' , (quoted value: idir , '/exit.skep').
+there value: '--load skep-test.image --save skep-test.same -e ""'.
+(same value: tmp , '/skep-test.image' value: tmp , '/skep-test.same')
+    ifFalse: [ fail value: 'image: loaded and saved, it is not the same file' ].
+there value: '--keep-going ' , (quoted value: idir , '/world.skep').
+
+"What is not an image, an image cut short, and one from another program
+ are each refused, and say why."
+whole := files read: tmp , '/skep-test.image'.
+files write: 'not an image at all' to: tmp , '/skep-test.text'.
+files write: (whole copyFrom: 1 to: 5000) to: tmp , '/skep-test.short'.
+files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole size) to: tmp , '/skep-test.other'.
+{ { 'text'. 'that is not a saved image' }.
+  { 'short'. 'the saved image is damaged' }.
+  { 'other'. 'the image was saved by another version of this program' }.
+  { 'missing'. 'the file could not be read' } } do: [ :bad | | out |
+    count := count + 1.
+    out := there value: '--load skep-test.' , (bad at: 1) , ' -e "1 printLine"'.
+    out = ('skep: cannot load skep-test.' , (bad at: 1) , ': ' , (bad at: 2))
+        ifFalse: [ fail value: 'image refused (' , (bad at: 1) , '): ' , out ] ].
+
+"A journal. Every program of the suite is run with one, and its journal
+ is then put into a new image under another slicing by fuel: the two have
+ to save the same file."
+names do: [ :name | | port |
+    (name startsWith: 'slow_') ifFalse: [
+        port := (files isFile: dir , '/' , name , '.replies')
+            ifTrue: [ '--replay ' , (quoted value: adir , '/' , name , '.replies') , ' ' ]
+            ifFalse: [ '' ].
+        count := count + 1.
+        clean value.
+        there value: '--keep-going ' , port , '--journal skep-test.journal --save skep-test.one ' ,
+            (quoted value: adir , '/' , name , '.skep').
+        there value: '--fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
+        (same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
+            ifFalse: [ fail value: 'journal of ' , name , ': the rerun saved another file' ] ] ].
+
+"tests/journal: the run prints what its .expected says, and so does its
+ journal put into a new image, and put into the image saved in the middle
+ of the run; all three save the same file."
+jdir := adir , '/journal'.
+alike := [ :a :b :what |
+    count := count + 1.
+    (same value: tmp , '/' , a value: tmp , '/' , b) ifFalse: [ fail value: what ] ].
+{ ''. '--gc-stress'. '--fuel 7' } do: [ :flags |
+    clean value.
+    stage value: 'journal agents (' , flags , ')' value: jdir , '/agents.expected'
+        value: flags , ' --journal skep-test.journal --save skep-test.end ' , (quoted value: jdir , '/agents.skep').
+    stage value: 'journal agents, rerun (' , flags , ')' value: jdir , '/agents.expected'
+        value: flags , ' --rerun skep-test.journal --save skep-test.end2 -e ""'.
+    alike value: 'skep-test.end' value: 'skep-test.end2'
+        value: 'journal agents, rerun (' , flags , '): another file'.
+    stage value: 'journal agents, from the middle (' , flags , ')' value: jdir , '/agents.expected'
+        value: flags , ' --load skep-test.image --rerun skep-test.journal --save skep-test.end3 -e ""'.
+    alike value: 'skep-test.end' value: 'skep-test.end3'
+        value: 'journal agents, from the middle (' , flags , '): another file' ].
+
+"A journal cut short, as when the program stops while writing it: the
+ same command goes on from the last whole entry, and what it leaves is a
+ journal that can be rerun."
+whole := files read: tmp , '/skep-test.journal'.
+{ 200. whole size // 3. whole size // 2. whole size - 100. whole size - 1 } do: [ :cut |
+    count := count + 1.
+    files write: (whole copyFrom: 1 to: cut) to: tmp , '/skep-test.cut'.
+    (went value: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) ,
+        ' --fuel 7 --journal skep-test.cut -e "" && ' , (quoted value: abin) ,
+        ' --fuel 7 --rerun skep-test.cut -e ""')
+        ifFalse: [ fail value: 'journal cut at ' , cut printString , ' of ' , whole size printString , ' bytes' ] ].
+
+"Answers of ports come from the journal; --until stops a rerun early; a
+ journal that was changed is noticed at the next check."
+clean value.
+stage value: 'journal asked' value: jdir , '/asked.expected'
+    value: '--replay ' , (quoted value: jdir , '/asked.replies') ,
+        ' --journal skep-test.journal --save skep-test.end ' , (quoted value: jdir , '/asked.skep').
+stage value: 'journal asked, rerun' value: jdir , '/asked.expected'
+    value: '--rerun skep-test.journal --save skep-test.end2 -e ""'.
+alike value: 'skep-test.end' value: 'skep-test.end2' value: 'journal asked, rerun: another file'.
+stage value: 'journal asked, until' value: jdir , '/asked.until.expected'
+    value: '--rerun skep-test.journal --until 19 -e "n"'.
+count := count + 1.
+(there value: '--show-journal skep-test.journal') lines size = 21
+    ifFalse: [ fail value: 'journal asked: not 21 entries' ].
+"One word of what the model was told is changed, in each line the first."
+changed := traits writeStream new.
+first := true.
+(pieces value: (files read: tmp , '/skep-test.journal')) do: [ :line | | at |
+    first ifFalse: [ changed nextPutAll: '\n' ].
+    first := false.
+    at := find value: 'go north' value: line value: 1.
+    at = 0
+        ifTrue: [ changed nextPutAll: line ]
+        ifFalse: [
+            changed nextPutAll: (line copyFrom: 1 to: at - 1); nextPutAll: 'go south';
+                nextPutAll: (line copyFrom: at + 8 to: line size) ] ].
+files write: changed contents to: tmp , '/skep-test.tampered'.
+stage value: 'journal asked, tampered' value: jdir , '/asked.tampered.expected'
+    value: '--rerun skep-test.tampered -e ""'.
+
+"What is not a journal, a journal for another image, and one kept under
+ other settings of the collector are refused, each with its reason."
+files write: 'not a journal at all, whatever its length may happen to be' to: tmp , '/skep-test.text'.
+there value: '--save skep-test.other -e "y := 1"'.
+{ { 'text'. '--rerun skep-test.text -e ""'.
+    'skep: cannot rerun skep-test.text: that is not a journal' }.
+  { 'other'. '--load skep-test.other --rerun skep-test.journal -e ""'.
+    'skep: cannot rerun skep-test.journal: the journal does not go on from this image' }.
+  { 'stress'. '--gc-stress --rerun skep-test.journal -e ""'.
+    'skep: cannot rerun skep-test.journal: the journal was kept under other settings of the collector (heap size, collecting at every allocation)' } }
+    do: [ :bad | | out |
+        count := count + 1.
+        out := there value: (bad at: 2).
+        out = (bad at: 3) ifFalse: [ fail value: 'journal refused (' , (bad at: 1) , '): ' , out ] ].
+processes run: 'rm -rf ' , (quoted value: tmp).
+
+failed
+    ifTrue: [ 'some tests FAILED' printLine ]
+    ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
+image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

@@ -451,9 +451,19 @@ with `processes`. No Python is to be left but what Skep is timed against.
 - [x] `tests/run_threads.skep`, in place of `tests/threads.sh`: the
       first test runner that is a Skep program. It is run by the
       program it tests
-- [ ] `tests/run.sh`: the same kind of work, and the longest
-- [ ] `tests/serve/run.sh` and `tests/live/run.sh`: they start a
-      program and go on while it runs, and `processes` only waits
+- [x] `tests/run_tests.skep`, in place of `tests/run.sh`: the whole
+      suite, with `--update` and `--kernel`. It counts the runs the
+      script counted, and was tried on a copy of the tests with things
+      broken in it
+- [x] `tests/run_serve.skep` and `tests/run_live.skep`, in place of the
+      two `run.sh`. The served image is a command the shell is told to
+      start and not wait for; the live runner prints what the script
+      printed against a stand-in for the endpoint, and has not been run
+      against a real one
+- [x] The two stand-ins in `tests/driver/`, for a model and for an
+      endpoint. No shell script is left
+- [ ] A command started and not waited for, as an object: the served
+      image's test has the shell do it with `&` and looks at `ps`
 - [x] `tools/driver.skep`, which answers the `model` port from a chat
       endpoint, in place of the Python driver: frames read with
       `console`, JSON from `lib/json.skep`, and `curl` run as a command

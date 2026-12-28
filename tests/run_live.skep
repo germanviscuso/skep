@@ -1,0 +1,111 @@
+"Run tests/live/*.skep against a real model.
+
+     build/skep tests/run_live.skep path/to/skep [model ...]    or:  make live
+
+ The endpoint is any server with an OpenAI-compatible chat route. It comes
+ from SKEP_MODEL_URL (ending in /v1) and SKEP_MODEL_KEY, or, when those are
+ not set, from LITELLM_ENDPOINT and LITELLM_MASTER_KEY. Either pair can be
+ exported or kept in .env.local at the top of the repository, which git
+ ignores. Nothing else in that file is used: to run against a paid endpoint
+ you have to point SKEP_MODEL_URL and SKEP_MODEL_KEY at it yourself.
+
+ Models are named on the command line, or in SKEP_LIVE_MODELS, or default
+ to the one below. For each model and each program this
+
+   1. runs the program with the driver, recording the model's replies;
+   2. runs it again from that recording alone, with no model;
+   3. compares the second run with NAME.expected.
+
+ The first run's transcript, with every request sent, and the recording are
+ kept in tests/live/out/MODEL/ for reading afterwards.
+
+ This is a Skep program. The key is never in it: .env.local is read by
+ the shell that runs each command, and the shell hands the key on to the
+ driver, which hands it to curl the same way."
+told := console arguments.
+told isEmpty ifTrue: [
+    'usage: skep tests/run_live.skep path/to/skep [model ...]' printLine.
+    image leave: 2 ].
+bin := told first.
+skep := processes quote: bin.
+dir := console folder , '/live'.
+root := console folder , '/..'.
+"What every command is given first: the endpoint, from the environment or
+ from .env.local."
+given := '[ -f ' , (processes quote: root , '/.env.local') , ' ] && . ' , (processes quote: root , '/.env.local') ,
+    '; SKEP_MODEL_URL=${SKEP_MODEL_URL:-$LITELLM_ENDPOINT}; SKEP_MODEL_KEY=${SKEP_MODEL_KEY:-$LITELLM_MASTER_KEY}; export SKEP_MODEL_URL SKEP_MODEL_KEY; '.
+(processes run: given , 'printf %s "$SKEP_MODEL_URL"') output isEmpty ifTrue: [
+    'live tests: set SKEP_MODEL_URL (or LITELLM_ENDPOINT), in the' printLine.
+    ('environment or in ' , root , '/.env.local') printLine.
+    image leave: 2 ].
+
+"The words of a text, which spaces and line ends part."
+words := [ :text | | out from |
+    out := traits writeStream on: {}.
+    from := 0.
+    1 to: text size + 1 do: [ :i |
+        ((i > text size) or: [ (text codeAt: i) <= 32 ])
+            ifTrue: [
+                from > 0 ifTrue: [ out nextPut: (text copyFrom: from to: i - 1) ].
+                from := 0 ]
+            ifFalse: [ from = 0 ifTrue: [ from := i ] ] ].
+    out contents ].
+models := told copyFrom: 2 to: told size.
+models isEmpty ifTrue: [ models := words value: (processes run: 'printf %s "$SKEP_LIVE_MODELS"') output ].
+models isEmpty ifTrue: [ models := { 'xai.grok-4.3' } ].
+
+"A model's name as the name of a directory."
+plain := [ :name | | out c |
+    out := ''.
+    1 to: name size do: [ :i |
+        c := name codeAt: i.
+        out := out , ((((c >= 48) and: [ c <= 57 ]) or: [ ((c >= 65) and: [ c <= 90 ]) or: [
+            ((c >= 97) and: [ c <= 122 ]) or: [ (c = 46) or: [ (c = 95) or: [ c = 45 ] ] ] ] ])
+            ifTrue: [ name at: i ] ifFalse: [ '_' ]) ].
+    out ].
+"How many lines of a text a block says yes to."
+tally := [ :text :aBlock | | n |
+    n := 0.
+    text lines do: [ :line | (aBlock value: line) ifTrue: [ n := n + 1 ] ].
+    n ].
+left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
+
+programs := (files list: dir) select: [ :each | each endsWith: '.skep' ].
+failed := false.
+(files isDirectory: dir , '/out') ifFalse: [ files makeDirectory: dir , '/out' ].
+models do: [ :model | | out going |
+    out := dir , '/out/' , (plain value: model).
+    (files isDirectory: out) ifFalse: [ files makeDirectory: out ].
+    model printLine.
+    going := true.
+    programs do: [ :each | | name to replies log verdict |
+        going ifTrue: [
+            name := each copyFrom: 1 to: each size - 5.
+            to := out , '/' , name.
+            processes run: given , 'SKEP_MODEL_NAME=' , (processes quote: model) , ' ' , skep ,
+                ' --keep-going --show-requests --driver ' ,
+                (processes quote: skep , ' ' , (processes quote: root , '/tools/driver.skep')) ,
+                ' --record ' , (processes quote: to , '.replies') , ' ' , (processes quote: dir , '/' , each) ,
+                ' > ' , (processes quote: to , '.log') , ' 2>&1'.
+            processes run: skep , ' --keep-going --replay ' , (processes quote: to , '.replies') , ' ' ,
+                (processes quote: dir , '/' , each) , ' > ' , (processes quote: to , '.out') , ' 2>&1'.
+            replies := files read: to , '.replies'.
+            (((tally value: replies value: [ :line | line = 'reply' ]) = 0)
+                and: [ replies includesSubstring: 'the model could not be reached' ])
+                ifTrue: [
+                    "Nothing came back at all: this is the endpoint, not the model."
+                    ('  not tested: ' , (replies lines detect: [ :line | line includesSubstring: 'could not be reached' ])) printLine.
+                    failed := true.
+                    going := false ]
+                ifFalse: [
+                    log := files read: to , '.log'.
+                    verdict := (files read: to , '.out') = (files read: dir , '/' , name , '.expected').
+                    verdict ifFalse: [ failed := true ].
+                    ('  ' , (left value: name value: 8) , ' ' , (verdict ifTrue: [ 'pass' ] ifFalse: [ 'FAIL' ]) , '  ' ,
+                        (tally value: log value: [ :line | line = '--- request' ]) printString , ' requests, ' ,
+                        (tally value: log value: [ :line | line startsWith: 'rejected: ' ]) printString , ' sent back') printLine.
+                    verdict ifFalse: [
+                        (processes run: 'diff ' , (processes quote: dir , '/' , name , '.expected') , ' ' ,
+                            (processes quote: to , '.out') , ' | head -12 | sed "s/^/      /"') output show ] ] ] ] ].
+failed ifTrue: [ 'see tests/live/out/ for transcripts and recordings' printLine ].
+image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

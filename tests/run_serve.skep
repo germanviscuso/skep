@@ -1,0 +1,130 @@
+"An image that stays up (--serve) and those that speak to it (--ask).
+
+     build/skep tests/run_serve.skep [path/to/skep]
+
+ One server, several askers one after another: what one defines the next
+ finds; a statement that fails answers `error` and the asker's status
+ says so, and so does a text that is no statement, and one that names a
+ primitive, which nothing that comes from outside may; a prompt on a
+ pipe is a prompt for the served image, and a promise it is shown has
+ its answer by the next line; a second server at the same place is
+ refused; after `--stop` nothing is there.
+ An MCP client's program is one more asker: tools/mcp.skep is given a
+ client's lines on a pipe, one that opens with initialize and one that
+ says its version in the request, and what they evaluate is in the image
+ for the others. With nothing served, a call is answered that it failed.
+ Then the same with a journal: the server answers while one of its vats
+ works something out, is stopped and started again from its journal, and
+ what was defined is still there.
+
+ Everything the askers print is gathered and compared with
+ tests/serve/expected. This is a Skep program: the server is a command
+ the shell is told to start and not wait for."
+told := console arguments.
+bin := told isEmpty ifTrue: [ 'build/skep' ] ifFalse: [ told first ].
+skep := processes quote: bin.
+here := console folder , '/serve'.
+tmp := (processes run: 'mktemp -d /tmp/skep-serve.XXXXXX') output trimmed.
+at := tmp , '/s'.
+out := traits writeStream new.
+server := nil.
+failed := false.
+
+"What a command prints, on both its outputs, goes to what is compared."
+say := [ :command | | r |
+    r := processes run: command , ' 2>&1'.
+    out nextPutAll: r output.
+    r ].
+ask := [ :code | say value: skep , ' --ask ' , (processes quote: at) , ' -e ' , (processes quote: code) ].
+pause := [ processes run: 'sleep 0.1' ].
+"Start a server and wait until it listens. One that goes on from a
+ journal does again what the journal says was done before it listens,
+ the long sum below included: under a sanitizer that is some seconds."
+up := [ :options | | waited |
+    server := (processes run: skep , ' ' , options , ' --serve ' , (processes quote: at) ,
+        ' >> ' , (processes quote: tmp , '/server.log') , ' 2>&1 & echo $!') output trimmed.
+    waited := 0.
+    [ (files exists: at) not and: [ waited < 600 ] ] whileTrue: [
+        pause value.
+        waited := waited + 1 ].
+    (files exists: at) ifFalse: [
+        'FAIL an image served and asked: the server did not come up' printLine.
+        failed := true ] ].
+"Wait until the server has ended: where it listened is gone, and so is
+ the process, or all that is left of it is its entry in the table of
+ processes, which whoever started this program takes away in its own
+ time."
+gone := [ | waited state |
+    waited := 0.
+    [ state := (processes run: 'ps -o stat= -p ' , server , ' 2>/dev/null') output trimmed.
+      ((files exists: at) or: [ (state isEmpty or: [ state startsWith: 'Z' ]) not ])
+        and: [ waited < 600 ] ] whileTrue: [
+            pause value.
+            waited := waited + 1 ] ].
+meta := '"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'.
+mcp := skep , ' ' , (processes quote: console folder , '/../tools/mcp.skep').
+
+up value: ''.
+failed ifFalse: [ | r shown from to |
+    ask value: '3 + 4'.
+    ask value: 'shop := (| stock := 5. sell: n = ( stock := stock - n. ^ stock ) |).'.
+    ask value: 'shop sell: 2'.
+    r := ask value: '''said'' printLine. shop foo. ''not reached'' printLine'.
+    out nextPutAll: 'status ' , r status printString , '\n'.
+    ask value: '3 +'.
+    ask value: '3 _NumAdd: 4'.
+    say value: skep , ' --ask ' , (processes quote: at) , ' ' , (processes quote: here , '/more.skep').
+    out nextPutAll: (processes run: skep , ' --ask ' , (processes quote: at) , ' 2>&1'
+        input: 'shop stock\np := (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21.\np\nexit\n') output.
+    out nextPutAll: '\n'.
+
+    "The MCP program, with what it tells a model cut out of its answer."
+    shown := (processes run: mcp , ' ' , (processes quote: at) , ' 2>&1' input:
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}\n' ,
+        '{"jsonrpc":"2.0","method":"notifications/initialized"}\n' ,
+        '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"}}}\n' ,
+        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop stock printLine.\\nshop foo. 7"},' , meta , '}}\n') output.
+    from := shown indexOf: '"instructions":"'.
+    from > 0 ifTrue: [
+        to := shown indexOf: '"' from: from + 16.
+        shown := (shown copyFrom: 1 to: from + 15) , '...' , (shown copyFrom: to to: shown size) ].
+    out nextPutAll: shown.
+    ask value: 'shop stock'.
+    out nextPutAll: ((processes run: skep , ' --serve ' , (processes quote: at) , ' 2>&1') output
+        copyReplaceAll: at with: 'PATH').
+    r := processes run: skep , ' --ask ' , (processes quote: at) , ' --stop 2>&1'.
+    out nextPutAll: r output; nextPutAll: 'stopped ' , r status printString , '\n'.
+    gone value.
+    out nextPutAll: ((processes run: skep , ' --ask ' , (processes quote: at) , ' -e 1 2>&1') output
+        copyReplaceAll: at with: 'PATH').
+    out nextPutAll: ((processes run: 'SKEP_ASK=' , (processes quote: at) , ' ' , mcp , ' 2>&1' input:
+        '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eval","arguments":{"code":"1"},' , meta , '}}\n') output
+        copyReplaceAll: at with: 'PATH').
+
+    out nextPutAll: 'with a journal:\n'.
+    up value: '--journal ' , (processes quote: tmp , '/j') ].
+failed ifFalse: [
+    ask value: 'kept := 41. kept'.
+    "A vat is given a long sum to do, and the image goes on answering
+     while it does it: the promise is asked for before it can have its
+     answer. One thread and a journal."
+    ask value: 'worker := traits vat spawn: (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |). slow := worker <- fib: 31.'.
+    ask value: 'slow'.
+    say value: skep , ' --ask ' , (processes quote: at) , ' --stop'.
+    gone value.
+    up value: '--journal ' , (processes quote: tmp , '/j') ].
+failed ifFalse: [
+    ask value: 'kept + 1'.
+    say value: skep , ' --ask ' , (processes quote: at) , ' --stop'.
+    gone value ].
+
+failed ifFalse: [
+    out contents = (files read: here , '/expected')
+        ifTrue: [ 'ok: an image served and asked' printLine ]
+        ifFalse: [
+            'FAIL an image served and asked' printLine.
+            (processes run: 'diff ' , (processes quote: here , '/expected') , ' -' input: out contents) output show.
+            failed := true ] ].
+server notNil ifTrue: [ processes run: 'kill ' , server , ' 2>/dev/null' ].
+processes run: 'rm -rf ' , (processes quote: tmp).
+image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

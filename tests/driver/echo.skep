@@ -1,4 +1,4 @@
-"Run with --driver 'sh tests/driver/echo.sh'. See tests/run.sh."
+"Run with --driver 'skep tests/driver/stand_in.skep'. See tests/run_tests.skep."
 synth := traits synthesiser on: model.
 bot := (| parent* = traits agent. synthesiser = synth.
           alpha = ? 'First'. beta = ? 'Second' |).

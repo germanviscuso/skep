@@ -1252,6 +1252,17 @@ skep> (processes run: 'sort' input: 'pear\napple\n') lines
 {'apple'. 'pear'}
 ```
 
+`anOutcome text` is the output without the line ends at its end, which is
+what a shell's `$(...)` gives, and `processes quote:` makes a word the
+shell takes whole, for a path or a text that goes into a command line:
+
+```
+skep> (processes run: 'printf "one\n\n\n"') text
+'one'
+skep> (processes run: 'printf %s ' , (processes quote: 'it''s $HOME "here"')) output
+'it''s $HOME "here"'
+```
+
 `console readLine` answers the next line of what the program itself is
 given to read, its standard input, without the line's end, and nil when
 there is no more. (At the prompt that would take your next line, so it is
@@ -1343,11 +1354,13 @@ the same with status 0. `console program` is the file as the command
 line had it, and `console folder` the directory it is in, which is how a
 tool finds what lies beside it.
 
-Skep's own tools are written this way. `bench/run.skep` times every
-benchmark against Python and Lua, and `bench/threads.skep` on one thread
-and on several, the table in section 12. `tests/run_threads.skep` runs
-the tests of several threads and compares what each printed with a file.
-`tools/driver.skep` is the driver of section 13: it reads requests with
+Skep's own tools are written this way, and no shell script is left in
+the repository. `bench/run.skep` times every benchmark against Python
+and Lua, and `bench/threads.skep` on one thread and on several, the
+table in section 12. `tests/run_tests.skep` is the test suite: it runs
+every test three ways, compares what each printed with a file, and
+leaves with status 1 if anything differed. `tools/driver.skep` is the
+driver of section 13: it reads requests with
 `console`, has `curl` carry them with `processes`, and makes and reads
 the endpoint's JSON with the object below.
 
@@ -2129,7 +2142,7 @@ Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `run:input:`, which answer an outcome: `status` `succeeded` `output`
-`lines` `micros`. `console`: `readLine` `arguments` `program` `folder`.
+`lines` `text` `micros`; `quote:`. `console`: `readLine` `arguments` `program` `folder`.
 `files`: `read:` `write:to:` `append:to:` `list:` `exists:` `isFile:`
 `isDirectory:` `size:` `modified:` `remove:` `rename:to:`
 `makeDirectory:` `in:`. `sockets`: `listenOn:`
@@ -2151,7 +2164,9 @@ leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, be
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`
-`startsWith:` `endsWith:` `lines` (without their ends) `trimmed` (without
+`startsWith:` `endsWith:` `indexOf:` and `indexOf:from:` (where another
+string first is, or 0) `includesSubstring:` `copyReplaceAll:with:`
+`lines` (without their ends) `trimmed` (without
 the spaces and line ends at its two ends) `asSymbol` `asInteger`
 `asFloat`. An integer from 0 to 255 understands `asCharacter`: the string
 of the one byte with that code, which `codeAt:` undoes.

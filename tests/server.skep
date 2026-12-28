@@ -1,7 +1,7 @@
 "A server in another process (tests/net/shout.skep) and this program as
  two clients of it at once. The second to connect is answered while the
  first is still connected and has said nothing, which a server with one
- vat for all of them could not do. tests/run.sh says where skep and the
+ vat for all of them could not do. tests/run_tests.skep says where skep and the
  tests are."
 skep := (processes run: 'printf %s "$SKEP"') output.
 tests := (processes run: 'printf %s "$SKEP_TESTS"') output.

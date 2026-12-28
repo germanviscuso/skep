@@ -1591,10 +1591,31 @@ like any answer.
 what is left of a file is not read. (It was read to its end before, and
 only a prompt or a served image took any notice.)
 
-With these the repository's shell scripts can be Skep programs.
-`tests/run_threads.skep` and `bench/run.skep` are the first two: each
-prints what the script it replaces printed. `tools/mcp.skep` is told its
-image on its command line.
+With these the repository's shell scripts are Skep programs, all of
+them: the test runners (`tests/run_tests.skep`, `run_threads`,
+`run_serve`, `run_live`), `bench/run.skep`, and the stand-ins for a
+model and for an endpoint that the driver's tests use. Each prints what
+the script it replaces printed. `tools/mcp.skep` is told its image on
+its command line.
+
+What they needed besides files and arguments was little, and is in the
+language now: a string looked for in another (`indexOf:`,
+`includesSubstring:`) and replaced throughout (`copyReplaceAll:with:`),
+in the kernel; what a command wrote as a shell would take it (`anOutcome
+text`), and a word made whole for the shell (`processes quote:`).
+
+The runners are run by the program they test, which is the point and
+also the risk: a Skep that is broken badly enough cannot say so. The
+runner and the tested program are separate arguments for that reason
+(`build/skep tests/run_tests.skep other/skep`), and `make test` uses it:
+the program with the kernel alone is tested by the whole one.
+
+A program that is started and goes on while its starter does something
+else is still the shell's doing: the test of a served image starts the
+server with `&` and looks at `ps` to know when it has ended. `processes`
+waits for what it runs. One Python file is left, `tests/repl/keys.py`,
+which types at the prompt through a pseudo-terminal; both want the same
+thing, a started process as an object with something to read and write.
 
 ### Sockets
 

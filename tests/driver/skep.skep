@@ -1,5 +1,5 @@
 "Run with --driver 'build/skep tools/driver.skep' and a stand-in for the
- endpoint. See tests/run.sh and tests/driver/endpoint.sh."
+ endpoint. See tests/run_tests.skep and tests/driver/endpoint.skep."
 synth := traits synthesiser on: model.
 bot := (| parent* = traits agent. synthesiser = synth.
           fenced = ? 'A greeting'. plain = ? 'Seven'. missing = ? 'Not there' |).

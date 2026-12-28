@@ -44,6 +44,12 @@ traits outcome _AddSlots: (|
     output = ''.
     succeeded = ( status = 0 ).
     lines = ( output lines ).
+    "What it wrote without the line ends at its end, which is what a
+     shell makes of a command's output."
+    text = ( | n |
+        n := output size.
+        [ (n > 0) and: [ (output codeAt: n) = 10 ] ] whileTrue: [ n := n - 1 ].
+        ^ output copyFrom: 1 to: n ).
     printString = ( 'an outcome: status ' , status printString ).
 |).
 
@@ -58,6 +64,9 @@ traits processes _AddSlots: (|
     run: aString input: aText = (
         self outcomeOf:
             (port ask: 'feed ' , aString size printString , '\n' , aString , aText) ).
+    "A word as the shell takes it whole, whatever is in it: for a path
+     or a text that goes into a command line."
+    quote: aString = ( '''' , (aString copyReplaceAll: '''' with: '''\\''''') , '''' ).
     outcomeOf: reply = ( | i j how took said |
         i := 1.
         [ (reply codeAt: i) ~= 32 ] whileTrue: [ i := i + 1 ].

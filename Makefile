@@ -83,9 +83,9 @@ $(BUILD)/skep: $(SRC) $(HDR) $(BUILTIN) $(BOOT) Makefile
 # library (tests/libraries.txt lists those): the kernel may not come to
 # need what is built on it.
 test: $(BUILD)/skep
-	@sh tests/run.sh $(BUILD)/skep
+	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep
 	@echo "and compiling the kernel at each start:"
-	@sh tests/run.sh $(BUILD)/skep-first
+	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep-first
 	@$(BUILD)/skep --write-boot $(BUILD)/boot.again
 	@cmp -s $(BUILD)/boot.again $(BUILD)/boot.image || \
 	    { echo "FAIL the boot image differs when written again"; exit 1; }
@@ -102,10 +102,10 @@ test: $(BUILD)/skep
 	@$(MAKE) --no-print-directory BUILD=$(BUILD)/alone LIBS= \
 	    $(BUILD)/alone/skep-first > /dev/null
 	@echo "and the kernel alone, with no library built in:"
-	@sh tests/run.sh $(BUILD)/alone/skep-first --kernel
+	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/alone/skep-first --kernel
 	@echo "and on several threads:"
 	@$(BUILD)/skep tests/run_threads.skep $(BUILD)/skep $(THREAD_RUNS)
-	@sh tests/serve/run.sh $(BUILD)/skep
+	@$(BUILD)/skep tests/run_serve.skep $(BUILD)/skep
 
 # How often each threaded test is run in each of its ways.
 THREAD_RUNS ?= 5
@@ -121,11 +121,11 @@ tsan:
 	    CFLAGS="-O1 -g -fsanitize=thread" build-tsan/skep > /dev/null
 	@build-tsan/skep tests/run_threads.skep build-tsan/skep 10
 
-# Run tests/live against a real model. See tests/live/run.sh.
+# Run tests/live against a real model. See tests/run_live.skep.
 #   make live                      the default model
 #   make live MODELS="a b"         these models, one after another
 live: $(BUILD)/skep
-	@sh tests/live/run.sh $(BUILD)/skep $(MODELS)
+	@$(BUILD)/skep tests/run_live.skep $(BUILD)/skep $(MODELS)
 
 clean:
 	rm -rf build build-san build-tsan

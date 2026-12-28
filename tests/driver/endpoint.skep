@@ -1,0 +1,35 @@
+"A stand-in for a chat endpoint, for testing tools/driver.skep with no
+ network: SKEP_MODEL_COMMAND names it. It is given the request as the
+ driver would send it to curl, and answers as an endpoint and curl would:
+ a body, a line's end, the HTTP status.
+
+ What it answers depends on the selector the request asks for, which is
+ in the user's message: `fenced` gets a method inside a code fence, with
+ a quote, a line's end and a character beyond ASCII to carry through
+ JSON; `missing` gets a 404; `broken` gets a body that is not JSON; and
+ `silent` an answer with no text. The request must itself be JSON that
+ names the model and carries the primer."
+request := ''.
+[ line := console readLine. line notNil ] whileTrue: [
+    request := request isEmpty ifTrue: [ line ] ifFalse: [ request , '\n' , line ] ].
+asks := [ :part | | found |
+    found := false.
+    1 to: request size - part size + 1 do: [ :i |
+        (found not and: [ (request copyFrom: i to: i + part size - 1) = part ])
+            ifTrue: [ found := true ] ].
+    found ].
+(request startsWith: '{"model":"stand-in","temperature":0,"messages":[{"role":"system","content":"You write one method')
+    ifFalse: [ 'the request was not what a driver sends\n400' show ]
+    ifTrue: [
+        (asks value: 'selector: #fenced')
+            ifTrue: [ '{"id":"1","choices":[{"index":0,"message":{"role":"assistant","content":"```skep\\nfenced = ( ''caf\\u00e9 \\"here\\"'' )\\n```\\n"}}],"usage":{"total_tokens":12}}\n200' show ]
+            ifFalse: [
+        (asks value: 'selector: #missing')
+            ifTrue: [ '{"error": {"message": "no such model:\n   stand-in"}}\n404' show ]
+            ifFalse: [
+        (asks value: 'selector: #broken')
+            ifTrue: [ '{"choices": [\n200' show ]
+            ifFalse: [
+        (asks value: 'selector: #silent')
+            ifTrue: [ '{"choices":[{"message":{"role":"assistant","content":null}}]}\n200' show ]
+            ifFalse: [ '{"choices":[{"message":{"content":"plain = ( 7 )"}}]}\n200' show ] ] ] ] ].

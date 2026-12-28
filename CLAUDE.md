@@ -54,19 +54,22 @@ tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
 tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
                 change to the language a model must know is a change to
                 its primer
-tests/          *.skep with *.expected, and run.sh; NAME.replies answers
-                the `model` port for test NAME; libraries.txt names the
-                tests that need something from lib/; run_*.skep are not
-                tests but the programs that run some of them
-tests/driver/   tests that run a driver process on a pipe: a shell one,
-                and tools/driver.skep with endpoint.sh in place of curl
+tests/          *.skep with *.expected; NAME.replies answers the `model`
+                port for test NAME; libraries.txt names the tests that
+                need something from lib/. run_*.skep are not tests but
+                the programs that run them: run_tests.skep for all of
+                this, and run_threads, run_serve and run_live for the
+                directories of those names
+tests/driver/   tests that run a driver process on a pipe: stand_in.skep,
+                and tools/driver.skep with endpoint.skep in place of curl
 tests/repl/     the line editor, driven through a pseudo-terminal
 tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
 tests/journal/  programs run with a journal, which is then rerun
 tests/threads/  programs whose output does not depend on the order of
                 turns, run on several threads by tests/run_threads.skep
-tests/serve/    an image kept up with --serve and asked with --ask
+tests/serve/    an image kept up with --serve and asked with --ask, by
+                tests/run_serve.skep
 tests/net/      a server program that tests/server.skep starts as a
                 process of its own
 tests/tool/     a program told its arguments, which leaves with a status
@@ -89,7 +92,7 @@ make LIBS=      build with the kernel and no library
 make san        the same under ASan and UBSan
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
-                a key; see tests/live/run.sh). Not part of `make test`.
+                a key; see tests/run_live.skep). Not part of `make test`.
 build/skep bench/run.skep   time every benchmark against Python and Lua
 build/skep bench/threads.skep  time the programs of many vats on one
                 thread and on several
@@ -234,8 +237,13 @@ that is not only a question) writes a journal entry with `journal_note`
 and is applied again in `apply` in `src/journal.c`, or a rerun will not
 do what the run did.
 
-`tests/run.sh build/skep --update` rewrites every `.expected` file. Read the
-diff before committing it.
+`build/skep tests/run_tests.skep build/skep --update` rewrites every
+`.expected` file. Read the diff before committing it.
+
+The test runners are Skep programs run by the program they test. When
+the suite fails in a way that makes no sense, suspect the runner's own
+run: `build/skep tests/run_tests.skep OTHER/skep` tests one build with
+another.
 
 `make live` talks to whatever endpoint `.env.local` or the environment
 names. Never run it against a paid endpoint without being asked to, and
@@ -248,7 +256,8 @@ A new tool or script is written in Skep and run by `build/skep`, with
 the tool needs, that is the thing to build. No Python is added. What is
 not Skep yet is listed in `ROADMAP.md` ("Tools in Skep") and is to move.
 The Python and Lua files in `bench/` are not tools: they are what Skep is
-timed against.
+timed against. No shell script is left; one Python file is,
+`tests/repl/keys.py`, until Skep can hold a terminal for another program.
 
 ## Git
 
