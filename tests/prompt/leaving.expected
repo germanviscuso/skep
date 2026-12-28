@@ -1,0 +1,5 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> before
+'before'
+skep> nil
+status 3

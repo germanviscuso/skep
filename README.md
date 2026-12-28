@@ -44,6 +44,11 @@ the line and recall earlier ones, and `exit` leaves. A statement can run
 over several lines: the prompt waits until its brackets are closed, and
 text pasted in is run as a whole.
 
+The prompt is a Skep program in the image it speaks to
+(`lib/prompt.skep`, with the line editor in `lib/edit.skep`): one vat has
+the terminal and another is spoken to, so an image saved from the prompt
+goes on at the prompt it had. The host hands over keys and nothing more.
+
 `addSlot:` adds one slot to an object that already exists. What follows it
 is the slot as it would be written inside an object, so a method goes in as
 it stands:
@@ -105,7 +110,7 @@ skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
 
 The compiler is in the image as well, written in Skep
 (`lib/compiler.skep`), beside the one in C that still builds the system
-and runs the prompt. It turns text into the code of methods, and the VM
+and runs files. It is the prompt's compiler. It turns text into the code of methods, and the VM
 checks that code before it makes methods of it:
 
 ```

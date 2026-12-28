@@ -12,7 +12,12 @@ nil
 42
 {'(self sell: 2) = 3'}
 {}
-count = ? 'How many are left' ( stock )
-twice: n = ? 'Twice n' example: (self twice: 4) = 8 ( | t | t := n + n. ^ t )
+count = ? 'How many are left'
+        ( stock )
+twice: n = ? 'Twice n'
+        example: (self twice: 4) = 8
+        ( | t |
+          t := n + n.
+          ^ t )
 How many can still be sold
 3

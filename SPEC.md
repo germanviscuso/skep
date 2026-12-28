@@ -1342,9 +1342,15 @@ stack at that point), the VM describes its instructions with `_Opcodes`,
 and working out from those that the next instruction is a send, and of
 what to whom, is Skep code.
 
-What a host shows when a turn is kept is not the host's to decide either.
-The command-line host asks the image, by running `haltedReport` at the top
-level, and prints the string it answers.
+What is shown when a turn is kept is the image's to decide. The prompt
+is Skep code (see "The prompt"), and its evaluator sends the top level
+`haltedReport`, which the kernel defines there and anyone can define
+again, and prints the string it answers.
+
+A halted turn that is a statement which Skep code ran has that code's
+contexts beneath the statement's. They are no part of what was entered,
+so `stack` and `trace` end at the statement, as they do for a statement
+the host ran; `wholeStack` has them all.
 
 What is kept, and what is not:
 
@@ -1975,10 +1981,91 @@ Not built yet, in the order it is wanted:
    reading).
 4. The VS Code extension as an asker: evaluate the selection, save a
    method into the running object.
-5. The asker's side (`--ask`) is still C. A Skep program can now be
-   told a path and what to do, and can leave with a status; what it
-   lacks is the prompt's line editor, which only the host's own prompt
-   has.
+5. (Done: the asker's side, `--ask`, is Skep code, in `lib/prompt.skep`.)
+
+### The prompt
+
+`skep` with nothing to run is a prompt, and the prompt is a Skep
+program in the image it speaks to. The host says `traits prompt startIn:
+lobby` and from then on only keeps the image going. Nothing of a line
+editor, of history, of a statement over several lines or of what is said
+when one fails is in C.
+
+**Two vats.** The vat whose top level is spoken to has an evaluator
+(the one a served image has), which compiles each statement with the
+compiler in Skep and runs it in a turn of its own. A second vat has the
+terminal (`traits promptTerminal`): it reads what is typed, hands a text
+to the evaluator when its brackets are closed, and reads again when the
+answer has come. The vat that is spoken to never waits for a key, so
+what other vats send it while someone types, it takes. A person at the
+prompt sees one more vat than they started: `traits image vats` has it,
+and it is `prompter terminal`.
+
+**What the host gives.** The terminal, as requests of the console port:
+whether there is one (`terminal`), how wide (`width`), keys handed over
+as they are pressed (`raw`, `cooked`, `keys`, `keys raw`), a line that
+is typed (`keys line`), text for standard error (`error`), and
+`prompt`, below. A vat that asks for input when there is none is left
+waiting as for a socket, and the others run: the host's loop has
+standard input among what it polls. These requests are what a person
+types now, so `--replay` does not answer them from a recording and
+`--record` does not keep them; the journal has them, as it has
+everything that enters an image.
+
+**Settled.** The C prompt ran a statement and everything that followed
+from it before it showed the answer, because the host's loop returned
+only when the image had nothing left to do. That is why a promise was
+shown as what became of it. Skep code cannot see that the image is
+idle, so the host answers one more request of the image port,
+`settled`, at exactly that moment: when nothing is left but vats that
+wait, for this answer, for a socket, for input. The terminal's vat asks
+it for the evaluator between a statement and its answer, since the vat
+that is spoken to must not be the one that waits. It is a mechanism
+and not a policy: who waits, and for how long, is Skep code's to say,
+and a limit on the wait is on the roadmap.
+
+**What is kept.** At a prompt a statement that fails on the spot is not
+kept (its failing context is the statement itself: `turn context
+isStatement`), as the host never kept one; a served image keeps them
+all, since there the next asker may be an agent sent to mend it. A step
+that carries a statement past its end stops in the evaluator's method
+that ran it; the evaluator sends the turn on and shows what the
+statement answered. A promise that a statement answers is listened to,
+so that one that breaks is shown and not also reported as an error
+nobody heard. Other turns of the vat that were kept meanwhile (a block
+that reacted to a promise) are announced after the statement.
+
+**A prompt is in its image.** A saved image has the prompt's vats in
+it. The terminal asks the console port `prompt` before it shows or
+reads anything, which the host answers only in a program that was given
+nothing to run. So an image saved from a prompt goes on at that prompt
+when it is loaded into one, history and all, and in a program that runs
+a file from it the prompt neither speaks nor ends: it is as it was
+saved. A journal of a session reruns to the same image; the session's
+lines are answers of the console port.
+
+**Reflection.** `prompter` at the top level is the prompt: its
+evaluator, its terminal's vat, `history`. `traits lineEditor` is an
+object any program can make over a console, or over anything that hands
+over keys and takes text, which is how `tests/editor.skep` tests it
+with no terminal.
+
+**Tested against the prompt it replaced.** The sessions in
+`tests/prompt/` are what the C prompt printed for what was typed, on
+both outputs and with the program's status; the Skep prompt prints the
+same bytes, on one thread and several, at every allocation collected,
+and in slices of seven units of fuel.
+
+**Cost.** Starting is as fast as it was. A statement costs the Skep
+compiler's time, about 0.6 ms for a hundred characters where the C
+compiler took 0.015 ms; a prompt does not notice and a paste of
+hundreds of statements does. The compiler is what is slow, and it is
+the same compiler a served image has always used.
+
+**Still C.** `-e` and files are run by the host with the bootstrap
+compiler, which the kernel-only build has nothing else for; that build
+has no prompt, and says so. `--serve` checks in C that its path is
+free.
 
 ### Code that hardens
 
@@ -2103,7 +2190,10 @@ methods in it and refuses to start without them: `traits vat
 deliver:to:with:`, in which every delivered message starts, and `traits
 halt answer:`. It sends five messages by name: `printString`,
 `notUnderstood:with:`, `unwritten:with:`, `failed:in:`, `ended:`. The
-command-line host sends one more, `haltedReport`. The other direction is
+command-line host runs three statements of its own that name library
+objects: `traits prompt startIn: lobby` when it has nothing else to run,
+the `traits prompt ask:` forms for `--ask`, and `traits server ...
+serveAt:` for `--serve`. The other direction is
 the table of primitives, which only the kernel may name. This list is the
 whole agreement, and it is what a kernel written from nothing would have
 to meet.

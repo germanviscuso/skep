@@ -25,7 +25,9 @@ src/journal.c   what entered the image from outside, written down and
 src/verify.c    whether the interpreter can run a method without harm
 src/parts.c     a method as parts Skep code can read, and parts made
                 into a method
-src/main.c      command-line host: REPL with a line editor, file runner
+src/main.c      command-line host: the ports, the file runner, and the
+                loop that keeps an image going. No prompt: that is
+                lib/prompt.skep
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
                 (Called the prelude before. "Kernel" never means the VM.)
@@ -35,8 +37,12 @@ lib/time.skep   dates and times; the clock is a port of the host's
 lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
                 for statement, answering parts
 lib/os.skep     the machine's commands, its files, and the program's
-                own input and arguments, each through a port of the
-                host's
+                own input, terminal and arguments, each through a port
+                of the host's
+lib/edit.skep   a line edited at a terminal: keys, history, pastes
+lib/prompt.skep the prompt (`skep` with nothing to run) and `--ask`: a
+                vat with the terminal, and the evaluator of
+                lib/serve.skep
 lib/json.skep   JSON text to values and back
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
@@ -63,6 +69,10 @@ tests/          *.skep with *.expected; NAME.replies answers the `model`
 tests/driver/   tests that run a driver process on a pipe: stand_in.skep,
                 and tools/driver.skep with endpoint.skep in place of curl
 tests/repl/     the line editor, driven through a pseudo-terminal
+tests/prompt/   sessions at the prompt: NAME.in is typed, NAME.expected
+                is what is seen, status and all. Recorded from the
+                prompt when it was C: a change here is a change to what
+                a person sees
 tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
 tests/journal/  programs run with a journal, which is then rerun
@@ -96,7 +106,7 @@ make live       run tests/live against a real model (needs an endpoint and
 build/skep bench/run.skep   time every benchmark against Python and Lua
 build/skep bench/threads.skep  time the programs of many vats on one
                 thread and on several
-build/skep      REPL
+build/skep      the prompt (Skep code: lib/prompt.skep)
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
 build/skep --save FILE ...     write the whole image to FILE when done

@@ -1,0 +1,8 @@
+me := traits vat current.
+looper := (| count: n = ( | i | i := 0. [ i < n ] whileTrue: [ i := i + 1 ]. ^ i ) |).
+looper count: 3
+halt := (| go = ( self halt. ^ 7 ) |).
+halt go
+debug step
+debug step
+debug retry

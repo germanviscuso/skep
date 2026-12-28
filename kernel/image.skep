@@ -14,6 +14,13 @@ traits image _AddSlots: (|
      status, which is how a tool says that something failed."
     leave = ( port ask: 'leave'. ^ nil ).
     leave: status = ( port ask: 'leave ' , status printString. ^ nil ).
+    "Whether the program has been asked to end."
+    isLeaving = ( (port ask: 'leaving') = '1' ).
+    "Wait until nothing in the image is left to do but wait: for this,
+     for a socket, for something to be typed. A prompt asks between
+     running a statement and showing what it answered. Only the vat that
+     asks waits, so it is asked by a vat that has nothing else to do."
+    settled = ( port ask: 'settled'. ^ self ).
     printString = ( 'the image' ).
 |).
 

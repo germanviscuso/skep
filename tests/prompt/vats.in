@@ -1,0 +1,9 @@
+w := traits vat spawn: (| add: n = ( n + 1 ). boom = ( self error: 'no' ). slow = ( | i | i := 0. [ i < 100000 ] whileTrue: [ i := i + 1 ]. ^ i ) |).
+p := w <- add: 3.
+p
+(w <- add: 4) whenResolved: [ :n | n printLine ].
+q := w <- boom.
+q
+w <- boom.
+(w <- slow) whenResolved: [ :n | n printLine ]. 'first' printLine.
+r := w <- slow.

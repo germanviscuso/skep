@@ -14,6 +14,8 @@
      processes run: 'wc -l' input: text      the same, with text to read
 
      console readLine    the next line of standard input, or nil
+     console keys        what has been typed, as it was typed (after
+                         `console raw`), or nil; `console isTerminal`
      console arguments   what the command line had after the program's
                          file: `skep tool.skep a b` gives { 'a'. 'b' }
      console program     that file, `tool.skep`; console folder, the
@@ -119,6 +121,46 @@ traits console _AddSlots: (|
         last = 0 ifTrue: [ ^ '.' ].
         last = 1 ifTrue: [ ^ '/' ].
         ^ path copyFrom: 1 to: last - 1 ).
+    "The terminal, for a program that edits a line itself (lib/edit.skep).
+     `terminal` is what the terminal says it is, when the program's input
+     and output are both one, and an empty string when they are not;
+     `isTerminal` is whether a line can be edited there."
+    terminal = ( port ask: 'terminal' ).
+    isTerminal = ( | name |
+        name := self terminal.
+        ^ (name size > 0) and: [ (name = 'dumb') not ] ).
+    "How many columns it has."
+    width = ( (port ask: 'width') asInteger ).
+    "Keys are handed over as they are pressed, and not shown; `cooked`
+     gives the terminal back as it was."
+    raw = ( port ask: 'raw'. ^ self ).
+    cooked = ( port ask: 'cooked'. ^ self ).
+    "What has been typed: at least one byte, and as many as are there;
+     nil when there is no more input. The vat waits for it alone."
+    keys = ( self keysAsked: 'keys' ).
+    "The same, with the terminal handing keys over as `raw` has it:
+     what an editor asks, so that it has the terminal that way however
+     the program came to be where it is."
+    rawKeys = ( self keysAsked: 'keys raw' ).
+    "A line that is typed, when its end has come: what `readLine`
+     answers, but always what is typed now, whatever else the program
+     has been told to replay."
+    typedLine = ( self keysAsked: 'keys line' ).
+    keysAsked: how = ( | reply |
+        reply := port ask: how.
+        (reply codeAt: 1) = 48 ifTrue: [ ^ nil ].
+        ^ reply copyFrom: 2 to: reply size ).
+    "Wait until this program is a prompt: it is at once in one that was
+     given nothing to run, and never in one that runs a file. A prompt
+     asks before it shows or reads anything."
+    attend = ( port ask: 'prompt'. ^ self ).
+    "Text put on the terminal as it is, with no line end added."
+    write: aString = ( aString print. ^ self ).
+    "Text for whoever runs the program and not for what reads its
+     output: it goes to standard error."
+    complain: aString = (
+        port ask: 'error ' , aString size printString , '\n' , aString.
+        ^ self ).
     printString = ( 'the console' ).
 |).
 

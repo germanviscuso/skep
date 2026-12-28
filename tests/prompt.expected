@@ -1,0 +1,25 @@
+true
+false
+true
+false
+false
+true
+false
+true
+false
+true
+false
+true
+true
+true
+true
+true
+false
+false
+false
+[shop := (| stock := 5. sell: n = ( stock := stock - n ). |).]
+[a b]
+['two\nlines' size]
+["a comment over two" 3]
+['it''s\nhere']
+[x]

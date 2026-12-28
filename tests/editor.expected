@@ -1,0 +1,42 @@
+[3 + 4]
+[3 + 4]
+[40 + 5]
+[100 + 6]
+[19 + 10]
+[100 + 6]
+[5 + 6]
+{'3 + 4'. '40 + 5'. '100 + 6'. '19 + 10'. '100 + 6'. '5 + 6'}
+['ao']
+abandoned
+[20 + 2]
+no more input
+no more input
+[one Xtwo three]
+[ab Zcd]
+[abZ cd]
+[alpha ]
+[hello ]
+[ok]
+[abXcYd]
+[bc]
+no more input
+[ab]
+[a b]
+[x := 1.]
+true
+[y := 2.]
+false
+[abcd]
+[a b]
+[p]
+[q]
+[z]
+false
+[40 + 5]
+[k := 1.]
+[m := 2.]
+[ab]
+<skep> ^[[0K<^[[6C<skep> a^[[0K<^[[7C<skep> ab^[[0K<^[[8C<skep> ab^[[0K<^[[8C
+[abcdefghijklmnopqrstuvwxyz0123]
+<skep> rstuvwxyz0123^[[0K<^[[19C
+no more input

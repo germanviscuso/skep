@@ -7,8 +7,13 @@ shop := (|
         example: (self sell: 2) = 3
         example: (self sell: 9) isNil
         ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock ).
-    count = ? 'How many are left' ( stock ).
-    twice: n = ? 'Twice n' example: (self twice: 4) = 8 ( | t | t := n + n. ^ t ).
+    count = ? 'How many are left'
+        ( stock ).
+    twice: n = ? 'Twice n'
+        example: (self twice: 4) = 8
+        ( | t |
+          t := n + n.
+          ^ t ).
     plain = ( 1 ).
 |).
 m := traits mirror on: shop.
@@ -34,7 +39,8 @@ shop count printLine.
 (m failingOf: #sell:) printLine.
 (m failingOf: #twice:) printLine.
 
-"Its source is all of it, so whoever reads the method reads why."
+"Its source is all of it, as it was written, so whoever reads the method
+ reads why."
 (m sourceOf: #count) printLine.
 (m describeSlot: #twice:) printLine.
 

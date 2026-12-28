@@ -196,10 +196,25 @@ shown := replaceAll value: '\n' value: ''
     fail value: 'exit at the prompt'.
     shown printLine ].
 
+"The prompt, as sessions (tests/prompt): what is typed, and what whoever
+ typed it would see on both outputs, with the status the program left
+ with. The prompt is Skep code (lib/prompt.skep). What each session
+ should show was recorded from the prompt that was C before it, so these
+ say that nothing a person sees has changed."
+pdir := dir , '/prompt'.
+(files list: pdir) do: [ :each | | name |
+    (each endsWith: '.in') ifTrue: [
+        name := each copyFrom: 1 to: each size - 3.
+        { ''. '--gc-stress '. '--fuel 7 '. '--threads 2 ' } do: [ :flags |
+            check value: 'prompt ' , name , ' (' , flags , ')'
+                value: (run value: skep , ' ' , flags , '< ' , (quoted value: pdir , '/' , each) , '; echo "status $?"')
+                value: pdir , '/' , name , '.expected' ] ] ].
+
 "The line editor, driven through a pseudo-terminal: arrow keys, history,
- editing inside the line. That is still a Python program, since Skep
- cannot hold a terminal for another program yet; it is passed over where
- there is no python3."
+ editing inside the line. The editor is Skep code and tests/editor.skep
+ gives it its keys without a terminal; this is the terminal itself. It
+ is still a Python program, since Skep cannot hold a terminal for
+ another program yet; it is passed over where there is no python3."
 (processes run: 'command -v python3 > /dev/null 2>&1') succeeded ifTrue: [
     count := count + 1.
     (processes run: 'python3 ' , (quoted value: dir , '/repl/keys.py') , ' ' , skep) succeeded
@@ -316,6 +331,41 @@ files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole siz
     out := there value: '--load skep-test.' , (bad at: 1) , ' -e "1 printLine"'.
     out = ('skep: cannot load skep-test.' , (bad at: 1) , ': ' , (bad at: 2))
         ifFalse: [ fail value: 'image refused (' , (bad at: 1) , '): ' , out ] ].
+
+"A prompt is part of its image. Saved from inside, the image goes on at
+ the prompt it had, in a program that prompts; in one that is given
+ something to run, the prompt stays as it was and shows nothing."
+banner := 'Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n'.
+typed := [ :arguments :text |
+    (processes run: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) , ' ' , arguments , ' 2>&1'
+        input: text) output ].
+count := count + 1.
+clean value.
+shown := typed value: '' value: 'x := 41.\nimage save: ''skep-test.image''\nx + 1\n'.
+shown = (banner , 'skep> 41\nskep> false\nskep> 42\nskep> \n') ifFalse: [
+    fail value: 'a prompt whose image is saved from inside'.
+    shown printLine ].
+count := count + 1.
+shown := typed value: '--load skep-test.image' value: 'x + 2\n'.
+shown = 'true\nskep> 43\nskep> \n' ifFalse: [
+    fail value: 'a prompt that goes on in the image saved with it'.
+    shown printLine ].
+count := count + 1.
+shown := typed value: '--load skep-test.image -e x' value: 'x + 3\n'.
+shown = '41\n' ifFalse: [
+    fail value: 'a prompt that came with an image, in a program given something to run'.
+    shown printLine ].
+
+"A session at the prompt, kept in a journal: what was typed is what
+ entered the image, and putting the journal into a new image gives the
+ same image."
+count := count + 1.
+clean value.
+typed value: '--journal skep-test.journal --save skep-test.one'
+    value: 'w := traits vat spawn: (| add: n = ( n + 1 ) |).\np := w <- add: 5.\np\n3 zork\nshop := (| go = ( 3 zork ) |).\nshop go\n'.
+there value: '--fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
+(same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
+    ifFalse: [ fail value: 'journal of a prompt: the rerun saved another file' ].
 
 "A journal. Every program of the suite is run with one, and its journal
  is then put into a new image under another slicing by fuel: the two have

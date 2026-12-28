@@ -48,9 +48,32 @@ traits evaluator _AddSlots: (|
     on: aLobby = (
         (| parent* = proto. lobby = aLobby. first := nil. last := nil. busy := false.
            text := ''. pos := 0. ok := true. out := nil. old := nil. resolver := nil.
-           method := nil. done := false |) ).
-    "(`method` holds the statement's method inside an array: a method
-     that is itself in a slot is run when the slot is read.)"
+           method := nil. held := nil. done := false. seen := {}.
+           capturing := true. settler := nil. keepsAll := true |) ).
+    "(`method` holds the statement's method inside an array, and `held`
+     what the statement answered: a method that is itself in a slot is
+     run when the slot is read.)"
+    "An evaluator for a prompt that is at this image's own terminal.
+     What the statements print is not kept for an answer: it goes where
+     the vat's printing goes, as it happens, and so does what each
+     answered. Between running a statement and showing what it answered,
+     `aSettler` is asked `settled`, and answers when nothing in the
+     image is left to do: what followed from the statement, here and in
+     other vats, has happened by then, and a promise it answered is
+     shown as what became of it. And a statement that fails on the spot,
+     with nothing beneath it to look at, is not kept: it can be given
+     again."
+    forPrompt: aSettler = (
+        capturing := false.
+        settler := aSettler.
+        keepsAll := false.
+        seen := vats current halted ).
+    "Nobody is at the other end any more: what was to be shown is not."
+    forget = (
+        held := nil.
+        settler := nil.
+        first := nil.
+        last := nil ).
     "Run the statements of a text, one after another until one fails.
      Answers whether none did, and what a prompt would have shown. While
      they run, what this vat prints is kept for the answer."
@@ -99,8 +122,9 @@ traits evaluator _AddSlots: (|
         text := asked text.
         resolver := asked resolver.
         out := streams new.
-        old := mirrors output.
-        mirrors output: out.
+        capturing ifTrue: [
+            old := mirrors output.
+            mirrors output: out ].
         pos := 0.
         ok := true.
         ^ self step ).
@@ -110,7 +134,7 @@ traits evaluator _AddSlots: (|
         (ok and: [ pos < text size ]) ifFalse: [ ^ self finish ].
         made := [ compilers statement: text from: pos ]
             onError: [ :e |
-                out nextPutAll: 'error: ' , e message; nl.
+                ('error: ' , e message , '\n') print.
                 ok := false.
                 ^ self finish ].
         made isNil ifTrue: [ ^ self finish ].
@@ -119,57 +143,116 @@ traits evaluator _AddSlots: (|
          there is no turn of it to keep."
         method := [ { mirrors methodFrom: (made at: 1) } ]
             onError: [ :e |
-                out nextPutAll: 'error: ' , e message; nl.
+                ('error: ' , e message , '\n') print.
                 ok := false.
                 ^ self finish ].
         done := false.
+        held := nil.
         self makeRoom.
+        "(The turn's own outcome is nobody's business but `ran`'s: one
+         that is given up is not an error nobody heard of.)"
         vats current haltsOnError
-            ifTrue: [ self <- runKept ]
+            ifTrue: [ (self <- runKept) whenBroken: [ :e | nil ] ]
             ifFalse: [ self <- runCaught ].
         self <- ran.
         ^ nil ).
     "The statement, with nothing to catch what goes wrong: a turn that
      fails here is the one that is kept. When a kept turn goes on, it is
-     from here that it goes on, so what it shows is shown to whoever
+     from here that it goes on, so what it answers is shown to whoever
      asked for that."
-    runKept = ( | value |
+    runKept = (
         (mirrors on: lobby) install: (method at: 1) as: #doIt.
-        value := lobby doIt.
-        out nextPutAll: ([ value printString ] onError: [ :e | 'an object' ]); nl.
+        held := { lobby doIt }.
+        self heard: (held at: 1).
         done := true ).
-    runCaught = ( | shown |
+    runCaught = (
         done := true.
         (mirrors on: lobby) install: (method at: 1) as: #doIt.
-        shown := [ lobby doIt printString ]
-            onError: [ :e | out nextPutAll: (self report: e). ok := false. ^ nil ].
-        out nextPutAll: shown; nl ).
-    ran = ( | turns |
-        done ifFalse: [
-            ok := false.
-            turns := vats current halted.
-            turns size = 0
-                ifTrue: [ out nextPutAll: 'error: the statement did not come to its end\n' ]
-                ifFalse: [
-                    out nextPutAll: (self kept: (turns at: turns size)).
-                    self makeRoom ] ].
+        held := [ { lobby doIt } ]
+            onError: [ :e | (self report: e) print. ok := false. nil ].
+        held notNil ifTrue: [ self heard: (held at: 1) ] ).
+    "A promise that a statement answers is about to be shown, broken or
+     not: if it breaks, that is not an error nobody heard of."
+    heard: value = (
+        value _Kind == #promise ifTrue: [ value whenBroken: [ :e | nil ] ] ).
+    "The statement's turn is over, or was kept. Say what went wrong if
+     something did; then, when all that followed from the statement has
+     happened, show what it answered and go on to the next."
+    ran = (
+        done ifFalse: [ self failed ].
+        settler isNil ifTrue: [ ^ self settled ].
+        (settler <- settled)
+            whenResolved: [ :x | self settled ]
+            whenBroken: [ :e | self settled ].
+        ^ nil ).
+    failed = ( | turns turn |
+        ok := false.
+        turns := vats current halted.
+        turns size = 0 ifTrue: [ ^ 'error: the statement did not come to its end\n' print ].
+        turn := turns at: turns size.
+        "A step that carried the statement past its end has stopped in
+         the method here that ran it: that is not somewhere to stop.
+         The turn goes on, and is looked at again when it is over."
+        (self steppedOut: turn) ifTrue: [
+            ok := true.
+            self <- ran.
+            ^ turn retry ].
+        (keepsAll or: [ (turn reason == #step) or: [ (self onTheSpot: turn) not ] ])
+            ifTrue: [
+                (self kept: turn) print.
+                self makeRoom.
+                seen := vats current halted ]
+            ifFalse: [
+                ('error: ' , turn message , '\n' , turn trace) print.
+                turn terminate ] ).
+    "Whether what stopped a turn happened in the statement itself and
+     not in something the statement sent for."
+    onTheSpot: turn = ( turn context isStatement ).
+    steppedOut: turn = ( | c |
+        turn reason == #step ifFalse: [ ^ false ].
+        c := turn context.
+        ^ (c selector == #runKept) and: [ c receiver == self ] ).
+    settled = (
+        done ifTrue: [ self echo ].
+        capturing ifFalse: [ self announce ].
         ^ self step ).
+    "At a prompt, say which other turns of this vat were kept since
+     last it was looked at: one that reacted to a promise, say. The
+     statement's own has been said."
+    announce = ( | turns |
+        turns := vats current halted.
+        turns do: [ :turn |
+            (self is: turn among: seen) ifFalse: [
+                ('vat ' , vats current id printString , ' halted: ' , turn message , '\n' , turn trace) print ] ].
+        seen := turns ).
+    is: turn among: some = (
+        some do: [ :each | each == turn ifTrue: [ ^ true ] ].
+        ^ false ).
+    "Show what the statement answered: what it prints as, or how it is
+     made when that cannot be had (an object such as `traits integer`
+     defines printString for the values that inherit from it and is not
+     one of them)."
+    echo = ( | value shown |
+        held isNil ifTrue: [ ^ nil ].
+        value := held at: 1.
+        held := nil.
+        shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
+        shown isString ifTrue: [ (shown , '\n') print ] ).
     makeRoom = ( | turns |
         turns := vats current halted.
         1 to: turns size - most do: [ :i | (turns at: i) terminate ] ).
     finish = ( | r |
-        mirrors output: old.
+        capturing ifTrue: [ mirrors output: old ].
         r := resolver.
         busy := false.
-        r resolve: { ok. out contents }.
+        r resolve: { ok. out contents. vats current halted size }.
         first notNil ifTrue: [ self <- begin ].
         ^ nil ).
-    "What is said of a turn that was kept: what the prompt says, without
-     the methods under the statement, which are this evaluator's."
-    kept: turn = ( | said |
-        turn reason == #step ifTrue: [ ^ turn where , '\n' ].
-        said := turn report lines.
-        ^ (self report: turn) , (said at: said size) , '\n' ).
+    "What is said of a turn that was kept. That is the top level's to
+     say: `haltedReport`, which the kernel defines there and anyone can
+     define again."
+    kept: turn = (
+        ^ [ lobby haltedReport ] onError: [ :e | turn report ] ).
     "An error as a prompt shows it: what went wrong, and the methods
      that were running, down to the statement. Under the statement is
      the method that ran it, and from there on it is this evaluator. If

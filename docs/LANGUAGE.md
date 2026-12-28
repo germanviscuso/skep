@@ -50,9 +50,27 @@ skep> 3 + 4
 
 - The arrow keys edit the line and bring back earlier ones.
 - A statement can take several lines: the prompt waits until its brackets
-  are closed. Pasted text is run as a whole.
+  are closed, and shows `  ... ` while it waits. Pasted text is run as a
+  whole.
 - `exit`, `quit` or Ctrl-D leaves.
 - A comment is written between double quotes: `"like this"`.
+
+So an object can be entered the way it is written in a file, a slot to a
+line:
+
+```
+skep> shop := (|
+  ...     stock := 5.
+  ...     sell: n = (
+  ...         stock := stock - n.
+  ...         ^ stock ).
+  ... |).
+skep> shop sell: 2
+3
+```
+
+The prompt is itself a Skep program (section 15, "The prompt"). It runs
+in the image it speaks to: nothing of it is in the host but the keys.
 
 The prompt prints the value of every statement. In the examples below that
 line is left out where it only shows the object just made or changed, and
@@ -933,6 +951,11 @@ skep> v
 vat 2 (ended)
 ```
 
+Vat 0 is the one the prompt speaks to. Vat 1 is the prompt's own: the
+vat that has the terminal, which is idle while a statement is run and
+waits for a key otherwise. In a program that runs a file there is no
+such vat, and the first vat a file starts is vat 1.
+
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
 
@@ -1035,10 +1058,15 @@ copies. A vat that copies itself says which of its objects the copy
 starts from:
 
 ```
-skep> shop := (| stock := 5. sell: n = ( n > stock ifTrue: [ ^ self error: 'there are not that many' ]. stock := stock - n. ^ stock ) |).
-(| stock. sell: |)
+skep> shop := (|
+  ...     stock := 5.
+  ...     sell: n = (
+  ...         n > stock ifTrue: [ ^ self error: 'there are not that many' ].
+  ...         stock := stock - n.
+  ...         ^ stock ).
+  ... |).
 skep> trial := traits vat current fork: shop.
-vat 1 (idle)
+vat 2 (idle)
 skep> p := trial root <- sell: 2.
 a promise for 3
 skep> shop stock
@@ -1047,7 +1075,7 @@ skep> q := (trial root <- sell: 9) whenBroken: [ :e | e message ].
 a promise for 'there are not that many'
 skep> trial end.
 skep> trial
-vat 1 (ended)
+vat 2 (ended)
 ```
 
 The copy is a vat like any other: it can be given a limit, looked at,
@@ -1061,11 +1089,9 @@ names of the top level as they were:
 
 ```
 skep> price := 7.
-7
 skep> what := traits vat current fork: [ :n | price * n ].
-vat 2 (idle)
+vat 3 (idle)
 skep> price := 100.
-100
 skep> r := what root <- value: 3.
 a promise for 21
 ```
@@ -1079,12 +1105,17 @@ nothing said the copy starts from the copy of that vat's root; `fork:`
 takes a far reference to any other object of it.
 
 ```
-skep> counter := traits vat start: (| count := 0. add: n = ( count := count + n. ^ count ) |).
-vat 3 (idle)
+skep> counter := traits vat start: (|
+  ...     count := 0.
+  ...     add: n = (
+  ...         count := count + n.
+  ...         ^ count ).
+  ... |).
+vat 4 (idle)
 skep> counter root <- add: 3.
 a promise for 3
 skep> copy := counter fork.
-vat 4 (idle)
+vat 5 (idle)
 skep> a := copy root <- add: 10.
 a promise for 13
 skep> b := counter root <- add: 1.
@@ -1980,6 +2011,70 @@ The image was saved in the middle of that exchange. The loaded program
 finished it, which is where `true` comes from, and the keeper has had its
 two turns.
 
+### The prompt
+
+The prompt is a Skep program, and it is in the image: `skep` with
+nothing to run says `traits prompt startIn: lobby`, and the rest is
+`lib/prompt.skep`. Two vats do it. The one you speak to has an
+evaluator, which compiles what you enter with the compiler in Skep and
+runs it, a statement to a turn. The other has the terminal: it reads
+keys, edits the line (`lib/edit.skep`), and hands the text over when
+its brackets are closed.
+
+```
+skep> prompter
+a prompt
+skep> traits image vats
+{vat 0 (running). vat 1 (idle)}
+skep> prompter history
+a promise for {'prompter'. 'traits image vats'. 'prompter history'}
+```
+
+`prompter` is the prompt of this top level. Its history is in the
+terminal's vat, so it is asked for with an eventual send and answered
+as a promise.
+
+Because the vat you speak to is not the one that waits for a key, the
+image goes on while you type: other vats run, and what they send to
+the top level is taken.
+
+Between running a statement and showing what it answered, the prompt
+waits until nothing in the image is left to do. So a promise is shown
+as what became of it, and what a statement set off in other vats has
+been printed before the next prompt:
+
+```
+skep> w := traits vat spawn: (|
+  ...     add: n = ( n + 1 ).
+  ... |).
+skep> p := w <- add: 3.
+a promise for 4
+```
+
+The prompt is saved with its image. `image save: 'my.image'` entered
+at the prompt answers `false`; `build/skep --load my.image` then goes
+on from there, at the same prompt, with `true` for that statement's
+answer and the history you had. Given a file or `-e` as well, the
+program runs that and the prompt in the image stays as it was, silent.
+
+What the host does for a prompt is small, and any program may ask for
+the same through `console`:
+
+| Message | Answers |
+|---|---|
+| `console isTerminal` | whether a line can be edited here: input and output are a terminal |
+| `console width` | how many columns it has |
+| `console raw`, `console cooked` | keys are handed over as they are pressed, unechoed; and the terminal as it was |
+| `console keys`, `console rawKeys` | what has been typed, at least one byte, or nil at the end of input |
+| `console typedLine` | the next line typed, or nil |
+| `console write: aString` | the text, with no line end added |
+| `console complain: aString` | the text on standard error |
+| `image settled` | the image, once nothing in it is left to do but wait |
+
+A line editor of your own is `traits lineEditor on: console`, and
+`readLine: 'name> '` answers a line, nil at the end of input, or
+`#cancel` after Ctrl-C.
+
 ### An image that stays up
 
 A saved image is a system you come back to. A served one is a system that
@@ -2036,7 +2131,7 @@ what the statement would have shown:
 
 ```
 $ build/skep --ask /tmp/hive -e "debug stack"
-{<top>. runKept. deliver:to:with:}
+{<top>}
 $ build/skep --ask /tmp/hive -e "shop addSlot: report = ( 'stock ' , stock printString ). debug retry"
 (| stock. sell:. report |)
 'stock 3'
@@ -2044,9 +2139,10 @@ $ build/skep --ask /tmp/hive -e "debug"
 nil
 ```
 
-Under `<top>`, which is your statement, are the methods of the image
-that ran it. The image keeps the seven newest such turns and gives up
-older ones; `debug terminate` gives one up yourself.
+`<top>` is your statement, and the stack ends there. Beneath it are the
+methods of the image that ran it, which `debug wholeStack` shows. The
+image keeps the seven newest such turns and gives up older ones; `debug
+terminate` gives one up yourself.
 
 `build/skep --ask /tmp/hive --stop` ends the server. To have it keep what
 it was told, give it a journal: `build/skep --journal hive.journal --serve

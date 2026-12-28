@@ -1,0 +1,19 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> 7
+skep> 5
+skep> 5
+skep> 'text'
+skep> nil
+skep> (| a. b |)
+skep> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. isInteger. even. odd. asInteger. truncated |)
+skep> printed
+'printed'
+skep> skep> skep> 1
+2
+3
+skep> #sym
+skep> {1. 'two'. #three}
+skep> error: line 2: expected an expression
+skep> error: 'foo:bar:' is not understood by the integer 4
+  in <top>
+skep> status 0

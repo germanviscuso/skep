@@ -1,0 +1,11 @@
+shop := (|
+    stock := 5.
+    sell: n = (
+        stock := stock - n.
+        ^ stock ).
+|).
+shop sell: 2
+[ :a |
+  a * 2 ] value: 21
+'a string
+over two lines'

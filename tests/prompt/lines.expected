@@ -1,0 +1,8 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep>   ...   ...   ...   ...   ... (| stock. sell: |)
+skep> 3
+skep>   ... 42
+skep>   ... 'a string
+over two lines'
+skep> 
+status 0

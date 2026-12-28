@@ -1,0 +1,17 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> vat 0 (running)
+skep> (| count: |)
+skep> 3
+skep> (| go |)
+skep> error: halt
+  in halt
+  in go
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> 7
+skep> error: 'step' is not understood by nil
+  in <top>
+skep> error: 'retry' is not understood by nil
+  in <top>
+skep> 
+status 0

@@ -41,6 +41,9 @@ traits context _AddSlots: (|
         ^ { _CtxLiteralAt: (_CtxCodeAt: pc + 1). _CtxStackAt: argc + 1. arguments } ).
     tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
     tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
+    "Whether it is a statement of the top level: what was entered at a
+     prompt, or a statement of a file."
+    isStatement = ( self isBlock not and: [ self selector asString = '<top>' ] ).
     printString = (
         _Kind == #context ifFalse: [ ^ 'the behaviour of contexts' ].
         ^ self isBlock
@@ -60,10 +63,24 @@ traits context _AddSlots: (|
  terminate gives it up: everyone waiting for it gets its error."
 traits halt _AddSlots: (|
     message = ( _HaltInfo: #message ).
-    trace = ( _HaltInfo: #trace ).
+    "A turn that is a statement which Skep code ran (a prompt's
+     evaluator) has that code's contexts beneath the statement. They are
+     no part of what was entered, so the trace and the stack end at the
+     statement, as they do when the host ran it; `wholeStack` has all."
+    trace = ( | all out |
+        all := (_HaltInfo: #trace) lines.
+        out := ''.
+        all do: [ :line |
+            out := out , line , '\n'.
+            line = '  in <top>' ifTrue: [ ^ out ] ].
+        ^ out ).
     summary = ( _HaltInfo: #summary ).
     context = ( _HaltInfo: #context ).
-    stack = ( _HaltInfo: #stack ).
+    stack = ( | all |
+        all := _HaltInfo: #stack.
+        1 to: all size do: [ :i | (all at: i) isStatement ifTrue: [ ^ all copyFrom: 1 to: i ] ].
+        ^ all ).
+    wholeStack = ( _HaltInfo: #stack ).
     state = ( _HaltInfo: #state ).
     isHalted = ( (_HaltInfo: #state) == #halted ).
     canRetry = ( _HaltInfo: #canRetry ).
@@ -106,7 +123,7 @@ traits halt _AddSlots: (|
           (p at: 1) asString , ' to ' , (self show: (p at: 2)) ).
     report = (
         (_HaltInfo: #reason) == #step ifTrue: [ ^ self where , '\n' ].
-        ^ 'error: ' , (_HaltInfo: #message) , '\n' , (_HaltInfo: #trace) ,
+        ^ 'error: ' , (_HaltInfo: #message) , '\n' , self trace ,
           'halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n' ).
     printString = ( | state |
         _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].

@@ -1,0 +1,41 @@
+"What the prompt (lib/prompt.skep) decides about a text before it is run:
+ whether its brackets are closed, whether it is the word that leaves, and
+ how it is remembered as one line. The prompt as a whole is tried in
+ tests/prompt/, as sessions."
+t := traits promptTerminal.
+
+"Every bracket closed. Brackets in a string or in a comment do not
+ count; a string or a comment still open is not complete."
+complete := [ :text | (t isComplete: text) printLine ].
+complete value: '3 + 4'.
+complete value: 'shop := (|'.
+complete value: 'shop := (| a = 1 |).'.
+complete value: '[ :a | a * 2'.
+complete value: '{ 1. 2'.
+complete value: '''a ( in a string'''.
+complete value: '''an open string'.
+complete value: '"a comment with a ["'.
+complete value: '"an open comment'.
+complete value: '''it''''s'''.
+complete value: '''a quote \\'' escaped'.
+complete value: '3 + 4 )'.
+complete value: ''.
+
+"The word that leaves, with nothing else but a period."
+leaves := [ :line | (t isExit: line) printLine ].
+leaves value: 'exit'.
+leaves value: '  quit.  '.
+leaves value: 'exit\n'.
+leaves value: 'exits'.
+leaves value: 'exit now'.
+leaves value: ''.
+
+"Several lines as one: a line end is a space, with the indentation after
+ it; in a string it is the escape for one."
+flat := [ :text | ('[' , (t flatten: text) , ']') printLine ].
+flat value: 'shop := (|\n    stock := 5.\n    sell: n = (\n        stock := stock - n ).\n|).\n'.
+flat value: 'a   \n\n   b'.
+flat value: '''two\nlines'' size'.
+flat value: '"a comment\n   over two" 3'.
+flat value: '''it''''s\nhere'''.
+flat value: '\n\n  x  \n\n'.

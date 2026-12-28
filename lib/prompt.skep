@@ -1,0 +1,292 @@
+"The prompt: what `skep` is when it is given nothing to run.
+
+     traits prompt startIn: lobby.
+
+ Two vats do it. The one whose top level is spoken to has an evaluator
+ (lib/serve.skep), which runs what is entered, a statement to a turn. A
+ vat of its own has the terminal: it reads what is typed, with a line
+ editor when there is a terminal to edit at (lib/edit.skep), hands each
+ text to the evaluator when its brackets are closed, and asks again when
+ the answer has come. So the vat that is spoken to is never the one that
+ waits for a key: what other vats send it while someone is typing, it
+ takes.
+
+ A statement that fails beneath its first send is kept, as a turn to
+ look at and take up again (`debug`), and the prompt shows how many are
+ kept: `skep[1]> `. `exit`, `quit` or the end of input leaves.
+
+ The other end of a served image is the same terminal with another
+ evaluator behind it: `skep --ask PATH`, which is `ask:in:` here.
+
+ Nothing of this is the host's. What the host has is the terminal as a
+ port (keys, and the mode that hands them over), and what `image
+ settled` waits for."
+traits _AddSlots: (| prompt = (| |). promptTerminal = (| |). promptRemote = (| |) |).
+
+traits prompt _AddSlots: (|
+    proto = traits prompt.
+    evaluators = traits evaluator.
+    terminals = traits promptTerminal.
+    askers = traits asker.
+    remotes = traits promptRemote.
+    vats = traits vat.
+
+    "A prompt for the top level `aLobby`, which is to be this vat's. It
+     is the top level's `prompter` from then on. If one is there and
+     still running (the image was saved with it, or a journal brought
+     it back), that one goes on and no other is started."
+    startIn: aLobby = ( | e t p |
+        (self in: aLobby) notNil ifTrue: [ ^ self in: aLobby ].
+        vats current haltOnError: true.
+        t := vats start: (| parent* = terminals. console := nil. imagePort := nil. listener := nil.
+                            editor := nil. editing := false. kept := 0. own := true |).
+        e := evaluators on: aLobby.
+        e forPrompt: t root.
+        p := (| parent* = proto. evaluator = e. terminal = t |).
+        (aLobby understands: #prompter) ifFalse: [ aLobby addSlots: (| prompter := nil |) ].
+        aLobby prompter: p.
+        t root <- start: aLobby consolePort image: aLobby imagePort listener: e
+            kept: vats current halted size.
+        ^ p ).
+    "The prompt that is running for a top level, or nil."
+    in: aLobby = ( | p |
+        (aLobby understands: #prompter) ifFalse: [ ^ nil ].
+        p := aLobby prompter.
+        (p notNil and: [ p isRunning ]) ifTrue: [ ^ p ].
+        ^ nil ).
+    "This program is not going to be a prompt: one that came with the
+     image is ended, and shows nothing more."
+    dismissIn: aLobby = ( | p |
+        p := self in: aLobby.
+        p notNil ifTrue: [ p dismiss ].
+        ^ nil ).
+    isRunning = ( terminal isEnded not ).
+    dismiss = (
+        evaluator forget.
+        terminal end ).
+    "What has been entered, oldest first: a promise for it, since it is
+     the terminal's vat that has it."
+    history = ( ^ terminal root <- history ).
+
+    "`skep --ask PATH`: a prompt here for the image served at a path of
+     this machine's. This vat is the terminal's, since it has nothing
+     else to do."
+    ask: aPath in: aLobby = ( | t remote hive shell whole |
+        ([ (aLobby sockets connectAt: aPath) close. true ] onError: [ :e | false ])
+            ifFalse: [ ^ self nobodyAt: aPath in: aLobby ].
+        hive := askers at: aPath sockets: aLobby sockets.
+        shell := aLobby console.
+        whole := aLobby image.
+        remote := (| parent* = remotes. asker = hive. console = shell. image = whole |).
+        t := (| parent* = terminals. console := nil. imagePort := nil. listener := nil.
+                editor := nil. editing := false. kept := 0. own := false |).
+        ^ t start: aLobby consolePort image: aLobby imagePort listener: remote kept: 0 ).
+    "`skep --ask PATH -e TEXT`, and with a file: have the image run a
+     text, show what its prompt would have shown, and leave with a
+     status that says whether all went well."
+    ask: aPath eval: aText in: aLobby = (
+        ^ self asked: [ :hive | hive evaluate: aText ] at: aPath in: aLobby ).
+    ask: aPath file: aName in: aLobby = ( | text |
+        text := [ aLobby files read: aName ] onError: [ :e |
+            aLobby console complain: 'skep: cannot read ' , aName , '\n'.
+            ^ aLobby image leave: 1 ].
+        ^ self ask: aPath eval: text in: aLobby ).
+    "`skep --ask PATH --stop`: have the server end."
+    stop: aPath in: aLobby = (
+        ^ self asked: [ :hive | hive stop ] at: aPath in: aLobby ).
+    asked: aBlock at: aPath in: aLobby = ( | hive r |
+        hive := askers at: aPath sockets: aLobby sockets.
+        r := [ aBlock value: hive ] onError: [ :e |
+            (e message startsWith: 'no image is served')
+                ifTrue: [ ^ self nobodyAt: aPath in: aLobby ].
+            aLobby console complain: 'skep: the image no longer answers\n'.
+            ^ aLobby image leave: 1 ].
+        (r at: 2) print.
+        (r at: 1) ifFalse: [ aLobby image leave: 1 ].
+        ^ nil ).
+    nobodyAt: aPath in: aLobby = (
+        aLobby console complain: 'skep: no image is served at ' , aPath , '\n'.
+        ^ aLobby image leave: 1 ).
+    printString = ( 'a prompt' ).
+|).
+
+"What a terminal speaks to when the image is somewhere else: it answers
+ as an evaluator does, by asking the served image."
+traits promptRemote _AddSlots: (|
+    evaluateInTurns: aText = ( | r |
+        r := [ asker evaluate: aText ] onError: [ :e |
+            console complain: 'skep: the image no longer answers\n'.
+            image leave: 1.
+            ^ { false. ''. 0 } ].
+        ^ { r at: 1. r at: 2. 0 } ).
+|).
+
+"What is at the terminal. An object of this kind is a vat's first object
+ when the prompt is for this image, and the vat has nothing else in it."
+traits promptTerminal _AddSlots: (|
+    consoles = traits console.
+    editors = traits lineEditor.
+    vats = traits vat.
+    banner = 'Skep 0.3 (M2). Type exit or press Ctrl-D to leave.'.
+
+    start: aPort image: anImagePort listener: aListener kept: aCount = (
+        console := consoles on: aPort.
+        imagePort := anImagePort.
+        listener := aListener.
+        kept := aCount.
+        editing := console isTerminal.
+        editing ifTrue: [ editor := editors on: console ].
+        (banner , '\n') print.
+        ^ self next ).
+
+    "Read what is entered, up to where every bracket is closed, and have
+     it run. A paste is run as a whole, the way a file would be, so its
+     lines may break anywhere."
+    next = ( | pending line |
+        pending := ''.
+        [ true ] whileTrue: [
+            console attend.
+            line := self readLine: (pending size > 0 ifTrue: [ '  ... ' ] ifFalse: [ self promptText ]).
+            line isNil ifTrue: [ ^ self leave ].
+            line == #cancel
+                ifTrue: [
+                    editor pasteClear.
+                    pending := '' ]
+                ifFalse: [
+                    (pending size = 0 and: [ self isPasting not and: [ self isExit: line ] ])
+                        ifTrue: [ ^ self leave ].
+                    pending := pending , line , '\n'.
+                    ((self isComplete: pending) and: [ self isPasting not ]) ifTrue: [
+                        editing ifTrue: [ self remember: pending ].
+                        ^ self run: pending ] ] ] ).
+    promptText = (
+        ^ kept > 0
+            ifTrue: [ 'skep[' , kept printString , ']> ' ]
+            ifFalse: [ 'skep> ' ] ).
+    "One line, without its end: a string, nil when there is no more
+     input, or #cancel."
+    readLine: aPrompt = ( | line |
+        editing ifTrue: [ ^ editor readLine: aPrompt ].
+        aPrompt print.
+        line := console typedLine.
+        line isNil ifTrue: [ '\n' print ].
+        ^ line ).
+    isPasting = ( editing and: [ editor pastePending ] ).
+
+    run: aText = (
+        ^ (listener <- evaluateInTurns: aText)
+            whenResolved: [ :r |
+                (r at: 2) print.
+                kept := r at: 3.
+                self after ]
+            whenBroken: [ :e |
+                ('error: ' , e message , '\n') print.
+                self after ] ).
+    "The image may have been told to leave by what was just run."
+    after = (
+        (imagePort ask: 'leaving') = '1' ifTrue: [ ^ self over ].
+        ^ self next ).
+    leave = (
+        imagePort ask: 'leave'.
+        ^ self over ).
+    over = (
+        own ifTrue: [ vats current end ].
+        ^ nil ).
+    "The evaluator asks this between running a statement and showing
+     what it answered. It is this vat that waits, and not the one that
+     is spoken to."
+    settled = (
+        console attend.
+        imagePort ask: 'settled'.
+        ^ true ).
+
+    "Is the input the word `exit` or `quit`, with nothing else but a
+     period?"
+    isExit: aLine = ( | from to code word |
+        to := aLine size.
+        [ to > 0 and: [
+            code := aLine codeAt: to.
+            (code = 10) or: [ (code = 13) or: [ (code = 32) or: [ (code = 9) or: [ code = 46 ] ] ] ] ] ]
+                whileTrue: [ to := to - 1 ].
+        from := 1.
+        [ from <= to and: [
+            code := aLine codeAt: from.
+            (code = 32) or: [ code = 9 ] ] ] whileTrue: [ from := from + 1 ].
+        word := aLine copyFrom: from to: to.
+        ^ (word = 'exit') or: [ word = 'quit' ] ).
+    "Is every bracket closed? Brackets in a string or in a comment do
+     not count, and a string or a comment that is still open is not
+     complete."
+    isComplete: aText = ( | depth i n code quote |
+        depth := 0.
+        n := aText size.
+        i := 1.
+        [ i <= n ] whileTrue: [
+            code := aText codeAt: i.
+            (code = 39 or: [ code = 34 ])
+                ifTrue: [
+                    quote := code.
+                    i := i + 1.
+                    [ i <= n and: [ ((aText codeAt: i) = quote) not ] ] whileTrue: [
+                        (quote = 39 and: [ (aText codeAt: i) = 92 ]) ifTrue: [ i := i + 1 ].
+                        i := i + 1 ].
+                    i > n ifTrue: [ ^ false ] ]
+                ifFalse: [
+                    (code = 40 or: [ code = 91 or: [ code = 123 ] ]) ifTrue: [ depth := depth + 1 ].
+                    (code = 41 or: [ code = 93 or: [ code = 125 ] ]) ifTrue: [ depth := depth - 1 ] ].
+            i := i + 1 ].
+        ^ depth <= 0 ).
+    "Remember what was entered, as one line however many it took, so
+     that it comes back whole and can be edited and entered again."
+    remember: aText = ( | flat |
+        flat := self flatten: aText.
+        flat size < editor most ifTrue: [ editor remember: flat ] ).
+    "A text on one line. A line end becomes a space, along with the
+     indentation after it; inside a string it becomes the escape for
+     one, since there it is part of the value."
+    flatten: aText = ( | n codes k quote i code out |
+        n := aText size.
+        [ n > 0 and: [ self isBlank: (aText codeAt: n) ] ] whileTrue: [ n := n - 1 ].
+        codes := {} new: (n * 2) + 1.
+        k := 0.
+        quote := 0.
+        i := 1.
+        [ i <= n ] whileTrue: [
+            code := aText codeAt: i.
+            (code = 10 and: [ quote = 39 ])
+                ifTrue: [
+                    codes at: k + 1 put: 92.
+                    codes at: k + 2 put: 110.
+                    k := k + 2 ]
+                ifFalse: [
+                    code = 10
+                        ifTrue: [
+                            [ k > 0 and: [ (codes at: k) = 32 ] ] whileTrue: [ k := k - 1 ].
+                            [ i < n and: [ self isBlank: (aText codeAt: i + 1) ] ] whileTrue: [ i := i + 1 ].
+                            k > 0 ifTrue: [
+                                k := k + 1.
+                                codes at: k put: 32 ] ]
+                        ifFalse: [
+                            (quote = 39 and: [ code = 92 and: [ i < n ] ])
+                                ifTrue: [
+                                    k := k + 1.
+                                    codes at: k put: code.
+                                    i := i + 1.
+                                    code := aText codeAt: i ]
+                                ifFalse: [
+                                    (quote > 0 and: [ code = quote ])
+                                        ifTrue: [ quote := 0 ]
+                                        ifFalse: [
+                                            (quote = 0 and: [ code = 39 or: [ code = 34 ] ])
+                                                ifTrue: [ quote := code ] ] ].
+                            k := k + 1.
+                            codes at: k put: code ] ].
+            i := i + 1 ].
+        out := ''.
+        1 to: k do: [ :j | out := out , (codes at: j) asCharacter ].
+        ^ out ).
+    isBlank: code = ( (code = 10) or: [ (code = 32) or: [ code = 9 ] ] ).
+    "What has been entered, oldest first."
+    history = ( editor isNil ifTrue: [ {} ] ifFalse: [ editor history ] ).
+    printString = ( 'the terminal of a prompt' ).
+|).

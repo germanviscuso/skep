@@ -1,0 +1,22 @@
+shop := (|
+    total := 0.
+    add: price = (
+        total := total + price withTax.
+        ^ total ).
+|).
+shop add: 100
+debug stack
+debug context receiver
+debug context names
+debug context tempNamed: #price
+traits integer addSlot: withTax = ( self + (self // 10) )
+debug retry
+shop total
+shop add: 'ten'
+shop add: 'eleven'
+traits vat current halted size
+debug terminate
+debug message
+debug terminate
+debug
+shop total

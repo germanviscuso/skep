@@ -1,0 +1,26 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> (| stock. sell: |)
+skep> error: 'foo' is not understood by an object
+  in <top>
+skep> error: 'message' is not understood by nil
+  in <top>
+skep> error: 'stack' is not understood by nil
+  in <top>
+skep> (| stock. sell:. foo |)
+skep> error: 'retry' is not understood by nil
+  in <top>
+skep> error: 'zork' is not understood by the integer 3
+  in <top>
+skep> error: 'zork' is not understood by the integer 4
+  in <top>
+skep> 0
+skep> error: 'terminate' is not understood by nil
+  in <top>
+skep> error: 'terminate' is not understood by nil
+  in <top>
+skep> nil
+skep> error: division by zero
+  in //
+  in <top>
+skep> 
+status 0

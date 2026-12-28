@@ -1,0 +1,17 @@
+3 + 4
+x := 5.
+x
+'text'
+nil
+(| a = 1. b := 2 |)
+traits integer
+'printed' printLine
+"only a comment"
+
+1. 2. 3
+#sym
+{ 1. 'two'. #three }
+3 +
+4 foo: 5 bar: 6
+exit
+9 + 9

@@ -1,0 +1,124 @@
+"The line editor (lib/edit.skep), given its keys by a console that is not
+ one: what it answers for what is typed, key by key as a terminal sends
+ them. Each line it answers is shown between brackets."
+fake := (|
+    script := ''.
+    shown := ''.
+    cols := 80.
+    piece := 0.
+    "What is typed is handed over all at once, or `piece` bytes at a time."
+    rawKeys = ( | all |
+        script size = 0 ifTrue: [ ^ nil ].
+        piece = 0 ifTrue: [ all := script. script := ''. ^ all ].
+        all := script copyFrom: 1 to: (piece min: script size).
+        script := script copyFrom: all size + 1 to: script size.
+        ^ all ).
+    raw = ( self ).
+    cooked = ( self ).
+    width = ( cols ).
+    write: text = ( shown := shown , text ).
+|).
+ed := traits lineEditor on: fake.
+esc := 27 asCharacter.
+cr := 13 asCharacter.
+up := esc , '[A'.
+down := esc , '[B'.
+right := esc , '[C'.
+left := esc , '[D'.
+home := esc , '[H'.
+end := esc , '[F'.
+delete := esc , '[3~'.
+backspace := 127 asCharacter.
+pasted := [ :text | esc , '[200~' , text , esc , '[201~' ].
+ctrl := [ :letter | ((letter codeAt: 1) - 64) asCharacter ].
+show := [ :line |
+    line isNil
+        ifTrue: [ 'no more input' printLine ]
+        ifFalse: [
+            line == #cancel
+                ifTrue: [ 'abandoned' printLine ]
+                ifFalse: [ ('[' , line , ']') printLine ] ] ].
+type := [ :keys | | line |
+    fake script: keys.
+    fake shown: ''.
+    line := ed readLine: 'skep> '.
+    (line notNil and: [ (line == #cancel) not ]) ifTrue: [ ed remember: line ].
+    show value: line ].
+
+"Typing, the arrows, and what was entered before."
+type value: '3 + 4' , cr.
+type value: up , cr.
+type value: '2 + 5' , home , delete , '40' , cr.
+type value: '100 + 26' , left , backspace , cr.
+type value: '1 + 1' , left , left , left , left , left , right , '9' , end , '0' , cr.
+type value: up , up , up , down , cr.
+type value: '5 +' , up , down , ' 6' , cr.
+ed history printLine.
+
+"A character of several bytes is one character to the cursor."
+type value: '''año''' , left , left , backspace , cr.
+
+"Ctrl-C abandons the line; Enter in the middle of a key's sequence still
+ enters it; input that ends in the middle of a line ends the reading."
+type value: 'oops' , (ctrl value: 'C').
+type value: '20 + 2' , esc , '[' , cr.
+type value: 'half a line'.
+type value: ''.
+
+"By words: Alt-b and Alt-f, Ctrl with an arrow, Ctrl-W."
+type value: 'one two three' , esc , 'b' , esc , 'b' , 'X' , cr.
+type value: 'ab cd' , esc , '[1;5D' , 'Z' , cr.
+type value: 'ab cd' , home , esc , 'f' , 'Z' , cr.
+type value: 'alpha beta' , (ctrl value: 'W') , cr.
+
+"The control keys."
+type value: 'hello world' , left , left , left , left , left , (ctrl value: 'K') , cr.
+type value: 'junk' , (ctrl value: 'U') , 'ok' , cr.
+type value: 'bc' , (ctrl value: 'A') , 'a' , (ctrl value: 'E') , 'd' , (ctrl value: 'B') , (ctrl value: 'B') , 'X' ,
+    (ctrl value: 'F') , 'Y' , cr.
+type value: 'abc' , home , (ctrl value: 'D') , cr.
+type value: (ctrl value: 'D').
+type value: 'ab' , delete , cr.
+type value: 'a' , 9 asCharacter , 'b' , cr.
+
+"A paste is taken whole and entered a line at a time. Nothing in it is
+ a key: a tab is a space, and what is not a character is dropped. Its
+ line ends are one kind whatever the terminal sent, and space at its end
+ goes."
+type value: (pasted value: 'x := 1.\ny := 2.\n').
+ed pastePending printLine.
+type value: ''.
+ed pastePending printLine.
+type value: (pasted value: 'abc') , 'd' , cr.
+type value: (pasted value: 'a' , 7 asCharacter , 9 asCharacter , 'b') , cr.
+type value: (pasted value: 'p' , cr , '\nq' , cr , '\n').
+type value: ''.
+type value: (pasted value: 'z   \n\n').
+ed pastePending printLine.
+
+"The same when the bytes come one at a time, as they do when typed."
+fake piece: 1.
+type value: '2 + 5' , home , delete , '40' , cr.
+type value: (pasted value: 'k := 1.\nm := 2.\n').
+type value: ''.
+fake piece: 0.
+
+"What is written: the line again at each key, with the cursor put back.
+ A line wider than the terminal is shown as a window with the cursor in
+ it."
+visible := [ :text | (text copyReplaceAll: esc with: '^[') copyReplaceAll: cr with: '<' ].
+type value: 'ab' , cr.
+(visible value: fake shown) print.
+fake cols: 20.
+type value: 'abcdefghijklmnopqrstuvwxyz0123' , left , left , cr.
+last := 0.
+at := 1.
+[ at > 0 ] whileTrue: [
+    at := fake shown indexOf: cr , 'skep> ' from: last + 1.
+    at > 0 ifTrue: [ last := at ] ].
+(visible value: (fake shown copyFrom: last to: fake shown size)) print.
+fake cols: 80.
+
+"A console that cannot hand over keys: there is no line to read."
+deaf := (| raw = ( self error: 'not a terminal' ). write: text = ( self ) |).
+show value: ((traits lineEditor on: deaf) readLine: 'skep> ').

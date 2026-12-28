@@ -1,0 +1,13 @@
+shop := (| stock := 5. sell: n = ( stock := stock - n. ^ stock ) |).
+shop foo
+debug message
+debug stack
+shop addSlot: foo = ( #mended ).
+debug retry
+3 zork
+4 zork
+traits vat current halted size
+debug terminate
+debug terminate
+debug
+1 // 0

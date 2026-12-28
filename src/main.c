@@ -147,6 +147,11 @@ static void pool_end(void)
     pool.made = 0;
 }
 
+/* This program is a prompt: it was given nothing to run, and the
+ * image's own prompt has the terminal (lib/prompt.skep). What is kept in
+ * the vat that is spoken to, the prompt says. */
+static int prompting;
+
 static void report(SkepVat *vat)
 {
     fflush(stdout);
@@ -187,10 +192,13 @@ static void host_seal(void *ud, void *mem, size_t len, int on)
     mprotect(mem, len, on ? PROT_READ : PROT_READ | PROT_WRITE);
 }
 
+
 static void host_halted(void *ud, int vat, const char *message,
                         const char *trace, int host_turn, int stepped)
 {
     (void)ud;
+    if (prompting && vat == 0)
+        return;
     pthread_mutex_lock(&pool.say);
     if (host_turn) {
         kept_statement = stepped ? KEPT_STEP : KEPT_ERROR;
@@ -525,15 +533,246 @@ static char *process_run(const char *text, size_t len, size_t *blen,
  * that file as the command line had it, or nothing if no file is run:
  * a tool finds what lies beside it by that. They are answers and not
  * something put into the image, so a journal has them like any answer.
+ *
+ * The terminal, for a program that edits a line itself (lib/edit.skep;
+ * the prompt is such a program, and nothing of a line editor is here):
+ *
+ *     terminal    what TERM says the terminal is, when standard input
+ *                 and output are both one; nothing otherwise
+ *     width       how many columns it has, or 80
+ *     raw         keys are handed over as they are pressed, unechoed,
+ *                 and a paste is marked by the terminal; (nothing)
+ *     cooked      the terminal as it was; (nothing)
+ *     keys        what has been typed, after a 1: at least one byte, as
+ *                 many as are there; a 0 when there is no more input
+ *     keys raw    the same, with the terminal as `raw` leaves it
+ *     keys line   what "line" answers: the next line, when it has ended
+ *     error N<line end>BYTES   written to standard error; (nothing)
+ *     prompt      (nothing), when this program is a prompt: it was given
+ *                 nothing to run. In any other it is not answered. A
+ *                 prompt asks before it shows or reads anything, so that
+ *                 one that was saved with an image stays as it is in a
+ *                 program that runs a file from that image, and goes on
+ *                 in one that prompts
+ *
+ * These are what a person types and sees, now. Under --replay they are
+ * answered here all the same and not from the recording, they are not
+ * put in one, and --show-requests does not show them. ("line" is a
+ * program's input, and is recorded and replayed like any answer.)
+ *
+ * Nobody is kept waiting by a vat that waits for input. If there is
+ * none yet, the vat that asked is left waiting, as for a socket, and the
+ * others run; standard input is among what `parked` waits for.
  */
 static int console_port; /* its number, or 0 before it is added */
 static const char *script_file; /* the file that is run, if one is */
 static char **script_args; /* what followed it on the command line */
 static int script_argc;
 
-static char *console_line(const char *text, size_t len, size_t *blen,
+/* Standard input is read here and nowhere else, so that a line and a
+ * key come out of the same bytes in the order they went in. */
+static struct {
+    char buf[65536];
+    size_t n, pos;
+    int eof;
+    char *line; /* a line that has begun and not ended yet */
+    size_t line_n, line_cap;
+} input;
+
+/* What the vats that were left waiting wait for (the sockets, below). */
+enum { PARKED_MOST = 257 };
+static struct pollfd parked[PARKED_MOST];
+static int parked_count;
+
+/* Can something be handed over without waiting for it? */
+static int input_ready(void)
+{
+    if (input.pos < input.n || input.eof)
+        return 1;
+    struct pollfd p = {STDIN_FILENO, POLLIN, 0};
+    return poll(&p, 1, 0) > 0;
+}
+
+/* Read what there is; waits if there is nothing yet. */
+static void input_fill(void)
+{
+    ssize_t got;
+    do
+        got = read(STDIN_FILENO, input.buf, sizeof input.buf);
+    while (got < 0 && errno == EINTR);
+    input.pos = 0;
+    input.n = got > 0 ? (size_t)got : 0;
+    if (got <= 0)
+        input.eof = 1;
+}
+
+/* The vat that asked waits for standard input. */
+static void input_park(int *later)
+{
+    *later = 1;
+    for (int i = 0; i < parked_count; i++)
+        if (parked[i].fd == STDIN_FILENO)
+            return;
+    if (parked_count < PARKED_MOST) {
+        parked[parked_count].fd = STDIN_FILENO;
+        parked[parked_count++].events = POLLIN;
+    }
+}
+
+/* The terminal handed over key by key, and as it was. Switching must
+ * not throw away what has been typed ahead, and must not wait for
+ * anything: waiting for output to drain would hold the terminal in line
+ * mode until whoever is on the other side has read it, and on a
+ * pseudo-terminal on BSD and macOS that can be long enough for the next
+ * keys to arrive first and be edited by the terminal driver. */
+static struct {
+    struct termios saved;
+    int raw, registered;
+} term;
+
+static void term_write(const char *s, size_t n)
+{
+    while (n > 0) {
+        ssize_t w = write(STDOUT_FILENO, s, n);
+        if (w <= 0)
+            return;
+        s += w;
+        n -= (size_t)w;
+    }
+}
+
+static void term_cooked(void)
+{
+    if (term.raw) {
+        fflush(stdout);
+        term_write("\x1b[?2004l", 8);
+        tcsetattr(STDIN_FILENO, TCSANOW, &term.saved);
+        term.raw = 0;
+    }
+}
+
+static int term_raw(void)
+{
+    struct termios t;
+    if (term.raw)
+        return 1;
+    if (tcgetattr(STDIN_FILENO, &term.saved) != 0)
+        return 0;
+    if (!term.registered) {
+        atexit(term_cooked);
+        term.registered = 1;
+    }
+    t = term.saved;
+    t.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    t.c_cflag |= CS8;
+    t.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
+    t.c_cc[VMIN] = 1;
+    t.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &t) != 0)
+        return 0;
+    term.raw = 1;
+    fflush(stdout);
+    term_write("\x1b[?2004h", 8);
+    return 1;
+}
+
+static char *console_copy(const char *s, size_t n, size_t *blen,
                           const char **problem)
 {
+    char *out = malloc(n + 1);
+    if (!out) {
+        *problem = "out of memory";
+        return NULL;
+    }
+    if (n)
+        memcpy(out, s, n);
+    *blen = n;
+    return out;
+}
+
+static char *console_line(const char *text, size_t len, size_t *blen,
+                          const char **problem, int *later)
+{
+    if (len == 8 && memcmp(text, "terminal", 8) == 0) {
+        const char *name = getenv("TERM");
+        if (!name || !isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))
+            name = "";
+        return console_copy(name, strlen(name), blen, problem);
+    }
+    if (len == 6 && memcmp(text, "prompt", 6) == 0) {
+        /* A prompt that came with the image, into a program that was
+         * given something to run, waits here: it is not asked to end,
+         * and it shows nothing. Nobody waits for it either. */
+        if (!prompting) {
+            *later = 1;
+            return NULL;
+        }
+        return console_copy("", 0, blen, problem);
+    }
+    if (len == 5 && memcmp(text, "width", 5) == 0) {
+        char said[16];
+        int cols = 80;
+#ifdef TIOCGWINSZ
+        struct winsize ws;
+        if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+            cols = ws.ws_col;
+#endif
+        int k = snprintf(said, sizeof said, "%d", cols);
+        return console_copy(said, (size_t)k, blen, problem);
+    }
+    if (len == 3 && memcmp(text, "raw", 3) == 0) {
+        if (!term_raw()) {
+            *problem = "standard input is not a terminal";
+            return NULL;
+        }
+        return console_copy("", 0, blen, problem);
+    }
+    if (len == 6 && memcmp(text, "cooked", 6) == 0) {
+        term_cooked();
+        return console_copy("", 0, blen, problem);
+    }
+    if (len > 6 && memcmp(text, "error ", 6) == 0) {
+        const char *end = memchr(text, '\n', len);
+        size_t count = end ? (size_t)strtoul(text + 6, NULL, 10) : len;
+        if (!end || count != len - (size_t)(end + 1 - text)) {
+            *problem = "the console port is asked 'error N', a line's end "
+                       "and N bytes";
+            return NULL;
+        }
+        fflush(stdout);
+        fwrite(end + 1, 1, count, stderr);
+        fflush(stderr);
+        return console_copy("", 0, blen, problem);
+    }
+    int raw_keys = len == 8 && memcmp(text, "keys raw", 8) == 0;
+    if (raw_keys || (len == 4 && memcmp(text, "keys", 4) == 0)) {
+        fflush(stdout);
+        /* An editor says with each key it waits for how it wants the
+         * terminal, so that one that goes on in a program started from
+         * a saved image or a journal has it so there too. */
+        if (raw_keys && !term.raw && !term_raw()) {
+            *problem = "standard input is not a terminal";
+            return NULL;
+        }
+        if (input.pos == input.n && !input.eof) {
+            if (!input_ready()) {
+                input_park(later);
+                return NULL;
+            }
+            input_fill();
+        }
+        size_t n = input.n - input.pos;
+        char *out = malloc(n + 1);
+        if (!out) {
+            *problem = "out of memory";
+            return NULL;
+        }
+        out[0] = n ? '1' : '0';
+        memcpy(out + 1, input.buf + input.pos, n);
+        input.pos = input.n;
+        *blen = n + 1;
+        return out;
+    }
     if (len == 9 && memcmp(text, "arguments", 9) == 0) {
         size_t all = 1;
         for (int i = 0; i < script_argc; i++)
@@ -564,33 +803,56 @@ static char *console_line(const char *text, size_t len, size_t *blen,
         *blen = n;
         return out;
     }
-    if (len != 4 || memcmp(text, "line", 4) != 0) {
-        *problem = "the console port is asked 'line', 'arguments' or "
-                   "'program'";
+    if (!(len == 4 && memcmp(text, "line", 4) == 0) &&
+        !(len == 9 && memcmp(text, "keys line", 9) == 0)) {
+        *problem = "the console port is asked 'line', 'keys', 'keys raw', "
+                   "'keys line', 'arguments', 'program', 'terminal', "
+                   "'width', 'raw', 'cooked', 'prompt' or 'error N'";
         return NULL;
     }
     fflush(stdout);
-    size_t cap = 256, n = 1;
-    char *body = malloc(cap);
-    int c = EOF;
-    while (body && (c = getchar()) != EOF && c != '\n') {
-        if (n + 1 >= cap) {
-            char *bigger = realloc(body, cap *= 2);
-            if (!bigger) {
-                free(body);
-                body = NULL;
+    /* The line is gathered here until its end has come, across as many
+     * looks at this request as that takes. */
+    int ended = 0;
+    while (!ended) {
+        if (input.pos == input.n) {
+            if (input.eof)
                 break;
+            if (!input_ready()) {
+                input_park(later);
+                return NULL;
             }
-            body = bigger;
+            input_fill();
+            continue;
         }
-        body[n++] = (char)c;
+        char c = input.buf[input.pos++];
+        if (c == '\n') {
+            ended = 1;
+            break;
+        }
+        if (input.line_n + 1 >= input.line_cap) {
+            size_t cap = input.line_cap ? input.line_cap * 2 : 256;
+            char *bigger = realloc(input.line, cap);
+            if (!bigger) {
+                *problem = "out of memory";
+                return NULL;
+            }
+            input.line = bigger;
+            input.line_cap = cap;
+        }
+        input.line[input.line_n++] = c;
     }
+    size_t n = input.line_n;
+    char *body = malloc(n + 1);
     if (!body) {
         *problem = "out of memory";
         return NULL;
     }
-    body[0] = c == EOF && n == 1 ? '0' : '1';
-    *blen = body[0] == '0' ? 1 : n;
+    body[0] = !ended && n == 0 ? '0' : '1';
+    if (n)
+        memcpy(body + 1, input.line, n);
+    input.line_n = 0;
+    *blen = body[0] == '0' ? 1 : n + 1;
     return body;
 }
 
@@ -873,9 +1135,6 @@ static struct {
 } sockets[SOCKETS_MOST];
 static long long socket_last; /* the number given last */
 
-/* What the vats that were left waiting wait for. */
-static struct pollfd parked[SOCKETS_MOST];
-static int parked_count;
 
 static long long socket_new(int fd, int listening)
 {
@@ -1035,8 +1294,10 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
         if (s >= 0 && !sockets[s].listening) {
             *problem = "that socket does not listen";
         } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
-            parked[parked_count].fd = sockets[s].fd;
-            parked[parked_count++].events = POLLIN;
+            if (parked_count < PARKED_MOST) {
+                parked[parked_count].fd = sockets[s].fd;
+                parked[parked_count++].events = POLLIN;
+            }
             *later = 1;
         } else if (s >= 0) {
             int fd = accept(sockets[s].fd, NULL, NULL);
@@ -1054,8 +1315,10 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             *problem = "read is asked of a connection, with how many "
                        "bytes at most";
         } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
-            parked[parked_count].fd = sockets[s].fd;
-            parked[parked_count++].events = POLLIN;
+            if (parked_count < PARKED_MOST) {
+                parked[parked_count].fd = sockets[s].fd;
+                parked[parked_count++].events = POLLIN;
+            }
             *later = 1;
         } else if (s >= 0) {
             if (most > READ_MOST)
@@ -1122,6 +1385,15 @@ static int leave_status; /* and with what status, if it said */
  * running has been run: a file is read no further, a prompt stops
  * asking, a served image stops serving. "leave N" is the same with N as
  * the program's status, which is how a tool says that something failed.
+ *
+ * Asked "leaving", it answers 1 if the program has been asked to end
+ * and 0 if not.
+ *
+ * Asked "settled", it answers nothing, and not at once: when the image
+ * has nothing left to do but wait, for this answer, for a socket or for
+ * input. A prompt asks it between running a statement and showing what
+ * the statement answered, so that what followed from the statement in
+ * this vat and in others has happened, and been printed, by then.
  */
 static SkepImage *image;
 static int image_port; /* its number, or 0 before it is added */
@@ -1163,9 +1435,13 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         skep_reply(vat, "", 0);
         return;
     }
+    if (len == 7 && memcmp(text, "leaving", 7) == 0) {
+        skep_reply(vat, leaving ? "1" : "0", 1);
+        return;
+    }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
         skep_reply_error(vat, "the image port is asked 'save FILE', "
-                              "'leave' or 'leave N'");
+                              "'leave', 'leave N', 'leaving' or 'settled'");
     } else if (len - 5 >= sizeof path) {
         skep_reply_error(vat, "that file name is too long");
     } else {
@@ -1253,6 +1529,27 @@ static int show_journal(const char *path)
 /* Answer the request a vat waits with. Returns 0 if it cannot be
  * answered yet, and the vat is left waiting (a socket with nothing to
  * read: see the socket port). */
+/* Vats found waiting to hear that the image has settled, in the look
+ * at the waiting vats that is under way. */
+static int settlers;
+
+static int is_settled(const char *text, size_t len)
+{
+    return len == 7 && memcmp(text, "settled", 7) == 0;
+}
+
+/* Is this something the console port is asked about the terminal? */
+static int is_terminal(const char *text, size_t len)
+{
+    static const char *const all[] = {"terminal", "width",     "raw",
+                                      "cooked",   "keys",      "keys raw",
+                                      "keys line", "prompt",   NULL};
+    for (int i = 0; all[i]; i++)
+        if (len == strlen(all[i]) && memcmp(text, all[i], len) == 0)
+            return 1;
+    return len > 6 && memcmp(text, "error ", 6) == 0;
+}
+
 static int serve(SkepVat *vat)
 {
     int port, is_error = 0, later = 0;
@@ -1262,6 +1559,28 @@ static int serve(SkepVat *vat)
     const char *problem = NULL;
     skep_request(vat, &port, &text, &len);
 
+    /* What the terminal and the image itself are asked is no reply of a
+     * model's: it is not shown as a request, not taken from a
+     * recording and not put in one. */
+    if (port == image_port && is_settled(text, len)) {
+        settlers++; /* answered when the image has settled */
+        return 0;
+    }
+    if (port == image_port && len == 7 && memcmp(text, "leaving", 7) == 0) {
+        serve_image(vat, text, len);
+        return 1;
+    }
+    if (port == console_port && is_terminal(text, len)) {
+        body = console_line(text, len, &blen, &problem, &later);
+        if (later)
+            return 0;
+        if (problem)
+            skep_reply_error(vat, problem);
+        else
+            skep_reply(vat, body, blen);
+        free(body);
+        return 1;
+    }
     if (model.show) {
         fputs("--- request\n", stdout);
         fwrite(text, 1, len, stdout);
@@ -1284,7 +1603,9 @@ static int serve(SkepVat *vat)
     } else if (port == process_port) {
         body = process_run(text, len, &blen, &problem);
     } else if (port == console_port) {
-        body = console_line(text, len, &blen, &problem);
+        body = console_line(text, len, &blen, &problem, &later);
+        if (later)
+            return 0;
     } else if (port == file_port) {
         body = file_ask(text, len, &blen, &problem);
     } else if (port == socket_port) {
@@ -1314,7 +1635,6 @@ static int serve(SkepVat *vat)
 }
 
 static SkepImage *image;
-static int hinting; /* at the prompt: show a statement's turn that is kept */
 static int stopped; /* KEPT_*: how the statement just run was kept, if it was */
 
 /*
@@ -1350,6 +1670,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
             SkepVat *asking = NULL;
             int answered = 0, main_waits = 0;
             parked_count = 0;
+            settlers = 0;
             while ((asking = skep_image_waiting_after(image, asking)) != NULL) {
                 if (serve(asking))
                     answered++;
@@ -1357,50 +1678,36 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                     main_waits = 1;
             }
             if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
-                /* Nothing can go on but what waits for a socket. */
+                if (settlers) {
+                    /* Nothing can go on but what waits: that is what
+                     * these were waiting to hear. */
+                    while ((asking = skep_image_waiting_after(image, asking)) !=
+                           NULL) {
+                        int port;
+                        const char *text;
+                        size_t len;
+                        if (skep_request(asking, &port, &text, &len) &&
+                            port == image_port && is_settled(text, len))
+                            skep_reply(asking, "", 0);
+                    }
+                    continue;
+                }
+                /* Nothing can go on but what waits for a socket or for
+                 * input. */
                 if (!main_waits)
                     return result;
                 poll(parked, (nfds_t)parked_count, -1);
             }
         } else if (st == SKEP_ERROR) {
-            /* A turn that was kept is shown by the image itself at the
-             * prompt (show_halted). A step that reached its stop is not an
-             * error anywhere. */
+            /* A step that reached its stop is not an error anywhere. */
             stopped = quiet ? KEPT_NOT : kept_statement;
             kept_statement = KEPT_NOT;
-            if (!quiet && stopped != KEPT_STEP && !(stopped && hinting))
+            if (!quiet && stopped != KEPT_STEP)
                 report(vat);
             result = SKEP_ERROR;
         } else if (st == SKEP_DONE) {
             return result;
         }
-    }
-}
-
-/*
- * A statement's turn has been kept, by an error or at the end of a step.
- * What the prompt says about it is not decided here: the image is asked,
- * with `haltedReport`, which the kernel defines and anyone at the prompt
- * can redefine. If that cannot be had, the error is reported the plain way.
- */
-static void show_halted(SkepVat *vat, int64_t fuel, int how)
-{
-    static const char ask[] = "haltedReport";
-    char error[512], trace[2048];
-    size_t pos = 0, n = 0;
-    snprintf(error, sizeof error, "%s", skep_error(vat));
-    snprintf(trace, sizeof trace, "%s", skep_trace(vat));
-    int halts = skep_halts_on_error(vat);
-    skep_halt_on_error(vat, 0);
-    int ok = skep_compile_next(vat, ask, sizeof ask - 1, &pos) > 0 &&
-             run_to_end(vat, fuel, 1) != SKEP_ERROR;
-    skep_halt_on_error(vat, halts);
-    const char *text = ok ? skep_result_text(vat, &n) : NULL;
-    if (text) {
-        fwrite(text, 1, n, stdout);
-    } else if (how == KEPT_ERROR) {
-        fflush(stdout);
-        fprintf(stderr, "error: %s\n%s", error, trace);
     }
 }
 
@@ -1423,8 +1730,6 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
         if (r >= 0 && run_to_end(vat, fuel, 0) == SKEP_ERROR && stopped) {
             int how = stopped;
             stopped = KEPT_NOT;
-            if (hinting)
-                show_halted(vat, fuel, how);
             if (how == KEPT_STEP)
                 continue; /* it stopped where it was told to */
             failed = 1;
@@ -1473,13 +1778,9 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
  *
  *     eval 5\n3 + 4        ->   ok 2\n7\n
  *
- * The server's side of this is Skep code (lib/serve.skep, which says what
- * the requests are). Here is the asker's side, and the starting of a
- * server.
+ * Both ends are Skep code: lib/serve.skep, which says what the requests
+ * are, and lib/prompt.skep for `--ask`. Here is the starting of each.
  */
-enum { ASK_MOST = 16 * 1024 * 1024 };
-
-static int ask_fd = -1; /* --ask: the server that statements are sent to */
 
 static int write_all(int fd, const char *p, size_t n)
 {
@@ -1495,58 +1796,39 @@ static int write_all(int fd, const char *p, size_t n)
     return 1;
 }
 
-static int read_all(int fd, char *p, size_t n)
+/*
+ * A statement for the image to run: `text` with each % replaced by the
+ * next of the two strings, written as Skep writes a string. A quote is
+ * written twice, and so is the mark that starts an escape. NULL if there
+ * is no memory for it.
+ */
+static char *statement(const char *text, const char *a, const char *b,
+                       size_t *len)
 {
-    while (n) {
-        ssize_t r = read(fd, p, n);
-        if (r < 0 && errno == EINTR)
+    size_t room = strlen(text) + 1;
+    room += a ? 2 * strlen(a) + 2 : 0;
+    room += b ? 2 * strlen(b) + 2 : 0;
+    char *said = malloc(room);
+    if (!said)
+        return NULL;
+    size_t n = 0;
+    const char *next = a;
+    for (const char *t = text; *t; t++) {
+        if (*t != '%' || !next) {
+            said[n++] = *t;
             continue;
-        if (r <= 0)
-            return 0;
-        p += r;
-        n -= (size_t)r;
+        }
+        said[n++] = '\'';
+        for (const char *p = next; *p; p++) {
+            if (*p == '\'' || *p == '\\')
+                said[n++] = *p;
+            said[n++] = *p;
+        }
+        said[n++] = '\'';
+        next = next == a ? b : NULL;
     }
-    return 1;
-}
-
-static int send_frame(int fd, const char *word, const char *body, size_t n)
-{
-    char head[48];
-    int h = snprintf(head, sizeof head, "%s %lu\n", word, (unsigned long)n);
-    return write_all(fd, head, (size_t)h) && write_all(fd, body, n);
-}
-
-/* The next frame's bytes, with a 0 after them, and its word; NULL if the
- * other end has gone or sent something else. */
-static char *recv_frame(int fd, char *word, size_t cap, size_t *n)
-{
-    char head[48];
-    size_t h = 0;
-    for (;;) {
-        if (h + 1 >= sizeof head || !read_all(fd, head + h, 1))
-            return NULL;
-        if (head[h] == '\n')
-            break;
-        h++;
-    }
-    head[h] = 0;
-    char *space = strchr(head, ' ');
-    if (!space || (size_t)(space - head) >= cap)
-        return NULL;
-    *space = 0;
-    char *end;
-    unsigned long count = strtoul(space + 1, &end, 10);
-    if (end == space + 1 || *end || count > ASK_MOST)
-        return NULL;
-    char *body = malloc(count + 1);
-    if (!body || !read_all(fd, body, count)) {
-        free(body);
-        return NULL;
-    }
-    body[count] = 0;
-    strcpy(word, head);
-    *n = count;
-    return body;
+    *len = n;
+    return said;
 }
 
 static int local_address(const char *path, struct sockaddr_un *a)
@@ -1576,25 +1858,6 @@ static int ask_open(const char *path)
 }
 
 /* Send one request and show the answer. Returns 0 if it was `ok`. */
-static int ask(const char *word, const char *src, size_t len)
-{
-    char answer[16];
-    size_t n;
-    if (!send_frame(ask_fd, word, src, len)) {
-        fprintf(stderr, "skep: the image no longer answers\n");
-        exit(1);
-    }
-    char *text = recv_frame(ask_fd, answer, sizeof answer, &n);
-    if (!text) {
-        fprintf(stderr, "skep: the image no longer answers\n");
-        exit(1);
-    }
-    fwrite(text, 1, n, stdout);
-    fflush(stdout);
-    free(text);
-    return strcmp(answer, "ok") != 0;
-}
-
 static volatile sig_atomic_t serve_over;
 
 static void on_serve_signal(int sig)
@@ -1619,29 +1882,17 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
         fprintf(stderr, "skep: an image is already served at %s\n", path);
         return 1;
     }
-    /* The path as a Skep string: a quote is written twice, and so is the
-     * mark that starts an escape. */
-    static const char head[] =
-        "(traits server on: lobby sockets: sockets image: image) serveAt: '";
-    char *said = malloc(sizeof head + 2 * strlen(path) + 3);
+    size_t n;
+    char *said = statement("(traits server on: lobby sockets: sockets "
+                           "image: image) serveAt: %.",
+                           path, NULL, &n);
     if (!said)
         return 1;
-    size_t n = sizeof head - 1;
-    memcpy(said, head, n);
-    for (const char *p = path; *p; p++) {
-        if (*p == '\'' || *p == '\\')
-            said[n++] = *p;
-        said[n++] = *p;
-    }
-    said[n++] = '\'';
-    said[n++] = '.';
     struct sigaction act;
     memset(&act, 0, sizeof act);
     act.sa_handler = on_serve_signal;
     sigaction(SIGINT, &act, NULL);
     sigaction(SIGTERM, &act, NULL);
-    skep_halt_on_error(vat, 1);
-    hinting = 1;
     int failed = run_source(vat, said, n, fuel, 0, 1);
     free(said);
     while (!failed && !leaving && !serve_over && parked_count > 0) {
@@ -1676,603 +1927,6 @@ static char *read_file(const char *path, size_t *len)
     fclose(fp);
     *len = n;
     return buf;
-}
-
-/* True when every bracket, string and comment in the text is closed. */
-static int is_complete(const char *s, size_t n)
-{
-    int depth = 0;
-    for (size_t i = 0; i < n; i++) {
-        char ch = s[i];
-        if (ch == '\'' || ch == '"') {
-            for (i++; i < n && s[i] != ch; i++)
-                if (ch == '\'' && s[i] == '\\')
-                    i++;
-            if (i >= n)
-                return 0;
-        } else if (ch == '(' || ch == '[' || ch == '{') {
-            depth++;
-        } else if (ch == ')' || ch == ']' || ch == '}') {
-            depth--;
-        }
-    }
-    return depth <= 0;
-}
-
-/* ------------------------------------------------------- the line editor */
-
-/*
- * At a terminal the prompt is a one-line editor: the arrow keys move within
- * the line and through what was entered earlier in the session. It needs
- * nothing but the terminal interface and a handful of escape sequences
- * every terminal emulator understands. When standard input is not a
- * terminal, lines are read plainly and none of this is used.
- *
- * Pasted text is taken whole. The editor asks the terminal to mark a paste
- * (bracketed paste), reads all of it at once, and then enters it line by
- * line as if it had been typed, except that nothing in it acts as an
- * editing key. A terminal that does not mark pastes sends them as typing,
- * which works too, a line at a time.
- */
-static struct {
-    struct termios saved;
-    int raw, registered;
-    char **lines; /* history, oldest first */
-    int count, cap;
-    char *paste;  /* pasted text still to be entered */
-    size_t paste_len, paste_pos;
-} ed;
-
-static void out(const char *s, size_t n);
-
-/*
- * Switching mode must not throw away what has been typed or pasted ahead,
- * and must not wait for anything either: it happens at once and leaves the
- * input alone. Waiting for output to drain would hold the terminal in line
- * mode until whoever is on the other side has read it, and on a
- * pseudo-terminal on BSD and macOS that can be long enough for the next
- * keys to arrive first and be edited by the terminal driver instead of by us.
- */
-static void raw_off(void)
-{
-    if (ed.raw) {
-        out("\x1b[?2004l", 8);
-        tcsetattr(STDIN_FILENO, TCSANOW, &ed.saved);
-        ed.raw = 0;
-    }
-}
-
-static int raw_on(void)
-{
-    struct termios t;
-    if (tcgetattr(STDIN_FILENO, &ed.saved) != 0)
-        return 0;
-    if (!ed.registered) {
-        atexit(raw_off);
-        ed.registered = 1;
-    }
-    t = ed.saved;
-    t.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
-    t.c_cflag |= CS8;
-    t.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
-    t.c_cc[VMIN] = 1;
-    t.c_cc[VTIME] = 0;
-    if (tcsetattr(STDIN_FILENO, TCSANOW, &t) != 0)
-        return 0;
-    ed.raw = 1;
-    out("\x1b[?2004h", 8);
-    return 1;
-}
-
-static void out(const char *s, size_t n)
-{
-    while (n > 0) {
-        ssize_t w = write(STDOUT_FILENO, s, n);
-        if (w <= 0)
-            return;
-        s += w;
-        n -= (size_t)w;
-    }
-}
-
-static int columns(void)
-{
-#ifdef TIOCGWINSZ
-    struct winsize ws;
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
-        return ws.ws_col;
-#endif
-    return 80;
-}
-
-/* Text is UTF-8. A character starts at any byte that is not 10xxxxxx. */
-static int is_cont(char ch) { return ((unsigned char)ch & 0xC0) == 0x80; }
-
-static size_t step_left(const char *b, size_t pos)
-{
-    if (pos == 0)
-        return 0;
-    pos--;
-    while (pos > 0 && is_cont(b[pos]))
-        pos--;
-    return pos;
-}
-
-static size_t step_right(const char *b, size_t len, size_t pos)
-{
-    if (pos >= len)
-        return len;
-    pos++;
-    while (pos < len && is_cont(b[pos]))
-        pos++;
-    return pos;
-}
-
-static size_t count_chars(const char *b, size_t from, size_t to)
-{
-    size_t n = 0;
-    for (size_t i = from; i < to; i++)
-        if (!is_cont(b[i]))
-            n++;
-    return n;
-}
-
-/* Draw the line again with the cursor in place. A line wider than the
- * terminal is shown as a window that keeps the cursor in view. */
-static void redraw(const char *prompt, const char *b, size_t len, size_t pos)
-{
-    size_t plen = strlen(prompt);
-    size_t room = (size_t)columns();
-    room = room > plen + 2 ? room - plen - 1 : 1;
-    size_t start = 0;
-    while (count_chars(b, start, pos) > room)
-        start = step_right(b, len, start);
-    size_t end = start, shown = 0;
-    while (end < len && shown < room) {
-        end = step_right(b, len, end);
-        shown++;
-    }
-    char move[32];
-    out("\r", 1);
-    out(prompt, plen);
-    out(b + start, end - start);
-    out("\x1b[0K\r", 5);
-    int n = snprintf(move, sizeof move, "\x1b[%dC",
-                     (int)(plen + count_chars(b, start, pos)));
-    out(move, (size_t)n);
-}
-
-static void history_add(const char *line)
-{
-    if (!line[0] ||
-        (ed.count > 0 && strcmp(ed.lines[ed.count - 1], line) == 0))
-        return;
-    if (ed.count == ed.cap) {
-        int cap = ed.cap ? ed.cap * 2 : 64;
-        char **l = realloc(ed.lines, (size_t)cap * sizeof *l);
-        if (!l)
-            return;
-        ed.lines = l;
-        ed.cap = cap;
-    }
-    char *copy = malloc(strlen(line) + 1);
-    if (!copy)
-        return;
-    strcpy(copy, line);
-    ed.lines[ed.count++] = copy;
-}
-
-/*
- * Remember what was entered, as one line however many it took, so that it
- * comes back whole and can be edited and entered again. A line end becomes
- * a space, along with the indentation after it; inside a string it becomes
- * the escape for one, since there it is part of the value.
- */
-static void history_add_source(const char *s, size_t n, size_t limit)
-{
-    char *flat = malloc(n * 2 + 1);
-    size_t k = 0;
-    char quote = 0;
-    if (!flat)
-        return;
-    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t'))
-        n--;
-    for (size_t i = 0; i < n; i++) {
-        char ch = s[i];
-        if (ch == '\n' && quote == '\'') {
-            flat[k++] = '\\';
-            flat[k++] = 'n';
-        } else if (ch == '\n') {
-            while (k > 0 && flat[k - 1] == ' ')
-                k--;
-            while (i + 1 < n && (s[i + 1] == ' ' || s[i + 1] == '\t' ||
-                                 s[i + 1] == '\n'))
-                i++;
-            if (k > 0)
-                flat[k++] = ' ';
-        } else {
-            if (quote == '\'' && ch == '\\' && i + 1 < n) {
-                flat[k++] = ch;
-                ch = s[++i];
-            } else if (quote && ch == quote) {
-                quote = 0;
-            } else if (!quote && (ch == '\'' || ch == '"')) {
-                quote = ch;
-            }
-            flat[k++] = ch;
-        }
-    }
-    flat[k] = 0;
-    if (k < limit)
-        history_add(flat);
-    free(flat);
-}
-
-static void history_free(void)
-{
-    for (int i = 0; i < ed.count; i++)
-        free(ed.lines[i]);
-    free(ed.lines);
-    ed.lines = NULL;
-    ed.count = ed.cap = 0;
-}
-
-static int read_byte(char *ch) { return read(STDIN_FILENO, ch, 1) == 1; }
-
-static void paste_clear(void)
-{
-    free(ed.paste);
-    ed.paste = NULL;
-    ed.paste_len = ed.paste_pos = 0;
-}
-
-/* Is there pasted text that has not been entered yet? */
-static int paste_pending(void) { return ed.paste_pos < ed.paste_len; }
-
-/*
- * The terminal has said that a paste starts. Read it up to the mark that
- * ends it and keep it to be entered. Line ends become '\n' whatever the
- * terminal sent. Space at the end is dropped, but one line end is kept if
- * the paste had one, so that pasting whole lines enters the last of them
- * and pasting part of a line leaves it open for more typing.
- */
-static void paste_read(void)
-{
-    static const char end[] = "\x1b[201~";
-    size_t cap = 4096, n = 0;
-    char *text = malloc(cap);
-    char ch;
-    if (!text)
-        return;
-    while (read_byte(&ch)) {
-        if (n + 2 > cap) {
-            char *bigger = realloc(text, cap * 2);
-            if (!bigger)
-                break;
-            text = bigger;
-            cap *= 2;
-        }
-        if (ch == '\n' && n > 0 && text[n - 1] == '\r')
-            text[n - 1] = '\n';
-        else
-            text[n++] = ch;
-        if (n >= 6 && memcmp(text + n - 6, end, 6) == 0) {
-            n -= 6;
-            break;
-        }
-    }
-    int ended_line = 0;
-    for (size_t i = 0; i < n; i++)
-        if (text[i] == '\r')
-            text[i] = '\n';
-    while (n > 0 && (text[n - 1] == '\n' || text[n - 1] == ' ' ||
-                     text[n - 1] == '\t')) {
-        if (text[n - 1] == '\n')
-            ended_line = 1;
-        n--;
-    }
-    if (ended_line)
-        text[n++] = '\n';
-    paste_clear();
-    ed.paste = text;
-    ed.paste_len = n;
-}
-
-enum { LINE_OK, LINE_EOF, LINE_CANCEL };
-
-/*
- * Read one line at a terminal into buf, without its newline.
- *
- *   left, right, Ctrl-B, Ctrl-F     move by one character
- *   Ctrl-left, Ctrl-right           move by one word
- *   Home, End, Ctrl-A, Ctrl-E       start and end of the line
- *   Backspace, Delete, Ctrl-D       remove a character
- *   Ctrl-W, Ctrl-K, Ctrl-U          remove a word, to the end, the whole line
- *   up, down, Ctrl-P, Ctrl-N        earlier and later lines of the session
- *   Ctrl-L                          clear the screen
- *   Ctrl-C                          abandon the input
- *   Ctrl-D on an empty line         end of input
- *
- * Pasted text waiting to be entered is taken before the keyboard: its
- * characters go in where the cursor is, and each line end in it ends a
- * line.
- */
-static int edit_line(const char *prompt, char *buf, size_t cap)
-{
-    size_t len = 0, pos = 0;
-    int at = ed.count;   /* history entry on show; ed.count is the new line */
-    char *draft = NULL;  /* the new line, while an older one is on show */
-    int result = LINE_OK;
-    buf[0] = 0;
-    fflush(stdout);
-    if (!raw_on())
-        return LINE_EOF;
-    redraw(prompt, buf, len, pos);
-
-    for (;;) {
-        char ch;
-        int key = 0; /* 'U' 'D' 'L' 'R' 'H' 'E' 'X' (delete) 'B' 'F' (word) */
-        if (paste_pending()) {
-            ch = ed.paste[ed.paste_pos++];
-            if (ch == '\n')
-                break;
-            if (((unsigned char)ch >= 32 && ch != 127) || ch == '\t') {
-                if (len + 1 < cap) {
-                    memmove(buf + pos + 1, buf + pos, len - pos + 1);
-                    buf[pos++] = ch == '\t' ? ' ' : ch;
-                    len++;
-                }
-            }
-            if (!paste_pending())
-                redraw(prompt, buf, len, pos);
-            continue;
-        }
-        if (!read_byte(&ch)) {
-            result = LINE_EOF;
-            break;
-        }
-        if (ch == '\r' || ch == '\n')
-            break;
-        if (ch == 27) {
-            char a, b = 0;
-            int p[2] = {0, 0}, np = 0;
-            if (!read_byte(&a))
-                continue;
-            if (a == '[' || a == 'O') {
-                /* A control sequence: numbers separated by ';', then one
-                 * final byte that says which key it was. A control
-                 * character has no place in one: the sequence was cut
-                 * short, and waiting for its end would wait for ever. */
-                while (read_byte(&b) && !(b >= 0x40 && b <= 0x7E)) {
-                    if ((unsigned char)b < 32)
-                        break;
-                    if (b >= '0' && b <= '9' && np < 2)
-                        p[np] = p[np] * 10 + (b - '0');
-                    else if (b == ';')
-                        np++;
-                }
-                if (b == '\r' || b == '\n')
-                    break; /* Enter */
-                if ((unsigned char)b < 32)
-                    continue;
-                int param = p[0], modifier = p[1];
-                int word = modifier == 5 || modifier == 3;
-                if (b == '~' && param == 200) {
-                    paste_read();
-                    continue;
-                }
-                switch (b) {
-                case 'A': key = 'U'; break;
-                case 'B': key = 'D'; break;
-                case 'C': key = word ? 'F' : 'R'; break;
-                case 'D': key = word ? 'B' : 'L'; break;
-                case 'H': key = 'H'; break;
-                case 'F': key = 'E'; break;
-                case '~':
-                    key = param == 1 || param == 7   ? 'H'
-                          : param == 4 || param == 8 ? 'E'
-                          : param == 3               ? 'X'
-                                                     : 0;
-                    break;
-                default: break;
-                }
-            } else if (a == 'b') {
-                key = 'B';
-            } else if (a == 'f') {
-                key = 'F';
-            }
-            if (!key)
-                continue;
-        } else {
-            switch (ch) {
-            case 1: key = 'H'; break;  /* Ctrl-A */
-            case 2: key = 'L'; break;  /* Ctrl-B */
-            case 5: key = 'E'; break;  /* Ctrl-E */
-            case 6: key = 'R'; break;  /* Ctrl-F */
-            case 14: key = 'D'; break; /* Ctrl-N */
-            case 16: key = 'U'; break; /* Ctrl-P */
-            default: break;
-            }
-        }
-
-        if (key == 'U' || key == 'D') {
-            int to = key == 'U' ? at - 1 : at + 1;
-            if (to < 0 || to > ed.count)
-                continue;
-            if (at == ed.count) {
-                free(draft);
-                draft = malloc(len + 1);
-                if (draft)
-                    memcpy(draft, buf, len + 1);
-            }
-            const char *src = to == ed.count ? (draft ? draft : "") : ed.lines[to];
-            len = strlen(src);
-            if (len >= cap)
-                len = cap - 1;
-            memcpy(buf, src, len);
-            buf[len] = 0;
-            pos = len;
-            at = to;
-        } else if (key == 'L') {
-            pos = step_left(buf, pos);
-        } else if (key == 'R') {
-            pos = step_right(buf, len, pos);
-        } else if (key == 'B') {
-            while (pos > 0 && buf[pos - 1] == ' ')
-                pos--;
-            while (pos > 0 && buf[pos - 1] != ' ')
-                pos--;
-        } else if (key == 'F') {
-            while (pos < len && buf[pos] == ' ')
-                pos++;
-            while (pos < len && buf[pos] != ' ')
-                pos++;
-        } else if (key == 'H') {
-            pos = 0;
-        } else if (key == 'E') {
-            pos = len;
-        } else if (key == 'X' || (ch == 4 && len > 0)) {
-            size_t next = step_right(buf, len, pos);
-            memmove(buf + pos, buf + next, len - next + 1);
-            len -= next - pos;
-        } else if (ch == 4) { /* Ctrl-D on an empty line */
-            result = LINE_EOF;
-            break;
-        } else if (ch == 3) { /* Ctrl-C */
-            result = LINE_CANCEL;
-            break;
-        } else if (ch == 127 || ch == 8) {
-            size_t prev = step_left(buf, pos);
-            memmove(buf + prev, buf + pos, len - pos + 1);
-            len -= pos - prev;
-            pos = prev;
-        } else if (ch == 23) { /* Ctrl-W */
-            size_t from = pos;
-            while (from > 0 && buf[from - 1] == ' ')
-                from--;
-            while (from > 0 && buf[from - 1] != ' ')
-                from--;
-            memmove(buf + from, buf + pos, len - pos + 1);
-            len -= pos - from;
-            pos = from;
-        } else if (ch == 11) { /* Ctrl-K */
-            len = pos;
-            buf[len] = 0;
-        } else if (ch == 21) { /* Ctrl-U */
-            len = pos = 0;
-            buf[0] = 0;
-        } else if (ch == 12) { /* Ctrl-L */
-            out("\x1b[H\x1b[2J", 7);
-        } else if ((unsigned char)ch >= 32 || ch == '\t') {
-            if (len + 1 >= cap)
-                continue;
-            memmove(buf + pos + 1, buf + pos, len - pos + 1);
-            buf[pos++] = ch == '\t' ? ' ' : ch;
-            len++;
-        } else {
-            continue;
-        }
-        redraw(prompt, buf, len, pos);
-    }
-
-    free(draft);
-    if (result == LINE_OK)
-        redraw(prompt, buf, len, len);
-    raw_off();
-    out(result == LINE_CANCEL ? "^C\n" : "\n", result == LINE_CANCEL ? 3 : 1);
-    return result;
-}
-
-/* Is the input the word `exit` or `quit`, with nothing else but a period? */
-static int is_exit(const char *s, size_t n)
-{
-    while (n > 0 && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ' ||
-                     s[n - 1] == '\t' || s[n - 1] == '.'))
-        n--;
-    while (n > 0 && (*s == ' ' || *s == '\t')) {
-        s++;
-        n--;
-    }
-    return n == 4 && (memcmp(s, "exit", 4) == 0 || memcmp(s, "quit", 4) == 0);
-}
-
-static void repl(SkepVat *vat, int64_t fuel)
-{
-    enum { LINE_MAX_BYTES = 16384 };
-    size_t cap = 8192, n = 0;
-    char *buf = malloc(cap);
-    char *line = malloc(LINE_MAX_BYTES);
-    const char *term = getenv("TERM");
-    int editing = isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && term &&
-                  strcmp(term, "dumb") != 0;
-    if (!buf || !line) {
-        free(buf);
-        free(line);
-        return;
-    }
-    printf("Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n");
-    /* At the prompt a turn that fails is kept, to be looked at and taken
-     * up again; the prompt shows how many are being kept. */
-    if (ask_fd < 0) {
-        skep_halt_on_error(vat, 1);
-        hinting = 1;
-    }
-    for (;;) {
-        char counted[32];
-        int kept = ask_fd >= 0 ? 0 : skep_halted_count(vat);
-        const char *prompt = n ? "  ... " : "skep> ";
-        if (!n && kept) {
-            snprintf(counted, sizeof counted, "skep[%d]> ", kept);
-            prompt = counted;
-        }
-        if (editing) {
-            int r = edit_line(prompt, line, LINE_MAX_BYTES - 1);
-            if (r == LINE_EOF)
-                break;
-            if (r == LINE_CANCEL) {
-                paste_clear();
-                n = 0;
-                continue;
-            }
-            strcat(line, "\n");
-        } else {
-            fputs(prompt, stdout);
-            fflush(stdout);
-            if (!fgets(line, LINE_MAX_BYTES, stdin)) {
-                fputc('\n', stdout);
-                break;
-            }
-        }
-        size_t l = strlen(line);
-        if (n == 0 && !paste_pending() && is_exit(line, l))
-            break;
-        if (n + l + 1 > cap) {
-            cap = (n + l + 1) * 2;
-            char *bigger = realloc(buf, cap);
-            if (!bigger)
-                break;
-            buf = bigger;
-        }
-        memcpy(buf + n, line, l);
-        n += l;
-        /* Run when every bracket is closed. A paste is run as a whole, the
-         * way a file would be, so its lines may break anywhere. */
-        if (!is_complete(buf, n) || paste_pending())
-            continue;
-        if (editing)
-            history_add_source(buf, n, LINE_MAX_BYTES - 1);
-        if (ask_fd >= 0)
-            ask("eval", buf, n);
-        else
-            run_source(vat, buf, n, fuel, 1, 1);
-        n = 0;
-        if (leaving)
-            break; /* `image leave` */
-    }
-    paste_clear();
-    history_free();
-    free(buf);
-    free(line);
 }
 
 static void usage(void)
@@ -2403,32 +2057,9 @@ int main(int argc, char **argv)
         }
     }
 
-    if (ask_path) {
-        /* The other end of --serve: no image here, only a way to one. */
-        ask_fd = ask_open(ask_path);
-        if (ask_fd < 0) {
-            fprintf(stderr, "skep: no image is served at %s\n", ask_path);
-            return 1;
-        }
-        if (ask_stop) {
-            failed = ask("stop", "", 0);
-        } else if (code) {
-            failed = ask("eval", code, strlen(code));
-        } else if (file) {
-            size_t len;
-            char *src = read_file(file, &len);
-            if (!src) {
-                fprintf(stderr, "skep: cannot read %s\n", file);
-                return 1;
-            }
-            failed = ask("eval", src, len);
-            free(src);
-        } else {
-            repl(NULL, 0);
-        }
-        close(ask_fd);
-        return failed;
-    }
+    /* With nothing to run, this program is a prompt: the image's own
+     * (lib/prompt.skep), which is given the terminal. */
+    prompting = !code && !file && !serve_path && !ask_stop;
 
     if (cfg.threads > 1 && (journal || rerun)) {
         fprintf(stderr, "skep: a journal is kept and put in again on one "
@@ -2634,7 +2265,23 @@ int main(int argc, char **argv)
     if ((load || replayed >= 0) && run_to_end(vat, fuel, 0) == SKEP_ERROR)
         failed = 1;
 
-    if (code) {
+    if (ask_path) {
+        /* The other end of --serve. That is Skep code too, in an image
+         * of this program's own: a text to have run there, a file of
+         * it, the word to stop, or a prompt. */
+        size_t n;
+        char *said =
+            ask_stop ? statement("traits prompt stop: % in: lobby.",
+                                 ask_path, NULL, &n)
+            : code ? statement("traits prompt ask: % eval: % in: lobby.",
+                               ask_path, code, &n)
+            : file ? statement("traits prompt ask: % file: % in: lobby.",
+                               ask_path, file, &n)
+                   : statement("traits prompt ask: % in: lobby.", ask_path,
+                               NULL, &n);
+        failed = !said || run_source(vat, said, n, fuel, 0, 1);
+        free(said);
+    } else if (code) {
         failed = run_source(vat, code, strlen(code), fuel, 1, 1);
     } else if (file) {
         size_t len;
@@ -2647,14 +2294,34 @@ int main(int argc, char **argv)
         failed = run_source(vat, src, len, fuel, 0, !keep_going);
         free(src);
     } else if (!serve_path) {
-        repl(vat, fuel);
+        /* The prompt is Skep code. It is started, and the image is kept
+         * going for as long as its terminal waits for something to be
+         * typed; it says when to leave. */
+        static const char have[] = "traits prompt";
+        static const char start[] = "traits prompt startIn: lobby.";
+        size_t pos = 0;
+        if (skep_compile_next(vat, have, sizeof have - 1, &pos) <= 0 ||
+            run_to_end(vat, fuel, 1) == SKEP_ERROR) {
+            fprintf(stderr, "skep: this program has the kernel alone, and "
+                            "the prompt is a library: give it a file to "
+                            "run, or -e\n");
+            failed = 2;
+        } else if (!leaving) {
+            failed = run_source(vat, start, sizeof start - 1, fuel, 0, 1);
+        }
+        while (!failed && !leaving && parked_count > 0) {
+            if (poll(parked, (nfds_t)parked_count, -1) < 0)
+                continue;
+            run_to_end(vat, fuel, 0);
+        }
     }
     if (serve_path && serve_at(vat, serve_path, fuel))
         failed = 1;
     /* A program that left vats waiting for sockets goes on for as long
      * as they wait: a server is such a program. (After a prompt or a
      * served image, leaving is leaving.) */
-    while ((code || file) && !serve_path && !leaving && parked_count > 0) {
+    while ((code || file) && !ask_path && !serve_path && !leaving &&
+           parked_count > 0) {
         if (poll(parked, (nfds_t)parked_count, -1) < 0)
             continue;
         run_to_end(vat, fuel, 0);

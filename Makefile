@@ -36,8 +36,8 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
 LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep lib/compiler.skep \
-           lib/os.skep lib/stream.skep lib/json.skep lib/net.skep \
-           lib/serve.skep lib/mcp.skep
+           lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
+           lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
 
 all: $(BUILD)/skep
 

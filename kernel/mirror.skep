@@ -103,6 +103,9 @@ traits mirror _AddSlots: (|
         (what == #jump or: [ what == #jumpBack or: [ what == #jumpIfTrue or: [ what == #jumpIfFalse ] ] ]) ifTrue: [
             ^ ' ; to ' , (pc + 3 + (far * (((code at: pc + 2) * 256) + (code at: pc + 3)))) printString ].
         ^ '' ).
+    "What the subject is shown as when its own printString cannot be
+     had: how it is made."
+    plain = ( subject _ObjPrintString ).
     describeSlot: name = ( | k v |
         k := subject _SlotKind: name.
         v := subject _SlotAt: name.

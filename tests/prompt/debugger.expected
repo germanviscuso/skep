@@ -1,0 +1,29 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep>   ...   ...   ...   ...   ... (| total. add: |)
+skep> error: 'withTax' is not understood by the integer 100
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> {add:. <top>}
+skep[1]> (| total. add: |)
+skep[1]> {#price}
+skep[1]> 100
+skep[1]> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. isInteger. even. odd. asInteger. truncated. withTax |)
+skep[1]> 110
+skep> 110
+skep> error: 'withTax' is not understood by the string 'ten'
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[1]> error: 'withTax' is not understood by the string 'eleven'
+  in add:
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+skep[2]> 2
+skep[2]> nil
+skep[1]> '''withTax'' is not understood by the string ''ten'''
+skep[1]> nil
+skep> nil
+skep> 110
+skep> 
+status 0

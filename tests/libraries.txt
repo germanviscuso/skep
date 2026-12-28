@@ -19,3 +19,5 @@ mcp
 files
 kept
 rewrite
+editor
+prompt

@@ -1,0 +1,16 @@
+Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+skep> a far reference
+skep> a promise for 4
+skep> a promise for 4
+skep> 5
+a promise for 5
+skep> a broken promise: no
+skep> a broken promise: no
+skep> a broken promise: no
+skep> 100000
+a promise for 100000
+first
+'first'
+skep> a promise for 100000
+skep> 
+status 0

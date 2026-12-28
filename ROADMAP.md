@@ -108,6 +108,11 @@ What Skep code can see of the running system, and what it cannot yet.
       only in C
 - [x] A vat copied as it stands (`fork`, `fork:`): the copy is a vat
       and is seen as one
+- [x] The prompt, as objects: `prompter` at the top level (its
+      evaluator, its terminal's vat, `history`), the terminal's vat among
+      `traits image vats`, the line editor and its history
+- [x] A halted turn's stack and trace end at the statement that was
+      entered; `wholeStack` has what ran the statement beneath it
 - [ ] Which vat a copy was copied from: nothing records it
 - [ ] Loading an image from Skep code, and the images there are as
       objects
@@ -177,6 +182,31 @@ Moves into Skep
 - [x] Starting is loading an image. The C compiler is still what makes
       that image, when the program is built, and what compiles code at
       run time.
+- [x] The prompt: the line editor, the loop, what is said of a
+      statement that fails, and the asker's end of a served image. In C
+      it was some 650 lines of `main.c`; what the host does for it now
+      is hand over keys and say when the image has settled. What a
+      person sees is the same, byte for byte, in the sessions of
+      `tests/prompt/`, which were recorded from the C prompt. Left
+      over, and noted so that it is not taken for done:
+  - [ ] `-e` and a file are still run by the host with the bootstrap
+        compiler, a statement at a time. They need no terminal, and the
+        kernel-only build has nothing else to run them with
+  - [ ] the Skep compiler takes about 0.6 ms for a statement of a
+        hundred characters, forty times the C one. At a prompt that is
+        nothing; a paste of six hundred statements takes 0.3 s where
+        it took 0.01 s. It is the compiler as a whole that is slow, not
+        the prompt, and making it fast is its own piece of work
+  - [ ] `--serve` still looks in C whether the path is taken already
+        (`ask_open`), because it is C that unlinks the path afterwards
+  - [ ] what other vats print while a line is being edited is printed
+        over it; the editor could be told to draw the line again
+  - [ ] the prompt waits for the whole image to settle before it shows
+        an answer, as the C prompt did by never returning sooner. With a
+        vat that never rests it waits for ever. A limit on the wait,
+        for a terminal, would let such an image be spoken to
+  - [ ] a kernel-only build has no prompt (the prompt needs the
+        compiler, which is a library) and says so
 - [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
       compiler by intent. A compiler in Skep needed the image to be saved
       and loaded first, which it now is, so that the system starts from
@@ -377,8 +407,10 @@ other kind. The steps, each of which leaves something that can be used:
       (see L2)
 - [ ] Next here: what is under "Code that hardens", and the libraries
       for agents
-- [ ] `--ask` as a Skep program on `traits asker`: it needs the prompt's
-      line editor to be something a program can ask the console for
+- [x] `--ask` as a Skep program on `traits asker`: `traits prompt
+      ask:in:`, `ask:eval:in:`, `ask:file:in:` and `stop:in:`
+      (`lib/prompt.skep`). The host makes the statement and runs it; the
+      asker's side of the socket is no longer in C
 - [ ] An asker can be told what vats print later; a statement that does
       not end can be stopped
 - [x] The same exchange over MCP, so that an agent can be inside the
@@ -477,6 +509,8 @@ with `processes`. No Python is to be left but what Skep is timed against.
       for HTTPS. Its primer is the Python one's, byte for byte, and
       `make live` passes with it (arith, state and text, December 2026)
 - [x] `tools/mcp.skep`, an MCP server for a served image (see L1)
+- [x] `tests/editor.skep`: the line editor given its keys by an object,
+      with no terminal, now that the editor is Skep code
 - [ ] `tests/repl/keys.py`, which types at the line editor through a
       pseudo-terminal: it waits for a way to hold one from Skep
 - [ ] `tools/embed.c` stays C: it runs before there is a `skep`
@@ -547,9 +581,11 @@ that hardens"):
       primer and the driver's say so
 - [x] The same said in the source: `sell: n = ? 'why' example: ...
       ( body )`, in both compilers. The editor's grammar needed nothing
-- [ ] The prompt in Skep: the evaluator and a loop, once a program can
-      ask the console for a line that was edited (arrow keys, history).
-      `--ask` waits for the same
+- [x] The prompt in Skep (`lib/prompt.skep`, `lib/edit.skep`): the line
+      editor, history, pastes, statements over several lines, `exit`,
+      kept turns and their count, all of it. The host has the terminal
+      as a port (keys, the mode that hands them over, its width) and
+      one thing more, `image settled`. See "Out of C"
 - [ ] Where a method came from: `originOf:` and `statusOf:` say that a
       model wrote it and that nobody has approved it. Not yet: which
       model, from what request, which checks it passed, how often it
@@ -607,8 +643,53 @@ Looked at and not planned:
 - A compiled tier. `RESEARCH.md` sets out the candidates
 - Contexts on a stack, made into heap objects only when captured
 - A web or terminal front end to a served image, beside the editor's
+- The C core as WebAssembly, with a host in JavaScript (see "On other
+  virtual machines")
 - Optional type checking
 - NPU and model drivers as capability objects
+
+## On other virtual machines (looked at December 2026, for later)
+
+S8 Smalltalk has no virtual machine of its own: its objects live in a
+host language's runtime (JavaScript, Lua, Julia, Python), Smalltalk code
+is translated into the host language as the system runs, host objects
+and S8 objects use each other directly, and a snapshot is text. What
+that buys is reach (browsers, phones, Node, every Python library) and the
+host's compiler for nothing. Weighed against what Skep is:
+
+- **Not as S8 does it, for the whole system.** A Skep method translated
+  into a host function runs on the host's stack. Then a turn cannot be
+  set down at a safepoint and taken up again, so there is no slicing by
+  fuel, no vat saved or copied in the middle of a turn, no halted turn
+  to look at as contexts, no limit on a vat's fuel or memory, and no
+  rerun that executes the same instructions (invariants 4 and 5). Those
+  are what the image, the journal, the debugger and the fork stand on.
+  A host's objects are also reachable by anything that runs there,
+  which is ambient authority (invariant 6).
+- **The VM on a host VM: yes, and nearly free.** The core is C99 with
+  no dependencies and gets everything through `SkepHost` and ports, so
+  it compiles to WebAssembly as it is. A host in JavaScript then gives
+  it ports (a console, storage for the image, `fetch` as sockets), and
+  Skep runs in a browser, in Node and in any WebAssembly runtime with
+  every invariant kept. This is the first thing to do of these
+- **A host's objects as far references.** What S8 gets by living inside
+  Python (its libraries for vision, audio, models) Skep can get from
+  outside: a Python or JavaScript process is a foreign vat, its objects
+  are far references, and what it answers enters through a port and is
+  in the journal. Slower per call than S8's direct use, which does not
+  matter for calls that run a model. This belongs with L4
+- **The VM written in Skep and translated.** If the interpreter is one
+  day written in a restricted Skep, as Squeak's is in Slang, it can be
+  translated to C, to JavaScript or to Lua, and S8's reach comes
+  without giving up the design. It goes with "Skep defined in itself"
+- **Translation as a compiled tier.** A method the verifier has passed
+  could be translated to host code (or to C) where it cannot be
+  suspended half way: no send to a far reference, no port, no loop
+  without a safepoint check. That is a compiler with the host as its
+  back end, and belongs with the compiled tier under "Later"
+- **Worth taking from S8 now**: an image that starts with only what it
+  needs and loads the rest when asked (the kernel-only build is a first
+  step), and development from a browser against a served image
 
 ## Known gaps
 
