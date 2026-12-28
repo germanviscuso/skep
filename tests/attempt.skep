@@ -1,0 +1,218 @@
+"An attempt: a change a vat makes to itself, kept only if what was to
+ hold afterwards does. Undone, the vat is as it was before: every object
+ of it, whatever was changed and wherever."
+shop := (|
+    stock := 5.
+    log := nil.
+    sell: n = (
+        stock := stock - n.
+        log := { n. log }.
+        ^ stock ).
+|).
+
+"Kept: what the block answers is the answer."
+(shop attempt: [ shop sell: 2 ]
+    ensuring: [ shop stock >= 0 ]
+    otherwise: [ :why | why ]) printLine.
+{ shop stock. shop log } printLine.
+
+"Undone, because what was to hold does not. The reason goes to the
+ last block, and what that answers is the answer."
+(shop attempt: [ shop sell: 9 ]
+    ensuring: [ shop stock >= 0 ]
+    otherwise: [ :why | why ]) printLine.
+{ shop stock. shop log } printLine.
+
+"Undone, because it failed; and a check that fails is a reason too."
+(shop attempt: [ shop sell: 1. shop zork ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ shop sell: 1 ]
+    ensuring: [ shop zork ]
+    otherwise: [ :why | why ]) printLine.
+shop stock printLine.
+
+"Whatever was changed: a name of the top level, an array in place, an
+ object that was only made inside, a slot that was added."
+count := 1.
+list := { 1. 2. 3 }.
+made := nil.
+(shop attempt: [
+        count := count + 1.
+        list at: 2 put: #changed.
+        made := (| fresh = 1 |).
+        shop addSlot: extra = ( 7 ).
+        shop extra ]
+    ensuring: [ false ]
+    otherwise: [ :why | why ]) printLine.
+{ count. list. made. shop understands: #extra } printLine.
+
+"The last block runs when the vat is as it was, so what it does stays."
+(shop attempt: [ shop sell: 1 ]
+    ensuring: [ false ]
+    otherwise: [ :why | shop sell: 2 ]) printLine.
+shop stock printLine.
+
+"One inside another. The inner one undone leaves the outer as far as it
+ had come."
+shop stock: 10.
+(shop attempt: [
+        shop sell: 1.
+        shop attempt: [ shop sell: 5 ]
+            ensuring: [ false ]
+            otherwise: [ :why | #innerUndone ].
+        shop stock ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+shop stock printLine.
+
+"The outer undone takes the inner with it, though that was kept. What
+ is printed inside is printed all the same: here, how many attempts the
+ vat is in."
+(shop attempt: [
+        shop attempt: [ traits vat current attempts printLine. shop sell: 5 ]
+            ensuring: [ true ]
+            otherwise: [ :why | why ].
+        traits vat current attempts printLine.
+        shop sell: 1 ]
+    ensuring: [ false ]
+    otherwise: [ :why | why ]) printLine.
+{ shop stock. traits vat current attempts } printLine.
+
+"What the vat sends inside an attempt is not sent until the attempt is
+ kept, and never if it is undone."
+counter := traits vat start: (|
+    count := 0.
+    add: n = (
+        count := count + n.
+        ^ count ).
+|).
+far := counter root.
+(shop attempt: [ far <- add: 5. #sent ]
+    ensuring: [ false ]
+    otherwise: [ :why | why ]) printLine.
+(far <- add: 0) whenResolved: [ :n | n printLine ].
+(shop attempt: [ far <- add: 5. #sent ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(far <- add: 0) whenResolved: [ :n | n printLine ].
+
+"A promise made inside one that is kept is answered afterwards."
+p := nil.
+shop attempt: [ p := far <- add: 1 ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ].
+p whenResolved: [ :n | n printLine ].
+
+"What others send the vat while it is in an attempt is not undone with
+ it: it had not been read yet. Here another vat is told to send a note,
+ and has its go while the attempt is still running."
+box := (|
+    notes := 0.
+    note = ( notes := notes + 1 ).
+|).
+pinger := traits vat start: (|
+    poke: aBox = ( aBox <- note. ^ nil ).
+|).
+[ pinger root <- poke: box.
+  shop attempt: [ 1 to: 30000 do: [ :i | ]. shop sell: 1 ]
+      ensuring: [ false ]
+      otherwise: [ :why | why ] ] value printLine.
+{ box notes. shop stock } printLine.
+
+"A port is not asked inside an attempt, unless the attempt names it: what
+ a port does could not be undone. Every attempt that is open must have
+ named it."
+(shop attempt: [ imagePort ask: 'leaving' ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ imagePort ask: 'leaving' ]
+    asking: { imagePort }
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ image isLeaving ]
+    asking: { image }
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [
+        shop attempt: [ imagePort ask: 'leaving' ]
+            asking: { imagePort }
+            ensuring: [ true ]
+            otherwise: [ :why | why ] ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+[ shop attempt: [ 1 ] asking: { 3 } ensuring: [ true ] otherwise: [ :why | why ] ]
+    onError: [ :e | e message printLine ].
+
+"What changes another vat is refused for the same reason, and so is a
+ turn that would be set aside."
+(shop attempt: [ traits vat start: (| a = 1 |) ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ counter stop ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ counter fork ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ shop halt ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+
+"A block does not return out of an attempt: there is no way out of one
+ but by keeping it or undoing it."
+leaver := (|
+    try: anObject = (
+        ^ anObject attempt: [ ^ #left ]
+            ensuring: [ true ]
+            otherwise: [ :why | why ] ).
+|).
+(leaver try: shop) printLine.
+
+"A turn that runs out of fuel inside an attempt fails as it would have,
+ and the vat is as it was before the attempt. A vat in the middle of an
+ attempt is not copied."
+worker := traits vat start: (|
+    done := 0.
+    spin = (
+        ^ self attempt: [ done := done + 1. [ true ] whileTrue: [ done := done + 1 ] ]
+            ensuring: [ true ]
+            otherwise: [ :why | why ] ).
+    long = ( | i |
+        ^ self attempt: [
+                i := 0.
+                [ i < 100000 ] whileTrue: [ i := i + 1 ].
+                done := done + 1.
+                done ]
+            ensuring: [ true ]
+            otherwise: [ :why | why ] ).
+|).
+[ (worker root <- long) whenResolved: [ :n | n printLine ].
+  1 to: 30000 do: [ :i | ].
+  [ worker fork ] onError: [ :e | e message printLine ].
+  worker attempts printLine ] value.
+worker turnLimit: 3000.
+(worker root <- spin) whenBroken: [ :e | e message printLine ].
+{ worker attempts. worker state } printLine.
+(worker root <- done) whenResolved: [ :n | n printLine ].
+
+"A vat that took its own built-in objects inside an attempt gives them up
+ with it."
+own := traits vat startOwning: (|
+    numbers = traits integer.
+    try = (
+        ^ self attempt: [ numbers addSlot: tripled = ( self * 3 ). 3 tripled ]
+            ensuring: [ false ]
+            otherwise: [ :why | [ 3 tripled ] onError: [ :e | e message ] ] ).
+    keep = (
+        ^ self attempt: [ numbers addSlot: tripled = ( self * 3 ). 3 tripled ]
+            ensuring: [ true ]
+            otherwise: [ :why | why ] ).
+|).
+(own root <- try) whenResolved: [ :x | x printLine ].
+own isSharing printLine.
+(own root <- keep) whenResolved: [ :x | x printLine ].
+own isSharing printLine.
+
+"There is nothing to keep or to undo outside one."
+[ shop _AttemptKeep ] onError: [ :e | e message printLine ].

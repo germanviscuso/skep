@@ -78,6 +78,19 @@ Each agent or long piece of work can have a vat, with objects of its own:
 `<-` sends without waiting and answers a promise; evaluate `p` in a later call
 and it shows `a promise for 42`. `image vats` lists the vats.
 
+To change objects and have the change undone if it turns out wrong:
+
+    shop attempt: [ shop sell: 9 ]
+        ensuring: [ shop stock >= 0 ]
+        otherwise: [ :why | why ].
+
+The first block runs. If the second then answers true the change is kept and
+you are shown what the first answered. If not, or if either fails, every object
+of the vat is as it was before and the last block is given why. What is sent
+with `<-` inside goes out only if the change is kept. Files and other ports are
+refused inside unless the attempt names them:
+`x attempt: [ ... ] asking: { files } ensuring: [ ... ] otherwise: [ :why | ... ]`.
+
 When a statement fails you are shown `error:` and why, with the methods that
 were running, the statements after it are not run, and the call is marked as an
 error. The failed statement''s turn is kept, and `debug` is that turn:

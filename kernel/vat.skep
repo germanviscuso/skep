@@ -40,6 +40,8 @@ traits vat _AddSlots: (|
      happens to copies."
     fork = ( _VatFork: nil ).
     fork: anObject = ( _VatFork: anObject ).
+    "How many attempts the vat is inside (attempt:ensuring:otherwise:)."
+    attempts = ( _VatInfo: #attempts ).
     isOwning = ( _VatInfo: #owning ).
     isSharing = ( _VatInfo: #sharing ).
     current = ( _VatCurrent ).

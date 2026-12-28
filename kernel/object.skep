@@ -31,6 +31,40 @@ traits object _AddSlots: (|
     print = ( self asString show. ^ self ).
     printLine = ( (self asString , '\n') show. ^ self ).
     error: message = ( _Error: message ).
+    "Try a change, and keep it only if what was to hold afterwards does.
+     `aBlock` is run; then `aCheck`, which must answer true. If it does,
+     what `aBlock` answered is the answer. If it does not, or either of
+     them fails, the vat is as it was before `aBlock` began: every object
+     of it, whatever was changed and wherever. Then `aHandler` is run with
+     the reason, a string, and what it answers is the answer.
+
+     What the vat sends inside the attempt is not sent until the attempt
+     is kept, and never if it is undone. What leaves the vat at once
+     could not be undone, so it is refused: a port, unless it is named
+     with `asking:` (and then what it did stays done), and starting,
+     ending or changing a vat. What is printed is printed.
+
+     An attempt may be inside another: the inner one undone leaves the
+     outer as far as it had come, and the outer undone takes the inner
+     with it though that was kept."
+    attempt: aBlock ensuring: aCheck otherwise: aHandler = (
+        ^ self attempt: aBlock asking: nil ensuring: aCheck otherwise: aHandler ).
+    "The same, and it may ask the ports of `some`: an array of ports, or
+     of objects that have one (`port`)."
+    attempt: aBlock asking: some ensuring: aCheck otherwise: aHandler = ( | ports why result |
+        ports := some isNil
+            ifTrue: [ nil ]
+            ifFalse: [ some collect: [ :each | each _Kind == #port ifTrue: [ each ] ifFalse: [ each port ] ] ].
+        "The vat is kept as it stands here. This answers nil; and it
+         answers once more, the reason, if the attempt is undone, with
+         everything as it was when it answered the first time."
+        why := _AttemptBegin: ports.
+        why isNil ifFalse: [ ^ aHandler value: why ].
+        result := [ aBlock value ] onError: [ :e | _AttemptUndo: e message ].
+        ([ aCheck value ] onError: [ :e | _AttemptUndo: e message ]) == true
+            ifFalse: [ _AttemptUndo: 'what was to hold does not' ].
+        _AttemptKeep.
+        ^ result ).
     "Stop the turn here for a debugger. Unlike an error, no onError: takes
      it. In a vat that does not halt on errors it ends the turn."
     halt = ( _Halt ).

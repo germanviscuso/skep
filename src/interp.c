@@ -71,6 +71,11 @@ int vat_keeps_turn(Vat *v)
 {
     if (!v->halts || v->ctx == V_NIL)
         return 0;
+    /* Not inside an attempt: the turn fails, and the attempt is undone
+     * with it (image.c). A turn set aside with an attempt open would
+     * leave the vat to run its other turns inside that attempt. */
+    if (v->attempt != V_NIL)
+        return 0;
     if (v->halted != V_NIL && obj_size(OBJ(v->halted)) >= MAX_HALTED)
         return 0;
     return v->turn_queued || v->turn_extra != V_NIL ||
@@ -1048,8 +1053,19 @@ run:
                 FAILED(-1, -1, -1, -1);
                 goto error;
             }
+            /* Out of an attempt there is no way but by keeping it or
+             * undoing it: a block that returns past the method that
+             * began one would leave it open. */
+            Value began = v->attempt == V_NIL
+                              ? V_NIL
+                              : OBJ(v->attempt)->f[AT_CTX];
             for (c = v->ctx; c != V_NIL && c != home; c = OBJ(c)->f[C_SENDER])
-                ;
+                if (c == began) {
+                    vat_error(v, "a block cannot return out of an attempt: "
+                                 "the attempt is kept or undone first");
+                    FAILED(-1, -1, -1, -1);
+                    goto error;
+                }
             if (c == V_NIL) {
                 vat_error(v, "a block tried to return from a method that "
                              "is not on its call chain");

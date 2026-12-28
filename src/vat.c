@@ -169,7 +169,7 @@ static Vat *vat_blank(Image *img)
     v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
     v->method_caches = V_NIL;
     v->turn_what = v->wait_name = V_NIL;
-    v->halted = v->turn_extra = V_NIL;
+    v->halted = v->turn_extra = v->attempt = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
     v->turn_reply_vat = v->sup_vat = -1;
     v->ends_seen = img->ends;
@@ -286,6 +286,7 @@ void vat_destroy(Vat *v)
 {
     if (!v)
         return;
+    attempt_forget(v);
     while (v->in_head) {
         Msg *m = v->in_head;
         v->in_head = m->next;

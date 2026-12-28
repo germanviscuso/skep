@@ -233,6 +233,15 @@ A field added to `Vat` or to the image that outlasts a call of
 `SNAP_FORMAT` raised and a line in a test under `tests/image/` that would
 fail without it. A field left out is lost when an image is saved, and
 nothing else will say so. Better: keep it in the vat's heap (invariant 4).
+The same field is either put back by `snap_restore` or left alone by it
+on purpose: that function is what an attempt's undo does, and it takes
+back what the vat holds and not what it has used (fuel, limits, counts).
+
+A new primitive that changes at once something that is not in the
+asking vat's heap (another vat, the image, a table in C) is refused
+inside an attempt with `OUTSIDE` in `src/prims.c`, or goes through
+`post` and `refs_post`, which hold. Otherwise what it did outlasts an
+undo. A port is refused there already.
 
 A new instruction, or a change to what one needs on the stack or of its
 operands, is a change to `src/verify.c` and to the table in `src/debug.c`

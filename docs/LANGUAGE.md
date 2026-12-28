@@ -1065,6 +1065,7 @@ skep> shop := (|
   ...         stock := stock - n.
   ...         ^ stock ).
   ... |).
+(| stock. sell: |)
 skep> trial := traits vat current fork: shop.
 vat 2 (idle)
 skep> p := trial root <- sell: 2.
@@ -1128,6 +1129,194 @@ waited for an answer from another vat waits for ever in the copy, since
 the answer goes to the one that asked. A far reference the copy holds
 is its own, and the object it leads to is kept for the copy as long as
 the copy holds it. What the vat could ask of a port, the copy can ask.
+
+### A change that can be undone
+
+`attempt:ensuring:otherwise:` runs a block, and keeps what the block did
+only if a second block then answers `true`. If it does not, the vat is
+put back as it was before the first block ran, and a third block is
+given the reason:
+
+```
+skep> shop := (|
+  ...     stock := 5.
+  ...     sell: n = (
+  ...         stock := stock - n.
+  ...         ^ stock ).
+  ... |).
+(| stock. sell: |)
+skep> (shop attempt: [ shop sell: 2 ]
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | why ]).
+3
+skep> (shop attempt: [ shop sell: 9 ]
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | why ]).
+'what was to hold does not'
+skep> shop stock
+3
+```
+
+Kept, the attempt answers what the first block answered. Undone, it
+answers what the last block answers.
+
+(At the prompt a statement ends where its brackets close, so one laid
+out over several lines has parentheses round it here. In a file, or
+pasted, it needs none.)
+
+Three things undo an attempt: the check answers anything but `true`, the
+first block fails, or the check fails. For the last two the reason is
+the error's message:
+
+```
+skep> (shop attempt: [ shop sell: 1. shop zork ]
+  ...     ensuring: [ true ]
+  ...     otherwise: [ :why | why ]).
+'''zork'' is not understood by an object'
+skep> shop stock
+3
+```
+
+Every object understands the message, and the receiver is only who
+asks. What is undone is everything the vat changed, wherever it was: a
+slot, an array in place, a name of the top level, a method that was
+added.
+
+```
+skep> total := 0.
+0
+skep> list := { 1. 2. 3 }.
+{1. 2. 3}
+skep> (shop attempt: [
+  ...         total := total + 10.
+  ...         list at: 2 put: #changed.
+  ...         shop addSlot: empty = ( stock = 0 ).
+  ...         shop empty ]
+  ...     ensuring: [ false ]
+  ...     otherwise: [ :why | why ]).
+'what was to hold does not'
+skep> { total. list. shop understands: #empty }
+{0. {1. 2. 3}. false}
+```
+
+The last block runs when the vat is as it was, so what it does stays:
+
+```
+skep> (shop attempt: [ shop sell: 9 ]
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | shop sell: 1 ]).
+2
+```
+
+**What the vat sends.** Inside an attempt nothing leaves the vat. An
+eventual send is held, and goes out when the attempt is kept. Undone, it
+was never sent:
+
+```
+skep> counter := traits vat start: (|
+  ...     count := 0.
+  ...     add: n = (
+  ...         count := count + n.
+  ...         ^ count ).
+  ... |).
+vat 2 (idle)
+skep> (shop attempt: [ counter root <- add: 5. shop sell: 9 ]
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | why ]).
+'what was to hold does not'
+skep> counter root <- add: 0.
+a promise for 0
+skep> (shop attempt: [ counter root <- add: 5. shop sell: 1 ]
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | why ]).
+1
+skep> counter root <- add: 0.
+a promise for 5
+```
+
+**What the vat asks of the world.** What a port does cannot be taken
+back: a file is written, a model has been asked and paid. So a port is
+refused inside an attempt, unless the attempt names it with `asking:`,
+and then what the port did stays done whatever becomes of the attempt:
+
+```
+skep> (shop attempt: [ files write: 'one\n' to: '/tmp/work/sold.txt'. shop sell: 1 ]
+  ...     ensuring: [ true ]
+  ...     otherwise: [ :why | why ]).
+'this port may not be asked inside the attempt: what it does could not be undone: /tmp/work/sold.txt'
+skep> (shop attempt: [ files write: 'one\n' to: '/tmp/work/sold.txt'. shop sell: 9 ]
+  ...     asking: { files }
+  ...     ensuring: [ shop stock >= 0 ]
+  ...     otherwise: [ :why | why ]).
+'what was to hold does not'
+skep> files read: '/tmp/work/sold.txt'
+'one
+'
+```
+
+`asking:` takes ports, or objects that answer `port` as `files`, `clock`
+and `processes` do. Printing is not refused, and what was printed stays
+printed.
+
+What changes another vat is refused in the same way, and has no
+`asking:`: starting, stopping, ending or copying a vat, changing its
+limits or its supervisor, and `halt`.
+
+```
+skep> (shop attempt: [ traits vat start: (| a = 1 |) ]
+  ...     ensuring: [ true ]
+  ...     otherwise: [ :why | why ]).
+'a vat is not started inside an attempt: that could not be undone'
+```
+
+**One inside another.** An inner attempt that is undone leaves the outer
+one as far as it had come. An outer one that is undone takes everything
+with it, what an inner one kept included, and what the inner ones had
+sent. A port must have been named by every attempt that is open.
+`attempts` of a vat says how many it is in:
+
+```
+skep> shop stock
+1
+skep> (shop attempt: [
+  ...         shop sell: 1.
+  ...         shop attempt: [ shop sell: 100 ]
+  ...             ensuring: [ shop stock >= 0 ]
+  ...             otherwise: [ :why | traits vat current attempts ] ]
+  ...     ensuring: [ true ]
+  ...     otherwise: [ :why | why ]).
+1
+skep> shop stock
+0
+skep> traits vat current attempts
+0
+```
+
+Things to know:
+
+- An attempt begins and ends in one turn. A block cannot return out of
+  one with `^`: it is kept or undone first. A turn that runs out of the
+  fuel a turn may use while inside one fails as it would have, and the
+  vat is as it was before the outermost attempt.
+- A turn is not halted inside an attempt, and a step of the debugger
+  passes over one whole: a halted turn can be looked at for as long as
+  one likes, and an attempt holds back what the vat sends.
+- What others send the vat meanwhile is not lost. It had not been read,
+  and is read when the turn is over, as always.
+- The fuel an undone attempt used is used. A limit is not got round by
+  undoing.
+- The cost is the vat's memory, copied once when the attempt begins and
+  kept in the vat until it ends. On the machine this was written on
+  that is about 75 microseconds at the prompt, whose vat holds 80 KB,
+  and between 0.4 and 1 ms for each megabyte, by how many objects the
+  megabyte is. A vat that makes many attempts should be a small one.
+- An attempt is the same in a rerun from a journal, and an image saved
+  while a vat is inside one has the way back in it.
+
+`fork` and an attempt are the same idea used two ways. A copy of the
+vat is somewhere else to try a thing: it runs under its own limits,
+beside the vat, and can be let go. An attempt tries it here, and the
+copy is the way back.
 
 ### Promises you make
 
@@ -2403,7 +2592,8 @@ error: 'bye' is not understood by an object
 Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `printString` `asString` `print` `printLine` `clone` `copy` `new` `yourself`
 `error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`
-`refuse:with:` `childMustImplement` `shouldNotImplement`.
+`refuse:with:` `childMustImplement` `shouldNotImplement`
+`attempt:ensuring:otherwise:` `attempt:asking:ensuring:otherwise:`.
 
 These lists are Skep's own names. Smalltalk's names for the same things
 are in section 16.
@@ -2459,5 +2649,5 @@ Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:` `state`
 `isPending` `isResolved` `isBroken`.
 
 Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
-`state` `doing` `waitingOn` `queue` `turns` `heapUsed`, `stop` `resume`
-`end`, `haltOnError:` `halted`.
+`state` `doing` `waitingOn` `queue` `turns` `heapUsed` `attempts`, `stop`
+`resume` `end`, `fork` `fork:`, `haltOnError:` `halted`.

@@ -1,0 +1,45 @@
+3
+{3. {2. nil}}
+what was to hold does not
+{3. {2. nil}}
+'zork' is not understood by an object
+'zork' is not understood by an object
+3
+what was to hold does not
+{1. {1. 2. 3}. nil. false}
+1
+1
+9
+9
+2
+1
+what was to hold does not
+{9. 0}
+what was to hold does not
+0
+sent
+5
+6
+what was to hold does not
+{1. 9}
+this port may not be asked inside the attempt: what it does could not be undone
+0
+false
+this port may not be asked inside the attempt: what it does could not be undone
+'port' is not understood by the integer 3
+a vat is not started inside an attempt: that could not be undone
+a vat is not stopped inside an attempt: that could not be undone
+a vat is not copied inside an attempt: that could not be undone
+a turn does not halt inside an attempt: that could not be undone
+a block cannot return out of an attempt: the attempt is kept or undone first
+the vat is in the middle of an attempt: it is copied when it has kept that or undone it
+1
+1
+the turn used all the fuel a turn may use in this vat (3000)
+{0. #idle}
+1
+'tripled' is not understood by the integer 3
+true
+9
+false
+there is no attempt to keep

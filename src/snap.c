@@ -34,7 +34,7 @@
 #define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
 /* Raise this when the file is laid out differently or vat_record changes:
  * the stamp below sees the kernel and the primitives, not this file. */
-#define SNAP_FORMAT 4
+#define SNAP_FORMAT 5
 #define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
 #define AT_OWN ((uint64_t)1 << 40)
 
@@ -196,6 +196,7 @@ static void vat_record(IO *io, Vat *v)
     VALUE(v->turn_what);
     VALUE(v->halted);
     VALUE(v->turn_extra);
+    VALUE(v->attempt);
     for (int i = 0; i < WK_COUNT; i++)
         VALUE(v->wk[i]);
 }
@@ -216,7 +217,9 @@ static uint64_t count_notes(const Vat *v)
     return n;
 }
 
-static int save_vat(IO *io, Vat *v)
+/* A vat's memory, its symbols and its record: all of it but what is
+ * waiting for it or on its way out. */
+static int save_memory(IO *io, Vat *v)
 {
     uint64_t owning = v->shared_len == 0;
     uint64_t len = v->ended ? 0 : (uint64_t)(v->top - v->space);
@@ -236,22 +239,48 @@ static int save_vat(IO *io, Vat *v)
     for (size_t i = 0; i < v->symcap; i++)
         VALUE(v->symtab[i]);
     vat_record(io, v);
+    return !io->bad;
+}
 
+static void save_message(IO *io, Msg *m, int with_to)
+{
+    uint64_t head[6] = {(uint64_t)m->kind,   (uint64_t)m->from,
+                        (uint64_t)m->target, (uint64_t)m->reply,
+                        m->memo,             m->len};
+    xfer(io, head, sizeof head);
+    if (with_to) {
+        uint64_t to = (uint64_t)m->to;
+        xfer64(io, &to);
+    }
+    if (m->len)
+        xfer(io, m->data, m->len);
+    pad(io, m->len);
+}
+
+static int save_vat(IO *io, Vat *v)
+{
+    if (!save_memory(io, v))
+        return 0;
     uint64_t n = count_messages(v);
     xfer64(io, &n);
-    for (Msg *m = v->in_head; m; m = m->next) {
-        uint64_t head[6] = {(uint64_t)m->kind,   (uint64_t)m->from,
-                            (uint64_t)m->target, (uint64_t)m->reply,
-                            m->memo,             m->len};
-        xfer(io, head, sizeof head);
-        if (m->len)
-            xfer(io, m->data, m->len);
-        pad(io, m->len);
-    }
+    for (Msg *m = v->in_head; m; m = m->next)
+        save_message(io, m, 0);
     n = count_notes(v);
     xfer64(io, &n);
     for (RefNote *r = v->refs_head; r; r = r->next) {
         uint64_t note[2] = {(uint64_t)r->id, (uint64_t)r->delta};
+        xfer(io, note, sizeof note);
+    }
+    /* What it has sent inside an attempt that is still open. */
+    n = (uint64_t)v->held_count;
+    xfer64(io, &n);
+    for (Msg *m = v->held_head; m; m = m->next)
+        save_message(io, m, 1);
+    n = (uint64_t)v->heldref_count;
+    xfer64(io, &n);
+    for (RefNote *r = v->heldref_head; r; r = r->next) {
+        uint64_t note[3] = {(uint64_t)r->vat, (uint64_t)r->id,
+                            (uint64_t)r->delta};
         xfer(io, note, sizeof note);
     }
     return !io->bad;
@@ -305,6 +334,106 @@ int snap_copy_vat(Vat *from, Vat *to, Value *at)
     to->memory_limit = from->memory_limit;
     *at = moved(&io, *at);
     return !io.bad;
+}
+
+/*
+ * A vat as it stands, as bytes that mean the same wherever they come to
+ * lie: its memory, its symbols and its record, as an image has them,
+ * with every pointer a number counted from where the vat's memory or the
+ * shared objects begin. An attempt keeps them, in an object of the vat's
+ * own, for the way back (image.c). The caller frees them.
+ */
+static int load_memory(IO *io, Vat *v);
+
+char *snap_checkpoint(Vat *v, size_t *n)
+{
+    IO io;
+    memset(&io, 0, sizeof io);
+    if (v->shared_len) {
+        io.shared_from = (uint64_t)v->shared_lo;
+        io.shared_len = v->shared_len;
+    }
+    io.shared_to = AT_SHARED;
+    io.own_to = AT_OWN;
+    if (!save_memory(&io, v))
+        vat_fatal("a vat's memory points outside the vat");
+    *n = io.n;
+    return (char *)io.out;
+}
+
+/*
+ * The vat as it was when those bytes were taken. Its memory is replaced,
+ * and of its record what says which objects it has and where the turn
+ * stood: not what it has been told since or has used (its limits, the
+ * fuel the turn has spent, whether it is stopped, who supervises it, its
+ * counts). 0 if the bytes are not what snap_checkpoint wrote.
+ */
+int snap_restore(Vat *v, const char *bytes, size_t n)
+{
+    IO io;
+    memset(&io, 0, sizeof io);
+    io.reading = 1;
+    io.in = (const uint8_t *)bytes;
+    io.len = n;
+    io.own_from = AT_OWN;
+    io.shared_from = AT_SHARED;
+    const Template *k = v->image->kernel;
+    io.shared_len = k->len;
+    io.shared_to = (uint64_t)(uintptr_t)k->bytes;
+    Vat was = *v;
+    was.space = NULL; /* load_memory frees what it replaces: not these */
+    was.symtab = NULL;
+    was.shared_lo = (uintptr_t)k->bytes;
+    was.shared_len = k->len;
+    if (!load_memory(&io, &was)) {
+        free(was.space);
+        free(was.symtab);
+        return 0;
+    }
+    free(v->space);
+    free(v->symtab);
+    v->space = was.space;
+    v->top = was.top;
+    v->limit = was.limit;
+    v->space_size = was.space_size;
+    v->live_after_gc = was.live_after_gc;
+    v->symtab = was.symtab;
+    v->symcap = was.symcap;
+    v->symcount = was.symcount;
+    v->shared_lo = was.shared_lo;
+    v->shared_len = was.shared_len;
+    v->epoch = was.epoch;
+    v->waiting = was.waiting;
+    v->wait_port = was.wait_port;
+    v->ends_seen = was.ends_seen;
+    v->nexports = was.nexports;
+    v->pending_free = was.pending_free;
+    v->turn_queued = was.turn_queued;
+    v->turn_reply_vat = was.turn_reply_vat;
+    v->turn_reply_id = was.turn_reply_id;
+    v->ctx = was.ctx;
+    v->result = was.result;
+    v->lobby = was.lobby;
+    v->wait_request = was.wait_request;
+    v->wait_name = was.wait_name;
+    v->held = was.held;
+    v->q_head = was.q_head;
+    v->q_tail = was.q_tail;
+    v->method_caches = was.method_caches;
+    v->exports = was.exports;
+    v->export_refs = was.export_refs;
+    v->pending = was.pending;
+    v->turn_promise = was.turn_promise;
+    v->turn_what = was.turn_what;
+    v->halted = was.halted;
+    v->turn_extra = was.turn_extra;
+    v->attempt = was.attempt;
+    for (int i = 0; i < WK_COUNT; i++)
+        v->wk[i] = was.wk[i];
+    v->nstack = 0;
+    v->pending_error = 0;
+    fars_rebuild(v);
+    return 1;
 }
 
 /* The built-in objects as a number that is the same wherever they lie:
@@ -400,7 +529,7 @@ static void make_ended(Vat *v)
     v->symcap = v->symcount = 0;
 }
 
-static int load_vat(IO *io, Vat *v)
+static int load_memory(IO *io, Vat *v)
 {
     uint64_t owning, len, symcap, symcount;
     xfer64(io, &owning);
@@ -437,28 +566,45 @@ static int load_vat(IO *io, Vat *v)
     for (size_t i = 0; i < v->symcap; i++)
         VALUE(v->symtab[i]);
     vat_record(io, v);
-    if (io->bad)
-        return 0;
+    return !io->bad;
+}
 
+static Msg *load_message(IO *io, int with_to)
+{
+    uint64_t head[6], to = 0;
+    xfer(io, head, sizeof head);
+    if (with_to)
+        xfer64(io, &to);
+    if (io->bad || head[5] > io->len - io->pos) {
+        io->bad = 1;
+        return NULL;
+    }
+    Msg *m = malloc(sizeof *m + (size_t)head[5]);
+    if (!m)
+        vat_fatal("out of memory");
+    m->next = NULL;
+    m->kind = (int)head[0];
+    m->from = (int)head[1];
+    m->target = (int64_t)head[2];
+    m->reply = (int64_t)head[3];
+    m->memo = (uint32_t)head[4];
+    m->len = (size_t)head[5];
+    m->to = (int)to;
+    xfer(io, m->data, m->len);
+    pad(io, m->len);
+    return m;
+}
+
+static int load_vat(IO *io, Vat *v)
+{
+    if (!load_memory(io, v))
+        return 0;
     uint64_t n;
     xfer64(io, &n);
     for (uint64_t k = 0; k < n && !io->bad; k++) {
-        uint64_t head[6];
-        xfer(io, head, sizeof head);
-        if (io->bad || head[5] > io->len - io->pos)
-            return 0;
-        Msg *m = malloc(sizeof *m + (size_t)head[5]);
+        Msg *m = load_message(io, 0);
         if (!m)
-            vat_fatal("out of memory");
-        m->next = NULL;
-        m->kind = (int)head[0];
-        m->from = (int)head[1];
-        m->target = (int64_t)head[2];
-        m->reply = (int64_t)head[3];
-        m->memo = (uint32_t)head[4];
-        m->len = (size_t)head[5];
-        xfer(io, m->data, m->len);
-        pad(io, m->len);
+            return 0;
         if (v->in_tail)
             v->in_tail->next = m;
         else
@@ -480,6 +626,36 @@ static int load_vat(IO *io, Vat *v)
         else
             v->refs_head = r;
         v->refs_tail = r;
+    }
+    xfer64(io, &n);
+    for (uint64_t k = 0; k < n && !io->bad; k++) {
+        Msg *m = load_message(io, 1);
+        if (!m)
+            return 0;
+        if (v->held_tail)
+            v->held_tail->next = m;
+        else
+            v->held_head = m;
+        v->held_tail = m;
+        v->held_count++;
+    }
+    xfer64(io, &n);
+    for (uint64_t k = 0; k < n && !io->bad; k++) {
+        uint64_t note[3];
+        xfer(io, note, sizeof note);
+        RefNote *r = malloc(sizeof *r);
+        if (!r)
+            vat_fatal("out of memory");
+        r->next = NULL;
+        r->vat = (int)note[0];
+        r->id = (int64_t)note[1];
+        r->delta = (int64_t)note[2];
+        if (v->heldref_tail)
+            v->heldref_tail->next = r;
+        else
+            v->heldref_head = r;
+        v->heldref_tail = r;
+        v->heldref_count++;
     }
     if (io->bad)
         return 0;

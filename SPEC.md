@@ -1194,6 +1194,130 @@ shares the built-in objects shares them still. No page is shared and
 copied when written to: that would need the host, and is not what a
 board with a few megabytes for a vat needs first.
 
+### An attempt
+
+`anObject attempt: aBlock ensuring: aCheck otherwise: aHandler` runs
+`aBlock`, then `aCheck`. If the check answers `true` the attempt is kept
+and answers what `aBlock` answered. If the check answers anything else,
+or either block fails, the vat is put back as it was when the attempt
+began and the attempt answers `aHandler value: reason`, the reason being
+a string: the error's message, or `'what was to hold does not'`.
+`attempt:asking:ensuring:otherwise:` names the ports the attempt may
+ask. The receiver is whoever asks; nothing of it is used. It is the
+in-place form of the trial that "Code that hardens" describes, and the
+other form of "A vat forked": there the copy is somewhere else to try a
+thing, here the copy is the way back.
+
+**What is undone** is the vat's memory: every object, the names of the
+top level, the symbols it has made, its table of exports and of
+promises it waits on, the queue of turns, and, in a vat that may change
+the built-in objects, whether it has taken its own copy of them. All of
+that is in the vat's heap or its record (invariant 4), which is what
+makes this one mechanism and not one for each kind of change.
+
+**What is not undone**, because it is not the vat's to take back:
+
+- What others have sent it. The mailbox belongs to the image, and a vat
+  reads it only when a turn starts, so nothing of it had reached the
+  heap. It is read afterwards as always.
+- The fuel it used, and the count of turns. A limit that could be got
+  round by undoing would be no limit, and the scheduler's slices depend
+  on fuel spent (invariant 5).
+- What it printed.
+- What a port did. So a port is refused inside an attempt unless every
+  attempt that is open named it; what a named port did stays done.
+
+**What does not leave.** A message a vat sends inside an attempt is
+held in the vat and not put in any mailbox; so is each change to the
+count of references to another vat's object that went with a message or
+was dropped by the collector. Kept, with no attempt open any more, they
+go out in the order they were made. Undone, they are let go: the vat
+has the references it had, and nobody was told otherwise. A promise for
+the answer to a held message is an ordinary pending promise and is
+undone with the rest.
+
+**What is refused**, since it changes something outside the vat's
+memory at once: starting, copying, stopping, resuming, ending or
+collecting a vat, changing a vat's limits, supervisor or whether its
+failed turns are kept, `halt`, and going on from a halted turn. The
+error names the act and is an ordinary error, so the attempt it happens
+in is undone with that as the reason, unless the block catches it.
+
+**A turn does not leave an attempt open.** The message is a method that
+ends by keeping or undoing, and three things could get past it:
+
+- A block that returns with `^` to a method further out. The
+  interpreter refuses a return that passes the context an attempt began
+  in.
+- A failed turn being kept for the debugger, which would leave the vat
+  inside an attempt for as long as someone looks at it, holding what it
+  sent. A turn is not kept while an attempt is open, and a step does not
+  stop inside one; the attempt is one step.
+- A turn that ends for a reason no Skep code sees: it has used all the
+  fuel a turn may use. The image then puts the vat back to where the
+  outermost attempt began, and the turn fails as it did. (A vat that is
+  ended inside an attempt is gone, and what it held is let go.)
+
+**How.** Three primitives, and the policy is the kernel method
+(`kernel/object.skep`): when a check counts as failed, what the reason
+is, that an error undoes.
+
+- `_AttemptBegin: ports` leaves the vat waiting, as asking a port does.
+  The image answers it: the vat is collected, and its memory and the
+  part of its record that says what it holds and where the turn stands
+  are written as bytes that mean the same wherever they lie
+  (`snap_checkpoint` in `src/snap.c`, the code that saves a vat to an
+  image). The bytes are kept in an object of the vat's own heap, in a
+  list of the attempts that are open (`v->attempt`), each with the ports
+  it named, the context it began in, and how many messages and counts
+  were held when it began. Begin then answers nil.
+- `_AttemptUndo: why` leaves the vat waiting again. The image replaces
+  the vat's memory by what the innermost attempt's bytes say
+  (`snap_restore`), which puts the turn back where begin was waiting
+  for its answer, lets go what has been held since, and answers begin a
+  second time: with the reason. So the method reads as "begin answered
+  something: it was undone".
+- `_AttemptKeep` forgets the innermost attempt, and with none open hands
+  on what was held.
+
+Because the way back is an object in the heap, a vat inside an attempt
+is collected, sliced by fuel, moved between threads and saved with an
+image like any other, and the inner attempt's way back is itself part
+of what the outer one would restore. The held messages and counts are
+the one part that is not in the heap (a message is bytes the image
+owns); they are in the vat's record in a saved image (`SNAP_FORMAT` 5),
+and `tests/image/attempting` saves from inside two attempts.
+
+**Determinism.** The collection at the start makes what is kept depend
+on what the vat holds and not on when it last collected. Nothing of an
+attempt enters the image from outside, so the journal has no entry for
+one: a rerun makes the same attempts and undoes the same ones. On
+several threads a vat's attempt touches only that vat (invariant 10);
+held messages are handed over when the attempt is kept, to the slice's
+own list, and go out with the slice as all its messages do.
+
+**Seen from Skep.** `aVat attempts` says how many attempts a vat is in.
+That is all: the ports each named, where each began and what is held
+are state only C sees (`ROADMAP.md`, Reflection).
+
+**Cost.** One collection and one copy of the vat's memory to begin, the
+copy kept in the vat until the attempt ends, and one more copy to undo.
+Measured on a development machine: 30 microseconds for an attempt in
+a vat that holds 15 KB, 75 at the prompt (80 KB), and 0.4 ms for a
+megabyte that is one array; small objects cost up to twice that. A vat with a
+memory limit is not stopped by the copy, since the limit is looked at
+when a turn ends and the copy is gone by then; the space is taken from
+the host all the same. Outside an attempt the cost is one comparison
+where a message is posted and where a port is asked; the benchmarks
+show no difference from the commit before.
+
+**Left.** Only what the block names with `asking:` tells a port apart:
+there is no port that says of itself that asking it changes nothing (a
+clock), so reading the time inside an attempt needs the clock named.
+What is undone is the whole vat, never part of it. An attempt cannot
+span turns, so a trial that must wait for another vat's answer is a
+fork.
+
 ### Promises made by hand
 
 `traits resolver new` answers an object holding a new promise. The promise
@@ -2103,10 +2227,10 @@ back if it is no good, are one mechanism: a vat copied as it stands
 (done: "A vat forked", section 8). The copy is run under its own
 limits; what comes of it is sent back, or the copy is let go. An
 attempt that is undone inside one vat is the same with the copy kept as
-the way back. What a vat sent during the
-attempt had not gone out and is dropped. What it asked of a port was
-done: a file was written, a model was asked. So an attempt says which
-ports it may ask, and the rest are refused while it runs.
+the way back (done: "An attempt", section 8). What a vat sent during
+the attempt had not gone out and is dropped. What it asked of a port
+was done: a file was written, a model was asked. So an attempt says
+which ports it may ask, and the rest are refused while it runs.
 
 **Names.** Two agents written apart will not use the same names.
 Lookup stays exact all the same: which method runs for a send must not

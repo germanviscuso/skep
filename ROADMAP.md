@@ -125,6 +125,10 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] The image: the vats it holds (`traits image vats`)
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
+- [x] How many attempts a vat is in (`aVat attempts`)
+- [ ] The attempts a vat is in, as objects: the ports each named, where
+      each began, and what the vat has sent that is held until the
+      outermost is kept (only C sees these)
 - [ ] The scheduler's order, and the arguments of queued messages
 - [ ] The threads: how many there are, which vats each holds, the two
       rings of vats that are ready and which a vat is in, and what a vat
@@ -600,10 +604,23 @@ that hardens"):
       ports the vat could (the attempt, below, says which); another vat
       is copied with the image's lock held, collection of the copy
       included; nothing says which vat a copy came from
-- [ ] `attempt:ensuring:otherwise:` on it: a change that is undone if
-      what was to hold does not. What a vat sent is undone with it,
-      since it had not gone out; what it asked of a port is not, and an
-      attempt says which ports it may ask
+- [x] **A change that is undone if what was to hold does not.**
+      `attempt:ensuring:otherwise:` and, to name the ports it may ask,
+      `attempt:asking:ensuring:otherwise:`, of every object. In place:
+      the copy of the vat is kept in the vat as the way back, and an
+      undo puts the vat's whole memory back. What the vat sent inside
+      is held and goes out when the attempt is kept; a port that was
+      not named, and what changes another vat, are refused. One inside
+      another works. The VM has three primitives (begin, undo, keep);
+      when to undo and with what reason is the kernel's method. Left:
+      an attempt cannot span turns (a trial that waits for another
+      vat's answer is a fork); a port cannot say of itself that asking
+      it changes nothing, so the clock must be named; the cost is the
+      vat's memory once over for each attempt, so nothing here is
+      copied only when written to; `attemptEvolution`-style helpers on
+      agents (try a rewritten method, keep it if the examples hold and
+      something measured does) are Skep code still to write in
+      `lib/agent.skep`
 - [ ] **A message understood by another name**: when a message is not
       understood, the synthesiser is shown what the receiver does
       understand, with the intents, and may answer with a method that

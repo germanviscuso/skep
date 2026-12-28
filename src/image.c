@@ -75,6 +75,7 @@ SkepVat *skep_image_main(SkepImage *img) { return img->vats[0]; }
 static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
                     const Wire *w);
 static int post(Vat *by, int to, Msg *m);
+static void hand_over(Vat *v, Msg *m);
 
 /* With several threads this runs under the lock, in the thread that
  * holds `t`, and what it sends goes out with what `t` had still to send. */
@@ -82,6 +83,8 @@ static void ready_push(Image *img, Vat *t);
 
 static void vat_finalize(Vat *t)
 {
+    /* What it held inside an attempt was never sent, and is not now. */
+    attempt_forget(t);
     /* Whoever supervises it hears that it is gone. */
     if (t->sup_vat >= 0 && t->sup_vat != t->id &&
         !t->image->vats[t->sup_vat]->ended) {
@@ -300,6 +303,19 @@ static int post_now(Image *img, int to, Msg *m)
  */
 static int post(Vat *by, int to, Msg *m)
 {
+    if (by->attempt != V_NIL) {
+        /* Inside an attempt nothing goes out: it is kept, and sent when
+         * the attempt is, or dropped with it (attempt_keep_prim). */
+        m->to = to;
+        m->next = NULL;
+        if (by->held_tail)
+            by->held_tail->next = m;
+        else
+            by->held_head = m;
+        by->held_tail = m;
+        by->held_count++;
+        return 1;
+    }
     if (!by->image->threaded)
         return post_now(by->image, to, m);
     m->to = to;
@@ -859,6 +875,18 @@ void refs_post(Vat *by, int vat, int64_t id, int64_t delta)
     n->id = id;
     n->delta = delta;
     n->vat = vat;
+    if (by->attempt != V_NIL) {
+        /* A reference that went with a held message, or was dropped
+         * inside an attempt: counted when the attempt is kept. Undone,
+         * the vat has the references it had, and nothing was said. */
+        if (by->heldref_tail)
+            by->heldref_tail->next = n;
+        else
+            by->heldref_head = n;
+        by->heldref_tail = n;
+        by->heldref_count++;
+        return;
+    }
     if (!img->threaded) {
         refs_now(img, n);
         return;
@@ -1238,6 +1266,307 @@ static void park(Vat *v)
  * next instruction, so it can go on from there, and if that instruction is
  * a send it can also go on as if the send had answered a value.
  */
+/* A message that vat `v` sent a while ago goes to the vat it is for
+ * (`m->to`): after a slice on several threads, or after an attempt. If
+ * that vat has ended since, the promise for its answer is broken, as it
+ * is at once when the message is sent at once. With several threads the
+ * lock is held. */
+static void hand_over(Vat *v, Msg *m)
+{
+    int asked = m->kind == MSG_SEND && m->reply >= 0;
+    int64_t reply = m->reply;
+    if (!post_now(v->image, m->to, m) && asked && !v->ended) {
+        PUSH(pending_take(v, reply));
+        if (ST(0) == V_NIL) {
+            POPN(1);
+        } else {
+            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+            Value promise = ST(0);
+            POPN(1);
+            queue_settle(v, promise, PROMISE_BROKEN, error);
+        }
+    }
+}
+
+/* -------------------------------------------------------------- an attempt */
+
+/*
+ * An attempt is a change a vat makes to itself that is undone if what was
+ * to hold afterwards does not (kernel/object.skep has the message, and
+ * what is tried and when it is undone is Skep code). What the VM does is
+ * three things.
+ *
+ * To begin one, it keeps the vat as it stands: its memory, its symbols
+ * and the part of its record that says which objects it has and where
+ * the turn is, as bytes that mean the same wherever they lie (snap.c),
+ * in an object of the vat's own heap. So a vat in the middle of an
+ * attempt is collected, saved with an image and sliced like any other.
+ * The bytes are taken with the turn standing where a port's answer is
+ * awaited: `_AttemptBegin:` leaves the vat waiting, and it is here that
+ * it is answered, with nil.
+ *
+ * To undo one, the vat's memory is replaced by what those bytes say, and
+ * the turn stands again where it stood, waiting for the same answer. It
+ * gets a different one this time: the reason, a string. Everything the
+ * vat did in between is gone, because it was all in its heap (invariant
+ * 4). What had left the heap had not left the vat: a message is not sent
+ * inside an attempt but held (post), and so is the count of a reference
+ * passed on or dropped (refs_post), and both are let go here. What does
+ * leave is refused: a port not named when the attempt began, and what
+ * changes another vat (prims.c). The mailbox is not the heap's either,
+ * and is not touched: what others sent meanwhile is still to be read.
+ *
+ * To keep one is to forget the bytes; and if no attempt is open then,
+ * what was held goes out, in the order it was sent.
+ *
+ * A turn cannot leave an attempt open. A block does not return past the
+ * method that began one (interp.c); a turn inside one is not kept and
+ * not stepped; and a turn that ends inside one all the same, because it
+ * ran out of fuel, is undone back to the outermost and then fails as it
+ * did.
+ */
+int attempt_refuses(Vat *v, const char *what)
+{
+    if (v->attempt == V_NIL)
+        return 0;
+    vat_error(v, "%s inside an attempt: that could not be undone", what);
+    return 1;
+}
+
+/* May this port be asked now? Every attempt that is open must have
+ * named it. */
+int attempt_allows(Vat *v, Value port)
+{
+    int64_t id = INT_VAL(OBJ(port)->f[PORT_ID]);
+    for (Value a = v->attempt; a != V_NIL; a = OBJ(a)->f[AT_OUTER]) {
+        Value ports = OBJ(a)->f[AT_PORTS];
+        size_t n = ports == V_NIL ? 0 : obj_size(OBJ(ports));
+        size_t i = 0;
+        while (i < n && INT_VAL(OBJ(OBJ(ports)->f[i])->f[PORT_ID]) != id)
+            i++;
+        if (i == n)
+            return 0;
+    }
+    return 1;
+}
+
+/* Let go of what has been held since `msgs` messages and `notes` notes
+ * were. */
+static void held_drop(Vat *v, int64_t msgs, int64_t notes)
+{
+    Msg **m = &v->held_head, *last = NULL;
+    for (int64_t i = 0; i < msgs && *m; i++) {
+        last = *m;
+        m = &(*m)->next;
+    }
+    while (*m) {
+        Msg *gone = *m;
+        *m = gone->next;
+        free(gone);
+        v->held_count--;
+    }
+    v->held_tail = last;
+    RefNote **r = &v->heldref_head, *rlast = NULL;
+    for (int64_t i = 0; i < notes && *r; i++) {
+        rlast = *r;
+        r = &(*r)->next;
+    }
+    while (*r) {
+        RefNote *gone = *r;
+        *r = gone->next;
+        free(gone);
+        v->heldref_count--;
+    }
+    v->heldref_tail = rlast;
+}
+
+/* The vat is going, or its memory is another's now: nothing is owed. */
+void attempt_forget(Vat *v)
+{
+    held_drop(v, 0, 0);
+    free(v->undo_why);
+    v->undo_why = NULL;
+    v->attempt = V_NIL;
+}
+
+/* `_AttemptBegin: ports`: see above. `ports` is nil or an array of the
+ * ports this attempt may ask. */
+int attempt_begin_prim(Vat *v, Value *res)
+{
+    Value ports = P_ARG(0);
+    if (ports != V_NIL) {
+        if (!is_type(ports, T_ARRAY)) {
+            vat_error(v, "an attempt is told the ports it may ask as an "
+                         "array of them");
+            return PRIM_FAIL;
+        }
+        for (size_t i = 0; i < obj_size(OBJ(ports)); i++)
+            if (!is_type(OBJ(ports)->f[i], T_PORT)) {
+                vat_error(v, "an attempt is told the ports it may ask as "
+                             "an array of them");
+                return PRIM_FAIL;
+            }
+    }
+    v->wait_request = ports;
+    v->wait_name = V_NIL;
+    v->wait_port = WAIT_ATTEMPT;
+    v->waiting = 1;
+    v->shown = 0;
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `_AttemptUndo: why`: back to where the innermost attempt began. */
+int attempt_undo_prim(Vat *v, Value *res)
+{
+    if (v->attempt == V_NIL) {
+        vat_error(v, "there is no attempt to undo");
+        return PRIM_FAIL;
+    }
+    Value why = P_ARG(0);
+    const char *text = "the attempt was undone";
+    size_t n = strlen(text);
+    if (is_type(why, T_STRING)) {
+        text = bytes_ptr(OBJ(why));
+        n = bytes_len(OBJ(why));
+    }
+    free(v->undo_why);
+    v->undo_why = malloc(n + 1);
+    if (!v->undo_why)
+        vat_fatal("out of memory");
+    memcpy(v->undo_why, text, n);
+    v->undo_len = n;
+    v->wait_request = V_NIL;
+    v->wait_name = V_NIL;
+    v->wait_port = WAIT_UNDO;
+    v->waiting = 1;
+    v->shown = 0;
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `_AttemptKeep`: the innermost attempt is over, and what it did stays.
+ * With none open any more, what was held goes out. */
+int attempt_keep_prim(Vat *v, Value *res)
+{
+    if (v->attempt == V_NIL) {
+        vat_error(v, "there is no attempt to keep");
+        return PRIM_FAIL;
+    }
+    v->attempt = OBJ(v->attempt)->f[AT_OUTER];
+    *res = V_NIL;
+    if (v->attempt != V_NIL)
+        return PRIM_OK;
+    Msg *m = v->held_head;
+    RefNote *r = v->heldref_head;
+    v->held_head = v->held_tail = NULL;
+    v->heldref_head = v->heldref_tail = NULL;
+    v->held_count = v->heldref_count = 0;
+    if (v->image->threaded) {
+        /* They join what this slice has sent, and go out with it. */
+        while (m) {
+            Msg *next = m->next;
+            post(v, m->to, m);
+            m = next;
+        }
+        while (r) {
+            RefNote *next = r->next;
+            r->next = NULL;
+            if (v->outref_tail)
+                v->outref_tail->next = r;
+            else
+                v->outref_head = r;
+            v->outref_tail = r;
+            r = next;
+        }
+        return PRIM_OK;
+    }
+    while (m) {
+        Msg *next = m->next;
+        hand_over(v, m);
+        m = next;
+    }
+    while (r) {
+        RefNote *next = r->next;
+        refs_now(v->image, r);
+        r = next;
+    }
+    return PRIM_OK;
+}
+
+/* The vat as it was when attempt `a` began, with the turn waiting again
+ * for what `_AttemptBegin:` answers. */
+static void attempt_back(Vat *v, Value a)
+{
+    int64_t msgs = INT_VAL(OBJ(a)->f[AT_MSGS]);
+    int64_t notes = INT_VAL(OBJ(a)->f[AT_NOTES]);
+    Obj *blob = OBJ(OBJ(a)->f[AT_BLOB]);
+    /* The bytes are in the memory that is about to be replaced: it is
+     * replaced by a new one, and the old let go after it has been read. */
+    if (!snap_restore(v, bytes_ptr(blob), bytes_len(blob)))
+        vat_fatal("an attempt's way back was not what was kept");
+    held_drop(v, msgs, notes);
+}
+
+/* The vat waits for an attempt to begin or to be undone (run_one). */
+static void attempt_serve(Vat *v)
+{
+    if (v->wait_port == WAIT_UNDO) {
+        attempt_back(v, v->attempt);
+        Value why = str_new(v, v->undo_why, v->undo_len);
+        free(v->undo_why);
+        v->undo_why = NULL;
+        Obj *ctx = OBJ(v->ctx);
+        ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = why;
+        v->waiting = 0;
+        v->wait_request = V_NIL;
+        return;
+    }
+    /* Collected first, so that what is kept is what the vat holds and
+     * is laid out the same in every run. The bytes are taken before the
+     * objects that keep them are made: they are no part of what is gone
+     * back to. */
+    vat_gc(v, 0);
+    size_t n;
+    char *bytes = snap_checkpoint(v, &n);
+    Obj *blob = bytes_alloc(v, T_BYTES, n);
+    memcpy(bytes_ptr(blob), bytes, n);
+    free(bytes);
+    PUSH(VAL(blob));
+    Obj *a = vat_alloc_values(v, T_ARRAY, AT_SIZE);
+    a->f[AT_OUTER] = v->attempt;
+    a->f[AT_BLOB] = ST(0);
+    a->f[AT_PORTS] = v->wait_request;
+    a->f[AT_CTX] = v->ctx;
+    a->f[AT_MSGS] = MK_INT(v->held_count);
+    a->f[AT_NOTES] = MK_INT(v->heldref_count);
+    POPN(1);
+    v->attempt = VAL(a);
+    v->waiting = 0;
+    v->wait_request = V_NIL;
+}
+
+/* A turn has ended with an attempt open. Every one of them is undone,
+ * and the turn fails: as it did, or for having ended there. */
+static SkepStatus attempt_abandon(Vat *v, SkepStatus st)
+{
+    Value a = v->attempt;
+    while (OBJ(a)->f[AT_OUTER] != V_NIL)
+        a = OBJ(a)->f[AT_OUTER];
+    attempt_back(v, a);
+    free(v->undo_why);
+    v->undo_why = NULL;
+    v->ctx = V_NIL;
+    v->waiting = 0;
+    v->wait_request = V_NIL;
+    v->halting = 0;
+    if (st != SKEP_ERROR) {
+        vat_error(v, "the turn ended inside an attempt, which was undone");
+        v->trace[0] = 0;
+    }
+    return SKEP_ERROR;
+}
+
 static SkepStatus step_run(Vat *v, int64_t *fuel)
 {
     for (;;) {
@@ -1251,6 +1580,8 @@ static SkepStatus step_run(Vat *v, int64_t *fuel)
         Obj *c = OBJ(v->ctx);
         if (INT_VAL(c->f[C_DEPTH]) > v->step_depth)
             continue;
+        if (v->attempt != V_NIL)
+            continue; /* an attempt is one step: a turn is not kept in one */
 
         int64_t pc = INT_VAL(c->f[C_PC]), sp = INT_VAL(c->f[C_SP]);
         Obj *code = OBJ(OBJ(c->f[C_METHOD])->f[M_CODE]);
@@ -1395,6 +1726,13 @@ static int run_one(Vat *v, int64_t *fuel)
     }
     if (v->ending)
         return R_ENDED;
+    if (st == SKEP_WAIT && v->wait_port <= WAIT_ATTEMPT) {
+        /* It waits for nothing outside: an attempt begins or is undone
+         * here, where the turn stands at a safepoint with a place for
+         * the answer, and goes on at once. */
+        attempt_serve(v);
+        return R_AGAIN;
+    }
     if (st == SKEP_YIELD) {
         if (!limited || v->turn_used < v->turn_limit)
             return R_YIELD;
@@ -1402,6 +1740,8 @@ static int run_one(Vat *v, int64_t *fuel)
     }
     if (st == SKEP_WAIT)
         return R_NEXT; /* others can run while this one waits */
+    if (v->attempt != V_NIL)
+        st = attempt_abandon(v, st);
     if (!v->halting) {
         /* The turn is over, and with it any stepping it was doing. */
         v->stepping = 0;
@@ -1514,21 +1854,7 @@ static void flush(Vat *v)
     while (v->out_head) {
         Msg *m = v->out_head;
         v->out_head = m->next;
-        int asked = m->kind == MSG_SEND && m->reply >= 0;
-        int64_t reply = m->reply;
-        if (!post_now(img, m->to, m) && asked && !v->ended) {
-            /* The vat it was for has ended: the promise for its answer
-             * is broken, as it is at once on one thread. */
-            PUSH(pending_take(v, reply));
-            if (ST(0) == V_NIL) {
-                POPN(1);
-            } else {
-                Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
-                Value promise = ST(0);
-                POPN(1);
-                queue_settle(v, promise, PROMISE_BROKEN, error);
-            }
-        }
+        hand_over(v, m);
     }
     v->out_tail = NULL;
     while (v->outref_head) {
@@ -2177,6 +2503,11 @@ int vat_fork_prim(Vat *v, Value *res)
         vat_error(v, "the vat has ended: there is nothing to copy");
         return PRIM_FAIL;
     }
+    if (t->attempt != V_NIL) {
+        vat_error(v, "the vat is in the middle of an attempt: it is copied "
+                     "when it has kept that or undone it");
+        return PRIM_FAIL;
+    }
     /* Where the copy starts: a value of the vat copied. */
     at = P_ARG(0);
     Value start = at;
@@ -2458,6 +2789,12 @@ int vat_info_prim(Vat *v, Value *res)
         *res = MK_INT(t->ended || t->halted == V_NIL
                           ? 0
                           : (int64_t)obj_size(OBJ(t->halted)));
+    } else if (IS("attempts")) {
+        int64_t n = 0;
+        if (!t->ended)
+            for (Value a = t->attempt; a != V_NIL; a = OBJ(a)->f[AT_OUTER])
+                n++;
+        *res = MK_INT(n);
     } else if (IS("owning")) {
         *res = MK_BOOL(t->may_own || t->shared_len == 0);
     } else if (IS("sharing")) {

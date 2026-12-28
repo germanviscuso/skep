@@ -332,6 +332,24 @@ int vat_refuse(Vat *v, Value *res);  /* the _Refuse:With: primitive */
 int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
+/* An open attempt: what `Vat.attempt` leads to. */
+enum {
+    AT_OUTER, /* the attempt this one is inside, or nil */
+    AT_BLOB,  /* the vat as it was when this one began: bytes */
+    AT_PORTS, /* the ports it may ask: an array, or nil for none */
+    AT_CTX,   /* the context that began it */
+    AT_MSGS,  /* how many messages were held when it began */
+    AT_NOTES, /* and how many notes of references */
+    AT_SIZE
+};
+/* What a vat waits for when it is not a port: see run_one. */
+enum { WAIT_ATTEMPT = -2, WAIT_UNDO = -3 };
+int attempt_begin_prim(Vat *v, Value *res);
+int attempt_undo_prim(Vat *v, Value *res);
+int attempt_keep_prim(Vat *v, Value *res);
+int attempt_refuses(Vat *v, const char *what);
+int attempt_allows(Vat *v, Value port);
+void attempt_forget(Vat *v);
 int vat_start_prim(Vat *v, Value *res);
 int vat_fork_prim(Vat *v, Value *res);
 int vat_limit_prim(Vat *v, Value *res);
@@ -644,6 +662,19 @@ struct SkepVat {
      * and H_BASE, H_NEXT; whoever raises an error in vat_run sets them.
      */
     Value halted;      /* the halted turns, oldest first: an array, or nil */
+    /*
+     * The attempts that are open, the innermost first: an array of AT_*,
+     * or nil (image.c, "An attempt"). What the vat has sent since the
+     * outermost began is kept here and goes out when that one is kept:
+     * messages, and the counts of references that went with them or were
+     * dropped. Both lists are saved with an image.
+     */
+    Value attempt;
+    struct Msg *held_head, *held_tail;
+    struct RefNote *heldref_head, *heldref_tail;
+    int64_t held_count, heldref_count;
+    char *undo_why; /* why an attempt is being undone, until it is */
+    size_t undo_len;
     Value turn_extra;  /* others the running turn's outcome is owed to */
     int halts;         /* keep a turn that fails */
     int halting;       /* ctx holds a failed turn to be kept */
@@ -781,6 +812,9 @@ int64_t journal_settings(const Image *img);
 void fars_rebuild(Vat *v); /* after its memory has been read back */
 /* snap.c: a vat's memory, copied into a vat that has none. */
 int snap_copy_vat(Vat *from, Vat *to, Value *at);
+/* snap.c: a vat as bytes that lie anywhere, and the vat as it was then. */
+char *snap_checkpoint(Vat *v, size_t *n);
+int snap_restore(Vat *v, const char *bytes, size_t n);
 
 static inline int is_shared(const Vat *v, Value x)
 {

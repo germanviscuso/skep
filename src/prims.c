@@ -861,6 +861,9 @@ static int prim_port_call(Vat *v, Value *res)
         return fail(v, "only a port can be asked");
     if (!is_type(P_ARG(0), T_STRING))
         return fail(v, "a port is asked with a string");
+    if (!attempt_allows(v, P_RECV))
+        return fail(v, "this port may not be asked inside the attempt: "
+                       "what it does could not be undone");
     v->wait_request = P_ARG(0);
     v->wait_name = OBJ(P_RECV)->f[PORT_NAME];
     v->wait_port = INT_VAL(OBJ(P_RECV)->f[PORT_ID]);
@@ -963,6 +966,33 @@ static int prim_heap_used(Vat *v, Value *res)
 
 /* ------------------------------------------------------------------ table */
 
+/*
+ * What an attempt could not undo is refused inside one: starting, ending
+ * or changing a vat, and going on from a halted turn. (A port is refused
+ * unless the attempt names it, in prim_port_call.)
+ */
+#define OUTSIDE(name, what)                                                  \
+    static int outside_##name(Vat *v, Value *res)                           \
+    {                                                                        \
+        return attempt_refuses(v, what) ? PRIM_FAIL : name(v, res);          \
+    }
+OUTSIDE(vat_start_prim, "a vat is not started")
+OUTSIDE(vat_fork_prim, "a vat is not copied")
+OUTSIDE(vat_end_prim, "a vat is not ended")
+OUTSIDE(vat_stop_prim, "a vat is not stopped")
+OUTSIDE(vat_resume_prim, "a vat is not started again")
+OUTSIDE(vat_collect_prim, "a vat is not collected")
+OUTSIDE(vat_limit_prim, "a vat's limits are not changed")
+OUTSIDE(vat_supervisor_prim, "a vat's supervisor is not changed")
+OUTSIDE(vat_halts_prim, "whether a vat keeps failed turns is not changed")
+OUTSIDE(halt_request_prim, "a turn does not halt")
+OUTSIDE(halt_retry_prim, "a halted turn is not taken up")
+OUTSIDE(halt_proceed_prim, "a halted turn is not taken up")
+OUTSIDE(halt_restart_prim, "a halted turn is not taken up")
+OUTSIDE(halt_return_prim, "a halted turn is not taken up")
+OUTSIDE(halt_end_prim, "a halted turn is not given up")
+OUTSIDE(halt_arm_prim, "a turn is not stepped")
+
 const PrimDef skep_prims[] = {
     {"_NumAdd:", 1, prim_num_add},
     {"_NumSub:", 1, prim_num_sub},
@@ -1040,29 +1070,32 @@ const PrimDef skep_prims[] = {
     {"_PromiseState", 0, prim_promise_state},
     {"_PromiseValue", 0, prim_promise_value},
     {"_FarEq:", 1, prim_far_eq},
-    {"_VatStart:Supervisor:Owning:", 3, vat_start_prim},
+    {"_VatStart:Supervisor:Owning:", 3, outside_vat_start_prim},
     {"_VatCurrent", 0, vat_current_prim},
     {"_ImageVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},
-    {"_VatStop", 0, vat_stop_prim},
-    {"_VatCollect", 0, vat_collect_prim},
-    {"_VatLimit:To:", 2, vat_limit_prim},
+    {"_VatStop", 0, outside_vat_stop_prim},
+    {"_VatCollect", 0, outside_vat_collect_prim},
+    {"_VatLimit:To:", 2, outside_vat_limit_prim},
     {"_ResolverPromise", 0, resolver_promise_prim},
     {"_Resolver:Settle:With:", 3, resolver_settle_prim},
-    {"_VatResume", 0, vat_resume_prim},
-    {"_VatEnd", 0, vat_end_prim},
-    {"_VatSupervisor:", 1, vat_supervisor_prim},
-    {"_VatFork:", 1, vat_fork_prim},
-    {"_VatHalts:", 1, vat_halts_prim},
+    {"_VatResume", 0, outside_vat_resume_prim},
+    {"_VatEnd", 0, outside_vat_end_prim},
+    {"_VatSupervisor:", 1, outside_vat_supervisor_prim},
+    {"_VatFork:", 1, outside_vat_fork_prim},
+    {"_AttemptBegin:", 1, attempt_begin_prim},
+    {"_AttemptUndo:", 1, attempt_undo_prim},
+    {"_AttemptKeep", 0, attempt_keep_prim},
+    {"_VatHalts:", 1, outside_vat_halts_prim},
     {"_VatHalted", 0, vat_halted_prim},
-    {"_Halt", 0, halt_request_prim},
+    {"_Halt", 0, outside_halt_request_prim},
     {"_HaltInfo:", 1, halt_info_prim},
-    {"_HaltRetry", 0, halt_retry_prim},
-    {"_HaltProceed:", 1, halt_proceed_prim},
-    {"_HaltRestart:", 1, halt_restart_prim},
-    {"_HaltReturn:From:", 2, halt_return_prim},
-    {"_HaltEnd", 0, halt_end_prim},
+    {"_HaltRetry", 0, outside_halt_retry_prim},
+    {"_HaltProceed:", 1, outside_halt_proceed_prim},
+    {"_HaltRestart:", 1, outside_halt_restart_prim},
+    {"_HaltReturn:From:", 2, outside_halt_return_prim},
+    {"_HaltEnd", 0, outside_halt_end_prim},
     {"_CtxSender", 0, ctx_sender_prim},
     {"_CtxReceiver", 0, ctx_receiver_prim},
     {"_CtxSelector", 0, ctx_selector_prim},
@@ -1080,7 +1113,7 @@ const PrimDef skep_prims[] = {
     {"_CtxStackAt:", 1, ctx_stack_prim},
     {"_Opcodes", 0, opcodes_prim},
     {"_Primitives", 0, primitives_prim},
-    {"_HaltArm:", 1, halt_arm_prim},
+    {"_HaltArm:", 1, outside_halt_arm_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
     {"_GC", 0, prim_gc},

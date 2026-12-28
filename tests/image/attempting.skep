@@ -1,0 +1,30 @@
+"An image saved while a vat is in the middle of an attempt has the
+ attempt in it: the way back, and what the vat has sent and not yet let
+ go. Here another vat saves the image while the top level is inside two
+ attempts, the inner of which will be undone and the outer kept."
+saver := traits vat start: (|
+    save: aPort = ( ^ aPort ask: 'save skep-test.image' ).
+|).
+counter := traits vat start: (|
+    count := 0.
+    add: n = (
+        count := count + n.
+        ^ count ).
+|).
+shop := (| stock := 5 |).
+[ (saver root <- save: imagePort) whenResolved: [ :said | said printLine ].
+  (shop attempt: [
+          shop stock: 4.
+          counter root <- add: 1.
+          shop attempt: [
+                  shop stock: 0.
+                  counter root <- add: 100.
+                  1 to: 30000 do: [ :i | ].
+                  shop stock ]
+              ensuring: [ false ]
+              otherwise: [ :why | why printLine ].
+          shop stock ]
+      ensuring: [ true ]
+      otherwise: [ :why | why ]) printLine ] value.
+(counter root <- add: 0) whenResolved: [ :n | n printLine ].
+shop stock printLine.

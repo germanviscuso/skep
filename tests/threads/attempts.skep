@@ -1,0 +1,51 @@
+"Attempts made by several vats at once, each sending to one tally from
+ inside them. A worker tries twenty changes: the even ones are kept and
+ the odd ones undone. What it sends the tally inside an attempt goes out
+ only if that attempt is kept, so the tally hears of the even ones and of
+ nothing else, whatever the order the vats run in.
+
+ Each worker counts what it undid. Ten of its attempts are undone, the
+ odd ones. Every fifth has another inside that is always undone, and
+ counts that too; but at 5 and at 15 the outer one is then undone itself
+ and takes that count with it. So a worker counts twelve."
+tally := traits vat start: (|
+    total := 0.
+    heard := 0.
+    add: n = (
+        total := total + n.
+        heard := heard + 1.
+        ^ total ).
+|).
+worker := (|
+    total := 0.
+    undone := 0.
+    work: aTally = (
+        1 to: 20 do: [ :j |
+            self attempt: [
+                    total := total + j.
+                    aTally <- add: j.
+                    j \\ 5 = 0 ifTrue: [
+                        self attempt: [ total := total + 1000. aTally <- add: 1000 ]
+                            ensuring: [ false ]
+                            otherwise: [ :why | undone := undone + 1 ] ] ]
+                ensuring: [ j \\ 2 = 0 ]
+                otherwise: [ :why | undone := undone + 1 ] ].
+        ^ { total. undone } ).
+|).
+vats := traits array new: 4.
+1 to: 4 do: [ :i | vats at: i put: (traits vat start: worker) ].
+results := (|
+    left := 4.
+    sum := 0.
+    undone := 0.
+    got: pair = (
+        sum := sum + (pair at: 1).
+        undone := undone + (pair at: 2).
+        left := left - 1.
+        left = 0 ifTrue: [ { sum. undone } printLine ] ).
+|).
+1 to: 4 do: [ :i |
+    ((vats at: i) root <- work: tally root) whenResolved: [ :pair | results got: pair ] ].
+(tally root <- total) whenResolved: [ :n | n printLine ].
+(tally root <- heard) whenResolved: [ :n | n printLine ].
+1 to: 4 do: [ :i | { (vats at: i) attempts. (vats at: i) state } printLine ].
