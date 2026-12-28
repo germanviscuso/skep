@@ -6,12 +6,12 @@ nil
 123
 45678
 !
-4
 true
 over tcp!
-1
-0
 nil
 error: that socket is not open
   in write:
   in <top>
+4
+1
+0

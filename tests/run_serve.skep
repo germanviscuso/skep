@@ -4,7 +4,8 @@
 
  One server, several askers one after another: what one defines the next
  finds; a statement that fails answers `error` and the asker's status
- says so, and so does a text that is no statement, and one that names a
+ says so, and its turn is kept for the next asker to mend and send on;
+ a text that is no statement fails too, and so does one that names a
  primitive, which nothing that comes from outside may; a prompt on a
  pipe is a prompt for the served image, and a promise it is shown has
  its answer by the next line; a second server at the same place is
@@ -71,6 +72,12 @@ failed ifFalse: [ | r shown from to |
     ask value: 'shop sell: 2'.
     r := ask value: '''said'' printLine. shop foo. ''not reached'' printLine'.
     out nextPutAll: 'status ' , r status printString , '\n'.
+    "The turn of the statement that failed is kept, as at a prompt: the
+     next asker finds it, mends what was wrong and has it go on, and is
+     shown what the statement would have shown."
+    ask value: 'debug message'.
+    ask value: 'shop addSlot: foo = ( #mended ). debug retry'.
+    ask value: 'traits vat current halted size'.
     ask value: '3 +'.
     ask value: '3 _NumAdd: 4'.
     say value: skep , ' --ask ' , (processes quote: at) , ' ' , (processes quote: here , '/more.skep').
@@ -83,7 +90,7 @@ failed ifFalse: [ | r shown from to |
         '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}\n' ,
         '{"jsonrpc":"2.0","method":"notifications/initialized"}\n' ,
         '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"}}}\n' ,
-        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop stock printLine.\\nshop foo. 7"},' , meta , '}}\n') output.
+        '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop stock printLine.\\nshop bar. 7"},' , meta , '}}\n') output.
     from := shown indexOf: '"instructions":"'.
     from > 0 ifTrue: [
         to := shown indexOf: '"' from: from + 16.

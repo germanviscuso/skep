@@ -38,8 +38,19 @@ traits evaluator _AddSlots: (|
     compilers = traits compiler.
     streams = traits writeStream.
     mirrors = traits mirror.
+    vats = traits vat.
+    resolvers = traits resolver.
     lobby = nil.
-    on: aLobby = ( (| parent* = proto. lobby = aLobby |) ).
+    "How many kept turns a vat is left with: the oldest are given up, so
+     that there is always room for the newest. (The VM keeps eight for a
+     vat, and with eight kept a turn that fails is not kept at all.)"
+    most = 7.
+    on: aLobby = (
+        (| parent* = proto. lobby = aLobby. first := nil. last := nil. busy := false.
+           text := ''. pos := 0. ok := true. out := nil. old := nil. resolver := nil.
+           method := nil. done := false |) ).
+    "(`method` holds the statement's method inside an array: a method
+     that is itself in a slot is run when the slot is read.)"
     "Run the statements of a text, one after another until one fails.
      Answers whether none did, and what a prompt would have shown. While
      they run, what this vat prints is kept for the answer."
@@ -65,6 +76,100 @@ traits evaluator _AddSlots: (|
             onError: [ :e | out nextPutAll: (self report: e). ^ nil ].
         out nextPutAll: shown; nl.
         ^ made at: 2 ).
+    "The same for whoever asks from outside (a served image's askers):
+     answers a promise for what `evaluate:` answers. Each statement has a
+     turn of its own, so in a vat that halts (`haltOnError:`) the turn of
+     one that fails is kept, as at the prompt: `debug` is that turn, and
+     a later text can look at it, put right what was wrong and have it
+     go on (`debug retry`), which shows what the statement would have
+     shown. Texts are run one after another, each to its end, however
+     they arrive. In a vat that does not halt nothing is kept."
+    evaluateInTurns: aText = ( | r asked |
+        r := resolvers new.
+        asked := (| text = aText. resolver = r. next := nil |).
+        last isNil ifTrue: [ first := asked ] ifFalse: [ last next: asked ].
+        last := asked.
+        busy ifFalse: [ self begin ].
+        ^ r promise ).
+    begin = ( | asked |
+        asked := first.
+        first := asked next.
+        first isNil ifTrue: [ last := nil ].
+        busy := true.
+        text := asked text.
+        resolver := asked resolver.
+        out := streams new.
+        old := mirrors output.
+        mirrors output: out.
+        pos := 0.
+        ok := true.
+        ^ self step ).
+    "Start the next statement in a turn of its own, and look afterwards
+     at what became of it."
+    step = ( | made |
+        (ok and: [ pos < text size ]) ifFalse: [ ^ self finish ].
+        made := [ compilers statement: text from: pos ]
+            onError: [ :e |
+                out nextPutAll: 'error: ' , e message; nl.
+                ok := false.
+                ^ self finish ].
+        made isNil ifTrue: [ ^ self finish ].
+        pos := made at: 2.
+        "A statement the VM will not make a method of never runs, and
+         there is no turn of it to keep."
+        method := [ { mirrors methodFrom: (made at: 1) } ]
+            onError: [ :e |
+                out nextPutAll: 'error: ' , e message; nl.
+                ok := false.
+                ^ self finish ].
+        done := false.
+        self makeRoom.
+        vats current haltsOnError
+            ifTrue: [ self <- runKept ]
+            ifFalse: [ self <- runCaught ].
+        self <- ran.
+        ^ nil ).
+    "The statement, with nothing to catch what goes wrong: a turn that
+     fails here is the one that is kept. When a kept turn goes on, it is
+     from here that it goes on, so what it shows is shown to whoever
+     asked for that."
+    runKept = ( | value |
+        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        value := lobby doIt.
+        out nextPutAll: ([ value printString ] onError: [ :e | 'an object' ]); nl.
+        done := true ).
+    runCaught = ( | shown |
+        done := true.
+        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        shown := [ lobby doIt printString ]
+            onError: [ :e | out nextPutAll: (self report: e). ok := false. ^ nil ].
+        out nextPutAll: shown; nl ).
+    ran = ( | turns |
+        done ifFalse: [
+            ok := false.
+            turns := vats current halted.
+            turns size = 0
+                ifTrue: [ out nextPutAll: 'error: the statement did not come to its end\n' ]
+                ifFalse: [
+                    out nextPutAll: (self kept: (turns at: turns size)).
+                    self makeRoom ] ].
+        ^ self step ).
+    makeRoom = ( | turns |
+        turns := vats current halted.
+        1 to: turns size - most do: [ :i | (turns at: i) terminate ] ).
+    finish = ( | r |
+        mirrors output: old.
+        r := resolver.
+        busy := false.
+        r resolve: { ok. out contents }.
+        first notNil ifTrue: [ self <- begin ].
+        ^ nil ).
+    "What is said of a turn that was kept: what the prompt says, without
+     the methods under the statement, which are this evaluator's."
+    kept: turn = ( | said |
+        turn reason == #step ifTrue: [ ^ turn where , '\n' ].
+        said := turn report lines.
+        ^ (self report: turn) , (said at: said size) , '\n' ).
     "An error as a prompt shows it: what went wrong, and the methods
      that were running, down to the statement. Under the statement is
      the method that ran it, and from there on it is this evaluator. If
@@ -74,12 +179,15 @@ traits evaluator _AddSlots: (|
         out := streams new.
         out nextPutAll: 'error: ' , e message; nl.
         lines := e trace lines.
-        1 to: lines size do: [ :i |
-            (lines at: i) = '  in run:in:' ifTrue: [
-                (i > 1 and: [ (lines at: i - 1) = '  in <top>' ]) ifTrue: [
-                    1 to: i - 1 do: [ :k | out nextPutAll: (lines at: k); nl ] ].
+        1 to: lines size - 1 do: [ :i |
+            (((lines at: i) = '  in <top>') and: [ self ran: (lines at: i + 1) ]) ifTrue: [
+                1 to: i do: [ :k | out nextPutAll: (lines at: k); nl ].
                 ^ out contents ] ].
         ^ out contents ).
+    "Whether a line of a trace is one of the methods here that run a
+     statement."
+    ran: line = (
+        ^ (line = '  in run:in:') or: [ (line = '  in runKept') or: [ line = '  in a block in runCaught' ] ] ).
     printString = ( 'an evaluator' ).
 |).
 
@@ -95,6 +203,8 @@ traits server _AddSlots: (|
              image = anImage. door := nil |) ).
     "Listen at a path of this machine's, and answer whoever connects."
     serveAt: aPath = ( | waiter |
+        "As at a prompt, a statement's turn that fails is kept."
+        vats current haltOnError: true.
         door := sockets listenAt: aPath.
         waiter := vats spawn: (| parent* = doors |).
         waiter <- wait: door port door: door id evaluator: evaluator server: self.
@@ -148,7 +258,7 @@ traits serverAsker _AddSlots: (|
         body := [ c read: count ] onError: [ :e | '' ].
         body size < count ifTrue: [ ^ self done ].
         word = 'eval' ifTrue: [
-            ^ (evaluator <- evaluate: body)
+            ^ (evaluator <- evaluateInTurns: body)
                 whenResolved: [ :r |
                     self answer: ((r at: 1) ifTrue: [ 'ok' ] ifFalse: [ 'error' ]) with: (r at: 2).
                     self next ]

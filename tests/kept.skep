@@ -1,0 +1,33 @@
+"Texts run a statement to a turn (`evaluateInTurns:`), as a served image
+ runs what its askers send. In a vat that halts, the turn of a statement
+ that fails is kept: the next text finds it as `debug`, mends what was
+ wrong and has it go on, and is shown what the statement would have
+ shown. Two texts that arrive together are run one after the other. A
+ statement the VM will not make a method of has no turn to keep. No more
+ than a few turns are kept. In a vat that does not halt, none is."
+me := traits vat current.
+me haltOnError: true.
+e := traits evaluator on: lobby.
+show := [ :text | (e evaluateInTurns: text) whenResolved: [ :r | r printLine ] ].
+show value: 'x := 6 * 7. x + 1'.
+show value: 'shop := (| a = 1 |). shop price. ''not reached'' printLine'.
+me halted size printLine.
+show value: 'debug message'.
+show value: 'shop addSlot: price = ( 7 ). debug retry'.
+me halted size printLine.
+one := nil.
+two := nil.
+[ (e evaluateInTurns: 'n := 1. n + 1') whenResolved: [ :r | one := r ].
+  (e evaluateInTurns: 'n := 10. n + 1') whenResolved: [ :r | two := r ] ] value.
+one printLine.
+two printLine.
+show value: '1. 3 +'.
+show value: '3 _NumAdd: 4'.
+me halted size printLine.
+1 to: 10 do: [ :i | e evaluateInTurns: 'shop gone' ].
+me halted size printLine.
+me halted do: [ :each | each terminate ].
+me halted size printLine.
+me haltOnError: false.
+show value: 'shop gone. 2'.
+me halted size printLine.

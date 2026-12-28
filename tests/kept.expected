@@ -1,0 +1,117 @@
+{true. '42
+43
+'}
+vat 0 halted: 'price' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+{false. '(| a |)
+error: ''price'' is not understood by an object
+  in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
+'}
+1
+{true. '''''''price'''' is not understood by an object''
+'}
+{true. '(| a. price |)
+7
+'}
+0
+{true. '1
+2
+'}
+{true. '10
+11
+'}
+{false. '1
+error: line 1: expected an expression
+'}
+{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM''s own compiler may
+'}
+0
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 0 halted: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+7
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+unhandled error in vat 0: 'gone' is not understood by an object
+  in <top>
+  in runKept
+  in deliver:to:with:
+0
+{false. 'error: ''gone'' is not understood by an object
+  in <top>
+'}
+0

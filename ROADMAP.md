@@ -358,8 +358,13 @@ other kind. The steps, each of which leaves something that can be used:
       (`statement:from:`, `run:in:`), where a vat's printing goes as
       something Skep code sets (`traits mirror output:`), streams
       (`lib/stream.skep`), `image leave`
-- [ ] A statement that fails in a served image kept for the debugger, as
-      at the prompt
+- [x] A statement that fails in a served image kept for the debugger, as
+      at the prompt: each statement has a turn of its own
+      (`evaluateInTurns:`), the next asker finds the failed one as
+      `debug`, and `debug retry` shows what the statement would have
+      shown. The seven newest are kept. No change to the VM
+- [ ] The evaluator's own methods are in a kept statement's stack; a
+      kept turn says nothing of who asked or when
 - [x] A served image that is kept in a journal answers while its vats
       compute: on one thread a turn is set down after a slice of fuel,
       and a vat that asks a port is answered when its go comes round
@@ -367,9 +372,8 @@ other kind. The steps, each of which leaves something that can be used:
       in 0.009 s
 - [x] A file port, and what a program is told on its command line
       (see L2)
-- [ ] Next here, in this order (decided December 2026): turns that fail
-      in a served image kept for the debugger; then the libraries for
-      agents
+- [ ] Next here: what is under "Code that hardens", and the libraries
+      for agents
 - [ ] `--ask` as a Skep program on `traits asker`: it needs the prompt's
       line editor to be something a program can ask the console for
 - [ ] An asker can be told what vats print later; a statement that does
@@ -528,9 +532,9 @@ agent does not understand, is written by a model, checked, installed
 and remembered). Decided December 2026, in this order (`SPEC.md`, "Code
 that hardens"):
 
-- [ ] Before these, as planned: a turn that fails in a served image is
-      kept for the debugger (L1). A kept turn is the account of a
-      failure that a model is given to try again with
+- [x] Before these: a turn that fails in a served image is kept for
+      the debugger (L1). A kept turn is the account of a failure that a
+      model is given to try again with
 - [ ] **Why, as part of the code.** Intent and examples on a method
       that was written by hand, and on an object, not only on one
       declared with `= ?`. `regenerate`: the same intent and examples, a

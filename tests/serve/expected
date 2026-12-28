@@ -5,7 +5,12 @@ said
 'said'
 error: 'foo' is not understood by an object
   in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 status 1
+'''foo'' is not understood by an object'
+(| stock. sell:. foo |)
+#mended
+0
 error: line 1: expected an expression
 error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM's own compiler may
 2
@@ -17,7 +22,7 @@ skep> a promise for 42
 skep> 
 {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"skep","version":"0.3"},"instructions":"..."}}
 {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"1\n"}],"isError":false}}
-{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"1\n1\nerror: 'foo' is not understood by an object\n  in <top>\n"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"1\n1\nerror: 'bar' is not understood by an object\n  in <top>\nhalted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
 1
 skep: an image is already served at PATH
 stopped 0

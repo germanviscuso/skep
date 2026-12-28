@@ -2,7 +2,13 @@
  its client, in one image. The server answers each line with the same and
  an exclamation mark, for two connections one after the other, and then
  says how many lines it saw. To `bye` it says `so long` with no line end
- and closes. Each side waits when it reads, and the other runs."
+ and closes. Each side waits when it reads, and the other runs.
+
+ What the client prints is in the order of its statements, since it waits
+ for each answer. When the server has seen a client go is another matter:
+ that comes from the machine in its own time, and a statement at the top
+ level does not wait for it. So what the server counted is asked for at
+ the end, the two counts in order, and printed when both have come."
 path := (processes run: 'mktemp -u /tmp/skep-test.XXXXXX') output trimmed.
 door := sockets listenAt: path.
 server := traits vat spawn: (|
@@ -36,7 +42,7 @@ c writeLine: '12345678'.
 (c read: 5) printLine.
 c readLine printLine.
 c close.
-seen whenResolved: [ :n | n printLine ].
+first := seen.
 "The same over TCP, on a port the machine picks."
 door := sockets listenOn: 0.
 (door number > 0) printLine.
@@ -47,8 +53,11 @@ c readLine printLine.
 c close.
 c := sockets connectTo: 'localhost' port: door number.
 c close.
-seen whenResolved: [ :n | n printLine ].
-(processes run: 'rm -f ' , path) status printLine.
 "What cannot be done says so."
 c read printLine.
 c write: 'x'.
+first whenResolved: [ :a |
+    seen whenResolved: [ :b |
+        a printLine.
+        b printLine.
+        (processes run: 'rm -f ' , path) status printLine ] ].

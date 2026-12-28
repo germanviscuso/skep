@@ -76,7 +76,12 @@ and it shows `a promise for 42`. `image vats` lists the vats.
 
 When a statement fails you are shown `error:` and why, with the methods that
 were running, the statements after it are not run, and the call is marked as an
-error. Names that begin with an underscore are the VM''s own and are refused.'.
+error. The failed statement''s turn is kept, and `debug` is that turn:
+`debug message`, `debug stack`, `debug context tempNamed: #x`. Put right what
+was wrong (add the missing method, say) and evaluate `debug retry`: the
+statement goes on from where it failed and you are shown what it answers.
+`debug terminate` gives it up. Names that begin with an underscore are the
+VM''s own and are refused.'.
 
 "What the shell has under a name, or an empty string."
 env := [ :name | (processes run: 'printf %s "$' , name , '"') output ].

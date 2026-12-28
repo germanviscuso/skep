@@ -1756,11 +1756,37 @@ the word the setter needs. The slack every context has covered it.)
 
 **When an answer comes.** When the request's statements have run: not,
 as at the prompt, when everything they set going has finished. A promise
-is shown before it has its answer. All the statements of one request run
-in one turn of the evaluator's vat, so what other vats answer to the
-first reaches it after the last. The prompt cannot do that (it shows a
-promise with its answer because it waits), and a served image cannot do
-what the prompt does, since it is never done.
+is shown before it has its answer. The prompt shows a promise with its
+answer because it waits, and a served image cannot wait, since it is
+never done. Each statement has a turn of its own in the evaluator's
+vat, and requests are run one after another, each to its end, however
+they arrive: what two askers send is never mixed.
+
+**A statement that fails is kept**, as at the prompt. Serving tells the
+vat to halt (`haltOnError:`), and the evaluator runs a statement with
+nothing around it to catch a failure, so the turn that fails is a
+halted turn like any other: `debug` at the top level, for whoever asks
+next. An asker reads it, mends what was wrong, and `debug retry` has it
+go on; since it goes on inside the evaluator's method that was running
+the statement, what the statement answers is shown to the asker who
+said `retry`. This is Skep code throughout (`evaluateInTurns:` in
+`lib/serve.skep`): a turn for the statement, and a turn after it that
+looks at what became of the first, which is either done or kept. The VM
+was not changed.
+
+Three things follow from how little is new. The methods under a kept
+statement are the evaluator's, and `debug stack` shows them. A
+statement the VM will not make a method of (it names a primitive) never
+ran and has no turn: its method is made before its turn, and the
+refusal is only reported. And the VM keeps eight halted turns for a
+vat, after which a turn that fails is not kept at all; an image that
+serves agents would fill that in minutes with turns nobody will look
+at, so the evaluator gives up the oldest and keeps seven, leaving room
+for the next. Which turns are worth keeping is a policy, and is Skep
+code.
+
+`evaluate:` is still there and still runs a text in one turn, catching
+what fails: for code that wants an answer now and nothing kept.
 
 That is soon, whatever else the image is doing, on one thread as on
 several: a vat is set down after a slice, and a vat that asks a port is
@@ -1843,9 +1869,7 @@ offer its tools at a port with no program in between.
 
 Not built yet, in the order it is wanted:
 
-1. A statement that fails is reported, but its turn is not kept for the
-   debugger as it is at the prompt: the evaluator catches the error to
-   report it. Turns that fail in other vats are kept.
+1. (Done: a statement that fails is kept for the debugger.)
 2. What other vats print later goes to the server's own output. An asker
    should be able to ask to be told.
 3. A statement that never ends cannot be stopped from outside, and while

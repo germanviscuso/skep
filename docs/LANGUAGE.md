@@ -1873,10 +1873,30 @@ statements printed and what each answered, as at the image's own prompt,
 errors included, and the command's status is 1 if a statement failed:
 
 ```
-$ build/skep --ask /tmp/hive -e "shop foo"
-error: 'foo' is not understood by an object
+$ build/skep --ask /tmp/hive -e "shop report"
+error: 'report' is not understood by an object
   in <top>
+halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
 ```
+
+As at the prompt (section 11), the turn of the statement that failed is
+kept, and whoever asks next finds it as `debug`: you, another asker, an
+agent. Mend what was wrong and have the turn go on, and you are shown
+what the statement would have shown:
+
+```
+$ build/skep --ask /tmp/hive -e "debug stack"
+{<top>. runKept. deliver:to:with:}
+$ build/skep --ask /tmp/hive -e "shop addSlot: report = ( 'stock ' , stock printString ). debug retry"
+(| stock. sell:. report |)
+'stock 3'
+$ build/skep --ask /tmp/hive -e "debug"
+nil
+```
+
+Under `<top>`, which is your statement, are the methods of the image
+that ran it. The image keeps the seven newest such turns and gives up
+older ones; `debug terminate` gives one up yourself.
 
 `build/skep --ask /tmp/hive --stop` ends the server. To have it keep what
 it was told, give it a journal: `build/skep --journal hive.journal --serve
@@ -1888,7 +1908,9 @@ Two things are not as at the prompt. You are answered when your
 statements have run, not when everything they set going is done: that is
 why the promise above was shown before it had its answer. And code that
 comes this way cannot name a primitive (`3 _NumAdd: 4` is refused), as
-nothing that comes from outside may.
+nothing that comes from outside may. Each statement has a turn of its
+own, and what several askers send is run one text after another, each
+to its end.
 
 Work in other vats does not keep you waiting. A vat that has much to
 work out is set down every fifth of a millisecond or so and the others
@@ -1970,6 +1992,12 @@ parts of the first and how far it read, and `run: parts in: lobby` runs
 them at that top level. `image leave` ends the program that holds the
 image when the statement is done; it is what a served image does when it
 is told to stop.
+
+`evaluate:` runs a text in one turn and catches what fails, so nothing
+is kept. What a served image uses is `evaluateInTurns:`, which answers a
+promise for the same pair: a statement to a turn, with nothing to catch
+a failure, so that in a vat that halts (`haltOnError: true`, which
+serving turns on) the failed turn is kept for the debugger.
 
 The asking can be Skep code too, from another image. An *asker* is what
 `tools/mcp.skep` is built on:
@@ -2151,7 +2179,8 @@ Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
 `parse:ifBad:` `write:` `object` `object:` `isObject:`. `traits
 mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
-`serveFrom:to:`. `traits asker`: `at:sockets:` `evaluate:` `stop`
+`serveFrom:to:`. `traits evaluator`: `on:` `evaluate:`
+`evaluateInTurns:`. `traits asker`: `at:sockets:` `evaluate:` `stop`
 (section 15). `traits writeStream`: `new` `on:`
 `nextPutAll:` `nextPut:` `print:` `nl` `tab` `space` `contents` `reset`;
 `traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
