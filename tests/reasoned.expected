@@ -1,0 +1,18 @@
+Take n from stock; with fewer than n, sell nothing and answer nil
+{'(self sell: 2) = 3'. '(self sell: 9) isNil'}
+{}
+How many are left
+{}
+nil
+nil
+nil
+3
+nil
+3
+42
+{'(self sell: 2) = 3'}
+{}
+count = ? 'How many are left' ( stock )
+twice: n = ? 'Twice n' example: (self twice: 4) = 8 ( | t | t := n + n. ^ t )
+How many can still be sold
+3

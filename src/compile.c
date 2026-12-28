@@ -29,7 +29,7 @@
  *              | BINOP IDENT "=" method
  *              | { KEYWORD IDENT } "=" method
  *   value      = method | declared | expr
- *   declared   = "?" STRING { "example:" binary }
+ *   declared   = "?" STRING { "example:" binary } [ method ]
  *   method     = "(" [ "|" { IDENT } "|" ] { statement "." } ")"
  *   literals   = "#(" { element } ")"
  *   element    = INT | FLOAT | STRING | SYMBOL | IDENT | KEYWORD | BINOP
@@ -769,25 +769,28 @@ static void parse_binary(Comp *c);
  *
  * An example is compiled as a method of no arguments, to be run with the
  * object that holds the declaration as self.
+ *
+ * A body may follow all that:
+ *
+ *     double: n = ? 'Twice n' example: (double: 3) = 6 ( n * 2 )
+ *
+ * Then the method is written, and is an ordinary method that says why
+ * it is there and what must be true of it.
  */
 static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
                             size_t *arglens, int nargs, size_t slot_start)
 {
-    if (c->runtime)
-        cerror(c, "code compiled at run time must define its methods in full");
     next(c); /* ? */
     if (c->tok.type != TK_STRING)
         cerror(c, "expected a description in quotes after '?'");
     Proto *outer = c->fn;
     Proto *m = new_proto(c, NULL, 0);
     m->name = adup(c, sel, n);
-    m->is_unwritten = 1;
     m->intent = c->tok.sval;
     m->intentlen = c->tok.slen;
     c->fn = m;
     for (int i = 0; i < nargs; i++)
         add_local(c, args[i], arglens[i], 1);
-    op(c, OP_RETURN_SELF, 0);
     size_t end = c->tok.start + c->tok.len;
     next(c);
     while (c->tok.type == TK_KEYWORD &&
@@ -808,6 +811,22 @@ static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
         ex->src = adup(c, c->src + from, end - from);
         ex->srclen = end - from;
         m->examples[m->nexamples++] = ex;
+    }
+    c->fn = m;
+    if (c->tok.type == TK_LPAREN) {
+        /* Written, with its reason: the body, as parse_method reads one. */
+        next(c);
+        if (c->tok.type == TK_BAR)
+            parse_temps(c);
+        parse_body(c, TK_RPAREN, "')' to close the method");
+        end = c->tok.start + 1;
+        next(c);
+    } else {
+        if (c->runtime)
+            cerror(c, "code compiled at run time must define its methods "
+                      "in full");
+        m->is_unwritten = 1;
+        op(c, OP_RETURN_SELF, 0);
     }
     set_source(c, m, slot_start, end - slot_start);
     c->fn = outer;
@@ -2005,7 +2024,7 @@ static Value materialise(Vat *v, Proto *p)
     /* The caches are made when the method first runs (vat_new_context):
      * most methods of the kernel never run in a given vat. */
     PUSH(p->nsites ? MK_INT(p->nsites) : V_NIL);
-    PUSH(p->is_unwritten ? str_new(v, p->intent, p->intentlen) : V_NIL);
+    PUSH(p->intent ? str_new(v, p->intent, p->intentlen) : V_NIL);
     if (p->nexamples) {
         PUSH(VAL(vat_alloc_values(v, T_ARRAY, (size_t)p->nexamples)));
         for (int i = 0; i < p->nexamples; i++) {

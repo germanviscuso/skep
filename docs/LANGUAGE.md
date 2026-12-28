@@ -1141,8 +1141,34 @@ double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 ### Why a method is there
 
 The description and the examples stay with the method after it is
-written, and a method you wrote yourself can be given them too. A mirror
-does it:
+written, and a method you write yourself can have them too: put the body
+after them.
+
+```
+shop := (|
+    stock := 5.
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        example: (self sell: 2) = 3
+        example: (self sell: 9) isNil
+        ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock ).
+|).
+m := traits mirror on: shop.
+(m intentOf: #sell:) printLine.
+(m examplesOf: #sell:) printLine.
+(m failingOf: #sell:) printLine.
+(shop sell: 2) printLine.
+```
+
+```
+Take n from stock; with fewer than n, sell nothing and answer nil
+{'(self sell: 2) = 3'. '(self sell: 9) isNil'}
+{}
+3
+```
+
+With a body it is an ordinary method, which says why it is there and
+what must be true of it; without one it is a declaration, and a model
+writes it. A mirror gives the same to a method that is already there:
 
 ```
 synth := traits synthesiser on: model.

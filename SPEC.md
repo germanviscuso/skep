@@ -615,10 +615,13 @@ to be tried, as there is when a method is first written, so the
 examples are the whole of the check: a method with none is rewritten on
 the model's word, and says so by its status.
 
-Not done: saying why in the source itself, for a method written by hand
-(`sell: n = ? 'why' example: ... ( body )`). It is the same change to
-both compilers and to the editor's grammar, and the mirror's messages
-do the same after the fact.
+**Said in the source.** `sell: n = ? 'why' example: ... ( body )`: a body
+after a description and its examples makes a method that is written and
+keeps both. It is the declaration's syntax with one thing more, and the
+same method object with a body in place of the mark that says it is not
+written. Both compilers read it. Code compiled at run time may say why
+in this way, since such a method is defined in full; what it still may
+not do is declare one and leave it unwritten.
 
 ### Not asking twice
 

@@ -595,20 +595,19 @@ traits compiler _AddSlots: (|
 
     "`name = ? 'what it should do'` declares a method without writing it.
      Examples may follow, each an expression that must answer true once
-     the method exists; each is compiled as a method of no arguments."
+     the method exists; each is compiled as a method of no arguments. A
+     body may follow all that: then the method is written, and says why
+     it is there and what must be true of it."
     parseUnwritten: name args: args from: slotStart = ( | enclosing m end ex from |
-        runtime ifTrue: [ ^ self fail: 'code compiled at run time must define its methods in full' ].
         self next.
         tokType == #string ifFalse: [ ^ self fail: 'expected a description in quotes after ''?''' ].
         enclosing := fn.
         m := self newFunction: nil block: false.
         m name: name.
-        m isUnwritten: true.
         m intent: tokValue.
         m examples: self newList.
         fn := m.
         1 to: args size do: [ :i | self addLocal: (args at: i) arg: true ].
-        self op: 18 delta: 0.
         end := tokStart + tokLen.
         self next.
         [ self isKeyword: #example: ] whileTrue: [
@@ -624,6 +623,18 @@ traits compiler _AddSlots: (|
             [ end > from and: [ (classes at: (src codeAt: end) + 1) = 1 ] ] whileTrue: [ end := end - 1 ].
             ex source: (src copyFrom: from + 1 to: end).
             m examples add: ex ].
+        fn := m.
+        tokType == #lparen
+            ifTrue: [
+                self next.
+                tokType == #bar ifTrue: [ self parseTemps ].
+                self parseBody: #rparen what: ''')'' to close the method'.
+                end := tokStart + 1.
+                self next ]
+            ifFalse: [
+                runtime ifTrue: [ ^ self fail: 'code compiled at run time must define its methods in full' ].
+                m isUnwritten: true.
+                self op: 18 delta: 0 ].
         m source: (src copyFrom: slotStart + 1 to: end).
         fn := enclosing.
         self pushLit: m kind: 4 ).
@@ -1416,7 +1427,7 @@ traits compiler _AddSlots: (|
             1 to: count do: [ :i | names at: i put: (f seen at: i) ].
             parts at: 7 put: names ].
         parts at: 8 put: f source.
-        f isUnwritten ifTrue: [
+        f intent notNil ifTrue: [
             parts at: 9 put: f intent.
             f examples size > 0 ifTrue: [
                 all := arrays new: f examples size.

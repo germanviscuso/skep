@@ -48,6 +48,8 @@ answers it; one of several statements answers nil unless it says `^ value`.
 Temporaries are declared first: `( | a b | ... )`. A slot `parent* = other`
 inherits from another object. `anObject addSlot: name = ( ... )` adds a slot or
 a method to an object that is already there, and replaces one of that name.
+A method can say why it is there and what must be true of it, before its body:
+`sell: n = ? ''Take n from stock'' example: (self sell: 0) = stock ( ... )`.
 
 A method sees its arguments, its temporaries and its receiver''s slots, and
 not the names of the top level: hand it what it needs, or keep it in a slot.

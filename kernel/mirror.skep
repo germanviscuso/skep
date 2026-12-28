@@ -52,7 +52,7 @@ traits mirror _AddSlots: (|
         list := (self method: name) _MethodExamples.
         list isNil ifTrue: [ ^ {} ].
         ^ (list select: [ :each |
-            ([ each _RunOn: subject _Clone ] onError: [ :e | false ]) ~~ true ])
+            (([ each _RunOn: subject _Clone ] onError: [ :e | false ]) == true) not ])
                 collect: [ :each | each _MethodSource ] ).
     "Why the subject is there: what its slot `intent` holds, if it has
      one. An object says why it exists the way it says anything else."

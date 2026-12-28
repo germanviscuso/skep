@@ -40,6 +40,8 @@ box := (|
     restarts = ( _Restart ).
     protect: aBlock = ( _Protect. ^ aBlock value ).
     declared: n = ? 'Twice n' example: (declared: 3) = 6 example: (declared: 0) = 0.
+    reasoned: n = ? 'Twice n, and written' example: (reasoned: 3) = 6 ( | t | t := n * 2. ^ t ).
+    said = ? 'A word' ( 'word' ).
     outer = ( | a | a := 1. ^ [ [ [ a := a + 1. a ] ] ] ).
     empty = ( ).
     emptyBlock = ( [ ] ).
@@ -84,6 +86,13 @@ made name printLine.
 (traits mirror on: made) names printLine.
 [ traits compiler objectFrom: 'clone = ( _Clone )' ] onError: [ :e | e message printLine ].
 
+"A method that arrives while the image runs may say why it is there, as
+ long as it is written: the reason and the examples are among its parts."
+made := traits compiler objectFrom: 'double: n = ? ''Twice n'' example: (self double: 2) = 4 example: (self double: 0) = 1 ( n * 2 )'.
+(made double: 21) printLine.
+((traits mirror on: made) intentOf: #double:) printLine.
+((traits mirror on: made) failingOf: #double:) printLine.
+
 "It says what the VM's compiler says of text that is wrong, in the same
  words. Each line is what it said, then whether the VM's said the same."
 judge := (|
@@ -98,6 +107,9 @@ judge of: 'a = ( _Clone )'.
 judge of: 'a = ( 1 _NoSuch: 2 )'.
 judge of: 'a = 3'.
 judge of: 'a = ? ''x'''.
+judge of: 'a = ? ''x'' example: 1 = 1'.
+judge of: 'a = ? ''x'' ( 1 '.
+judge of: 'a = ? ( 1 )'.
 judge of: '3'.
 judge of: 'a = ( 1 ) |) b'.
 judge of: 'a = ( x := )'.

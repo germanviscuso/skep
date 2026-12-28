@@ -542,8 +542,11 @@ that hardens"):
       `anAgent rewrite: #sel because: reason`: the same intent and
       examples, a new body, kept only if the examples hold. The MCP
       primer and the driver's say so
-- [ ] The same said in the source: `sell: n = ? 'why' example: ...
-      ( body )`, in both compilers and the editor's grammar
+- [x] The same said in the source: `sell: n = ? 'why' example: ...
+      ( body )`, in both compilers. The editor's grammar needed nothing
+- [ ] The prompt in Skep: the evaluator and a loop, once a program can
+      ask the console for a line that was edited (arrow keys, history).
+      `--ask` waits for the same
 - [ ] Where a method came from: `originOf:` and `statusOf:` say that a
       model wrote it and that nobody has approved it. Not yet: which
       model, from what request, which checks it passed, how often it

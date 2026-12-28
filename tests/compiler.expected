@@ -1,4 +1,4 @@
-31
+33
 0
 0 pushLocal 0
 2 pushInt 2
@@ -9,11 +9,17 @@
 made
 {#double:. #name}
 line 1: '_Clone': primitives cannot be used in code compiled at run time
+42
+Twice n
+{'(self double: 0) = 1'}
 line 1: expected '.' between statements or ')' to close the method | true
 line 1: '_Clone': primitives cannot be used in code compiled at run time | true
 line 1: '_NoSuch:': primitives cannot be used in code compiled at run time | true
 line 1: 'a': code compiled at run time can only define methods | true
 line 1: code compiled at run time must define its methods in full | true
+line 1: code compiled at run time must define its methods in full | true
+line 1: expected '.' between statements or ')' to close the method | true
+line 1: expected a description in quotes after '?' | true
 line 1: a method must start with its name and parameters, as in 'name: x = ( ... )' | true
 line 1: unexpected text after the method | true
 line 1: expected an expression | true

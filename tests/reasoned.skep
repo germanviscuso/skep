@@ -1,0 +1,44 @@
+"A method that is written and says why: the description and the examples
+ of a declaration, and then a body. It is an ordinary method that keeps
+ both."
+shop := (|
+    stock := 5.
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        example: (self sell: 2) = 3
+        example: (self sell: 9) isNil
+        ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock ).
+    count = ? 'How many are left' ( stock ).
+    twice: n = ? 'Twice n' example: (self twice: 4) = 8 ( | t | t := n + n. ^ t ).
+    plain = ( 1 ).
+|).
+m := traits mirror on: shop.
+(m intentOf: #sell:) printLine.
+(m examplesOf: #sell:) printLine.
+(m failingOf: #sell:) printLine.
+(m intentOf: #count) printLine.
+(m examplesOf: #count) printLine.
+(m intentOf: #plain) printLine.
+
+"Nobody else wrote it, and it is on trial with nobody."
+(m originOf: #sell:) printLine.
+(m statusOf: #sell:) printLine.
+
+"It runs as any method does."
+(shop sell: 2) printLine.
+(shop sell: 9) printLine.
+shop count printLine.
+(shop twice: 21) printLine.
+
+"An example is run on a copy of the object as it is: with three left,
+ selling two does not leave three."
+(m failingOf: #sell:) printLine.
+(m failingOf: #twice:) printLine.
+
+"Its source is all of it, so whoever reads the method reads why."
+(m sourceOf: #count) printLine.
+(m describeSlot: #twice:) printLine.
+
+"The reason can be changed after, as for any method."
+m intentOf: #count put: 'How many can still be sold'.
+(m intentOf: #count) printLine.
+shop count printLine.
