@@ -4,7 +4,8 @@
 #   slice. All three must print exactly the same thing. The third also
 #   has the VM check every method its compiler makes (--verify): the
 #   verifier must pass all that the suite compiles.
-# Files named slow_* run in normal mode only.
+# Files named slow_* run in normal mode only. Files named run_* are not
+# tests but programs that run tests (run_threads.skep), and are passed over.
 # A test with a NAME.replies file is given the port `model`, answered from
 # that file, and prints each request it makes.
 #
@@ -30,6 +31,7 @@ export SKEP SKEP_TESTS
 
 for t in "$dir"/*.skep; do
     name=$(basename "$t" .skep)
+    case $name in run_*) continue ;; esac
     exp="$dir/$name.expected"
     [ $alone -eq 1 ] && grep -qx "$name" "$dir/libraries.txt" && continue
     port=""
@@ -180,6 +182,22 @@ if [ "$alone" != 1 ]; then
     fi
 fi
 
+# What a program is told on its command line: whatever follows its file,
+# options and all. And the status it says it leaves with, after which
+# nothing more of the file is run.
+if [ "$alone" != 1 ]; then
+    count=$((count + 1))
+    out=$("$bin" "$dir/tool/told.skep" one "two words" --threads "" 2>&1
+        echo "status $?")
+    if [ "$out" != "{'one'. 'two words'. '--threads'. ''}
+4
+status 4" ]; then
+        echo "FAIL a program told its arguments"
+        echo "$out"
+        fail=1
+    fi
+fi
+
 # The driver that is a Skep program (tools/driver.skep), with a stand-in
 # for the endpoint in place of curl: a method that comes back in a code
 # fence and through JSON's escapes, a plain one, and an endpoint that
@@ -287,7 +305,7 @@ done
 # to save the same file.
 for t in "$dir"/*.skep; do
     name=$(basename "$t" .skep)
-    case $name in slow_*) continue ;; esac
+    case $name in slow_* | run_*) continue ;; esac
     port=""
     [ -f "$dir/$name.replies" ] && port="--replay $adir/../$name.replies"
     count=$((count + 1))
@@ -352,10 +370,10 @@ stage "journal asked, rerun" "$jdir/asked.expected" \
     --rerun skep-test.journal --save skep-test.end2 -e ""
 same skep-test.end skep-test.end2 "journal asked, rerun: another file"
 stage "journal asked, until" "$jdir/asked.until.expected" \
-    --rerun skep-test.journal --until 17 -e "n"
+    --rerun skep-test.journal --until 19 -e "n"
 count=$((count + 1))
-if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 19 ]; then
-    echo "FAIL journal asked: not 19 entries"
+if [ "$(cd "$tmp" && "$abin" --show-journal skep-test.journal | wc -l)" -ne 21 ]; then
+    echo "FAIL journal asked: not 21 entries"
     fail=1
 fi
 LC_ALL=C sed 's/go north/go south/' "$tmp/skep-test.journal" \

@@ -1,0 +1,61 @@
+"The machine's files: written, added to, read, listed, renamed and taken
+ away, in a directory made for the purpose; what goes wrong, as errors
+ that say what; and files that are one directory and nothing outside it."
+dir := (processes run: 'mktemp -d /tmp/skep-files.XXXXXX') output trimmed.
+note := dir , '/note.txt'.
+(files exists: note) printLine.
+files write: 'one\n' to: note.
+files append: 'two\n' to: note.
+(files read: note) show.
+(files read: note) lines printLine.
+(files exists: note) printLine.
+(files isFile: note) printLine.
+(files isDirectory: note) printLine.
+(files isDirectory: dir) printLine.
+(files size: note) printLine.
+((files modified: note) > 0) printLine.
+files makeDirectory: dir , '/sub'.
+files write: '' to: dir , '/sub/empty'.
+(files read: dir , '/sub/empty') size printLine.
+files write: 'b' to: dir , '/b'.
+files write: 'a' to: dir , '/a'.
+(files list: dir) printLine.
+files rename: dir , '/a' to: dir , '/c'.
+(files list: dir) printLine.
+
+"Bytes of every kind come back as they went."
+all := 0 asCharacter , 255 asCharacter , '\n' , 13 asCharacter.
+files write: all to: dir , '/bytes'.
+((files read: dir , '/bytes') = all) printLine.
+
+"The directory, and nothing that is not under it."
+work := files in: dir.
+(work read: 'note.txt') lines printLine.
+(work list: '') printLine.
+(work list: 'sub') printLine.
+[ work read: 'nothing' ] onError: [ :e | e message printLine ].
+[ work read: 'sub' ] onError: [ :e | e message printLine ].
+[ work list: 'note.txt' ] onError: [ :e | e message printLine ].
+[ work makeDirectory: 'sub' ] onError: [ :e | e message printLine ].
+[ work remove: 'sub' ] onError: [ :e | e message printLine ].
+[ work write: 3 to: 'x' ] onError: [ :e | e message printLine ].
+[ work size: 'sub' ] onError: [ :e | e message printLine ].
+[ work read: '/etc/passwd' ] onError: [ :e | 'refused' printLine ].
+[ work read: 'sub/../../x' ] onError: [ :e | 'refused' printLine ].
+[ work read: '..' ] onError: [ :e | 'refused' printLine ].
+(work exists: 'sub/..x') printLine.
+inner := work in: 'sub'.
+(inner list: '') printLine.
+[ inner read: '../note.txt' ] onError: [ :e | 'refused' printLine ].
+
+work remove: 'sub/empty'.
+work remove: 'sub'.
+#('b' 'bytes' 'c' 'note.txt') do: [ :each | work remove: each ].
+(work list: '') printLine.
+files remove: dir.
+(files exists: dir) printLine.
+
+"The port itself, asked what it does not understand."
+[ filePort ask: 'dance' ] onError: [ :e | e message printLine ].
+[ filePort ask: 'write 12' ] onError: [ :e | e message printLine ].
+[ filePort ask: 'read ' ] onError: [ :e | e message printLine ].

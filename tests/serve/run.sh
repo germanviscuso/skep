@@ -59,7 +59,7 @@ meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelc
         '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
         '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"}}}' \
         '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop stock printLine.\nshop foo. 7"},'"$meta"'}}' |
-        SKEP_ASK="$at" "$skep" "$here/../../tools/mcp.skep" |
+        "$skep" "$here/../../tools/mcp.skep" "$at" |
         sed 's/"instructions":"[^"]*"/"instructions":"..."/'
     "$skep" --ask "$at" -e "shop stock"
     "$skep" --serve "$at" 2>&1 | sed "s|$at|PATH|"

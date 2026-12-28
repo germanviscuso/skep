@@ -1,0 +1,58 @@
+"Time each benchmark, the best of RUNS runs (5 if not said), in seconds.
+
+     build/skep bench/run.skep [path/to/skep] [RUNS]
+
+ Skep is always timed. Python and Lua are timed when an interpreter is
+ found; set PYTHON or LUA to choose one (LUA may be `luatex --luaonly`).
+
+ This is a Skep program: it finds the benchmarks beside it with `files`,
+ and runs them with `processes`, which also says how long each took."
+told := console arguments.
+skep := told size > 0 ifTrue: [ told at: 1 ] ifFalse: [ 'build/skep' ].
+runs := told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 5 ].
+dir := console folder.
+python := (processes run: 'printf %s "${PYTHON:-$(command -v python3)}"') output trimmed.
+lua := (processes run: 'printf %s "${LUA:-$(command -v lua5.4 || command -v lua || (command -v luatex >/dev/null && echo "luatex --luaonly"))}"') output trimmed.
+
+"A word as the shell takes it whole, whatever is in it."
+quoted := [ :s | | out |
+    out := ''''.
+    1 to: s size do: [ :i |
+        out := out , ((s at: i) = '''' ifTrue: [ '''\\''''' ] ifFalse: [ s at: i ]) ].
+    out , '''' ].
+left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
+right := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := ' ' , t ]. t ].
+"Microseconds as seconds to the nearest thousandth."
+seconds := [ :micros | | k f |
+    k := (micros + 500) // 1000.
+    f := (k \\ 1000) printString.
+    [ f size < 3 ] whileTrue: [ f := '0' , f ].
+    (k // 1000) printString , '.' , f ].
+"The least time of `runs` runs of a command, or `fail` if one of them
+ did not end well."
+best := [ :command | | least bad |
+    bad := false.
+    1 to: runs do: [ :i | | r |
+        bad ifFalse: [
+            r := processes run: command , ' >/dev/null 2>&1'.
+            r succeeded ifFalse: [ bad := true ].
+            (least isNil or: [ r micros < least ]) ifTrue: [ least := r micros ] ] ].
+    bad ifTrue: [ 'fail' ] ifFalse: [ seconds value: least ] ].
+row := [ :a :b :c :d |
+    ((left value: a value: 10) , ' ' , (right value: b value: 8) , ' ' ,
+        (right value: c value: 8) , ' ' , (right value: d value: 8)) printLine ].
+
+row value: 'benchmark' value: 'skep' value: 'python' value: 'lua'.
+(files list: dir) do: [ :each | | name s p l |
+    (each endsWith: '.skep') ifTrue: [
+        name := each copyFrom: 1 to: each size - 5.
+        "Two of the files here are tools, not benchmarks."
+        ((name = 'run') or: [ name = 'threads' ]) ifFalse: [
+            s := best value: (quoted value: skep) , ' ' , (quoted value: dir , '/' , each).
+            p := '-'.
+            l := '-'.
+            (python isEmpty not and: [ files isFile: dir , '/' , name , '.py' ]) ifTrue: [
+                p := best value: python , ' ' , (quoted value: dir , '/' , name , '.py') ].
+            (lua isEmpty not and: [ files isFile: dir , '/' , name , '.lua' ]) ifTrue: [
+                l := best value: lua , ' ' , (quoted value: dir , '/' , name , '.lua') ].
+            row value: name value: s value: p value: l ] ] ].

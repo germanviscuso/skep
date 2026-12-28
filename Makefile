@@ -104,7 +104,7 @@ test: $(BUILD)/skep
 	@echo "and the kernel alone, with no library built in:"
 	@sh tests/run.sh $(BUILD)/alone/skep-first --kernel
 	@echo "and on several threads:"
-	@sh tests/threads.sh $(BUILD)/skep $(THREAD_RUNS)
+	@$(BUILD)/skep tests/run_threads.skep $(BUILD)/skep $(THREAD_RUNS)
 	@sh tests/serve/run.sh $(BUILD)/skep
 
 # How often each threaded test is run in each of its ways.
@@ -119,7 +119,7 @@ san:
 tsan:
 	@$(MAKE) --no-print-directory BUILD=build-tsan \
 	    CFLAGS="-O1 -g -fsanitize=thread" build-tsan/skep > /dev/null
-	@sh tests/threads.sh build-tsan/skep 10
+	@build-tsan/skep tests/run_threads.skep build-tsan/skep 10
 
 # Run tests/live against a real model. See tests/live/run.sh.
 #   make live                      the default model

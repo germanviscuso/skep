@@ -8,9 +8,12 @@ traits image _AddSlots: (|
      the file and is going on from the same place."
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     save: fileName = ( (port ask: 'save ' , fileName) = 'resumed' ).
-    "End the program that holds the image, once what is running has been
-     run: a prompt stops asking, a served image stops serving."
+    "End the program that holds the image, once the statement that is
+     running has been run: a file is read no further, a prompt stops
+     asking, a served image stops serving. `leave: 1` ends it with that
+     status, which is how a tool says that something failed."
     leave = ( port ask: 'leave'. ^ nil ).
+    leave: status = ( port ask: 'leave ' , status printString. ^ nil ).
     printString = ( 'the image' ).
 |).
 

@@ -16,3 +16,4 @@ server
 streams
 statements
 mcp
+files

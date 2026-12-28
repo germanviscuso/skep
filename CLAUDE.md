@@ -34,8 +34,9 @@ lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
 lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
                 for statement, answering parts
-lib/os.skep     the machine's commands and the program's own input,
-                each through a port of the host's
+lib/os.skep     the machine's commands, its files, and the program's
+                own input and arguments, each through a port of the
+                host's
 lib/json.skep   JSON text to values and back
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
@@ -55,7 +56,8 @@ tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
                 its primer
 tests/          *.skep with *.expected, and run.sh; NAME.replies answers
                 the `model` port for test NAME; libraries.txt names the
-                tests that need something from lib/
+                tests that need something from lib/; run_*.skep are not
+                tests but the programs that run some of them
 tests/driver/   tests that run a driver process on a pipe: a shell one,
                 and tools/driver.skep with endpoint.sh in place of curl
 tests/repl/     the line editor, driven through a pseudo-terminal
@@ -63,11 +65,13 @@ tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
 tests/journal/  programs run with a journal, which is then rerun
 tests/threads/  programs whose output does not depend on the order of
-                turns, run on several threads by tests/threads.sh
+                turns, run on several threads by tests/run_threads.skep
 tests/serve/    an image kept up with --serve and asked with --ask
 tests/net/      a server program that tests/server.skep starts as a
                 process of its own
-bench/          benchmarks, each with a Python and a Lua version;
+tests/tool/     a program told its arguments, which leaves with a status
+bench/          benchmarks, each with a Python and a Lua version, and
+                the two programs that time them (run.skep, threads.skep);
                 bench/threads/ has programs for bench/threads.skep only
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
@@ -86,7 +90,7 @@ make san        the same under ASan and UBSan
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/live/run.sh). Not part of `make test`.
-bench/run.sh    time every benchmark against Python and Lua
+build/skep bench/run.skep   time every benchmark against Python and Lua
 build/skep bench/threads.skep  time the programs of many vats on one
                 thread and on several
 build/skep      REPL
@@ -102,8 +106,10 @@ build/skep --verify ...        check every method the compiler makes
 build/skep --threads 4 ...     run the vats on up to four threads
 build/skep --serve PATH ...    keep the image up, answering at PATH
 build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
-SKEP_ASK=PATH build/skep tools/mcp.skep   the same for an MCP client,
-                               which starts it and writes to its input
+build/skep tools/mcp.skep PATH   the same for an MCP client, which
+                               starts it and writes to its input
+build/skep FILE ARGS...        run a program; what follows its file is
+                               for it (`console arguments`)
 ```
 
 ## Invariants to protect
@@ -187,7 +193,8 @@ see without recording that it is a gap.
 `make test` and `make san` must both pass, and `make tsan` after a change
 to `src/image.c`, to what vats share, or to anything a thread other than
 a vat's holder could reach. A new feature needs a test in `tests/`. After a change to the interpreter or to message passing, run
-`bench/run.sh` and compare with the latest `bench/results-*.txt`. The
+`build/skep bench/run.skep` and compare with the latest
+`bench/results-*.txt`. The
 machine's noise is a few percent, so for a close call build the commit
 before with the same options and run the two in turn, as the latest
 results file describes. Write the expected output by reasoning about it,

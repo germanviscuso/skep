@@ -1,6 +1,6 @@
 "Time the programs that have many vats on one thread and on several.
 
-     build/skep bench/threads.skep        (from the top of the repository)
+     build/skep bench/threads.skep [path/to/skep]
 
  For each program: the best of `runs` runs on one thread, which is the
  scheduler `skep` has without --threads, and with --threads N for 2, 4
@@ -18,7 +18,9 @@
      ring     one message going round: can only use one thread, so this
               is what --threads costs a program it cannot help
      asks     the same, with questions and answers"
-skep := 'build/skep'.
+told := console arguments.
+skep := told isEmpty ifTrue: [ 'build/skep' ] ifFalse: [ told first ].
+dir := console folder.
 runs := 5.
 programs := { 'threads/crowd'. 'spread'. 'fanout'. 'chatter'. 'threads/mixed'. 'ring'. 'asks' }.
 
@@ -58,7 +60,7 @@ counts do: [ :n | head := head , (right value: '--threads ' , n printString valu
 head printLine.
 
 programs do: [ :path | | file one row |
-    file := ' bench/' , path , '.skep'.
+    file := ' ' , dir , '/' , path , '.skep'.
     row := left value: (name value: path) value: 10.
     one := best value: skep , file.
     one isString

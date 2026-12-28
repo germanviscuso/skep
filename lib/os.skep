@@ -1,5 +1,5 @@
-"The machine outside: running its commands, and reading what this program
- is given to read.
+"The machine outside: running its commands, reading and writing its
+ files, and what this program is given: its input and its arguments.
 
  What a tool does is mostly this: run other programs, look at what they
  say and how long they took, and print something. With it a tool can be a
@@ -14,12 +14,28 @@
      processes run: 'wc -l' input: text      the same, with text to read
 
      console readLine    the next line of standard input, or nil
+     console arguments   what the command line had after the program's
+                         file: `skep tool.skep a b` gives { 'a'. 'b' }
+     console program     that file, `tool.skep`; console folder, the
+                         directory it is in
+
+     files read: 'notes.txt'               the whole file, a string
+     files write: 'text' to: 'notes.txt'   made, or what it had replaced
+     files append: 'more' to: 'notes.txt'
+     files exists: 'notes.txt'             files isDirectory: 'src'
+     files list: 'src'                     the names in it, in order
+     files size: 'notes.txt'               files modified: 'notes.txt'
+     files remove: 'notes.txt'             files rename: 'a' to: 'b'
+     files makeDirectory: 'out'
+     work := files in: '/tmp/work'         the same for one directory
 
  Running a command is the widest authority there is: whoever holds
- `processes` can do whatever the person who started Skep can. Like every
- way out, it is a port the host hands to the top level and to nobody
- else. A method sees it only if it is passed in."
-traits _AddSlots: (| processes = (| |). outcome = (| |). console = (| |) |).
+ `processes` can do whatever the person who started Skep can. `files`
+ is every file that person can reach. Like every way out, each is a port
+ the host hands to the top level and to nobody else. A method sees it
+ only if it is passed in, and what is passed in can be less: `files in:
+ aPath` answers files that reach only what is under that directory."
+traits _AddSlots: (| processes = (| |). outcome = (| |). console = (| |). files = (| |) |).
 
 "What became of a command."
 traits outcome _AddSlots: (|
@@ -67,5 +83,108 @@ traits console _AddSlots: (|
         ^ reply copyFrom: 2 to: reply size ).
     "The same by the name a stream has for it (lib/stream.skep)."
     nextLine = ( self readLine ).
+    "What the command line had after the file that is being run, in
+     order. Nothing, for a program that was given nothing or is not a
+     file."
+    arguments = ( | reply count out from |
+        reply := port ask: 'arguments'.
+        count := 0.
+        1 to: reply size do: [ :i | (reply codeAt: i) = 0 ifTrue: [ count := count + 1 ] ].
+        out := {} new: count.
+        count := 0.
+        from := 1.
+        1 to: reply size do: [ :i |
+            (reply codeAt: i) = 0 ifTrue: [
+                count := count + 1.
+                out at: count put: (reply copyFrom: from to: i - 1).
+                from := i + 1 ] ].
+        ^ out ).
+    "The file that is being run, as the command line had it, or an
+     empty string when none is. `folder` is the directory it is in: a
+     tool finds what lies beside it there."
+    program = ( port ask: 'program' ).
+    folder = ( | path last |
+        path := self program.
+        last := 0.
+        1 to: path size do: [ :i | (path codeAt: i) = 47 ifTrue: [ last := i ] ].
+        last = 0 ifTrue: [ ^ '.' ].
+        last = 1 ifTrue: [ ^ '/' ].
+        ^ path copyFrom: 1 to: last - 1 ).
     printString = ( 'the console' ).
+|).
+
+"The machine's files. A file is read and written whole, as a string,
+ which in Skep is bytes. What goes wrong is an error that says what and
+ with which path.
+
+ `in:` answers files that are a directory and what is under it: paths
+ are taken from there, and one that would lead out (it starts at the
+ root, or has `..` in it) is refused. That is a matter of names: a link
+ in the directory that points elsewhere is followed."
+traits files _AddSlots: (|
+    proto = traits files.
+    port = nil.
+    root = ''.
+    on: aPort = ( (| parent* = proto. port = aPort. root = '' |) ).
+    in: aPath = ( | p r |
+        p := port.
+        r := self path: aPath.
+        ^ (| parent* = proto. port = p. root = r |) ).
+    read: aPath = ( self ask: 'read ' , (self path: aPath) about: aPath ).
+    write: aText to: aPath = ( self put: 'write' text: aText at: aPath ).
+    append: aText to: aPath = ( self put: 'append' text: aText at: aPath ).
+    "The names in a directory, in the order of their bytes."
+    list: aPath = ( (self ask: 'list ' , (self path: aPath) about: aPath) lines ).
+    exists: aPath = ( (self kind: aPath) ~= 'none' ).
+    isDirectory: aPath = ( (self kind: aPath) = 'directory' ).
+    isFile: aPath = ( (self kind: aPath) = 'file' ).
+    "How many bytes a file holds."
+    size: aPath = ( (self facts: aPath) at: 2 ).
+    "When a file was last changed: microseconds since 1970, as
+     `traits dateTime micros:` takes them."
+    modified: aPath = ( (self facts: aPath) at: 3 ).
+    "Take away a file, or a directory with nothing in it."
+    remove: aPath = ( self ask: 'remove ' , (self path: aPath) about: aPath. ^ nil ).
+    rename: aPath to: another = ( | from |
+        from := self path: aPath.
+        self ask: 'rename ' , from size printString , '\n' , from , (self path: another) about: aPath.
+        ^ nil ).
+    makeDirectory: aPath = ( self ask: 'mkdir ' , (self path: aPath) about: aPath. ^ nil ).
+
+    put: how text: aText at: aPath = ( | p |
+        aText isString ifFalse: [ ^ self error: 'what is written to a file is a string' ].
+        p := self path: aPath.
+        self ask: how , ' ' , p size printString , '\n' , p , aText about: aPath.
+        ^ aText ).
+    "What the machine says of a path, in words: `none`, `directory`,
+     `other`, or `file` with its size and when it was changed."
+    stat: aPath = ( (self ask: 'stat ' , (self path: aPath) about: aPath) ).
+    kind: aPath = ( | said |
+        said := self stat: aPath.
+        (said startsWith: 'file ') ifTrue: [ ^ 'file' ].
+        ^ said ).
+    facts: aPath = ( | said space |
+        said := self stat: aPath.
+        (said startsWith: 'file ') ifFalse: [ ^ self error: 'that is not a file: ' , aPath ].
+        space := 6.
+        [ (said codeAt: space) ~= 32 ] whileTrue: [ space := space + 1 ].
+        ^ { 'file'. (said copyFrom: 6 to: space - 1) asInteger.
+            (said copyFrom: space + 1 to: said size) asInteger } ).
+    ask: request about: aPath = (
+        ^ [ port ask: request ] onError: [ :e | self error: e message , ': ' , aPath ] ).
+    "The path the machine is asked about."
+    path: aPath = ( | from |
+        root isEmpty ifTrue: [ ^ aPath ].
+        (aPath startsWith: '/') ifTrue: [ ^ self outside: aPath ].
+        from := 1.
+        1 to: aPath size + 1 do: [ :i |
+            ((i > aPath size) or: [ (aPath codeAt: i) = 47 ]) ifTrue: [
+                (aPath copyFrom: from to: i - 1) = '..' ifTrue: [ ^ self outside: aPath ].
+                from := i + 1 ] ].
+        aPath isEmpty ifTrue: [ ^ root ].
+        ^ root , '/' , aPath ).
+    outside: aPath = ( self error: 'that is not under ' , root , ': ' , aPath ).
+    printString = (
+        root isEmpty ifTrue: [ ^ 'the machine''s files' ].
+        ^ 'the files under ' , root ).
 |).

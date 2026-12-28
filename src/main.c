@@ -15,6 +15,7 @@
 #include "skep.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -517,14 +518,55 @@ static char *process_run(const char *text, size_t len, size_t *blen,
  * end, or a 0 when there are no more. What the program has printed is
  * sent on first, so that whoever is at the other end has seen it: a
  * program that is spoken to through a pipe needs nothing else.
+ *
+ * Asked "arguments", it answers what the command line had after the
+ * file that is run, each followed by a zero byte: `skep tool.skep a b`
+ * runs tool.skep, and a and b are for it. Asked "program", it answers
+ * that file as the command line had it, or nothing if no file is run:
+ * a tool finds what lies beside it by that. They are answers and not
+ * something put into the image, so a journal has them like any answer.
  */
 static int console_port; /* its number, or 0 before it is added */
+static const char *script_file; /* the file that is run, if one is */
+static char **script_args; /* what followed it on the command line */
+static int script_argc;
 
 static char *console_line(const char *text, size_t len, size_t *blen,
                           const char **problem)
 {
+    if (len == 9 && memcmp(text, "arguments", 9) == 0) {
+        size_t all = 1;
+        for (int i = 0; i < script_argc; i++)
+            all += strlen(script_args[i]) + 1;
+        char *out = malloc(all);
+        if (!out) {
+            *problem = "out of memory";
+            return NULL;
+        }
+        size_t n = 0;
+        for (int i = 0; i < script_argc; i++) {
+            size_t k = strlen(script_args[i]) + 1;
+            memcpy(out + n, script_args[i], k);
+            n += k;
+        }
+        *blen = n;
+        return out;
+    }
+    if (len == 7 && memcmp(text, "program", 7) == 0) {
+        size_t n = script_file ? strlen(script_file) : 0;
+        char *out = malloc(n + 1);
+        if (!out) {
+            *problem = "out of memory";
+            return NULL;
+        }
+        if (n)
+            memcpy(out, script_file, n);
+        *blen = n;
+        return out;
+    }
     if (len != 4 || memcmp(text, "line", 4) != 0) {
-        *problem = "the console port is asked 'line'";
+        *problem = "the console port is asked 'line', 'arguments' or "
+                   "'program'";
         return NULL;
     }
     fflush(stdout);
@@ -550,6 +592,246 @@ static char *console_line(const char *text, size_t len, size_t *blen,
     body[0] = c == EOF && n == 1 ? '0' : '1';
     *blen = body[0] == '0' ? 1 : n;
     return body;
+}
+
+/* ---------------------------------------------------------- the file port */
+
+/*
+ * The host offers the port `filePort`, and the top level an object
+ * `files` that asks it (lib/os.skep). A file is read and written whole.
+ *
+ *     read PATH                       the file's bytes
+ *     write N<line end>PATH BYTES     (nothing)   a path of N bytes, then
+ *     append N<line end>PATH BYTES    (nothing)   what is to be put there
+ *     list PATH                       the names in a directory, a line's
+ *                                     end after each, in order
+ *     stat PATH                       none | file SIZE MICROS |
+ *                                     directory | other
+ *     remove PATH                     (nothing)   a file, or a directory
+ *                                                 with nothing in it
+ *     rename N<line end>FROM TO       (nothing)
+ *     mkdir PATH                      (nothing)
+ *
+ * MICROS is when the file was last changed, in microseconds since 1970.
+ * What goes wrong is said in a few fixed ways, the same on every
+ * machine, so that a program's output does not depend on which it ran on.
+ */
+static int file_port; /* its number, or 0 before it is added */
+
+static char *read_file(const char *path, size_t *len);
+
+static const char *file_problem(int e)
+{
+    switch (e) {
+    case ENOENT:
+        return "there is no such file";
+    case EACCES:
+    case EPERM:
+    case EROFS:
+        return "that is not allowed";
+    case EISDIR:
+        return "that is a directory";
+    case ENOTDIR:
+        return "that is not a directory";
+    case EEXIST:
+        return "something is there already";
+    case ENOTEMPTY:
+        return "that directory is not empty";
+    case ENOMEM:
+        return "out of memory";
+    default:
+        return "the machine could not do that";
+    }
+}
+
+/* A path as C wants it, or NULL with `problem` set. */
+static char *file_path(const char *p, size_t n, const char **problem)
+{
+    if (n == 0 || memchr(p, 0, n)) {
+        *problem = "a path is not empty and has no zero byte in it";
+        return NULL;
+    }
+    char *path = malloc(n + 1);
+    if (!path) {
+        *problem = "out of memory";
+        return NULL;
+    }
+    memcpy(path, p, n);
+    path[n] = 0;
+    return path;
+}
+
+static int by_bytes(const void *a, const void *b)
+{
+    return strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+static char *file_list(const char *path, size_t *blen, const char **problem)
+{
+    DIR *d = opendir(path);
+    if (!d) {
+        *problem = file_problem(errno);
+        return NULL;
+    }
+    char **names = NULL;
+    size_t count = 0, cap = 0, all = 1;
+    struct dirent *e;
+    int ok = 1;
+    while (ok && (e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        if (count == cap) {
+            char **bigger = realloc(names, (cap = cap ? cap * 2 : 64) * sizeof *names);
+            if (!bigger) {
+                ok = 0;
+                break;
+            }
+            names = bigger;
+        }
+        size_t k = strlen(e->d_name);
+        names[count] = malloc(k + 1);
+        if (!names[count]) {
+            ok = 0;
+            break;
+        }
+        memcpy(names[count++], e->d_name, k + 1);
+        all += k + 1;
+    }
+    closedir(d);
+    char *out = ok ? malloc(all) : NULL;
+    size_t n = 0;
+    if (out) {
+        if (count) /* a directory with nothing in it has no array */
+            qsort(names, count, sizeof *names, by_bytes);
+        for (size_t i = 0; i < count; i++) {
+            size_t k = strlen(names[i]);
+            memcpy(out + n, names[i], k);
+            n += k;
+            out[n++] = '\n';
+        }
+    } else {
+        *problem = "out of memory";
+    }
+    for (size_t i = 0; i < count; i++)
+        free(names[i]);
+    free(names);
+    *blen = n;
+    return out;
+}
+
+/* An answer of no bytes: something to free, and not NULL. */
+static char *nothing(size_t *blen, const char **problem)
+{
+    char *out = malloc(1);
+    if (!out)
+        *problem = "out of memory";
+    *blen = 0;
+    return out;
+}
+
+static char *file_ask(const char *text, size_t len, size_t *blen,
+                      const char **problem)
+{
+    static const char usage[] =
+        "the file port is asked 'read PATH', 'write N', 'append N', "
+        "'list PATH', 'stat PATH', 'remove PATH', 'rename N' or 'mkdir PATH'";
+    const char *sp = memchr(text, ' ', len);
+    size_t word = sp ? (size_t)(sp - text) : 0;
+    const char *rest = sp ? sp + 1 : NULL;
+    size_t rest_len = sp ? len - word - 1 : 0;
+#define IS(w) (word == sizeof(w) - 1 && memcmp(text, w, word) == 0)
+    if (IS("write") || IS("append") || IS("rename")) {
+        /* A count, a line's end, a path of that many bytes, the rest. */
+        const char *nl = memchr(rest, '\n', rest_len);
+        char *end = NULL;
+        /* The count is read only when its line has an end, so that
+         * nothing past the request is looked at. */
+        unsigned long count = nl ? strtoul(rest, &end, 10) : 0;
+        if (!nl || end != nl || count == 0 ||
+            count > rest_len - (size_t)(nl + 1 - rest)) {
+            *problem = usage;
+            return NULL;
+        }
+        const char *more = nl + 1 + count;
+        size_t more_len = rest_len - (size_t)(more - rest);
+        char *path = file_path(nl + 1, count, problem);
+        if (!path)
+            return NULL;
+        if (IS("rename")) {
+            char *to = file_path(more, more_len, problem);
+            if (to && rename(path, to) != 0)
+                *problem = file_problem(errno);
+            free(to);
+        } else {
+            FILE *out = fopen(path, IS("write") ? "wb" : "ab");
+            int e = errno;
+            if (out && fwrite(more, 1, more_len, out) != more_len)
+                e = errno ? errno : EIO;
+            else if (out)
+                e = 0;
+            if (out && fclose(out) != 0 && !e)
+                e = errno ? errno : EIO;
+            if (e)
+                *problem = file_problem(e);
+        }
+        free(path);
+        return *problem ? NULL : nothing(blen, problem);
+    }
+    if (!(IS("read") || IS("list") || IS("stat") || IS("remove") ||
+          IS("mkdir"))) {
+        *problem = usage;
+        return NULL;
+    }
+    char *path = file_path(rest, rest_len, problem);
+    if (!path)
+        return NULL;
+    char *out = NULL;
+    struct stat st;
+    if (IS("read")) {
+        if (stat(path, &st) != 0)
+            *problem = file_problem(errno);
+        else if (S_ISDIR(st.st_mode))
+            *problem = file_problem(EISDIR);
+        else if (!(out = read_file(path, blen)))
+            *problem = file_problem(errno ? errno : EIO);
+    } else if (IS("list")) {
+        out = file_list(path, blen, problem);
+    } else if (IS("stat")) {
+        out = malloc(96);
+        if (!out) {
+            *problem = "out of memory";
+        } else if (stat(path, &st) != 0) {
+            if (errno == ENOENT || errno == ENOTDIR)
+                *blen = (size_t)sprintf(out, "none");
+            else
+                *problem = file_problem(errno);
+        } else if (S_ISDIR(st.st_mode)) {
+            *blen = (size_t)sprintf(out, "directory");
+        } else if (S_ISREG(st.st_mode)) {
+            *blen = (size_t)sprintf(out, "file %lld %lld",
+                                    (long long)st.st_size,
+                                    (long long)st.st_mtime * 1000000);
+        } else {
+            *blen = (size_t)sprintf(out, "other");
+        }
+        if (*problem) {
+            free(out);
+            out = NULL;
+        }
+    } else if (IS("remove")) {
+        if (remove(path) != 0)
+            *problem = file_problem(errno);
+        else
+            out = nothing(blen, problem);
+    } else {
+        if (mkdir(path, 0777) != 0)
+            *problem = file_problem(errno);
+        else
+            out = nothing(blen, problem);
+    }
+#undef IS
+    free(path);
+    return out;
 }
 
 /* -------------------------------------------------------- the socket port */
@@ -825,6 +1107,7 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
 /* --------------------------------------------------------- the image port */
 
 static int leaving; /* the image has asked for the program to end */
+static int leave_status; /* and with what status, if it said */
 
 /*
  * The host offers the port `imagePort`, and the top level an object
@@ -834,6 +1117,11 @@ static int leaving; /* the image has asked for the program to end */
  * there the answer is "resumed": so code can tell which of the two it
  * is. Saving is something done, not something learned, so it is done for
  * real under --replay too.
+ *
+ * Asked "leave", the program is to end when the statement that is
+ * running has been run: a file is read no further, a prompt stops
+ * asking, a served image stops serving. "leave N" is the same with N as
+ * the program's status, which is how a tool says that something failed.
  */
 static SkepImage *image;
 static int image_port; /* its number, or 0 before it is added */
@@ -857,15 +1145,27 @@ static const char *save_image(const char *path, uint64_t asker)
 static void serve_image(SkepVat *vat, const char *text, size_t len)
 {
     char path[1024];
-    if (len == 5 && memcmp(text, "leave", 5) == 0) {
-        /* The program is to end when what is running has been run: a
-         * prompt stops asking, a served image stops serving. */
+    if (len >= 5 && memcmp(text, "leave", 5) == 0 &&
+        (len == 5 || (len <= 9 && text[5] == ' '))) {
+        int status = 0;
+        for (size_t i = 6; i < len; i++) {
+            if (text[i] < '0' || text[i] > '9')
+                status = 256;
+            else if (status < 256)
+                status = status * 10 + (text[i] - '0');
+        }
+        if (len == 6 || status > 255) {
+            skep_reply_error(vat, "a program's status is from 0 to 255");
+            return;
+        }
         leaving = 1;
+        leave_status = status;
         skep_reply(vat, "", 0);
         return;
     }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
-        skep_reply_error(vat, "the image port is asked 'save FILE' or 'leave'");
+        skep_reply_error(vat, "the image port is asked 'save FILE', "
+                              "'leave' or 'leave N'");
     } else if (len - 5 >= sizeof path) {
         skep_reply_error(vat, "that file name is too long");
     } else {
@@ -985,6 +1285,8 @@ static int serve(SkepVat *vat)
         body = process_run(text, len, &blen, &problem);
     } else if (port == console_port) {
         body = console_line(text, len, &blen, &problem);
+    } else if (port == file_port) {
+        body = file_ask(text, len, &blen, &problem);
     } else if (port == socket_port) {
         body = socket_ask(text, len, &blen, &problem, &later);
         if (later)
@@ -1110,6 +1412,9 @@ static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
     int failed = 0;
     echoing = echo;
     for (;;) {
+        /* `image leave`: what is left of the text is not run. */
+        if (leaving)
+            break;
         int r = skep_compile_next(vat, src, len, &pos);
         if (r == 0)
             break;
@@ -2088,7 +2393,13 @@ int main(int argc, char **argv)
             usage();
             return 2;
         } else {
+            /* The file to run. What follows it is for the program in
+             * it, options and all (the console port, "arguments"). */
             file = argv[i];
+            script_file = argv[i];
+            script_args = argv + i + 1;
+            script_argc = argc - i - 1;
+            break;
         }
     }
 
@@ -2285,6 +2596,14 @@ int main(int argc, char **argv)
         if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
             run_to_end(vat, fuel, 1);
     }
+    file_port = skep_port_find(vat, "filePort");
+    if (!file_port) {
+        static const char wrap[] = "files := traits files on: filePort.";
+        size_t pos = 0;
+        file_port = skep_port_add(vat, "filePort");
+        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
+            run_to_end(vat, fuel, 1);
+    }
     /* Writing to a socket whose other end has gone is an error for the
      * Skep code that wrote, not the end of this program. */
     signal(SIGPIPE, SIG_IGN);
@@ -2335,7 +2654,7 @@ int main(int argc, char **argv)
     /* A program that left vats waiting for sockets goes on for as long
      * as they wait: a server is such a program. (After a prompt or a
      * served image, leaving is leaving.) */
-    while ((code || file) && !serve_path && parked_count > 0) {
+    while ((code || file) && !serve_path && !leaving && parked_count > 0) {
         if (poll(parked, (nfds_t)parked_count, -1) < 0)
             continue;
         run_to_end(vat, fuel, 0);
@@ -2374,5 +2693,5 @@ int main(int argc, char **argv)
     if (journal_out)
         fclose(journal_out);
     stop_driver();
-    return failed;
+    return failed ? failed : leave_status;
 }

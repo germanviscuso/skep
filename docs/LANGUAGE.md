@@ -1265,11 +1265,91 @@ handed to the top level, so a method has it only if you pass it in
 a journal a command's outcome is written down like any other answer, and
 a rerun does not run it again.
 
-Skep's own tools are written this way. `bench/threads.skep` runs each
-benchmark on one thread and on several and prints the table in section
-12. `tools/driver.skep` is the driver of section 13: it reads requests
-with `console`, has `curl` carry them with `processes`, and makes and
-reads the endpoint's JSON with the object below.
+### Files
+
+The top level holds `files`. A file is read and written whole, as a
+string, which in Skep is bytes:
+
+```
+skep> files write: 'milk\n' to: '/tmp/work/list.txt'.
+'milk
+'
+skep> files append: 'eggs\n' to: '/tmp/work/list.txt'.
+'eggs
+'
+skep> (files read: '/tmp/work/list.txt') lines
+{'milk'. 'eggs'}
+skep> files list: '/tmp/work'
+{'list.txt'}
+skep> files size: '/tmp/work/list.txt'
+10
+skep> files exists: '/tmp/work/gone.txt'
+false
+```
+
+`list:` answers the names in a directory, in order. There are also
+`isFile:`, `isDirectory:`, `modified:` (microseconds since 1970, which
+`traits dateTime micros:` takes), `remove:` (a file, or a directory with
+nothing in it), `rename:to:` and `makeDirectory:`. What goes wrong is an
+error that says what, and with which path:
+
+```
+skep> [ files read: '/tmp/work/gone.txt' ] onError: [ :e | e message ]
+'there is no such file: /tmp/work/gone.txt'
+```
+
+`files` is every file you can reach, which is more than most code should
+be handed. `files in:` answers files that are one directory and what is
+under it, and understand the same messages:
+
+```
+skep> work := files in: '/tmp/work'.
+the files under /tmp/work
+skep> work read: 'list.txt'
+'milk
+eggs
+'
+skep> [ work read: '../../etc/passwd' ] onError: [ :e | e message ]
+'that is not under /tmp/work: ../../etc/passwd'
+```
+
+That is what to pass to a method, or to an agent, that needs somewhere
+to keep things (section 9). It goes by names: a path that starts at the
+root or has `..` in it is refused, but a link inside the directory that
+points out of it is followed. With a journal what a file held when it was
+read is written down, and a rerun neither reads nor writes.
+
+### A program's arguments
+
+What follows a program's file on the command line is for the program,
+options and all. `console arguments` answers it:
+
+```
+$ cat greet.skep
+told := console arguments.
+told isEmpty ifTrue: [ 'usage: skep greet.skep NAME...' printLine. image leave: 2 ].
+told do: [ :each | ('hello, ' , each) printLine ].
+$ build/skep greet.skep Ada "Grace Hopper"
+hello, Ada
+hello, Grace Hopper
+$ build/skep greet.skep; echo "status $?"
+usage: skep greet.skep NAME...
+status 2
+```
+
+`image leave: 2` ends the program with that status once the statement it
+is in has been run: nothing more of the file is read. `image leave` is
+the same with status 0. `console program` is the file as the command
+line had it, and `console folder` the directory it is in, which is how a
+tool finds what lies beside it.
+
+Skep's own tools are written this way. `bench/run.skep` times every
+benchmark against Python and Lua, and `bench/threads.skep` on one thread
+and on several, the table in section 12. `tests/run_threads.skep` runs
+the tests of several threads and compares what each printed with a file.
+`tools/driver.skep` is the driver of section 13: it reads requests with
+`console`, has `curl` carry them with `processes`, and makes and reads
+the endpoint's JSON with the object below.
 
 ### Streams
 
@@ -1642,7 +1722,7 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state 2ec74751546d9858
+   1                       check           state 2ffeb7884970077a
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
    4                       source   vat 0  clock := traits clock on: clockPort.
@@ -1652,19 +1732,21 @@ $ build/skep --show-journal day.journal
    8                       source   vat 0  processes := traits processes on: processPort.
    9  5 fuel, done         port     vat 0  consolePort is port 5
   10                       source   vat 0  console := traits console on: consolePort.
-  11  5 fuel, done         port     vat 0  socketPort is port 6
-  12                       source   vat 0  sockets := traits sockets on: socketPort.
-  13  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
-  14  2 fuel, wait         reply    vat 0  water the plants
-  15  0 fuel, done         source   vat 0  plan printLine.
-  16  5 fuel, done         source   vat 0  started := clock today.
-  17  5 fuel, wait         reply    vat 0  1798326000000000 60
+  11  5 fuel, done         port     vat 0  filePort is port 6
+  12                       source   vat 0  files := traits files on: filePort.
+  13  5 fuel, done         port     vat 0  socketPort is port 7
+  14                       source   vat 0  sockets := traits sockets on: socketPort.
+  15  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
+  16  2 fuel, wait         reply    vat 0  water the plants
+  17  0 fuel, done         source   vat 0  plan printLine.
+  18  7 fuel, done         source   vat 0  started := clock today.
+  19  5 fuel, wait         reply    vat 0  1798326000000000 60
 ```
 
-Entries 2 to 12 are the host setting up `clock`, `image`, `processes`,
-`console` and `sockets`. The second column says how far the image ran
-before the entry came in: at entry 14 it had run two steps and was waiting
-for the model.
+Entries 2 to 14 are the host setting up `clock`, `image`, `processes`,
+`console`, `files` and `sockets`. The second column says how far the
+image ran before the entry came in: at entry 16 it had run two steps and
+was waiting for the model.
 
 `--rerun` puts a journal into an image without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
@@ -1674,12 +1756,12 @@ was then:
 $ build/skep --rerun day.journal -e "started"
 water the plants
 2026-12-27
-$ build/skep --rerun day.journal --until 8 -e "plan size"
+$ build/skep --rerun day.journal --until 16 -e "plan size"
 16
 ```
 
 The first prints what the run printed, and then the value asked for. The
-second stopped before entry 9, so nothing had been printed yet. Leave out
+second stopped before entry 17, so nothing had been printed yet. Leave out
 `-e` and you are at the prompt in that moment, with the debugger and
 everything else.
 
@@ -1821,29 +1903,30 @@ another machine.
 client starts. It offers one tool, `eval`, which is `--ask` for a model:
 statements in, what the prompt would show out, and a failed statement
 marked as an error so that the model tries again. It tells the model
-what Skep is, in the server's instructions. `SKEP_ASK` is the path the
-image is served at:
+what Skep is, in the server's instructions. It is started with the path
+the image is served at:
 
 ```
 $ build/skep --serve /tmp/hive &
-$ claude mcp add --env SKEP_ASK=/tmp/hive --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep
+$ claude mcp add --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep /tmp/hive
 ```
 
 That line is for Claude Code. A client that keeps its servers in a file
-wants the same three things there:
+wants the same there:
 
 ```
 { "mcpServers": { "skep": {
     "command": "/path/to/skep/build/skep",
-    "args": ["/path/to/skep/tools/mcp.skep"],
-    "env": { "SKEP_ASK": "/tmp/hive" } } } }
+    "args": ["/path/to/skep/tools/mcp.skep", "/tmp/hive"] } } }
 ```
+
+(With no path on its command line it takes the one in `SKEP_ASK`.)
 
 What the client and the program say to each other is lines of JSON, and
 you can say them yourself:
 
 ```
-$ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | SKEP_ASK=/tmp/hive build/skep tools/mcp.skep
+$ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | build/skep tools/mcp.skep /tmp/hive
 {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"2\n"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
 ```
 
@@ -2046,7 +2129,10 @@ Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `run:input:`, which answer an outcome: `status` `succeeded` `output`
-`lines` `micros`. `console`: `readLine`. `sockets`: `listenOn:`
+`lines` `micros`. `console`: `readLine` `arguments` `program` `folder`.
+`files`: `read:` `write:to:` `append:to:` `list:` `exists:` `isFile:`
+`isDirectory:` `size:` `modified:` `remove:` `rename:to:`
+`makeDirectory:` `in:`. `sockets`: `listenOn:`
 `listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
 `accept` `acceptId` `number` `close`; a connection: `readLine` `read`
 `read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
@@ -2058,7 +2144,8 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
-the vat's printing goes. `image leave` ends the program. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
+the vat's printing goes. `image leave` ends the program, and `image
+leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).

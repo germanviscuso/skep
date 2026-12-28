@@ -1544,6 +1544,58 @@ way every other is (invariant 6): to the top level, by the host, as an
 object that must be held. Code compiled at run time cannot name it. An
 answer is in the journal like any port's, so a rerun runs nothing.
 
+### Files, and what a program is told
+
+**Files** are a port, `filePort`, and the object `files` that asks it
+(`lib/os.skep`). The port reads a file whole and writes one whole (or
+adds to its end), lists a directory's names in the order of their bytes,
+says of a path whether it is a file, a directory or nothing, with a
+file's size and when it was changed, and removes, renames and makes a
+directory. A file as a stream, lines, and everything else is Skep code
+on the string. Whole files, because that is what a tool wants and what
+fits a port, which is asked once and answers once; a file too large to
+hold, or one read as it grows, waits for requests that say where.
+
+What goes wrong is said in a few fixed sentences, chosen by the host
+from the machine's error and not the machine's own text for it, so that
+what a program prints is the same on every machine. `files` adds the
+path.
+
+*Less than all files.* `files` is every file the person who started
+Skep can reach. `files in: aPath` answers an object with the same
+behaviour for one directory and what is under it: paths are taken from
+there, and one that starts at the root or has `..` in it is refused.
+This is the shape every authority here is to have, something that can be
+cut down before it is handed on, and it is the first that can be. It is
+a check of names, done in Skep: a link in the directory that leads out
+of it is followed. Keeping to a directory whatever links it holds is for
+the host to do, and is not done.
+
+With a journal, what a file held when it was read is in the journal and
+a rerun reads nothing; nor does it write. A write is something done and
+not something learned, as running a command is, and a rerun is the image
+again, not the world again.
+
+**What a program is told.** `skep FILE ARGS...`: the first thing on the
+command line that is not an option is the file to run, and everything
+after it is the program's, options and all. The console port answers
+`arguments` with them and `program` with the file as it was written
+there (`console arguments`, `console program`, and `console folder` for
+the directory, which is how a tool finds what lies beside it). They are
+answers of a port and not names put into the image by the host, so
+nothing new enters an image that does not ask, and a journal has them
+like any answer.
+
+`image leave: N` ends the program with status N, and `image leave` with
+0. Leaving takes effect when the statement that asked has been run:
+what is left of a file is not read. (It was read to its end before, and
+only a prompt or a served image took any notice.)
+
+With these the repository's shell scripts can be Skep programs.
+`tests/run_threads.skep` and `bench/run.skep` are the first two: each
+prints what the script it replaces printed. `tools/mcp.skep` is told its
+image on its command line.
+
 ### Sockets
 
 The host hands the top level a port, `socketPort`, and `lib/net.skep` the
@@ -1765,10 +1817,8 @@ Not there: resources and prompts (the tutorial would be a resource);
 answers with more shape than text; stopping a call that is under way
 (the notice that asks for it is taken and nothing is done); more than
 one request at a time, since the program is one vat that waits for each
-answer. The path of the image comes from the environment, read by
-running a command, because a Skep program cannot yet be told anything
-on its command line. And MCP over HTTP waits for HTTP in Skep, when the
-image could offer its tools at a port with no program in between.
+answer. And MCP over HTTP waits for HTTP in Skep, when the image could
+offer its tools at a port with no program in between.
 
 Not built yet, in the order it is wanted:
 
@@ -1782,8 +1832,10 @@ Not built yet, in the order it is wanted:
    reading).
 4. The VS Code extension as an asker: evaluate the selection, save a
    method into the running object.
-5. The asker's side (`--ask`) is still C: it needs what a script is
-   told on its command line.
+5. The asker's side (`--ask`) is still C. A Skep program can now be
+   told a path and what to do, and can leave with a status; what it
+   lacks is the prompt's line editor, which only the host's own prompt
+   has.
 
 ### Defining Skep in itself
 

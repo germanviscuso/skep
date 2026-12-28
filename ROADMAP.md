@@ -365,11 +365,13 @@ other kind. The steps, each of which leaves something that can be used:
       and a vat that asks a port is answered when its go comes round
       (`SPEC.md`, "Order"). `fib: 32` under way, 0.85 s: askers answered
       in 0.009 s
-- [ ] Next here, in this order (decided December 2026): a file port
-      and what a script is told on its command line, so that the test
-      scripts and `--ask` can be Skep programs and `tools/mcp.skep` is
-      told its image there; turns that fail in a served image kept for
-      the debugger; then the libraries for agents
+- [x] A file port, and what a program is told on its command line
+      (see L2)
+- [ ] Next here, in this order (decided December 2026): turns that fail
+      in a served image kept for the debugger; then the libraries for
+      agents
+- [ ] `--ask` as a Skep program on `traits asker`: it needs the prompt's
+      line editor to be something a program can ask the console for
 - [ ] An asker can be told what vats print later; a statement that does
       not end can be stopped
 - [x] The same exchange over MCP, so that an agent can be inside the
@@ -402,7 +404,15 @@ Everything outside comes in as a port the host hands to the top level,
 as the clock does: an object that must be held to be used, whose answers
 a journal records.
 
-- [ ] Files and directories
+- [x] Files and directories: `files` reads and writes a file whole,
+      lists, renames, removes; `files in: aPath` is one directory and
+      nothing outside it, by name
+- [ ] Files that keep to a directory whatever links are in it (the host
+      must do it); a file read or written in pieces; watching for change
+- [x] What a program is told: `console arguments`, `console program`,
+      `console folder`; `image leave: status`
+- [ ] The environment as something asked for (tools read it by running
+      `printf`)
 - [ ] Sockets: listening, connecting, reading and writing as eventual
       sends
 - [ ] Timers, and a clock that only counts forward
@@ -436,10 +446,14 @@ with `processes`. No Python is to be left but what Skep is timed against.
 
 - [x] `bench/threads.skep`: every program of many vats on one thread and
       on several
-- [ ] `bench/run.sh`: Skep against Python and Lua (needs nothing new)
-- [ ] `tests/run.sh`, `tests/threads.sh`, `tests/serve/run.sh` and the
-      others: they compare what a program prints with a file, so they
-      wait for the file port
+- [x] `bench/run.skep`: Skep against Python and Lua, in place of
+      `bench/run.sh`
+- [x] `tests/run_threads.skep`, in place of `tests/threads.sh`: the
+      first test runner that is a Skep program. It is run by the
+      program it tests
+- [ ] `tests/run.sh`: the same kind of work, and the longest
+- [ ] `tests/serve/run.sh` and `tests/live/run.sh`: they start a
+      program and go on while it runs, and `processes` only waits
 - [x] `tools/driver.skep`, which answers the `model` port from a chat
       endpoint, in place of the Python driver: frames read with
       `console`, JSON from `lib/json.skep`, and `curl` run as a command

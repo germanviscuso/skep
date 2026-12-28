@@ -1,6 +1,6 @@
 "An answer that is an error, given to one vat just before another has the
  image saved, has not been raised yet. It is in the image with its words:
- the 46 characters of what the image port says to a request it does not
+ the 57 characters of what the image port says to a request it does not
  know."
 asker := (|
     port := nil.

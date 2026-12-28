@@ -1,0 +1,35 @@
+false
+one
+two
+{'one'. 'two'}
+true
+true
+false
+true
+8
+true
+0
+{'a'. 'b'. 'note.txt'. 'sub'}
+{'b'. 'c'. 'note.txt'. 'sub'}
+true
+{'one'. 'two'}
+{'b'. 'bytes'. 'c'. 'note.txt'. 'sub'}
+{'empty'}
+there is no such file: nothing
+that is a directory: sub
+that is not a directory: note.txt
+something is there already: sub
+that directory is not empty: sub
+what is written to a file is a string
+that is not a file: sub
+refused
+refused
+refused
+false
+{'empty'}
+refused
+{}
+false
+the file port is asked 'read PATH', 'write N', 'append N', 'list PATH', 'stat PATH', 'remove PATH', 'rename N' or 'mkdir PATH'
+the file port is asked 'read PATH', 'write N', 'append N', 'list PATH', 'stat PATH', 'remove PATH', 'rename N' or 'mkdir PATH'
+a path is not empty and has no zero byte in it

@@ -1,0 +1,79 @@
+"Run every tests/threads/*.skep on several threads and compare with its
+ .expected file. These are programs whose output does not depend on the
+ order in which vats run, which on several threads is not the same from
+ run to run. Each is run on one thread first, then TIMES times in each of
+ three ways: with ordinary slices, with slices of 7 units of fuel, so
+ that every turn is cut and taken up again many times over, and with a
+ collection at every allocation.
+
+     build/skep tests/run_threads.skep path/to/skep [TIMES]
+
+ Under `make tsan` the program is built with the thread sanitizer, which
+ reports a word touched by two threads without the lock whether or not
+ it went wrong that time; a report lands in the output and fails the run.
+
+ This is a Skep program: it runs the others with `processes`, reads what
+ they should print with `files`, and leaves with status 1 if any run
+ printed something else."
+told := console arguments.
+told isEmpty ifTrue: [
+    'usage: skep tests/run_threads.skep path/to/skep [TIMES]' printLine.
+    image leave: 2 ].
+bin := told at: 1.
+times := told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 5 ].
+dir := console folder , '/threads'.
+failed := false.
+count := 0.
+
+"A word as the shell takes it whole, whatever is in it."
+quoted := [ :s | | out |
+    out := ''''.
+    1 to: s size do: [ :i |
+        out := out , ((s at: i) = '''' ifTrue: [ '''\\''''' ] ifFalse: [ s at: i ]) ].
+    out , '''' ].
+"A text without the line ends at its end."
+trimmedEnd := [ :s | | n |
+    n := s size.
+    [ (n > 0) and: [ (s codeAt: n) = 10 ] ] whileTrue: [ n := n - 1 ].
+    s copyFrom: 1 to: n ].
+
+"Run one program one way. Answers whether it printed what it should."
+one := [ :name :flags | | wanted out same |
+    count := count + 1.
+    wanted := dir , '/' , name , '.expected'.
+    out := trimmedEnd value: (processes run: (quoted value: bin) , ' --keep-going ' , flags , ' ' ,
+        (quoted value: dir , '/' , name , '.skep') , ' 2>&1') output.
+    same := out = (trimmedEnd value: (files read: wanted)).
+    same ifFalse: [
+        ('FAIL threads ' , name , ' (' , flags , ')') printLine.
+        (processes run: 'diff ' , (quoted value: wanted) , ' - | head -30' input: out , '\n') output show.
+        failed := true ].
+    same ].
+
+(files list: dir) do: [ :each | | name k going |
+    (each endsWith: '.skep') ifTrue: [
+        name := each copyFrom: 1 to: each size - 5.
+        (one value: name value: '') ifTrue: [
+            k := 0.
+            going := true.
+            [ going and: [ k < times ] ] whileTrue: [
+                k := k + 1.
+                going := (one value: name value: '--threads 4')
+                    and: [ (one value: name value: '--threads 4 --slice 7')
+                        and: [ one value: name value: '--threads 3 --slice 200 --gc-stress' ] ] ] ] ] ].
+
+"With a journal the image runs on one thread, and the program says so."
+count := count + 1.
+said := (processes run: (quoted value: bin) , ' --threads 2 --journal /dev/null -e 1 2>&1') output.
+found := false.
+needle := '--threads cannot be used with it yet'.
+1 to: said size - needle size + 1 do: [ :i |
+    (said copyFrom: i to: i + needle size - 1) = needle ifTrue: [ found := true ] ].
+found ifFalse: [
+    ('FAIL threads with a journal: ' , said) printLine.
+    failed := true ].
+
+failed
+    ifTrue: [ 'some thread tests FAILED' printLine ]
+    ifFalse: [ ('ok: ' , count printString , ' runs on several threads') printLine ].
+image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
