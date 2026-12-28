@@ -1,0 +1,43 @@
+"What a mirror says of how a method is called, of a method that does
+ nothing but pass its message on to the same object under another name,
+ and of the methods whose examples do not hold. A passing on is told by
+ the method's instructions, whatever its source looks like."
+shop := (|
+    stock := 5.
+    limit = 9.
+    sell: n at: place = ( n * place ).
+    remaining = ( ^ self stock ).
+    left = ( stock ).
+    vend: a for: b = ( ^ self sell: a at: b ).
+    turned: a for: b = ( self sell: b at: a ).
+    three: a = ( ^ self sell: a at: 3 ).
+    more: a = ( ^ (self sell: a at: 3) + 1 ).
+    kept: a = ( | t |
+        t := a.
+        ^ self sell: t at: t ).
+    twice: a for: b = ( ^ self sell: a at: a ).
+    fewer: a for: b = ( ^ self three: a ).
+    + other = ( ^ self three: other ).
+    me = ( ^ self ).
+    double: n = ( n * 2 ).
+    each: aBlock = ( ^ self three: [ :x | aBlock value: x ] ).
+    later = ? 'Not written yet'.
+|).
+m := traits mirror on: shop.
+
+"How each is called; what it passes its message on to, if that is all it
+ does; and whether the arguments go on as they came."
+#(#remaining #left #vend:for: #turned:for: #three: #more: #kept: #twice:for:
+  #fewer:for: #+ #me #double: #each: #later) do: [ :each |
+    { m signatureOf: each. m passOnOf: each. m passesOnAsIs: each } printLine ].
+
+"A slot that is not a method is called by its name, and passes nothing on."
+{ m signatureOf: #stock. m signatureOf: #limit } printLine.
+[ m passOnOf: #stock ] onError: [ :e | e message printLine ].
+
+"The methods with an example that does not hold."
+m failing printLine.
+m examplesOf: #double: put: { '(self double: 2) = 4'. '(self double: 3) = 7' }.
+m examplesOf: #three: put: { '(self three: 2) = 6' }.
+m failing printLine.
+(m failingOf: #double:) printLine.

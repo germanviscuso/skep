@@ -15,7 +15,7 @@ current:
   sell: n = ( stock := stock - n. ^ stock )
 about: A shop that never sells what it has not got
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   intent = <string>
   stock := <integer>
@@ -34,7 +34,7 @@ current:
   sell: n = ( stock := stock - n. ^ stock )
 about: A shop that never sells what it has not got
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   intent = <string>
   stock := <integer>
@@ -63,7 +63,7 @@ current:
   sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
 about: A shop that never sells what it has not got
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   intent = <string>
   stock := <integer>
@@ -82,7 +82,7 @@ current:
   sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
 about: A shop that never sells what it has not got
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   intent = <string>
   stock := <integer>
@@ -104,7 +104,7 @@ current:
   sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
 about: A shop that never sells what it has not got
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   intent = <string>
   stock := <integer>

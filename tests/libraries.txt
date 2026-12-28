@@ -21,3 +21,5 @@ kept
 rewrite
 editor
 prompt
+adapters
+rewriting

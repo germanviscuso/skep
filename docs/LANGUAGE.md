@@ -1503,6 +1503,176 @@ is `#probation` until someone says `m approve: #sell:`. The reason given
 to `rewrite:because:` can be what went wrong in a kept turn (`debug
 summary`, section 11).
 
+`rewrite:because:ensuring:` keeps the new method only if a check of your
+own then answers true as well. Each answer of the model's is tried in an
+attempt (section 12, "A change that can be undone"): it is put in place,
+its examples are tried, the examples of every other method the object
+has are tried with it there, and then the check runs, against the object
+itself and not a copy. An answer that is not kept leaves every object as
+it was, whatever the new method or the check did, and goes back to the
+model with the reason.
+
+```
+synth := traits synthesiser on: model.
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    stock := 5.
+    asked := 0.
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        example: (self sell: 2) = 3
+        (
+            stock := stock - n.
+            ^ stock ).
+|).
+(shop rewrite: #sell: because: 'it sells more than there is'
+      ensuring: [
+          shop asked: shop asked + 1.
+          (shop sell: 9) isNil ]) printLine.
+{ shop stock. shop asked } printLine.
+```
+
+```
+sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    ^ stock )
+{5. 1}
+```
+
+The model's first answer here was `sell: n = ( stock := stock - n. ^
+stock max: 0 )`. Its example held, and the check did not: by then the
+check had counted itself and the method had sold nine. Both were undone,
+and the model was told `with it in place, what was to hold does not`.
+The second answer was kept, and so was what the check did that time:
+`asked` is 1, and nothing was sold, because that method sells nothing
+when asked for nine.
+
+Things to know:
+
+- When no answer is kept (after three) the method is as it was, and the
+  rewrite is an error.
+- The check runs inside the attempt, so a port is refused there unless
+  it is named: `rewrite: #plan because: '...' asking: { clock }
+  ensuring: [ ... ]` for a check that times something.
+- The model itself is asked outside the attempt, since asking cannot be
+  undone. From inside an attempt of your own, name it:
+  `attempt: [ shop rewrite: ... ] asking: { model } ensuring: ...`.
+- `rewrite:because:` is the same with a check that is always true.
+- `aMirror failing` answers the methods of an object with an example
+  that does not hold as things are.
+
+### A message understood by another name
+
+Two agents written apart will not use the same names for the same
+things. An object that inherits from `traits openAgent` has a method
+written for a message it does not understand at all, and the model that
+writes it is shown what the object understands already, and why. Often
+the right method is no more than the message passed on:
+
+```
+synth := traits synthesiser on: model.
+goods := (|
+    parent* = traits openAgent.
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        (
+            n > stock ifTrue: [ ^ nil ].
+            stock := stock - n.
+            ^ stock ).
+    count = ? 'How many are left'
+        ( stock ).
+    price: n at: each = ( n * each ).
+|).
+shop := (|
+    parent* = goods.
+    synthesiser = synth.
+    stock := 5.
+|).
+shop remaining printLine.
+m := traits mirror on: shop.
+(m sourceOf: #remaining) printLine.
+(m passOnOf: #remaining) printLine.
+```
+
+```
+5
+remaining = ( ^ self count )
+count
+```
+
+This is what the model was sent. The object's own slots are under
+`receiver:`, and under `inherits:` is each message its parents give it,
+as it is called, with the reason it says for itself:
+
+```
+skep synthesise 1
+kind: open
+selector: #remaining
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+```
+
+What was written is an ordinary method of `shop`. The next `remaining`
+is a plain send that asks nobody, the source is there to read, and
+`passOnOf:` of a mirror says that it only passes the message on, and to
+what. Which method runs for a message never depends on a model.
+
+A method that passes its message on is held to more than one that does
+something of its own:
+
+- What it passes the message on as must be something the object
+  understands already. A name the model made up is sent back.
+- If it takes arguments and passes on others (one left out, their order
+  changed, a value of its own among them), it must say what it should
+  answer, with a reason and an example that is then tried. That two
+  names mean the same with the arguments moved about is the model's
+  guess, and nothing else would check it.
+
+```
+(shop cost: 3) printLine.
+(m sourceOf: #cost:) printLine.
+{ m passOnOf: #cost:. m passesOnAsIs: #cost: } printLine.
+```
+
+```
+6
+cost: n = ? 'What n of them cost at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+{#price:at:. false}
+```
+
+The model's first answer was `cost: n = ( ^ self price: n at: 2 )`, and
+it was sent back to say what the method should answer. The reason and
+the example stay with the method, as section "Why a method is there"
+describes, so `failingOf:` can try the example again later. Any answer
+of the model's may carry a reason and examples in this way; they are
+tried before the method is kept.
+
+A message one slip away from a name the object understands is still a
+mistake, and nobody is asked:
+
+```
+shop remainng.
+```
+
+```
+error: #remainng is not understood; did you mean #remaining?
+  in invent:for:with:
+  in notUnderstood:with:
+  in <top>
+```
+
+`signatureOf:` of a mirror answers how a method is called, with the
+names of its arguments: `(m signatureOf: #cost:)` is `'cost: n'`.
+
 An object says why it is there the way it says anything else, in a slot
 named `intent`: `(| intent = 'A shop that never sells what it has not
 got'. ... |)`. `aMirror intent` answers it, and a model that is asked to
@@ -2626,8 +2796,10 @@ the vat's printing goes. `image leave` ends the program, and `image
 leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
-`intentOf:put:` `examplesOf:` `examplesOf:put:` `failingOf:` `originOf:`
-`statusOf:` `approve:` `intent`. An agent: `rewrite:because:`. The compiler, `traits compiler`: `objectFrom:` `methods:`
+`intentOf:put:` `examplesOf:` `examplesOf:put:` `failingOf:` `failing`
+`signatureOf:` `passOnOf:` `passesOnAsIs:` `originOf:`
+`statusOf:` `approve:` `intent`. An agent: `rewrite:because:` `rewrite:because:ensuring:`
+`rewrite:because:asking:ensuring:`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`

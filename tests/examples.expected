@@ -8,7 +8,7 @@ examples:
   (double: 0) = 0
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0
 ---
@@ -22,7 +22,7 @@ examples:
   (double: 0) = 0
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0
 rejected: example 2 does not hold: (double: 0) = 0
@@ -39,7 +39,7 @@ examples:
   (half: 10) = 5
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   half: n = ? 'Half of n' example: (half: 10) = 5
 ---
@@ -52,7 +52,7 @@ examples:
   (half: 10) = 5
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   half: n = ? 'Half of n' example: (half: 10) = 5
 rejected: example 1 raised an error: 'halve' is not understood by an integer
@@ -69,7 +69,7 @@ examples:
   (add: 5) = 5
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   total := <integer>
   add: n = ? 'Add n to total and answer the new total' example: (add: 5) = 5
@@ -86,7 +86,7 @@ examples:
   (fizz: 4) = '4'
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   fizz: n = ? 'Fizz for a multiple of 3, else n printString'
         example: (fizz: 3) = 'Fizz'
@@ -110,7 +110,7 @@ examples:
   one = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   one = ? 'Answer 1' example: one = 1
 ---
@@ -123,7 +123,7 @@ examples:
   one = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   one = ? 'Answer 1' example: one = 1
 rejected: example 1 does not hold: one = 1
@@ -139,7 +139,7 @@ examples:
   one = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   one = ? 'Answer 1' example: one = 1
 rejected: example 1 does not hold: one = 1

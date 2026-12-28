@@ -1,0 +1,31 @@
+reply
+sell: n = ( stock := stock - n. sold := sold + n. ^ stock )
+.
+reply
+sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+.
+reply
+price: n = ( n > 5 ifTrue: [ ^ n * 2 ]. ^ n * 3 )
+.
+reply
+price: n = ( n * 3 )
+.
+reply
+price: n = ( ^ 1 )
+.
+reply
+price: n = ( n * 3 )
+.
+reply
+price: n = ( n * 3 )
+.
+reply
+price: n = ( ^ n * 3 )
+.
+reply
+price: n = ( n + n + n )
+.

@@ -18,13 +18,35 @@ traits agent _AddSlots: (|
      them. Answers the new source. The reason can be what went wrong
      (`debug summary` of a kept turn)."
     rewrite: selector because: reason = (
+        ^ self rewrite: selector because: reason asking: nil ensuring: [ true ] ).
+    "The same, and the new method is kept only if the check then answers
+     true: with it in place, and with every example of this agent's
+     methods holding. Each answer of the model's is tried in an attempt
+     (`attempt:ensuring:otherwise:`), so one that is not kept leaves
+     every object as it was, whatever the new method or the check did,
+     and the model is told why and asked again. When none is kept the
+     method is as it was and this is an error.
+
+         route rewrite: #plan because: 'it visits places twice'
+               ensuring: [ (route plan: stops) size <= stops size ]"
+    rewrite: selector because: reason ensuring: aCheck = (
+        ^ self rewrite: selector because: reason asking: nil ensuring: aCheck ).
+    "`ports` are those the check may ask while it runs: a clock, to time
+     something. What a port did is not undone."
+    rewrite: selector because: reason asking: ports ensuring: aCheck = (
         (self understands: #synthesiser) ifFalse: [
             ^ self error: 'this agent has no synthesiser to write ' , selector printString , ' again' ].
-        ^ self synthesiser rewrite: selector on: self because: reason ).
+        ^ self synthesiser rewrite: selector on: self because: reason
+               asking: ports ensuring: aCheck ).
 |).
 
 "An open agent goes further: a message it does not understand at all is
- written too, unless it looks like a misspelling of one it does understand."
+ written too, unless it looks like a misspelling of one it does understand.
+ What is written may be no more than the message passed on under a name
+ the agent has already (`remaining = ( ^ self stock )`): the model is
+ shown what the agent understands and why, and two agents written apart
+ seldom use the same names. The method is there to be read afterwards,
+ and which method runs for a message never depends on a model."
 traits openAgent _AddSlots: (|
     parent* = traits agent.
     notUnderstood: selector with: arguments = (
@@ -42,6 +64,8 @@ traits openAgent _AddSlots: (|
      synth := traits synthesiser on: model"
 traits synthesiser _AddSlots: (|
     mirrors = traits mirror.
+    plainAgent = traits agent.
+    openAgent = traits openAgent.
     on: aPort = ( (| parent* = self. port = aPort. memory. attempts := 3 |) ).
 
     write: method for: agent with: arguments = ( | selector request |
@@ -51,7 +75,7 @@ traits synthesiser _AddSlots: (|
                    'selector: ' , selector printString , '\n' ,
                    'intent: ' , method _MethodIntent , '\n' ,
                    (self list: method _MethodExamples) ,
-                   (self describe: agent with: arguments).
+                   (self describe: agent asking: selector with: arguments).
         ^ self supply: request as: selector on: agent intent: method _MethodIntent
              examples: method _MethodExamples with: arguments ).
 
@@ -63,29 +87,80 @@ traits synthesiser _AddSlots: (|
         request := 'skep synthesise 1\n' ,
                    'kind: open\n' ,
                    'selector: ' , selector printString , '\n' ,
-                   (self describe: agent with: arguments).
+                   (self describe: agent asking: selector with: arguments).
         ^ self supply: request as: selector on: agent intent: nil examples: nil
              with: arguments ).
 
-    describe: agent with: arguments = ( | kinds |
+    describe: agent asking: selector with: arguments = ( | kinds |
         kinds := ''.
         arguments do: [ :each | kinds := kinds , ' ' , each _Kind asString ].
-        ^ 'arguments:' , kinds , '\n' , (self receiver: agent) ).
+        ^ 'arguments:' , kinds , '\n' , (self receiver: agent asking: selector) ).
     "The receiver as a request shows it: why it is there, if it says
-     (a slot `intent`), and its structure."
-    receiver: agent = ( | why |
-        why := (mirrors on: agent) intent.
-        ^ (why isString ifTrue: [ 'about: ' , why , '\n' ] ifFalse: [ '' ]) ,
-          'receiver:\n' , (mirrors on: agent) describe ).
+     (a slot `intent`), its own slots with the source of its methods,
+     and what it understands through its parents. The method asked for
+     is not listed among those."
+    receiver: agent asking: selector = ( | why m text |
+        m := mirrors on: agent.
+        why := m intent.
+        text := (why isString ifTrue: [ 'about: ' , why , '\n' ] ifFalse: [ '' ]) , 'receiver:\n'.
+        m names do: [ :name |
+            text := text , '  ' ,
+                ((m kindOf: name) == #parent
+                    ifTrue: [ name asString , '* = <' , (agent _SlotAt: name) _Kind asString , '>' ]
+                    ifFalse: [ m describeSlot: name ]) , '\n' ].
+        ^ text , (self inherited: agent asking: selector) ).
+    "What the receiver understands through its parents, a message to a
+     line as it is called, with why it is there if it says. What makes
+     it an agent is left out. No more than `most` are listed."
+    most = 40.
+    inherited: agent asking: selector = ( | found |
+        found := (| text := ''. count := 0. asked = selector |).
+        self gather: agent from: agent depth: 4 into: found.
+        found count = 0 ifTrue: [ ^ '' ].
+        ^ 'inherits:\n' , found text ,
+          (found count > most
+              ifTrue: [ '  and ' , (found count - most) printString , ' more\n' ]
+              ifFalse: [ '' ]) ).
+    gather: agent from: anObject depth: depth into: found = (
+        anObject _Kind == #object ifFalse: [ ^ self ].
+        (anObject == plainAgent or: [ anObject == openAgent ]) ifTrue: [ ^ self ].
+        anObject == agent ifFalse: [
+            anObject _SlotNames do: [ :name |
+                ((anObject _SlotKind: name) == #parent or: [
+                    name == #synthesiser or: [ name == found asked or: [
+                        ((agent _HolderOf: name) == anObject) not ] ] ])
+                        ifFalse: [
+                            found count: found count + 1.
+                            found count <= most ifTrue: [
+                                found text: found text , '  ' , (self line: name of: anObject) , '\n' ] ] ] ].
+        depth > 0 ifTrue: [
+            anObject _SlotNames do: [ :name |
+                (anObject _SlotKind: name) == #parent ifTrue: [
+                    self gather: agent from: (anObject _SlotAt: name) depth: depth - 1 into: found ] ] ].
+        ^ self ).
+    line: name of: holder = ( | m why |
+        m := mirrors on: holder.
+        (holder _SlotAt: name) _Kind == #method ifFalse: [ ^ m describeSlot: name ].
+        why := (holder _SlotAt: name) _MethodIntent.
+        ^ (m signatureOf: name) , (why isString ifTrue: [ ' ? ' , why printString ] ifFalse: [ '' ]) ).
 
     "Write again a method the agent has. The request says why, shows the
      method as it is, and carries the intent and the examples it was
      given, by a declaration or by hand (`intentOf:put:`,
-     `examplesOf:put:` of a mirror). A reply is accepted if it is the one
-     method asked for and the examples hold with it; if none is, the
-     method is left as it was."
-    rewrite: selector on: agent because: reason = (
-        | old why examples request question tries source parsed problem |
+     `examplesOf:put:` of a mirror).
+
+     Each reply is tried in an attempt of the agent's vat. It is kept if
+     it is the one method asked for, its examples hold, every example of
+     the agent's other methods holds with it in place, and the check
+     then answers true. One that is not kept leaves every object as it
+     was, whatever the method or the check did, and goes back to the
+     model with the reason. If none is kept the method is as it was.
+
+     The port is asked outside the attempt: asking cannot be undone, and
+     what it said is needed afterwards to send back. `ports` are those
+     the check itself may ask."
+    rewrite: selector on: agent because: reason asking: ports ensuring: aCheck = (
+        | old why examples request question tries source problem |
         agent _Kind == #object ifFalse: [
             ^ self error: 'a method can only be written for an object' ].
         old := agent _SlotAt: selector.
@@ -100,22 +175,46 @@ traits synthesiser _AddSlots: (|
                    (self list: examples) ,
                    'reason: ' , reason , '\n' ,
                    (self quote: old _MethodSource as: 'current:') ,
-                   (self receiver: agent).
+                   (self receiver: agent asking: selector).
         tries := 0.
         question := request.
         [ tries < attempts ] whileTrue: [
             tries := tries + 1.
             source := port ask: question.
-            parsed := _ParseMethods: source.
-            problem := self check: parsed defines: selector.
-            problem isNil ifTrue: [
-                self install: parsed as: selector on: agent intent: why examples: examples.
-                problem := self try: examples on: agent.
-                problem isNil ifTrue: [ ^ (agent _SlotAt: selector) _MethodSource ].
-                agent _SlotAt: selector Put: old ].
+            problem := agent
+                attempt: [
+                    self put: source as: selector on: agent intent: why examples: examples.
+                    nil ]
+                asking: ports
+                ensuring: [ aCheck value ]
+                otherwise: [ :said |
+                    said = 'what was to hold does not'
+                        ifTrue: [ 'with it in place, what was to hold does not' ]
+                        ifFalse: [ said ] ].
+            problem isNil ifTrue: [ ^ (agent _SlotAt: selector) _MethodSource ].
             question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
         ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
                      attempts printString , ' attempts: ' , problem ).
+    "Put a reply in place as the method asked for, or fail with what is
+     wrong with it: it is not that one method, an example of its own
+     does not hold, or with it in place another method's does not."
+    put: source as: selector on: agent intent: why examples: examples = ( | parsed problem broken |
+        parsed := _ParseMethods: source.
+        problem := self check: parsed defines: selector.
+        problem isNil ifFalse: [ ^ self error: problem ].
+        self install: parsed as: selector on: agent intent: why examples: examples.
+        problem := self try: examples on: agent.
+        problem isNil ifFalse: [ ^ self error: problem ].
+        broken := (mirrors on: agent) failing.
+        broken isEmpty ifFalse: [
+            ^ self error: 'with it in place the examples of ' , (self names: broken) , ' do not hold' ].
+        ^ self ).
+    names: selectors = ( | text |
+        text := ''.
+        selectors do: [ :each |
+            text isEmpty ifFalse: [ text := text , ', ' ].
+            text := text , each printString ].
+        ^ text ).
 
     "The examples of a declaration, as the request shows them."
     list: examples = ( | text |
@@ -166,9 +265,11 @@ traits synthesiser _AddSlots: (|
             parsed := _ParseMethods: source.
             problem := self check: parsed defines: selector.
             problem isNil ifTrue: [
+                problem := self passing: parsed as: selector on: agent declared: why notNil ].
+            problem isNil ifTrue: [
                 self install: parsed as: selector on: agent intent: why
                      examples: examples.
-                problem := self try: examples on: agent.
+                problem := self try: (agent _SlotAt: selector) _MethodExamples on: agent.
                 problem isNil ifTrue: [
                     failure := nil.
                     result := [ agent _Perform: selector With: arguments ]
@@ -183,6 +284,34 @@ traits synthesiser _AddSlots: (|
             question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
         ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
                      attempts printString , ' attempts: ' , problem ).
+
+    "A reply that does nothing but pass the message on (`passOnOf:` of
+     a mirror) is held to two things more. What it passes the message
+     on as must be something the agent understands already: a name the
+     model made up is not help. And where nobody declared the method,
+     one that takes arguments and passes on others (fewer, in another
+     order, a value of its own among them) must say what it should
+     answer, with an example that is then tried: that the two names
+     mean the same with the arguments moved about is the model's guess,
+     and nothing else here would check it. Answers nil, or what to tell
+     the model."
+    passing: parsed as: selector on: agent declared: declared = ( | m target near |
+        m := mirrors on: parsed.
+        target := m passOnOf: selector.
+        target isNil ifTrue: [ ^ nil ].
+        target == selector ifTrue: [ ^ 'it passes the message on to itself' ].
+        (agent understands: target) ifFalse: [
+            near := self nearest: target in: agent depth: 4.
+            ^ 'it passes the message on as ' , target printString ,
+              ', which the receiver does not understand' ,
+              (near isNil ifTrue: [ '' ] ifFalse: [ '; did you mean ' , near printString , '?' ]) ].
+        declared ifTrue: [ ^ nil ].
+        ((m partsOf: selector) at: 2) = 0 ifTrue: [ ^ nil ].
+        (m passesOnAsIs: selector) ifTrue: [ ^ nil ].
+        (m examplesOf: selector) isEmpty ifFalse: [ ^ nil ].
+        ^ 'it passes the message on as ' , target printString ,
+          ' with other arguments than it was given, so it must say what it should answer: ' ,
+          'write it as  name = ? \'why\' example: (an expression that is true) ( body )' ).
 
     "A rejected reply is shown back, indented, under the reason."
     quote: source = ( self quote: source as: 'previous attempt:' ).

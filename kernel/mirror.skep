@@ -54,6 +54,82 @@ traits mirror _AddSlots: (|
         ^ (list select: [ :each |
             (([ each _RunOn: subject _Clone ] onError: [ :e | false ]) == true) not ])
                 collect: [ :each | each _MethodSource ] ).
+    "The methods of the subject with an example that does not hold as
+     things are, each as its name: none, if all hold."
+    failing = (
+        ^ self names select: [ :name |
+            (subject _SlotKind: name) == #method and: [ (self failingOf: name) isEmpty not ] ] ).
+    "The words a method is called by, with the names of its arguments:
+     'sell: n at: place'. A slot that is not a method is called by its
+     name."
+    signatureOf: name = ( | m parts count arguments word text k from |
+        m := subject _SlotAt: name.
+        word := name asString.
+        m _Kind == #method ifFalse: [ ^ word ].
+        parts := m _MethodParts.
+        count := parts at: 2.
+        count = 0 ifTrue: [ ^ word ].
+        arguments := parts at: 7.
+        (word at: word size) = ':' ifFalse: [ ^ word , ' ' , (arguments at: 1) asString ].
+        text := ''.
+        k := 0.
+        from := 1.
+        1 to: word size do: [ :i |
+            (word at: i) = ':' ifTrue: [
+                k := k + 1.
+                k > 1 ifTrue: [ text := text , ' ' ].
+                text := text , (word copyFrom: from to: i) , ' ' , (arguments at: k) asString.
+                from := i + 1 ] ].
+        ^ text ).
+    "A method that does nothing but pass its message on to the same
+     object under another name, as `remaining = ( ^ self stock )` does,
+     answers that other name here. Any other method answers nil: this
+     looks at the method's instructions, and asks nothing of its source."
+    passOnOf: name = ( | shape |
+        shape := self passOn: (self method: name).
+        ^ shape isNil ifTrue: [ nil ] ifFalse: [ shape at: 1 ] ).
+    "Does it pass its message on with the arguments it was given, all of
+     them, in their order, and nothing else? `vend: n = ( ^ self sell: n )`
+     does; one that leaves an argument out, changes their order or puts
+     a value of its own among them does not, and neither does a method
+     that is not a passing on at all."
+    passesOnAsIs: name = ( | shape |
+        shape := self passOn: (self method: name).
+        ^ shape notNil and: [ shape at: 2 ] ).
+    "{ the name passed on to. whether the arguments go on as they are },
+     or nil. The shape looked for is: self, then values that are only
+     put there (an argument, a literal, self), then one send of as many
+     arguments as were put, then the return."
+    passOn: aMethod = ( | parts code literals ops pc put asIs entry what literal |
+        parts := aMethod _MethodParts.
+        code := parts at: 5.
+        code isNil ifTrue: [ ^ nil ].
+        literals := parts at: 6.
+        ops := _Opcodes.
+        (code size > 0 and: [ ((ops at: (code at: 1) + 1) at: 1) == #pushSelf ]) ifFalse: [ ^ nil ].
+        pc := 1.
+        put := 0.
+        asIs := true.
+        [ pc < code size ] whileTrue: [
+            entry := ops at: (code at: pc + 1) + 1.
+            what := entry at: 1.
+            what == #send ifTrue: [
+                (code at: pc + 3) = put ifFalse: [ ^ nil ].
+                pc + 5 = code size ifFalse: [ ^ nil ].
+                ((ops at: (code at: pc + 5) + 1) at: 1) == #return ifFalse: [ ^ nil ].
+                literal := literals at: (code at: pc + 2) + 1.
+                literal _Kind == #array ifTrue: [ literal := literal at: 1 ].
+                ^ { literal. asIs and: [ put = (parts at: 2) ] } ].
+            what == #pushLocal
+                ifTrue: [ (code at: pc + 2) = put ifFalse: [ asIs := false ] ]
+                ifFalse: [
+                    (what == #pushInt or: [ what == #pushLiteral or: [ what == #pushNil or: [
+                        what == #pushTrue or: [ what == #pushFalse or: [ what == #pushSelf ] ] ] ] ])
+                            ifFalse: [ ^ nil ].
+                    asIs := false ].
+            put := put + 1.
+            pc := pc + (entry at: 2) ].
+        ^ nil ).
     "Why the subject is there: what its slot `intent` holds, if it has
      one. An object says why it exists the way it says anything else."
     intent = ( (subject understands: #intent) ifTrue: [ subject intent ] ifFalse: [ nil ] ).

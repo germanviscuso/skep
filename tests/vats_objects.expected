@@ -29,7 +29,7 @@ selector: #greet:
 intent: Greet the person by name
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   greet: name = ? 'Greet the person by name'
 ---

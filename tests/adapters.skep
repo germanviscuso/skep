@@ -1,0 +1,76 @@
+"A message understood by another name. Two agents written apart will
+ not use the same names, and an open agent has a method written for a
+ message it does not understand. The model is shown what the agent
+ understands through its parents, and why; what it writes may be no
+ more than the message passed on. Which method runs never depends on a
+ model: the method is there to be read. The replies come from
+ adapters.replies, and each request is printed."
+synth := traits synthesiser on: model.
+goods := (|
+    parent* = traits openAgent.
+    sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+        example: (self sell: 2) = 3
+        (
+            n > stock ifTrue: [ ^ nil ].
+            stock := stock - n.
+            ^ stock ).
+    count = ? 'How many are left'
+        ( stock ).
+    price: n at: each = ( n * each ).
+|).
+shop := (|
+    parent* = goods.
+    synthesiser = synth.
+    stock := 5.
+|).
+
+"Another name for what it has."
+shop remaining printLine.
+"The same with an argument, passed on as it is."
+(shop vend: 2) printLine.
+
+"Passed on with other arguments than were given, the method must say what
+ it should answer: the first reply does not, and goes back."
+(shop cost: 3) printLine.
+"And what it says must be so."
+(shop each: 4 costing: 3) printLine.
+
+"What a message is passed on as must be something the agent understands:
+ not the message itself, and not one more name made up."
+shop leftover printLine.
+
+"A reply that is more than a passing on may say why and give examples
+ too. They are tried, and they stay with the method."
+(shop double: 4) printLine.
+
+"What was written is ordinary methods, and a mirror says which only pass
+ a message on, and to what."
+m := traits mirror on: shop.
+m names printLine.
+#(#remaining #vend: #cost: #each:costing: #leftover #double:) do: [ :each |
+    { each. m passOnOf: each. m passesOnAsIs: each. m originOf: each } printLine ].
+(m sourceOf: #cost:) printLine.
+(m intentOf: #cost:) printLine.
+(m examplesOf: #cost:) printLine.
+(m intentOf: #double:) printLine.
+(m examplesOf: #double:) printLine.
+(m failingOf: #double:) printLine.
+
+"A name one slip away from one it understands is still a mistake, and
+ nobody is asked."
+shop remainng.
+
+"A method that was declared has a reason already, and one that passes on
+ other arguments needs no example of its own."
+clerk := (|
+    parent* = goods.
+    synthesiser = synth.
+    stock := 9.
+    bulk: n = ? 'What n of them cost at 1 each'.
+|).
+(clerk bulk: 7) printLine.
+
+"No more than so many of what is inherited are listed."
+tight := (| parent* = synth. most = 2 |).
+teller := (| parent* = goods. synthesiser = tight. stock := 1 |).
+teller left printLine.

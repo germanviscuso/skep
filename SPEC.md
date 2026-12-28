@@ -516,6 +516,44 @@ letters or more; swapped neighbours count as one edit) is reported as a
 misspelling and nothing is written. Names under four letters are too short
 to judge and are never treated as misspellings.
 
+**A message understood by another name.** Two agents written apart do
+not use the same names, and what an open agent is asked for is often
+something it has under another. The request for a message that is not
+understood therefore shows what the receiver understands: its own
+slots, and under `inherits:` each message its parents give it, as it is
+called and with its intent if it has one (below). The model may answer
+with a method that only passes the message on, `remaining = ( ^ self
+count )`. That is the whole of the mechanism: the answer is a method,
+installed on the object like any other, with source, in the journal.
+Lookup is exact as before, and the next send of `remaining` asks
+nobody. A lookup that asked a model which method was meant was looked
+at and not taken up (`ROADMAP.md`).
+
+A reply is recognised as a passing on by its instructions, not its
+text: self, then values that are only put there, one send to self of as
+many arguments, the return (`passOnOf:` of a mirror, in the kernel).
+Such a reply is held to two things more than another:
+
+- What it passes the message on as must be something the receiver
+  understood before. Otherwise the open agent would be asked for that
+  name next, and a model's invented name would be answered with a
+  second invention. The reply goes back, with the nearest name the
+  receiver has if one is near.
+- Where nobody declared the method, a reply that takes arguments and
+  does not pass them on as they are (all of them, in their order, and
+  nothing else: `passesOnAsIs:`) must carry an intent and at least one
+  example, written in the source (`= ? 'why' example: ... ( body )`).
+  The example is tried like a declaration's. It is the model's own, so
+  it shows that the method does what the model says and not that the
+  model is right; but it is kept with the method, where a person or
+  `failingOf:` can hold the method to it later. A message with no
+  arguments has none to be mistaken about and needs none; a declared
+  method has the declaration's intent already.
+
+Any reply may carry an intent and examples of its own, for any kind of
+request. Where the request had none they are the method's; where it
+had, the request's replace them.
+
 ### The capability
 
 Nothing is written for an object that was not given the means. The means is
@@ -538,7 +576,7 @@ selector: #greet:
 intent: Greet the person by name, using greeting
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object>
   synthesiser = <object>
   greeting := <string>
   greet: name = ? 'Greet the person by name, using greeting'
@@ -548,7 +586,26 @@ It carries the selector, written as a symbol the way Skep code would name
 it, the description, the declaration's examples under an `examples:` line
 when it has any, the **kind** of each argument,
 and the receiver as a mirror describes it: slot names, the kind of value in
-each data slot, the source of each method, and the names a parent adds.
+each data slot, and the source of each method. What it understands
+through its parents follows under `inherits:`, a message to a line as it
+is called, with its intent after a `?` if it has one:
+
+```
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+```
+
+Parents are followed four deep. A name is listed where the receiver's
+lookup would find it, so one that is defined again nearer is listed
+once; the method being asked for is left out, and so is what makes the
+receiver an agent (the slots of `traits agent` and `traits openAgent`,
+and `synthesiser`), which a written method has no business sending. No
+more than forty are listed, with a count of the rest. The source of an
+inherited method is not sent: the request grows with every method the
+receiver has as it is, and the name, the arguments' names and the
+intent are what a caller needs.
 Argument values and slot contents are never sent. A reply that was not
 accepted is sent back with a `rejected:` line giving the reason and the
 rejected source under `previous attempt:`. When the reason is an error
@@ -573,7 +630,7 @@ A written method can therefore do what the object it is installed on can
 do, and nothing else.
 
 A reply that compiles is then tried, in two steps. The declaration's
-examples are run first. Then the call that was waiting is made, as a trial.
+examples are run first, or the reply's own where nothing was declared. Then the call that was waiting is made, as a trial.
 If an example does not hold, or an example or the trial raises an error,
 the method is taken out again, the object is put back as it was, and the
 reason goes back to the model the way a compile error does. After three
@@ -608,12 +665,40 @@ mechanism of its own; a request for a method tells the model
 **Written again.** `anAgent rewrite: #sel because: reason` asks for a
 method that exists to be written again. The request is of kind
 `rewrite`: the intent, the examples, the reason, and the method as it
-is (`current:`), then the receiver as always. A reply is taken if it is
-the one method and the examples hold with it; if no reply will do in
-three tries the method is put back as it was. There is no call waiting
-to be tried, as there is when a method is first written, so the
-examples are the whole of the check: a method with none is rewritten on
-the model's word, and says so by its status.
+is (`current:`), then the receiver as always. There is no call waiting
+to be tried, as there is when a method is first written, so what a
+reply is held to is this: it is the one method; its examples hold with
+it; the examples of every other method the agent has hold with it in
+place (`aMirror failing`); and the caller's check answers true, when
+the rewrite was asked with one (`rewrite:because:ensuring:`). A method
+with no examples, rewritten with no check, is rewritten on the model's
+word, and says so by its status. If no reply will do in three tries
+the method is as it was.
+
+Each reply is tried in an attempt of the agent's vat ("An attempt",
+section 8), which is what lets the check run against the agent itself
+and not a copy: the new method is called for real, on the real objects,
+and a reply that is not kept leaves all of them as they were, whatever
+the method or the check did. A reply that is kept keeps what the check
+did too. The examples are still each tried on a copy of the agent, as
+`failingOf:` tries them, so that one example does not see what another
+did. The model is asked before the attempt begins and not inside it:
+asking cannot be undone, and its answer must outlast an undo to be sent
+back with the reason. So the rewrite needs no port named, the check may
+ask only the ports the caller names with `asking:`, and a rewrite made
+inside an attempt of the caller's own needs the model named by that
+attempt like any port. What the model is told of a failed check is
+`with it in place, what was to hold does not`, or the error's message
+if the check failed; of another method's examples, their names.
+
+This is the "attempt a change, keep it if the invariants and a
+measurement hold, otherwise go back and tell the model" of the
+proposals that began "Code that hardens", as Skep code in
+`lib/agent.skep` over the VM's attempt. Not there: a measure of what a
+method costs that is the same in every run. The fuel a turn has used
+would be one, and it is a local of the interpreter's that only C sees
+(`ROADMAP.md`, Reflection); a check that times a method needs the clock
+named, and what it sees is then in the journal like any port's answer.
 
 **Said in the source.** `sell: n = ? 'why' example: ... ( body )`: a body
 after a description and its examples makes a method that is written and
@@ -2232,7 +2317,8 @@ the attempt had not gone out and is dropped. What it asked of a port
 was done: a file was written, a model was asked. So an attempt says
 which ports it may ask, and the rest are refused while it runs.
 
-**Names.** Two agents written apart will not use the same names.
+**Names** (done: "Open agents", section 7). Two agents written apart
+will not use the same names.
 Lookup stays exact all the same: which method runs for a send must not
 depend on a model, and a model that guesses wrong about which method was
 meant would be wrong silently. The help is given once, where it can be

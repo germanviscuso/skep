@@ -5,7 +5,7 @@ selector: #greet:
 intent: Greet the person by name, using greeting
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   greeting := <string>
   greet: name = ? 'Greet the person by name, using greeting'
@@ -21,7 +21,7 @@ selector: #farewell:
 intent: Say goodbye to the person by name
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   greeting := <string>
   greet: name = ( greeting , ', ' , name , '!' )
@@ -34,7 +34,7 @@ selector: #shout:
 intent: The text followed by an exclamation mark
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   shout: text = ? 'The text followed by an exclamation mark'
 ---
@@ -49,7 +49,7 @@ examples:
   hop = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   hop = ? 'Hop' example: hop = 1
 ---
@@ -62,7 +62,7 @@ examples:
   hop = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   hop = ? 'Hop' example: hop = 1
 rejected: example 1 does not hold: hop = 1
@@ -78,7 +78,7 @@ examples:
   hop = 1
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with: rewrite:because:
+  parent* = <object>
   synthesiser = <object>
   hop = ? 'Hop' example: hop = 1
 rejected: example 1 does not hold: hop = 1

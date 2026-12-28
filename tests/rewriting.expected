@@ -1,0 +1,240 @@
+{}
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+reason: it sells more than there is
+current:
+  sell: n = (
+          stock := stock - n.
+          sold := sold + n.
+          ^ stock )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+        stock := stock - n.
+        sold := sold + n.
+        ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+reason: it sells more than there is
+current:
+  sell: n = (
+          stock := stock - n.
+          sold := sold + n.
+          ^ stock )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+        stock := stock - n.
+        sold := sold + n.
+        ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+rejected: with it in place, what was to hold does not
+previous attempt:
+  sell: n = ( stock := stock - n. sold := sold + n. ^ stock )
+---
+sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+{5. 0. 1}
+probation
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: make many of them cheaper
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: make many of them cheaper
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+rejected: with it in place the examples of #bill: do not hold
+previous attempt:
+  price: n = ( n > 5 ifTrue: [ ^ n * 2 ]. ^ n * 3 )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: make many of them cheaper
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+rejected: with it in place, what was to hold does not
+previous attempt:
+  price: n = ( n * 3 )
+---
+no usable method for #price: after 3 attempts: example 1 does not hold: (self price: 2) = 6
+price: n = ( n * 3 )
+31
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: no reason
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+no usable method for #price: after 1 attempts: 'zork' is not understood by an object
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: no reason
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+no usable method for #price: after 1 attempts: this port may not be asked inside the attempt: what it does could not be undone
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: say that it answers
+current:
+  price: n = ( n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+price: n = ( ^ n * 3 )
+this port may not be asked inside the attempt: what it does could not be undone
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #price:
+examples:
+  (self price: 2) = 6
+reason: again
+current:
+  price: n = ( ^ n * 3 )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  sold := <integer>
+  checked := <integer>
+  sell: n = (
+    n > stock ifTrue: [ ^ nil ].
+    stock := stock - n.
+    sold := sold + n.
+    ^ stock )
+  price: n = ( ^ n * 3 )
+  bill: n = ( (self price: n) + 1 )
+---
+what was to hold does not
+price: n = ( ^ n * 3 )
+{0. {}}

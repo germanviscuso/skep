@@ -1,0 +1,259 @@
+--- request
+skep synthesise 1
+kind: open
+selector: #remaining
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+5
+--- request
+skep synthesise 1
+kind: open
+selector: #vend:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+3
+--- request
+skep synthesise 1
+kind: open
+selector: #cost:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+--- request
+skep synthesise 1
+kind: open
+selector: #cost:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+rejected: it passes the message on as #price:at: with other arguments than it was given, so it must say what it should answer: write it as  name = ? 'why' example: (an expression that is true) ( body )
+previous attempt:
+  cost: n = ( ^ self price: n at: 2 )
+---
+6
+--- request
+skep synthesise 1
+kind: open
+selector: #each:costing:
+arguments: integer integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+--- request
+skep synthesise 1
+kind: open
+selector: #each:costing:
+arguments: integer integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+rejected: example 1 does not hold: (self each: 4 costing: 3) = 13
+previous attempt:
+  each: p costing: n = ? 'What n cost at p each'
+      example: (self each: 4 costing: 3) = 13
+      ( ^ self price: n at: p )
+---
+12
+--- request
+skep synthesise 1
+kind: open
+selector: #leftover
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+  each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 12
+    ( ^ self price: n at: p )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+--- request
+skep synthesise 1
+kind: open
+selector: #leftover
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+  each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 12
+    ( ^ self price: n at: p )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+rejected: it passes the message on to itself
+previous attempt:
+  leftover = ( ^ self leftover )
+---
+--- request
+skep synthesise 1
+kind: open
+selector: #leftover
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+  each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 12
+    ( ^ self price: n at: p )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+rejected: it passes the message on as #remainder, which the receiver does not understand
+previous attempt:
+  leftover = ( ^ self remainder )
+---
+3
+--- request
+skep synthesise 1
+kind: open
+selector: #double:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  remaining = ( ^ self count )
+  vend: n = ( ^ self sell: n )
+  cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+  each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 12
+    ( ^ self price: n at: p )
+  leftover = ( ^ self remaining )
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+8
+{#parent. #synthesiser. #stock. #remaining. #vend:. #cost:. #each:costing:. #leftover. #double:}
+{#remaining. #count. true. #synthesised}
+{#vend:. #sell:. true. #synthesised}
+{#cost:. #price:at:. false. #synthesised}
+{#each:costing:. #price:at:. false. #synthesised}
+{#leftover. #remaining. true. #synthesised}
+{#double:. nil. false. #synthesised}
+cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+What n of them cost, at 2 each
+{'(self cost: 3) = 6'}
+Twice n
+{'(self double: 2) = 4'}
+{}
+error: #remainng is not understood; did you mean #remaining?
+  in invent:for:with:
+  in notUnderstood:with:
+  in <top>
+--- request
+skep synthesise 1
+kind: declared
+selector: #bulk:
+intent: What n of them cost at 1 each
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  bulk: n = ? 'What n of them cost at 1 each'
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  price: n at: each
+---
+7
+--- request
+skep synthesise 1
+kind: open
+selector: #left
+arguments:
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+inherits:
+  sell: n ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
+  count ? 'How many are left'
+  and 1 more
+---
+1

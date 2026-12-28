@@ -1,0 +1,44 @@
+reply
+remaining = ( ^ self count )
+.
+reply
+vend: n = ( ^ self sell: n )
+.
+reply
+cost: n = ( ^ self price: n at: 2 )
+.
+reply
+cost: n = ? 'What n of them cost, at 2 each'
+    example: (self cost: 3) = 6
+    ( ^ self price: n at: 2 )
+.
+reply
+each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 13
+    ( ^ self price: n at: p )
+.
+reply
+each: p costing: n = ? 'What n cost at p each'
+    example: (self each: 4 costing: 3) = 12
+    ( ^ self price: n at: p )
+.
+reply
+leftover = ( ^ self leftover )
+.
+reply
+leftover = ( ^ self remainder )
+.
+reply
+leftover = ( ^ self remaining )
+.
+reply
+double: n = ? 'Twice n'
+    example: (self double: 2) = 4
+    ( n * 2 )
+.
+reply
+bulk: n = ( ^ self price: n at: 1 )
+.
+reply
+left = ( count )
+.

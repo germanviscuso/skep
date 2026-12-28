@@ -1,0 +1,46 @@
+"A message understood by another name, and a method written again and
+ kept only if a check holds, by a model."
+synth := traits synthesiser on: model.
+
+goods := (|
+    parent* = traits openAgent.
+    sell: n = ? 'Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil'
+        example: (self sell: 2) = 3
+        (
+            n > stock ifTrue: [ ^ nil ].
+            stock := stock - n.
+            ^ stock ).
+    count = ? 'How many are left in stock'
+        ( stock ).
+    price: n at: each = ? 'What n of them cost at each apiece'
+        ( n * each ).
+|).
+shop := (|
+    parent* = goods.
+    synthesiser = synth.
+    stock := 5.
+|).
+shop remaining printLine.
+(shop purchase: 2) printLine.
+(shop purchase: 9) printLine.
+shop remaining printLine.
+"The first of them should be no more than the message passed on."
+((traits mirror on: shop) passOnOf: #remaining) notNil printLine.
+
+till := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    total: numbers = ( | sum |
+        sum := 1.
+        numbers do: [ :each | sum := sum + each ].
+        ^ sum ).
+|).
+m := traits mirror on: till.
+m intentOf: #total: put: 'Answer the sum of the numbers in the array numbers'.
+m examplesOf: #total: put: { '(self total: { 1. 2. 3 }) = 6' }.
+(m failingOf: #total:) size printLine.
+till rewrite: #total: because: 'it answers one more than the sum'
+     ensuring: [ (till total: {}) = 0 ].
+(till total: { 4. 5 }) printLine.
+(m failingOf: #total:) size printLine.
+(m originOf: #total:) printLine.

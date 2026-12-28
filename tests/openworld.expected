@@ -13,9 +13,11 @@ kind: open
 selector: #introduce
 arguments:
 receiver:
-  parent* = <object> understanding parent shout:
+  parent* = <object>
   synthesiser = <object>
   name := <string>
+inherits:
+  shout: text
 ---
 I am Pal
 I am Pal
@@ -25,10 +27,12 @@ kind: open
 selector: #add:to:
 arguments: integer integer
 receiver:
-  parent* = <object> understanding parent shout:
+  parent* = <object>
   synthesiser = <object>
   name := <string>
   introduce = ( 'I am ' , name )
+inherits:
+  shout: text
 ---
 5
 synthesised
@@ -40,11 +44,13 @@ kind: open
 selector: #sum
 arguments:
 receiver:
-  parent* = <object> understanding parent shout:
+  parent* = <object>
   synthesiser = <object>
   name := <string>
   introduce = ( 'I am ' , name )
   add: a to: b = ( a + b )
+inherits:
+  shout: text
 ---
 --- request
 skep synthesise 1
@@ -52,12 +58,14 @@ kind: open
 selector: #sum
 arguments:
 receiver:
-  parent* = <object> understanding parent shout:
+  parent* = <object>
   synthesiser = <object>
   name := <string>
   introduce = ( 'I am ' , name )
   add: a to: b = ( a + b )
-rejected: it raised an error when called: #ad:to: is not understood; did you mean #add:to:?
+inherits:
+  shout: text
+rejected: it passes the message on as #ad:to:, which the receiver does not understand; did you mean #add:to:?
 previous attempt:
   sum = ( self ad: 1 to: 2 )
 ---

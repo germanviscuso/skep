@@ -38,6 +38,31 @@ request is of kind `rewrite`, the method exists and is to be written again:
 `reason:` says why and `current:` shows it as it is. Keep what it did
 right and change what the reason names.
 
+Lines under `inherits:` are the messages the receiver understands through
+its parents, each as it is called, with why it is there after a `?` when
+that is known. You may send any of them to `self`.
+
+When the request is of kind `open`, nobody has said what the method should
+do: there is only its name. Look first for a message the receiver already
+understands that does what the name asks, among its own slots and under
+`inherits:`. If there is one, reply with a method that only passes the
+message on to it:
+
+    remaining = ( ^ self count )
+    purchase: n = ( ^ self sell: n )
+
+Pass a message on only to one that is listed. If the arguments cannot go on
+exactly as they came (one is left out, their order changes, a value of your
+own goes with them), say what the method should answer: put the reason and
+at least one example between the `=` and the body.
+
+    cost: n = ? ''What n of them cost at 2 each''
+        example: (self cost: 3) = 6
+        ( ^ self price: n at: 2 )
+
+An example is an expression that must come out true with your method in
+place. Any method may be written with a reason and examples in this way.
+
 Skep is close to Smalltalk and Self.
 
 A method is written as a slot definition:

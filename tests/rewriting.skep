@@ -1,0 +1,73 @@
+"A method written again by a model, and kept only if what was to hold
+ does. Each reply is tried in an attempt: put in place, checked against
+ the examples of every method the agent has, and then against what the
+ caller asks. A reply that is not kept leaves every object as it was,
+ whatever the new method or the check did, and goes back with the
+ reason. The replies come from rewriting.replies, and each request is
+ printed."
+synth := traits synthesiser on: model.
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    stock := 5.
+    sold := 0.
+    checked := 0.
+    sell: n = (
+        stock := stock - n.
+        sold := sold + n.
+        ^ stock ).
+    price: n = ( n * 3 ).
+    bill: n = ( (self price: n) + 1 ).
+|).
+m := traits mirror on: shop.
+m intentOf: #sell: put: 'Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil'.
+m examplesOf: #sell: put: { '(self sell: 2) = 3' }.
+m examplesOf: #price: put: { '(self price: 2) = 6' }.
+m examplesOf: #bill: put: { '(self bill: 2) = 7'. '(self bill: 10) = 31' }.
+m failing printLine.
+
+"The first reply passes its example and not the check, which has sold
+ nine by then and counted itself: all of that is undone. The second is
+ kept, and what the check did that time stays."
+(shop rewrite: #sell: because: 'it sells more than there is'
+      ensuring: [
+          shop checked: shop checked + 1.
+          (shop sell: 9) isNil and: [ shop stock = 5 ] ]) printLine.
+{ shop stock. shop sold. shop checked } printLine.
+(m statusOf: #sell:) printLine.
+
+"A reply may pass its own example and break another method's; or pass
+ them all and not the check; or not pass its own. When no reply is kept
+ the method is as it was."
+[ shop rewrite: #price: because: 'make many of them cheaper'
+       ensuring: [ (shop price: 10) < 30 ] ]
+    onError: [ :e | e message printLine ].
+(m sourceOf: #price:) printLine.
+(shop bill: 10) printLine.
+
+"A check that fails is a reason too."
+synth attempts: 1.
+[ shop rewrite: #price: because: 'no reason' ensuring: [ shop zork ] ]
+    onError: [ :e | e message printLine ].
+
+"The check runs inside the attempt, where a port is refused unless it
+ was named."
+[ shop rewrite: #price: because: 'no reason'
+       ensuring: [ (imagePort ask: 'leaving') = '0' ] ]
+    onError: [ :e | e message printLine ].
+(shop rewrite: #price: because: 'say that it answers'
+      asking: { imagePort }
+      ensuring: [ (imagePort ask: 'leaving') = '0' ]) printLine.
+
+"The model is asked outside the attempt. Inside one of the caller's own
+ it is a port like any other: refused, or named. And a rewrite that was
+ kept inside an attempt that is then undone is undone with it."
+(shop attempt: [ shop rewrite: #price: because: 'again' ensuring: [ true ] ]
+    ensuring: [ true ]
+    otherwise: [ :why | why ]) printLine.
+(shop attempt: [ shop rewrite: #price: because: 'again' ensuring: [ true ] ]
+    asking: { model }
+    ensuring: [ false ]
+    otherwise: [ :why | why ]) printLine.
+(m sourceOf: #price:) printLine.
+{ traits vat current attempts. m failing } printLine.

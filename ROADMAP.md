@@ -125,6 +125,13 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] The image: the vats it holds (`traits image vats`)
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
+- [x] How a method is called, with its arguments' names
+      (`signatureOf:`); whether it only passes its message on, and to
+      what (`passOnOf:`, `passesOnAsIs:`); the methods of an object
+      with an example that does not hold (`failing`)
+- [ ] The fuel a turn has used so far, which would be a measure of what
+      a block costs that every run agrees on (only C sees it: it is a
+      local of the interpreter's between slices)
 - [x] How many attempts a vat is in (`aVat attempts`)
 - [ ] The attempts a vat is in, as objects: the ports each named, where
       each began, and what the vat has sent that is held until the
@@ -617,15 +624,31 @@ that hardens"):
       vat's answer is a fork); a port cannot say of itself that asking
       it changes nothing, so the clock must be named; the cost is the
       vat's memory once over for each attempt, so nothing here is
-      copied only when written to; `attemptEvolution`-style helpers on
-      agents (try a rewritten method, keep it if the examples hold and
-      something measured does) are Skep code still to write in
-      `lib/agent.skep`
-- [ ] **A message understood by another name**: when a message is not
-      understood, the synthesiser is shown what the receiver does
-      understand, with the intents, and may answer with a method that
-      passes the message on. The method is installed and can be read;
-      lookup stays exact. Arguments made into others need an example
+      copied only when written to
+- [x] **A message understood by another name**: when a message is not
+      understood, the synthesiser is shown what the receiver
+      understands (`inherits:` in every request: each message its
+      parents give it, as it is called, with its intent), and may answer
+      with a method that passes the message on. The method is installed
+      and can be read; lookup stays exact. What it is passed on as must
+      be understood already, and arguments made into others need a
+      reason and an example in the reply, which are tried and kept. A
+      mirror says which methods only pass a message on (`passOnOf:`,
+      `passesOnAsIs:`), from their instructions. Left: the example of
+      such a reply is the model's own, and is all that vouches for it
+      until someone approves the method; a block wrapped round an
+      argument is not seen as a passing on; nothing passes a message on
+      to another object (a far reference, a part), only to self
+- [x] **Written again, kept only if it holds.** `anAgent rewrite: #sel
+      because: reason ensuring: [ check ]`: each reply is tried in an
+      attempt, against its examples, the examples of the agent's other
+      methods, and the check; one that is not kept is undone whole and
+      goes back with the reason. `asking:` names the ports the check
+      may ask. Left: a cost that is the same in every run, to keep a
+      rewrite only if it is cheaper (the fuel a turn has used is the
+      interpreter's local); trying each example in an attempt of its
+      own instead of on a shallow copy, which needs an undo that can
+      carry more than a string back
 - [ ] What an object offers, asked across vats and images: its messages
       and their intents, so that an agent need not guess a name
 - [ ] **Provisional, then kept.** A written method is provisional until

@@ -1,0 +1,19 @@
+{'remaining'. #stock. true}
+{'left'. #stock. true}
+{'vend: a for: b'. #sell:at:. true}
+{'turned: a for: b'. #sell:at:. false}
+{'three: a'. #sell:at:. false}
+{'more: a'. nil. false}
+{'kept: a'. nil. false}
+{'twice: a for: b'. #sell:at:. false}
+{'fewer: a for: b'. #three:. false}
+{'+ other'. #three:. true}
+{'me'. nil. false}
+{'double: n'. nil. false}
+{'each: aBlock'. nil. false}
+{'later'. nil. false}
+{'stock'. 'limit'}
+there is no method named stock
+{}
+{#double:}
+{'(self double: 3) = 7'}

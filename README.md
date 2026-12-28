@@ -245,5 +245,20 @@ A declaration can carry examples the written method must satisfy:
 double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 ```
 
-`make live` runs three programs whose methods are all written by a model and
+A method that exists can be written again for a reason, and kept only if
+a check then holds. Each answer is tried in an attempt, which is undone
+whole if it will not do:
+
+```
+shop rewrite: #sell: because: 'it sells more than there is'
+     ensuring: [ (shop sell: 9) isNil ].
+```
+
+An agent that inherits from `traits openAgent` has a method written for a
+message it does not understand. The model is shown what the agent
+understands already, and may answer with the message passed on under
+that name (`remaining = ( ^ self count )`), which is then an ordinary
+method to read. The tutorial has both (section 13).
+
+`make live` runs four programs whose methods are all written by a model and
 checks the results; `tests/run_live.skep` says how to point it at an endpoint.
