@@ -1,0 +1,160 @@
+"A vat forked: a copy of a vat as it stands, and nothing of what it was
+ doing. It is somewhere to try a thing with the real objects, since what
+ happens there happens to copies."
+shop := (|
+    stock := 5.
+    sell: n = (
+        n > stock ifTrue: [ ^ self error: 'there are not that many' ].
+        stock := stock - n.
+        ^ stock ).
+|).
+me := traits vat current.
+
+"The copy is a vat like any other, with nothing to do. Its root is the
+ copy of the object that was named."
+trial := me fork: shop.
+trial printLine.
+{ trial turns. trial queued. trial pending. trial exports } printLine.
+(trial root <- sell: 2) whenResolved: [ :left | left printLine ].
+shop stock printLine.
+
+"What either does from then on is its own."
+shop sell: 1.
+(trial root <- stock) whenResolved: [ :n | n printLine ].
+shop stock printLine.
+(trial root <- sell: 9) whenBroken: [ :e | e message printLine ].
+
+"Everything the vat held is in the copy, not only what its root refers
+ to. A block is a place to start too: this one reads a name of the top
+ level, and the copy has the top level as it was."
+price := 7.
+second := me fork: [ :n | price * n ].
+price := 100.
+(second root <- value: 3) whenResolved: [ :n | n printLine ].
+
+"A block made in a method has that method's temporaries, copied with it
+ and from then on the copy's own. It cannot return from the method: in
+ the copy nobody is running it."
+holder := (|
+    counting: aVat = ( | t | t := 20. ^ aVat fork: [ :n | t := t + n. t ] ).
+    returning: aVat = ( ^ aVat fork: [ ^ 1 ] ).
+|).
+third := holder counting: me.
+(third root <- value: 1) whenResolved: [ :n | n printLine ].
+(third root <- value: 1) whenResolved: [ :n | n printLine ].
+fourth := holder returning: me.
+(fourth root <- value) whenBroken: [ :e | e message printLine ].
+
+"Another vat is copied by whoever holds it, without a message to it: its
+ memory is read as it lies. With nothing said, the copy starts from the
+ copy of its root."
+counter := traits vat start: (|
+    count := 0.
+    inner := nil.
+    add: n = ( count := count + n. ^ count ).
+    part = (
+        inner isNil ifTrue: [ inner := (| n := 1. bump = ( n := n + 1. ^ n ) |) ].
+        ^ inner ).
+    spin = ( [ true ] whileTrue: [ count := count + 1 ] ).
+|).
+(counter root <- add: 3) whenResolved: [ :n | n printLine ].
+copy := counter fork.
+copy printLine.
+(copy root <- add: 10) whenResolved: [ :n | n printLine ].
+(counter root <- add: 1) whenResolved: [ :n | n printLine ].
+
+"Or from the copy of any object of it that the asker has a reference to."
+innerFar := nil.
+(counter root <- part) whenResolved: [ :far | innerFar := far ].
+byPart := counter fork: innerFar.
+(byPart root <- bump) whenResolved: [ :n | n printLine ].
+(byPart root <- bump) whenResolved: [ :n | n printLine ].
+(innerFar <- bump) whenResolved: [ :n | n printLine ].
+
+"What waits for a vat is not copied: the copy has an empty queue."
+counter stop.
+(counter root <- add: 100) whenResolved: [ :n | n printLine ].
+waiting := counter fork.
+{ counter queued. waiting queued } printLine.
+(waiting root <- add: 0) whenResolved: [ :n | n printLine ].
+counter resume.
+
+"A vat can be copied in the middle of a turn: its memory is read as it
+ lies, and the turn is not the copy's. Here the top level works long
+ enough for the other vat to have had a go at its long turn, and copies
+ it then."
+slow := traits vat start: (|
+    done := 0.
+    run = ( | i | i := 0. [ i < 200000 ] whileTrue: [ i := i + 1 ]. done := done + 1. ^ done ).
+|).
+mid := nil.
+[ (slow root <- run) whenResolved: [ :n | n printLine ].
+  1 to: 30000 do: [ :i | ].
+  mid := slow fork.
+  { slow doing. slow state. mid doing. mid state. mid queued } printLine ] value.
+(mid root <- done) whenResolved: [ :n | n printLine ].
+(mid root <- run) whenResolved: [ :n | n printLine ].
+(slow root <- done) whenResolved: [ :n | n printLine ].
+
+"The copy has the limits of the vat it came from, and they are its own
+ to change. A turn that runs away in the copy is stopped there."
+counter turnLimit: 5000.
+counter memoryLimit: 3000000.
+limited := counter fork.
+{ limited turnLimit. limited memoryLimit } printLine.
+limited turnLimit: 300.
+(limited root <- spin) whenBroken: [ :e | e message printLine ].
+counter turnLimit printLine.
+(counter root <- add: 0) whenResolved: [ :n | n printLine ].
+
+"What the copy holds of other vats it holds in its own right. The user
+ has a reference to a part of the keeper; so has its copy. When the user
+ ends, the keeper still keeps the part for the copy, and gives it up
+ when the copy ends too."
+keeper := traits vat start: (|
+    inner := nil.
+    part = (
+        inner isNil ifTrue: [ inner := (| hits := 0. hit = ( hits := hits + 1. ^ hits ) |) ].
+        ^ inner ).
+    ping = ( ^ 0 ).
+|).
+user := traits vat start: (|
+    held := nil.
+    learn: aKeeper = ( ^ (aKeeper <- part) whenResolved: [ :p | held := p. true ] ).
+    use = ( ^ held <- hit ).
+|).
+(user root <- learn: keeper root) whenResolved: [ :ok | ok printLine ].
+keeper exports printLine.
+twin := user fork.
+user end.
+(keeper root <- ping) whenResolved: [ :z | keeper exports printLine ].
+(twin root <- use) whenResolved: [ :n | n printLine ].
+twin end.
+(keeper root <- ping) whenResolved: [ :z | keeper exports printLine ].
+
+"A vat that changed the built-in objects has its own, and so has its
+ copy."
+own := traits vat startOwning: (|
+    numbers = traits integer.
+    grow = ( numbers addSlot: tripled = ( self * 3 ). ^ 3 tripled ).
+    again = ( ^ 4 tripled ).
+|).
+(own root <- grow) whenResolved: [ :n | n printLine ].
+ownCopy := own fork.
+{ ownCopy isOwning. ownCopy isSharing } printLine.
+(ownCopy root <- again) whenResolved: [ :n | n printLine ].
+[ 4 tripled ] onError: [ :e | e message printLine ].
+
+"Keeping failed turns is a thing a vat is told, not a thing it holds:
+ the copy starts without it."
+counter haltOnError: true.
+{ counter haltsOnError. counter fork haltsOnError } printLine.
+
+"What cannot be copied, and what a copy cannot start from."
+[ me fork ] onError: [ :e | e message printLine ].
+[ me fork: 'text' ] onError: [ :e | e message printLine ].
+[ counter fork: shop ] onError: [ :e | e message printLine ].
+[ counter fork: trial root ] onError: [ :e | e message printLine ].
+[ traits vat fork ] onError: [ :e | e message printLine ].
+trial end.
+[ trial fork ] onError: [ :e | e message printLine ].

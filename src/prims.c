@@ -1053,6 +1053,7 @@ const PrimDef skep_prims[] = {
     {"_VatResume", 0, vat_resume_prim},
     {"_VatEnd", 0, vat_end_prim},
     {"_VatSupervisor:", 1, vat_supervisor_prim},
+    {"_VatFork:", 1, vat_fork_prim},
     {"_VatHalts:", 1, vat_halts_prim},
     {"_VatHalted", 0, vat_halted_prim},
     {"_Halt", 0, halt_request_prim},

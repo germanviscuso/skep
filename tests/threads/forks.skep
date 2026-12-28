@@ -1,0 +1,66 @@
+"Vats copied while they and the others are busy: by the top level, which
+ holds them, and by themselves in the middle of their own queues.
+ Whatever a worker had done when it was copied, its copy has done the
+ same and goes on from there alone. A reference the copy holds into
+ another vat is counted there: every worker and every copy refers to one
+ part of the log, which is kept until the last of them has ended."
+log := traits vat start: (|
+    inner := nil.
+    part = (
+        inner isNil ifTrue: [ inner := (| seen := 0. note = ( seen := seen + 1. ^ seen ) |) ].
+        ^ inner ).
+    seen = ( ^ inner seen ).
+    ping = ( ^ 0 ).
+|).
+worker := (|
+    maker = traits vat.
+    total := 0.
+    held := nil.
+    fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ).
+    learn: aLog = ( ^ (aLog <- part) whenResolved: [ :p | held := p. true ] ).
+    work = ( total := total + (self fib: 15). ^ total ).
+    note = ( ^ held <- note ).
+    twin = ( ^ maker current fork ).
+|).
+vats := traits array new: 4.
+1 to: 4 do: [ :i | vats at: i put: (traits vat start: worker) ].
+1 to: 4 do: [ :i | (vats at: i) root <- learn: log root ].
+
+"Three things come back for each copy: what it had done, that one more
+ piece of work added one piece to that, and its note in the log."
+tally := (|
+    good := 0.
+    notes := 0.
+    sum := 0.
+    count := 0.
+    made := nil.
+    left := 36.
+    keep: aVat = ( count := count + 1. made at: count put: aVat ).
+    ok: aBoolean = ( aBoolean ifTrue: [ good := good + 1 ]. self one ).
+    noted = ( notes := notes + 1. self one ).
+    worked: n = ( sum := sum + n. self one ).
+    one = ( left := left - 1. left = 0 ifTrue: [ { good. notes. sum. count } printLine ] ).
+|).
+tally made: (traits array new: 12).
+try := [ :f |
+    tally keep: f.
+    (f root <- total) whenResolved: [ :before |
+        (f root <- work) whenResolved: [ :after |
+            tally ok: ((after - before) = 610 and: [ (before \\ 610) = 0 ]) ] ].
+    (f root <- note) whenResolved: [ :k | tally noted ] ].
+1 to: 4 do: [ :i | | v |
+    v := vats at: i.
+    (v root <- work) whenResolved: [ :n | tally worked: n ].
+    try value: v fork.
+    (v root <- work) whenResolved: [ :n | tally worked: n ].
+    (v root <- twin) whenResolved: [ :f | try value: f ].
+    v root <- note.
+    (v root <- work) whenResolved: [ :n | tally worked: n ].
+    try value: v fork ].
+
+"Each worker noted once and each copy once, through its own reference."
+(log root <- seen) whenResolved: [ :n | n printLine ].
+log exports printLine.
+tally made do: [ :f | f end ].
+1 to: 4 do: [ :i | (vats at: i) end ].
+(log root <- ping) whenResolved: [ :z | log exports printLine ].

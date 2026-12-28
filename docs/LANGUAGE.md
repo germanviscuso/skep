@@ -1026,6 +1026,78 @@ An object you hand to another vat is kept alive for it, and let go once
 no vat refers to it any more. `v exports` says how many a vat is keeping,
 and `v collectGarbage` collects its memory now.
 
+### A copy of a vat
+
+`fork` answers a new vat that is a copy of a vat as it stands: every
+object it holds, and nothing of what it was doing. It is somewhere to try
+a thing with the real objects, because what happens there happens to
+copies. A vat that copies itself says which of its objects the copy
+starts from:
+
+```
+skep> shop := (| stock := 5. sell: n = ( n > stock ifTrue: [ ^ self error: 'there are not that many' ]. stock := stock - n. ^ stock ) |).
+(| stock. sell: |)
+skep> trial := traits vat current fork: shop.
+vat 1 (idle)
+skep> p := trial root <- sell: 2.
+a promise for 3
+skep> shop stock
+5
+skep> q := (trial root <- sell: 9) whenBroken: [ :e | e message ].
+a promise for 'there are not that many'
+skep> trial end.
+skep> trial
+vat 1 (ended)
+```
+
+The copy is a vat like any other: it can be given a limit, looked at,
+stopped and ended, and it has the limits of the vat it came from until
+someone changes them. It has no turn and an empty queue, whatever the
+vat was in the middle of.
+
+All of the vat is in the copy, not only what the object refers to. A
+block is a place to start too, and the copy of the top level has the
+names of the top level as they were:
+
+```
+skep> price := 7.
+7
+skep> what := traits vat current fork: [ :n | price * n ].
+vat 2 (idle)
+skep> price := 100.
+100
+skep> r := what root <- value: 3.
+a promise for 21
+```
+
+A block made in a method takes that method's temporaries with it. It
+cannot return from the method with `^`: in the copy nobody is running
+it.
+
+Whoever holds another vat can copy it, without a message to it. With
+nothing said the copy starts from the copy of that vat's root; `fork:`
+takes a far reference to any other object of it.
+
+```
+skep> counter := traits vat start: (| count := 0. add: n = ( count := count + n. ^ count ) |).
+vat 3 (idle)
+skep> counter root <- add: 3.
+a promise for 3
+skep> copy := counter fork.
+vat 4 (idle)
+skep> a := copy root <- add: 10.
+a promise for 13
+skep> b := counter root <- add: 1.
+a promise for 4
+```
+
+What the copy does not take over is what the vat owed and was owed. A
+message that waited for the vat is the vat's to answer. A promise that
+waited for an answer from another vat waits for ever in the copy, since
+the answer goes to the one that asked. A far reference the copy holds
+is its own, and the object it leads to is kept for the copy as long as
+the copy holds it. What the vat could ask of a port, the copy can ask.
+
 ### Promises you make
 
 `<-` answers a promise that the system settles. A resolver makes one that

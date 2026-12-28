@@ -84,16 +84,17 @@ static void bootstrap(Vat *v)
 /* The table of vats is the image's. With several threads a new vat goes
  * into it held by whoever is making it, who lets it go when it is whole
  * (vat_start_prim). */
-static Vat *vat_register(Image *img, Vat *v)
+static Vat *vat_register(Image *img, Vat *v, int held)
 {
     int threaded = img->threaded;
-    if (threaded)
+    int lock = threaded && !held; /* `held`: the caller has it already */
+    if (lock)
         img->cfg.host.lock(img->cfg.host.ud);
     if (img->nvats == img->cap) {
         int cap = img->cap ? img->cap * 2 : 8;
         Vat **vats = realloc(img->vats, (size_t)cap * sizeof *vats);
         if (!vats) {
-            if (threaded)
+            if (lock)
                 img->cfg.host.unlock(img->cfg.host.ud);
             vat_destroy(v);
             return NULL;
@@ -104,7 +105,7 @@ static Vat *vat_register(Image *img, Vat *v)
     v->id = img->nvats;
     v->taken = threaded;
     img->vats[img->nvats++] = v;
-    if (threaded)
+    if (lock)
         img->cfg.host.unlock(img->cfg.host.ud);
     return v;
 }
@@ -154,10 +155,44 @@ static void kernel_ready(Image *img)
                            img->kernel->sealed, 1);
 }
 
+/* A vat's record as every vat's starts, with no memory yet. */
+static Vat *vat_blank(Image *img)
+{
+    Vat *v = calloc(1, sizeof *v);
+    if (!v)
+        return NULL;
+    v->image = img;
+    v->gc_stress = img->cfg.gc_stress;
+    v->host = img->cfg.host;
+    v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
+    v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
+    v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
+    v->method_caches = V_NIL;
+    v->turn_what = v->wait_name = V_NIL;
+    v->halted = v->turn_extra = V_NIL;
+    v->pending_free = v->turn_reply_id = -1;
+    v->turn_reply_vat = v->sup_vat = -1;
+    v->ends_seen = img->ends;
+    for (int i = 0; i < WK_COUNT; i++)
+        v->wk[i] = V_NIL;
+    return v;
+}
+
+/*
+ * A vat in the image's table that has a record and no memory: one that
+ * is to be the copy of another, which whoever asked for it fills in
+ * (vat_fork_prim). `held` says the caller has the image's lock.
+ */
+Vat *vat_create_empty(Image *img, int held)
+{
+    Vat *v = vat_blank(img);
+    return v ? vat_register(img, v, held) : NULL;
+}
+
 Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
                 size_t errlen)
 {
-    Vat *v = calloc(1, sizeof *v);
+    Vat *v = vat_blank(img);
     if (!v)
         return NULL;
     /* The first vat of an image that was given a boot image starts from
@@ -182,27 +217,13 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     v->top = v->space;
     v->limit = v->space + size;
     v->space_size = size;
-    v->image = img;
-    v->gc_stress = img->cfg.gc_stress;
-    v->host = img->cfg.host;
-    v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
-    v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
-    v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
-    v->method_caches = V_NIL;
-    v->turn_what = v->wait_name = V_NIL;
-    v->halted = v->turn_extra = V_NIL;
-    v->pending_free = v->turn_reply_id = -1;
-    v->turn_reply_vat = v->sup_vat = -1;
-    v->ends_seen = img->ends;
-    for (int i = 0; i < WK_COUNT; i++)
-        v->wk[i] = V_NIL;
 
     /* Every vat starts on the shared copy. One that may change the
      * built-in objects takes its own when it first does (vat_frozen). */
     v->may_own = owning != 0;
     if (img->kernel) {
         vat_share(v, img->kernel);
-        return vat_register(img, v);
+        return vat_register(img, v, 0);
     }
 
     bootstrap(v);
@@ -258,7 +279,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     v->method_caches = V_NIL;
     v->nstack = 0;
     vat_share(v, img->kernel);
-    return vat_register(img, v);
+    return vat_register(img, v, 0);
 }
 
 void vat_destroy(Vat *v)

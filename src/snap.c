@@ -257,6 +257,56 @@ static int save_vat(IO *io, Vat *v)
     return !io->bad;
 }
 
+/*
+ * A vat's memory copied into a vat that has none: what save_vat and
+ * load_vat do between them, with no file between. The memory is taken as
+ * it lies, what nothing refers to included, since the vat copied may not
+ * be anyone's to collect; the caller collects the copy. Of the record,
+ * what says which objects the vat has and what it is allowed goes over:
+ * nothing of what it was doing, of who waits for it or of what it waits
+ * for. `*at` is a value of `from` on the way in and the same value in
+ * `to` on the way out. 0 if a pointer led nowhere.
+ */
+int snap_copy_vat(Vat *from, Vat *to, Value *at)
+{
+    IO io;
+    memset(&io, 0, sizeof io);
+    size_t len = (size_t)(from->top - from->space);
+    size_t size = from->space_size > len ? from->space_size : len;
+    to->space = malloc(size ? size : 8);
+    to->symtab = malloc(from->symcap ? from->symcap * sizeof(Value) : 1);
+    if (!to->space || !to->symtab)
+        vat_fatal("out of memory");
+    memcpy(to->space, from->space, len);
+    to->top = to->space + len;
+    to->limit = to->space + size;
+    to->space_size = size;
+    to->live_after_gc = len;
+    io.own_from = (uint64_t)(uintptr_t)from->space;
+    io.own_len = len;
+    io.own_to = (uint64_t)(uintptr_t)to->space;
+    io.shared_from = io.shared_to = (uint64_t)from->shared_lo;
+    io.shared_len = from->shared_len;
+    if (!move_objects(&io, to->space, len))
+        return 0;
+    to->symcap = from->symcap;
+    to->symcount = from->symcount;
+    for (size_t i = 0; i < from->symcap; i++)
+        to->symtab[i] = moved(&io, from->symtab[i]);
+    to->shared_lo = from->shared_lo;
+    to->shared_len = from->shared_len;
+    to->may_own = from->may_own;
+    to->epoch = from->epoch;
+    to->lobby = moved(&io, from->lobby);
+    for (int i = 0; i < WK_COUNT; i++)
+        to->wk[i] = moved(&io, from->wk[i]);
+    to->method_caches = moved(&io, from->method_caches);
+    to->turn_limit = from->turn_limit;
+    to->memory_limit = from->memory_limit;
+    *at = moved(&io, *at);
+    return !io.bad;
+}
+
 /* The built-in objects as a number that is the same wherever they lie:
  * that of the boot image they would make. Two programs whose numbers agree
  * hold the same objects at the same distances from each other, and write

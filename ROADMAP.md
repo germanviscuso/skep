@@ -106,6 +106,9 @@ What Skep code can see of the running system, and what it cannot yet.
       is doing and which port it waits for (`doing`, `waitingOn`); the
       stepping state, and an error answer not yet raised, can be seen
       only in C
+- [x] A vat copied as it stands (`fork`, `fork:`): the copy is a vat
+      and is seen as one
+- [ ] Which vat a copy was copied from: nothing records it
 - [ ] Loading an image from Skep code, and the images there are as
       objects
 - [ ] The journal as objects: its entries, where the image is in it, and
@@ -551,11 +554,16 @@ that hardens"):
       model wrote it and that nobody has approved it. Not yet: which
       model, from what request, which checks it passed, how often it
       has run
-- [ ] **A vat forked.** A copy of a vat as it stands, under limits of
-      fuel and memory of its own: somewhere to try a change with the
-      real objects, and either send the result back or let the copy go.
-      The mechanism is the VM's (a vat's memory copied, which saving an
-      image nearly is); what is tried and what is kept is Skep code
+- [x] **A vat forked.** `aVat fork`, `aVat fork: x`: a copy of a vat as
+      it stands, with every object it held and nothing of what it was
+      doing, under the limits of the vat it came from until they are
+      changed. Somewhere to try a change with the real objects, and
+      either send the result back or let the copy go. The mechanism is
+      the VM's (a vat's memory copied, as loading an image does); what
+      is tried and what is kept is Skep code. Left: the copy can ask the
+      ports the vat could (the attempt, below, says which); another vat
+      is copied with the image's lock held, collection of the copy
+      included; nothing says which vat a copy came from
 - [ ] `attempt:ensuring:otherwise:` on it: a change that is undone if
       what was to hold does not. What a vat sent is undone with it,
       since it had not gone out; what it asked of a port is not, and an

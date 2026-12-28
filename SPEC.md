@@ -1124,6 +1124,76 @@ point that depends on when the collector happens to run would break
 invariant 5, and allocation is counted the same however it runs. A turn
 that allocates without end is stopped by its fuel.
 
+### A vat forked
+
+`aVat fork` answers a new vat that is a copy of `aVat` as it stands.
+`aVat fork: x` says where the copy starts: `x` is an object or a block of
+the vat that asks, when it copies itself, or a far reference into the vat
+copied. With nothing said the copy starts from the copy of the vat's
+root, which the main vat does not have.
+
+The copy holds every object the vat held, each referring to the others
+as it did: not what is reachable from one object, as `start:` copies,
+but the vat's memory. So the copy of the main vat has the top level's
+names with what they held, a block copied with its method has that
+method's temporaries, and an object that was only ever reachable from
+inside the vat is there.
+
+What a vat is besides its objects is not copied. The copy has no turn,
+an empty queue and an empty mailbox, and has run nothing. A turn that was
+halted in the vat is over in the copy. The copy is not stopped, keeps
+no failed turns and has no supervisor, until it is told to and given
+one. A vat in the middle of a turn can be copied, and the turn is not
+the copy's. Its limits are
+those of the vat it came from, so a vat that is limited is not rid of
+its limit by copying itself; whoever holds the copy may change them.
+
+Toward other vats the copy stands for itself:
+
+- A far reference it holds is its own, and is counted where it leads at
+  the moment of the copy, so the object stays kept for the copy when
+  the vat it came from ends.
+- Nobody refers to anything in the copy but its root. What the vat had
+  handed out is the vat's.
+- What the vat owed, the copy does not owe. A promise whose outcome
+  another vat waits for is the same promise in the copy with nobody
+  waiting.
+- What the vat was owed, the copy is not owed. A promise that waited
+  for an answer from another vat waits for ever in the copy: the answer
+  goes to the vat that asked. (Not broken, because breaking it would run
+  whatever in the copy had asked to hear, for an error that happened to
+  nobody.)
+
+A port the vat could ask, the copy can ask. The copy has the authority
+of the vat it was copied from and no more; that is all of it, though,
+and a trial that is to be kept from the outside needs the ports it may
+ask said (`ROADMAP.md`, the attempt).
+
+**How.** `_VatFork:` is a primitive of the vat that asks, not a message
+to the vat copied, whose memory it reads where it lies and does not
+change: `src/snap.c` copies it and moves the pointers, as loading an
+image does with no file between. What nothing refers to is copied too,
+since another vat is not the asker's to collect, and the copy is
+collected at once, so how it is laid out depends on what it holds and
+not on when the vat it came from last collected. A copy is therefore
+the same in a rerun, and a saved image with a copy in it is the same
+file. On several threads another vat is read while no thread runs it,
+under the image's lock, which is held until the copy is whole: the
+other threads wait for as long as copying and collecting it takes. A
+vat that copies itself holds no lock for it.
+
+**Seen from Skep.** A copy is a vat and nothing more: `traits image
+vats` lists it, a vat object stands for it, its limits and state are
+asked the usual way. Nothing records which vat it was copied from: the
+VM keeps no such state, so there is none that only C sees. If it is
+wanted it is a field of the vat's record and of a saved image
+(`ROADMAP.md`, Reflection).
+
+**Cost.** The vat's memory, once over, in time and in space; a vat that
+shares the built-in objects shares them still. No page is shared and
+copied when written to: that would need the host, and is not what a
+board with a few megabytes for a vat needs first.
+
 ### Promises made by hand
 
 `traits resolver new` answers an object holding a new promise. The promise
@@ -1942,10 +2012,11 @@ says where it came from and what it passed; and one that has passed
 nothing is provisional and is taken back when it fails.
 
 **A trial is a vat.** Trying a change with the real objects, and going
-back if it is no good, are one mechanism: a vat copied as it stands.
-The copy is run under its own limits; what comes of it is sent back, or
-the copy is let go. An attempt that is undone inside one vat is the
-same with the copy kept as the way back. What a vat sent during the
+back if it is no good, are one mechanism: a vat copied as it stands
+(done: "A vat forked", section 8). The copy is run under its own
+limits; what comes of it is sent back, or the copy is let go. An
+attempt that is undone inside one vat is the same with the copy kept as
+the way back. What a vat sent during the
 attempt had not gone out and is dropped. What it asked of a port was
 done: a file was written, a model was asked. So an attempt says which
 ports it may ask, and the rest are refused while it runs.

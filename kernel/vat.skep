@@ -30,6 +30,16 @@ traits vat _AddSlots: (|
      own."
     startOwning: anObject = ( _VatStart: anObject Supervisor: nil Owning: true ).
     startOwning: anObject supervisor: s = ( _VatStart: anObject Supervisor: s Owning: true ).
+    "A copy of a vat as it stands: every object it holds, and nothing of
+     what it was doing or had still to do. It answers the new vat, whose
+     root is the copy of the vat's own root. fork: says where the copy
+     starts instead: an object or a block of the vat that asks, when it
+     copies itself, or a far reference into the vat copied. The copy has
+     the limits of the vat it came from until they are changed. It is
+     somewhere to try a thing with the real objects: what happens there
+     happens to copies."
+    fork = ( _VatFork: nil ).
+    fork: anObject = ( _VatFork: anObject ).
     isOwning = ( _VatInfo: #owning ).
     isSharing = ( _VatInfo: #sharing ).
     current = ( _VatCurrent ).

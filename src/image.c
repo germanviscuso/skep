@@ -2098,6 +2098,155 @@ int vat_start_prim(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/*
+ * In a vat that has just been copied from another: what the copy must
+ * not do in the other's name. A promise there may have someone in a
+ * third vat waiting for its outcome, under a number that vat gave; the
+ * outcome is the original's to send, once. A turn that halted there owes
+ * its outcome to whoever asked, likewise. So the copy's promises forget
+ * such waiters and its halted turns are over. Every object is looked at,
+ * alive or not: the copy has not been collected yet.
+ */
+static void fork_disown(Vat *nv)
+{
+    for (uint8_t *scan = nv->space; scan < nv->top;) {
+        Obj *o = (Obj *)scan;
+        int type = obj_type(o);
+        if (type == T_PROMISE) {
+            Value keep = V_NIL;
+            for (Value w = o->f[PR_FIRST]; w != V_NIL;) {
+                Obj *wo = OBJ(w);
+                Value next = wo->f[W_NEXT];
+                if (INT_VAL(wo->f[W_KIND]) == W_FORWARD) {
+                    if (keep == V_NIL)
+                        o->f[PR_FIRST] = next;
+                    else
+                        OBJ(keep)->f[W_NEXT] = next;
+                } else {
+                    keep = w;
+                }
+                w = next;
+            }
+            o->f[PR_LAST] = keep;
+        } else if (type == T_HALT &&
+                   INT_VAL(o->f[H_STATE]) == HALT_HALTED) {
+            o->f[H_STATE] = MK_INT(HALT_ENDED);
+        }
+        scan += 8 * (1 + obj_size(o));
+    }
+}
+
+/*
+ * `aVat _VatFork: x` answers a new vat that is a copy of aVat as it
+ * stands: every object aVat holds, each referring to the others as it
+ * did, and nothing of what aVat was doing or had still to do. The copy
+ * has no turn, an empty queue and an empty mailbox; nobody refers to
+ * anything in it but its first object, which is the copy of `x`: an
+ * object or a block of aVat when aVat is the vat that asks, a far
+ * reference into aVat from anywhere else, or nil for the object aVat was
+ * started from. The limits of aVat are the copy's until someone changes
+ * them. Nothing of aVat is changed: its memory is read where it lies,
+ * which is why this is no message to it.
+ *
+ * What the copy holds of other vats it holds in its own right: each far
+ * reference in it is counted where it leads. What it does not take over
+ * is what aVat owes or is owed (fork_disown, and the table of promises
+ * waiting on other vats, which the copy starts without: those promises
+ * stay as they are in it, since the answers go to aVat).
+ */
+int vat_fork_prim(Vat *v, Value *res)
+{
+    Image *img = v->image;
+    Value at = P_ARG(0);
+    int mine = is_type(P_RECV, T_VAT) &&
+               INT_VAL(OBJ(P_RECV)->f[VAT_ID]) == v->id;
+    if (is_type(P_RECV, T_VAT) && at != V_NIL &&
+        (mine ? !is_type(at, T_SLOTS) && !is_type(at, T_BLOCK)
+              : !is_type(at, T_FAR))) {
+        vat_error(v, mine ? "the copy of a vat starts from an object or a "
+                            "block of that vat"
+                          : "the copy of another vat starts from a far "
+                            "reference into that vat, or from its first "
+                            "object when none is given");
+        return PRIM_FAIL;
+    }
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (t->ended) {
+        vat_error(v, "the vat has ended: there is nothing to copy");
+        return PRIM_FAIL;
+    }
+    /* Where the copy starts: a value of the vat copied. */
+    at = P_ARG(0);
+    Value start = at;
+    if (at == V_NIL) {
+        if (t->id == 0) {
+            vat_error(v, "the main vat was not started from an object: say "
+                         "which of its objects the copy starts from, as in "
+                         "'fork: anObject'");
+            return PRIM_FAIL;
+        }
+        start = OBJ(t->exports)->f[0];
+    } else if (t != v) {
+        int64_t id = INT_VAL(OBJ(at)->f[FAR_ID]);
+        if (INT_VAL(OBJ(at)->f[FAR_VAT]) != t->id || id < 1 ||
+            id > t->nexports ||
+            (start = OBJ(t->exports)->f[id - 1]) == V_NIL ||
+            (!is_type(start, T_SLOTS) && !is_type(start, T_BLOCK))) {
+            vat_error(v, "the copy of another vat starts from a far "
+                         "reference to an object or a block of that vat");
+            return PRIM_FAIL;
+        }
+    }
+    /* On several threads the lock is held if the vat is another's
+     * (vat_of), and stays so until the primitive is over: that vat is
+     * read while nobody runs it. */
+    Vat *nv = vat_create_empty(img, v->locked > 0);
+    if (!nv) {
+        vat_error(v, "a vat could not be started: out of memory");
+        return PRIM_FAIL;
+    }
+    if (!snap_copy_vat(t, nv, &start))
+        vat_fatal("a vat's memory points outside the vat");
+    fork_disown(nv);
+    vat_push(nv, start);
+    /* Collected, the copy is laid out as what it holds decides and not
+     * as the vat it came from happened to be. It has no table of far
+     * references yet, so nothing is told that one was dropped. */
+    vat_settle(nv);
+    fars_rebuild(nv);
+    /* The references it holds into other vats are counted there now,
+     * before the vat copied can give its own up: said later, by this
+     * vat's slice ending, the count could have reached nothing first. */
+    vat_lock(v);
+    for (size_t i = 0; i < nv->capfars; i++)
+        if (nv->fars[i]) {
+            const Obj *o = OBJ(nv->fars[i]);
+            if (INT_VAL(o->f[FAR_WEIGHT]) > 0) {
+                RefNote *n = malloc(sizeof *n);
+                if (!n)
+                    vat_fatal("out of memory");
+                n->next = NULL;
+                n->vat = (int)INT_VAL(o->f[FAR_VAT]);
+                n->id = INT_VAL(o->f[FAR_ID]);
+                n->delta = INT_VAL(o->f[FAR_WEIGHT]);
+                refs_now(img, n);
+            }
+        }
+    vat_unlock(v);
+    vat_export(nv); /* its first export, number 1: see vat_root_prim */
+    nv->nstack--;
+    if (img->threaded) {
+        vat_lock(v);
+        nv->taken = 0;
+        ready_push(img, nv);
+        vat_unlock(v);
+    }
+    *res = vat_object(v, nv->id);
+    return PRIM_OK;
+}
+
 int vat_current_prim(Vat *v, Value *res)
 {
     *res = vat_object(v, v->id);

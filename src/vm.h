@@ -333,6 +333,7 @@ int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
 int vat_start_prim(Vat *v, Value *res);
+int vat_fork_prim(Vat *v, Value *res);
 int vat_limit_prim(Vat *v, Value *res);
 int resolver_promise_prim(Vat *v, Value *res);
 int resolver_settle_prim(Vat *v, Value *res);
@@ -737,6 +738,7 @@ int vat_keeps_turn(Vat *v);
 SkepStatus vat_run(Vat *v, int64_t *fuel);
 
 /* vat.c */
+Vat *vat_create_empty(Image *img, int held); /* a record, no memory */
 Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
                 size_t errlen);
 void vat_share(Vat *v, const Template *t);
@@ -777,6 +779,8 @@ void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,
 uint64_t journal_sum(const void *bytes, size_t len);
 int64_t journal_settings(const Image *img);
 void fars_rebuild(Vat *v); /* after its memory has been read back */
+/* snap.c: a vat's memory, copied into a vat that has none. */
+int snap_copy_vat(Vat *from, Vat *to, Value *at);
 
 static inline int is_shared(const Vat *v, Value x)
 {

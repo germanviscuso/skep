@@ -1,0 +1,13 @@
+"Each is there with what it had, and goes on from it. The copy of the
+ top level, made before the image was saved, has no turn in the middle of
+ saving one: only its objects. A copy can be made of a copy."
+{ counter id. copy id. trial id } printLine.
+copy turnLimit printLine.
+(copy root <- add: 1) whenResolved: [ :n | n printLine ].
+(counter root <- add: 1) whenResolved: [ :n | n printLine ].
+(trial root <- sell: 2) whenResolved: [ :n | n printLine ].
+shop stock printLine.
+again := copy fork.
+{ again id. again turnLimit } printLine.
+(again root <- add: 100) whenResolved: [ :n | n printLine ].
+(copy root <- add: 0) whenResolved: [ :n | n printLine ].
