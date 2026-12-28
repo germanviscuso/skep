@@ -599,9 +599,13 @@ that hardens"):
       kept turns and their count, all of it. The host has the terminal
       as a port (keys, the mode that hands them over, its width) and
       one thing more, `image settled`. See "Out of C"
-- [ ] Where a method came from: `originOf:` and `statusOf:` say that a
-      model wrote it and that nobody has approved it. Not yet: which
-      model, from what request, which checks it passed, how often it
+- [x] **Where a method came from.** `originOf:` and `statusOf:` say that
+      a model wrote it and what stands behind it (`#probation` with
+      examples that held, `#provisional` with none, `#approved`), and
+      `recordOf:` what was noted when it was accepted: the kind of
+      request, how many replies it took, why it was written again, what
+      the reply that was kept passed. Not yet: which model (the driver
+      knows, and the VM is not told), the request itself, how often it
       has run
 - [x] **A vat forked.** `aVat fork`, `aVat fork: x`: a copy of a vat as
       it stands, with every object it held and nothing of what it was
@@ -663,9 +667,19 @@ that hardens"):
       what a promise comes to, so a method that answers one is checked
       only by the call that waited; only the receiver's own slots are
       looked at for far references, not its parents'
-- [ ] **Provisional, then kept.** A written method is provisional until
-      it has examples it passes; one that fails later is taken back and
-      the model is given the failure to write it again
+- [x] **Provisional, then kept.** A written method with no examples it
+      passed is provisional, and when it fails later the model is given
+      the failure and writes it again, with the call that failed as the
+      check; the caller gets the answer of the method that was kept.
+      The VM's part is one thing: an error that would leave a method
+      whose status is `#provisional` is offered to its receiver
+      (`provisional:failedWith:because:`), which any object may define.
+      Left: what the failed call changed before it failed stays (to
+      undo it every call of a provisional method would have to run in
+      an attempt); the object hears of the failure after the method's
+      contexts are gone, so it cannot go on from where it failed as a
+      debugger can; a provisional method is never promoted by use, only
+      by examples or approval
 
 Looked at and not planned:
 

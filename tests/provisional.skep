@@ -1,0 +1,110 @@
+"A method nobody vouches for yet is provisional. An error that would
+ leave such a method is offered to the object it ran for,
+
+     provisional: selector failedWith: arguments because: anError
+
+ and what that answers is the answer of the send that failed. What the
+ object does about it is its own business; here it only writes it down."
+shop := (|
+    stock := 5.
+    log := nil.
+    sell: n = (
+        n > stock ifTrue: [ ^ self error: 'there are not that many' ].
+        stock := stock - n.
+        ^ stock ).
+    careful: n = (
+        ^ [ self sell: n ] onError: [ :e | #caught ] ).
+    bill: n = ( ^ (self sell: n) + 100 ).
+    each: list = (
+        list do: [ :n | self error: 'no ' , n printString ].
+        ^ #done ).
+    provisional: selector failedWith: arguments because: anError = (
+        log := { selector. arguments. anError message. log }.
+        ^ #mended ).
+|).
+m := traits mirror on: shop.
+
+"Written by hand and not provisional: an error is an error."
+{ m originOf: #sell:. m recordOf: #sell:. m statusOf: #sell: } printLine.
+[ shop sell: 9 ] onError: [ :e | e message printLine ].
+shop log printLine.
+
+"Provisional: the object hears of it, and its answer is the send's. A
+ call that does not fail is as it ever was."
+m provisional: #sell:.
+(m statusOf: #sell:) printLine.
+(shop sell: 2) printLine.
+(shop sell: 9) printLine.
+shop log printLine.
+
+"An onError: round the send does not hear of it: the method is nearer.
+ Whoever called goes on with the answer."
+([ shop sell: 9 ] onError: [ :e | #outside ]) printLine.
+[ shop bill: 9 ] onError: [ :e | e message printLine ].
+
+"An onError: inside a provisional method is nearer still, and the method
+ has not failed."
+m approve: #sell:.
+m provisional: #careful:.
+shop log: nil.
+(shop careful: 9) printLine.
+shop log printLine.
+m approve: #careful:.
+m provisional: #sell:.
+
+"The error may come from a block of the method that something else is
+ running."
+m provisional: #each:.
+(shop each: { 7. 8 }) printLine.
+(shop log at: 3) printLine.
+
+"Of two provisional methods, the one the error leaves first. Here the
+ outer one then fails on what the inner one's object answered, and its
+ object hears of that."
+m provisional: #bill:.
+shop log: nil.
+(shop bill: 9) printLine.
+{ shop log at: 1. shop log at: 3. shop log at: 4 } printLine.
+
+"What the object does may itself fail, and that is an error where the
+ method was called."
+grumpy := (|
+    try = ( ^ self error: 'first' ).
+    provisional: selector failedWith: arguments because: anError = (
+        ^ self error: 'and then: ' , anError message ).
+|).
+(traits mirror on: grumpy) provisional: #try.
+[ grumpy try ] onError: [ :e | e message printLine ].
+
+"An object with no such method is passed by, and so is one that has only
+ declared it."
+plain := (| try = ( ^ self error: 'nobody asked' ) |).
+(traits mirror on: plain) provisional: #try.
+[ plain try ] onError: [ :e | e message printLine ].
+odd := (|
+    try = ( ^ self error: 'not that' ).
+    provisional: a failedWith: b because: c = ? 'Not written'.
+|).
+(traits mirror on: odd) provisional: #try.
+[ odd try ] onError: [ :e | e message printLine ].
+
+"A copy to try things on does not take a failure: an example that calls
+ a provisional method fails when the method does."
+shop log: nil.
+m examplesOf: #bill: put: { '(self bill: 9) = 0' }.
+(m failingOf: #bill:) printLine.
+shop log printLine.
+
+"Approved, it is an ordinary method again."
+m approve: #sell:.
+m approve: #bill:.
+[ shop bill: 9 ] onError: [ :e | e message printLine ].
+
+"A message sent with <- starts a turn in the method itself: nobody sent
+ it and waits, and what the object answers is what the promise comes to.
+ The same in another vat."
+m provisional: #sell:.
+(shop <- sell: 9) whenResolved: [ :x | x printLine ].
+there := traits vat start: shop.
+(there root <- sell: 9) whenResolved: [ :x | x printLine ].
+(there root <- log) whenResolved: [ :x | (x at: 3) printLine ].

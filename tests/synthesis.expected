@@ -18,10 +18,10 @@ method
 greet: name = ( greeting , ', ' , name , '!' )
 Greet the person by name, using greeting
 synthesised
-probation
+provisional
 approved
 Hola, Eva!
-probation
+provisional
 --- request
 skep synthesise 1
 kind: declared

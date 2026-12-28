@@ -1,0 +1,28 @@
+reply
+split: n = ( ^ stock // n )
+.
+reply
+split: n = ( ^ stock // (n + 0) )
+.
+reply
+split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+.
+reply
+take: n = (
+    stock := stock - 1.
+    ^ 10 // n )
+.
+reply
+take: n = (
+    stock := stock - 1.
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ 10 // n )
+.
+reply
+split: n = ( ^ stock // n )
+.
+reply
+ratio: n = ( ^ stock // n )
+.

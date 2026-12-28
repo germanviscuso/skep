@@ -115,8 +115,11 @@ enum {
     M_CACHES, /* inline caches: IC_WORDS words per send site. Until the
                * method first runs, the number of sites, or nil for none */
     M_INTENT, /* what the method is meant to do, as a string, or nil */
-    M_ORIGIN, /* nil for code written by hand, else a symbol */
-    M_STATUS, /* nil, or a symbol such as #probation */
+    M_ORIGIN, /* nil for code written by hand, else a symbol, or an array
+                 of the symbol and what whoever made it noted */
+    M_STATUS, /* nil, or a symbol such as #probation. One the VM reads:
+                 an error that would leave a #provisional method is
+                 offered to its receiver (catch_error) */
     M_EXAMPLES, /* nil, or an array of methods that must each answer true */
     M_NAMES,  /* nil, or the names of the arguments and temporaries, as
                  symbols in the order of their places in a context */
@@ -432,6 +435,8 @@ enum {
     WK_OUTPUT, /* where this vat's printing goes: an object that is sent
                   nextPutAll:, or nil for the host. Each vat's own, and
                   the one of these that Skep code changes */
+    WK_SYM_PROVISIONAL,        /* #provisional, a method's status */
+    WK_SYM_PROVISIONAL_FAILED, /* provisional:failedWith:because: */
     WK_COUNT
 };
 

@@ -71,6 +71,7 @@ mirror shows any object from outside:
     (traits mirror on: shop) intent               why the object is, if it says (a slot `intent`)
     shop offers                                   what it can be asked: { name. how it is called. why. kind } for each
     (traits mirror on: shop) failing              its methods with an example that does not hold
+    (traits mirror on: shop) recordOf: #sell:     how a method a model wrote came to be, and what it passed
     (traits mirror on: shop) passOnOf: #left      the name a method only passes its message on to, or nil
 
 Each agent or long piece of work can have a vat, with objects of its own:

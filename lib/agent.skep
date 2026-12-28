@@ -17,6 +17,17 @@ traits agent _AddSlots: (|
      keeps its intent and its examples, and the new one must satisfy
      them. Answers the new source. The reason can be what went wrong
      (`debug summary` of a kept turn)."
+    "A method a model wrote with nothing to vouch for it but the call it
+     was written for is provisional (`statusOf:` of a mirror), and when
+     such a method fails the VM offers the failure here before anyone
+     else hears of it. The method is written again, for the reason that
+     it failed, and the call that failed is its check: what that call
+     now answers is the answer. With no synthesiser, or one told not to
+     (`mends: false`), the failure goes on as the error it was."
+    provisional: selector failedWith: arguments because: anError = (
+        ((self understands: #synthesiser) and: [ self synthesiser mends ]) ifFalse: [
+            ^ self error: anError message ].
+        ^ self synthesiser mend: selector on: self with: arguments because: anError ).
     rewrite: selector because: reason = (
         ^ self rewrite: selector because: reason asking: nil ensuring: [ true ] ).
     "The same, and the new method is kept only if the check then answers
@@ -66,7 +77,7 @@ traits synthesiser _AddSlots: (|
     mirrors = traits mirror.
     plainAgent = traits agent.
     openAgent = traits openAgent.
-    on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3 |) ).
+    on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3. mends := true |) ).
 
     "An agent may hold objects of other vats, as far references, and a
      method written for it may have to speak to them. What such an
@@ -234,7 +245,13 @@ traits synthesiser _AddSlots: (|
                     said = 'what was to hold does not'
                         ifTrue: [ 'with it in place, what was to hold does not' ]
                         ifFalse: [ said ] ].
-            problem isNil ifTrue: [ ^ (agent _SlotAt: selector) _MethodSource ].
+            problem isNil ifTrue: [
+                self vouch: selector on: agent
+                     as: { { #kind. #rewrite }. { #replies. tries }. { #because. reason }.
+                           { #passed. (self hasExamples: selector on: agent)
+                                          ifTrue: [ { #examples. #check } ]
+                                          ifFalse: [ { #check } ] } }.
+                ^ (agent _SlotAt: selector) _MethodSource ].
             question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
         ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
                      attempts printString , ' attempts: ' , problem ).
@@ -273,7 +290,7 @@ traits synthesiser _AddSlots: (|
         examples isNil ifTrue: [ ^ nil ].
         1 to: examples size do: [ :i |
             failure := nil.
-            held := [ (examples at: i) _RunOn: agent _Clone ]
+            held := [ (examples at: i) _RunOn: (mirrors on: agent) trial ]
                         onError: [ :error | failure := error. nil ].
             failure notNil ifTrue: [
                 ^ 'example ' , i printString , ' raised an error: ' , failure summary ].
@@ -297,6 +314,8 @@ traits synthesiser _AddSlots: (|
         source notNil ifTrue: [
             self install: (_ParseMethods: source) as: selector on: agent intent: why
                  examples: examples.
+            self vouch: selector on: agent
+                 as: { { #kind. why isNil ifTrue: [ #open ] ifFalse: [ #declared ] }. { #replies. 0 }. { #passed. { #before } } }.
             ^ agent _Perform: selector With: arguments ].
         hadSlot := (agent _SlotKind: selector) notNil.
         before := agent _SlotAt: selector.
@@ -319,6 +338,12 @@ traits synthesiser _AddSlots: (|
                                   onError: [ :error | failure := error. nil ].
                     failure isNil ifTrue: [
                         self remember: source for: request.
+                        self vouch: selector on: agent
+                             as: { { #kind. why isNil ifTrue: [ #open ] ifFalse: [ #declared ] }.
+                                   { #replies. tries }.
+                                   { #passed. (self hasExamples: selector on: agent)
+                                                  ifTrue: [ { #examples. #call } ]
+                                                  ifFalse: [ { #call } ] } }.
                         ^ result ].
                     problem := 'it raised an error when called: ' , failure summary ].
                 hadSlot
@@ -375,6 +400,47 @@ traits synthesiser _AddSlots: (|
             ^ 'the method must be named ' , selector asString , ', not ' ,
               (names at: 1) asString ].
         ^ nil ).
+
+    "A method that has been accepted says so itself: that a model wrote
+     it, with what was noted of how (`recordOf:` of a mirror), and what
+     stands behind it. With examples that held it is on probation until
+     someone approves it. With none, nothing vouches for it but a call
+     that went through: it is provisional, and when it fails it is
+     written again (`provisional:failedWith:because:` of an agent). It
+     is given that status only now, so that a failure while it was
+     being tried was the synthesiser's to hear of."
+    vouch: selector on: agent as: record = ( | m |
+        m := agent _SlotAt: selector.
+        m _MethodOrigin: { #synthesised. record }.
+        m _MethodStatus: ((self hasExamples: selector on: agent)
+                              ifTrue: [ #probation ]
+                              ifFalse: [ #provisional ]).
+        ^ self ).
+    hasExamples: selector on: agent = ( | examples |
+        examples := (agent _SlotAt: selector) _MethodExamples.
+        ^ examples notNil and: [ examples isEmpty not ] ).
+
+    "A provisional method of the agent's failed. It is written again for
+     that reason, on the object that holds it, and a reply is kept only
+     if the call that failed then goes through: each reply is tried in
+     an attempt, so a call that fails again is undone and goes back to
+     the model with what it raised. What the first, failed call had
+     changed before it failed is not undone: it ran outside any attempt.
+     Answers what the call answers with the method that was kept."
+    mend: selector on: agent with: arguments because: anError = ( | answer kinds |
+        kinds := ''.
+        arguments do: [ :each |
+            kinds isEmpty ifFalse: [ kinds := kinds , ', ' ].
+            kinds := kinds , each _Kind asString ].
+        self rewrite: selector on: (agent _HolderOf: selector)
+             because: 'it raised an error when called with (' , kinds , '): ' , anError summary
+             asking: nil
+             ensuring: [
+                 answer := [ agent _Perform: selector With: arguments ]
+                     onError: [ :again |
+                         self error: 'called the same way, it raised: ' , again message ].
+                 true ].
+        ^ answer ).
 
     install: parsed as: selector on: agent intent: why examples: examples = ( | m |
         m := parsed _SlotAt: selector.

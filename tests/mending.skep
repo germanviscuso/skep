@@ -1,0 +1,65 @@
+"A method a model wrote, with nothing to vouch for it but the call it was
+ written for, is provisional. When it fails later it is written again for
+ the reason that it failed, and the call that failed is the check: each
+ reply is tried in an attempt, and one for which the call fails again is
+ undone and goes back with what it raised. The replies come from
+ mending.replies, and each request is printed."
+synth := traits synthesiser on: model.
+shop := (|
+    parent* = traits openAgent.
+    synthesiser = synth.
+    stock := 5.
+    ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock.
+|).
+m := traits mirror on: shop.
+
+"Written for a message it did not understand. The call goes through, and
+ that is all that is known of it."
+(shop split: 2) printLine.
+(m statusOf: #split:) printLine.
+(m recordOf: #split:) printLine.
+
+"It fails for another argument, here in a call made through a child of
+ the shop. Nobody outside hears of it: the method is written again on the
+ object that holds it, twice, and the call answers."
+kid := (| parent* = shop |).
+(kid split: 0) printLine.
+(m sourceOf: #split:) printLine.
+{ (m recordOf: #split:) at: 1. (m recordOf: #split:) at: 2. (m recordOf: #split:) at: 4 } printLine.
+(m statusOf: #split:) printLine.
+(m originOf: #split:) printLine.
+
+"What the call that failed had done before it failed is done: it ran
+ outside any attempt. Here each call takes one from the stock."
+(shop take: 2) printLine.
+(shop take: 0) printLine.
+shop stock printLine.
+
+"A synthesiser told not to mend lets the failure go on as an error."
+synth mends: false.
+([ shop split: #x. #answered ] onError: [ :e | #failed ]) printLine.
+synth mends: true.
+
+"When no reply will do, the method is as it was and the call fails."
+synth attempts: 1.
+([ shop split: #x. #answered ]
+    onError: [ :e | e message startsWith: 'no usable method for #split: after 1 attempts' ]) printLine.
+(m sourceOf: #split:) printLine.
+
+"A method with examples that held is on probation, not provisional: its
+ failure is an error, and nobody is asked."
+(shop ratio: 1) printLine.
+(m statusOf: #ratio:) printLine.
+((m recordOf: #ratio:) at: 3) printLine.
+([ shop ratio: 0. #answered ] onError: [ :e | #failed ]) printLine.
+
+"An example that calls a provisional method which fails does not hold,
+ and nobody is asked for that either."
+m examplesOf: #ratio: put: { '(self ratio: 1) = stock'. '(self split: #x) = 0' }.
+(m failingOf: #ratio:) printLine.
+
+"Approved, a method is nobody's to mend."
+m approve: #split:.
+([ shop split: #x. #answered ] onError: [ :e | #failed ]) printLine.
+(m statusOf: #split:) printLine.

@@ -79,6 +79,9 @@ static void bootstrap(Vat *v)
     v->wk[WK_SYM_UNWRITTEN] = sym_intern(v, "unwritten:with:", 15);
     v->wk[WK_SYM_FAILED] = sym_intern(v, "failed:in:", 10);
     v->wk[WK_SYM_ENDED] = sym_intern(v, "ended:", 6);
+    v->wk[WK_SYM_PROVISIONAL] = sym_intern(v, "provisional", 11);
+    v->wk[WK_SYM_PROVISIONAL_FAILED] =
+        sym_intern(v, "provisional:failedWith:because:", 31);
 }
 
 /* The table of vats is the image's. With several threads a new vat goes
@@ -122,7 +125,7 @@ static Vat *vat_register(Image *img, Vat *v, int held)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 1
+#define BOOT_FORMAT 2
 
 uint64_t boot_stamp(void)
 {

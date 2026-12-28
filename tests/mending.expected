@@ -1,0 +1,152 @@
+--- request
+skep synthesise 1
+kind: open
+selector: #split:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+---
+2
+provisional
+{{#kind. #open}. {#replies. 1}. {#passed. {#call}}}
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #split:
+reason: it raised an error when called with (integer): division by zero
+current:
+  split: n = ( ^ stock // n )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = ( ^ stock // n )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #split:
+reason: it raised an error when called with (integer): division by zero
+current:
+  split: n = ( ^ stock // n )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = ( ^ stock // n )
+rejected: called the same way, it raised: division by zero
+previous attempt:
+  split: n = ( ^ stock // (n + 0) )
+---
+0
+split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+{{#kind. #rewrite}. {#replies. 2}. {#passed. {#check}}}
+provisional
+synthesised
+--- request
+skep synthesise 1
+kind: open
+selector: #take:
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+---
+5
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #take:
+reason: it raised an error when called with (integer): division by zero
+current:
+  take: n = (
+      stock := stock - 1.
+      ^ 10 // n )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+  take: n = (
+    stock := stock - 1.
+    ^ 10 // n )
+---
+0
+2
+failed
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #split:
+reason: it raised an error when called with (symbol): integer division needs two integers
+current:
+  split: n = (
+      n = 0 ifTrue: [ ^ 0 ].
+      ^ stock // n )
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+  take: n = (
+    stock := stock - 1.
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ 10 // n )
+---
+true
+split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+--- request
+skep synthesise 1
+kind: declared
+selector: #ratio:
+intent: The stock divided by n, as a whole number
+examples:
+  (self ratio: 1) = stock
+arguments: integer
+receiver:
+  parent* = <object>
+  synthesiser = <object>
+  stock := <integer>
+  ratio: n = ? 'The stock divided by n, as a whole number'
+        example: (self ratio: 1) = stock
+  split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+  take: n = (
+    stock := stock - 1.
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ 10 // n )
+---
+2
+probation
+{#passed. {#examples. #call}}
+failed
+{'(self split: #x) = 0'}
+failed
+approved

@@ -1630,6 +1630,92 @@ Things to know:
 - `aMirror failing` answers the methods of an object with an example
   that does not hold as things are.
 
+### A method nobody vouches for yet
+
+A method a model wrote says of itself what stands behind it. With
+examples that held when it was written, its status is `#probation`. With
+none, all that is known of it is that the call it was written for went
+through, and its status is `#provisional`. When a provisional method
+later fails, the failure is not an error yet: the method is written
+again, for the reason that it failed, and the call that failed is the
+check on what comes back.
+
+```
+synth := traits synthesiser on: model.
+shop := (|
+    parent* = traits openAgent.
+    synthesiser = synth.
+    stock := 5.
+|).
+m := traits mirror on: shop.
+(shop split: 2) printLine.
+(m statusOf: #split:) printLine.
+(m recordOf: #split:) printLine.
+(shop split: 0) printLine.
+(m sourceOf: #split:) printLine.
+(m recordOf: #split:) printLine.
+```
+
+```
+2
+provisional
+{{#kind. #open}. {#replies. 1}. {#passed. {#call}}}
+0
+split: n = (
+    n = 0 ifTrue: [ ^ 0 ].
+    ^ stock // n )
+{{#kind. #rewrite}. {#replies. 1}. {#because. 'it raised an error when called with (integer): division by zero'}. {#passed. {#check}}}
+```
+
+The model first wrote `split: n = ( ^ stock // n )`. `shop split: 0`
+divided by zero; whoever sent it heard nothing of that, and got the
+answer of the method that was written in its place. `recordOf:` answers
+what was noted when a method was made: the kind of request, how many
+replies it took, why it was written again, and what the reply that was
+kept passed.
+
+Things to know:
+
+- Each reply is tried in an attempt, as with `rewrite:because:ensuring:`
+  above. One for which the call fails again is undone and goes back to
+  the model with what it raised.
+- What the first, failed call had done before it failed is done. It ran
+  outside any attempt.
+- When no reply will do, the method is as it was and the call fails with
+  `no usable method for ...`.
+- `synth mends: false` turns this off: a provisional method's failure is
+  then an error like any other.
+- `m approve: #split:` ends it for that method, and so does giving it
+  examples and having it written again: a method with examples that
+  hold is on probation, and its failure is an error.
+- An example is tried on a copy of the object, and a provisional method
+  that fails there just fails: nobody is asked.
+
+Underneath is something any object can use. A mirror marks a method
+provisional, and an error that would leave such a method is offered to
+the object it ran for, if the object has this method; what it answers is
+the answer of the send that failed. An `onError:` inside the method
+still comes first, and one outside never hears of it.
+
+```
+skep> shop := (|
+  ...     stock := 5.
+  ...     sell: n = (
+  ...         n > stock ifTrue: [ ^ self error: 'there are not that many' ].
+  ...         stock := stock - n.
+  ...         ^ stock ).
+  ...     provisional: selector failedWith: arguments because: anError = (
+  ...         ^ { selector. arguments. anError message } ).
+  ... |).
+(| stock. sell:. provisional:failedWith:because: |)
+skep> (traits mirror on: shop) provisional: #sell:.
+a mirror on object
+skep> shop sell: 2
+3
+skep> shop sell: 9
+{#sell:. {9}. 'there are not that many'}
+```
+
 ### A message understood by another name
 
 Two agents written apart will not use the same names for the same
@@ -2922,9 +3008,10 @@ leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, be
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
 `intentOf:put:` `examplesOf:` `examplesOf:put:` `failingOf:` `failing`
-`signatureOf:` `passOnOf:` `passesOnAsIs:` `originOf:`
+`signatureOf:` `passOnOf:` `passesOnAsIs:` `originOf:` `recordOf:`
+`provisional:` `trial`
 `statusOf:` `approve:` `intent`. An agent: `rewrite:because:` `rewrite:because:ensuring:`
-`rewrite:because:asking:ensuring:`. The compiler, `traits compiler`: `objectFrom:` `methods:`
+`rewrite:because:asking:ensuring:` `provisional:failedWith:because:`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`

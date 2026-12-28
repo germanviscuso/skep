@@ -639,18 +639,97 @@ unusable replies in all, the call fails and the method stays unwritten.
 ### Provenance
 
 The method is installed on the object that was sent the message, even when
-the declaration sits in a parent shared with other objects. It is marked
-`synthesised` and `probation`, and keeps its description. Mirrors read
-these and can approve a method:
+the declaration sits in a parent shared with other objects. It keeps
+its description, and says of itself where it came from and what stands
+behind it. Mirrors read these and can approve a method:
 
 ```
 m := traits mirror on: bot.
 m sourceOf: #greet:     m originOf: #greet:     m statusOf: #greet:
-m approve: #greet:
+m recordOf: #greet:     m approve: #greet:
 ```
 
-Probation is a record, not yet a restriction. Publishing an approved method
-into shared behaviour belongs to lineages (M4).
+The origin is `#synthesised`. The record is what the synthesiser noted
+when the method was accepted, as data: the kind of request (`#declared`,
+`#open`, `#rewrite`), how many replies it took, for a rewrite the reason,
+and what the reply that was kept passed (`#examples`, `#call` for the
+call that was waiting, `#check` for a rewrite's, `#before` for one taken
+from what was written before). Both are in the method's one field for
+its origin, which holds nil, a symbol, or an array of the symbol and the
+record; a method has no field more for it.
+
+The status is what stands behind the method:
+
+- `#probation`: it has examples, and they held when it was written.
+  Probation is a record, not a restriction.
+- `#provisional`: it has none. All that is known is that one call went
+  through. A provisional method is written again when it fails (below).
+- `#approved`: someone said so (`approve:`).
+
+Publishing an approved method into shared behaviour belongs to lineages
+(M4). Not recorded: which model answered, which the driver knows and the
+VM is not told; the request, which the synthesiser's memory has when it
+is keeping one; how often the method has run.
+
+### A provisional method that fails
+
+A method that nothing vouches for should not be trusted to fail well.
+When an error would leave a method whose status is `#provisional`, the
+VM offers it to the object the method ran for before anyone else hears
+of it:
+
+```
+receiver provisional: selector failedWith: {arguments} because: anError
+```
+
+What that answers is the value of the send that ran the method. The
+method's context is abandoned with everything it had started, and the
+receiver's method runs in its place, for the same sender. This is the
+third of the three messages by which an object is told that a send did
+not go as written, with `notUnderstood:with:` and `unwritten:with:`,
+and it is found the same way: by ordinary lookup, so an object opts in
+by having the method, and one that has none is passed by.
+
+It is built on how errors are caught. Catching is a walk up the
+contexts to the nearest one running `onError:`; the walk now also stops
+at the context of a provisional method whose receiver has the method
+above. So the nearest of the two wins: an `onError:` inside the
+provisional method catches first and the method has not failed, and an
+`onError:` round the send never hears of a failure the object took. The
+effect is that of the method's body standing in an `onError:` that
+sends this message, without the method's source being anything but
+what was written; a wrapper method was the other way to do it, and
+would have been what `sourceOf:` shows. A method that a turn begins in
+(a message sent with `<-`) has no sender waiting, and what the object
+answers is then what the turn answers.
+
+The VM's part ends there. It does not know why a method is provisional
+or what an object does about a failure; `#provisional` is a status any
+method can be given (`provisional:` of a mirror), and the message is
+one any object can define. The failure is offered once the method's
+contexts are gone, so the object cannot look at them or go on from
+where it failed: a turn kept for the debugger is still the way to do
+that, and a failure the object passes on by raising an error is raised
+where the method was called, not inside it.
+
+**What an agent does** (`lib/agent.skep`). The method is written again:
+a `rewrite` request whose reason is the error and the kinds of the
+arguments, on the object that holds the method, with the call that
+failed as the check. Each reply is tried in an attempt, so a reply for
+which the call fails again is undone and goes back with what it raised,
+and the reply that is kept is the one with which the call went through;
+its answer is the answer. If none will do the method is as it was and
+the call fails. What the first call had changed before it failed stays
+changed: it ran outside any attempt, and to run every call of every
+provisional method inside one would cost the vat's memory each time. A
+synthesiser can be told not to mend (`mends: false`).
+
+A method is given its status when it has been accepted and not when it
+is installed, so that while a reply is being tried a failure is the
+synthesiser's to hear of. Examples are tried on a copy of the object
+that refuses the message (`trial` of a mirror), so that an example
+which runs into a provisional method fails, and no model is asked on
+behalf of a copy.
 
 **Why, for any method.** The description and the examples are fields of
 a method, whoever wrote it, and a mirror gives them to one written by
@@ -2349,7 +2428,8 @@ once without failing. That is the weak place, and the plan is about it:
 the reason for a method (its intent, examples that must hold) is kept
 as part of the method, for hand-written ones too; a written method
 says where it came from and what it passed; and one that has passed
-nothing is provisional and is taken back when it fails.
+nothing is provisional and is taken back when it fails (done:
+"Provenance" and "A provisional method that fails", section 7).
 
 **A trial is a vat.** Trying a change with the real objects, and going
 back if it is no good, are one mechanism: a vat copied as it stands

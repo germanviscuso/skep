@@ -1,0 +1,6 @@
+"The image goes on, and the method is provisional still."
+shop heard: nil.
+(shop sell: 2) printLine.
+(shop sell: 9) printLine.
+shop heard printLine.
+((traits mirror on: shop) statusOf: #sell:) printLine.

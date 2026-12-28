@@ -454,6 +454,24 @@ SkepStatus skep_begin_print(SkepVat *v)
     return st;
 }
 
+/* The error that is being raised, as an object for whoever catches it:
+ * pushed on the root stack, where the caller finds it at ST(0). */
+static Obj *error_object(Vat *v)
+{
+    PUSH(str_new(v, v->err, strlen(v->err)));
+    PUSH(str_new(v, v->trace, strlen(v->trace)));
+    PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
+    size_t n = obj_size(OBJ(v->wk[WK_ERROR_PROTO]));
+    Obj *e = vat_alloc_values(v, T_SLOTS, n);
+    memcpy(e->f, OBJ(v->wk[WK_ERROR_PROTO])->f, n * sizeof(Value));
+    e->f[2] = ST(2); /* message */
+    e->f[3] = ST(1); /* trace */
+    e->f[4] = ST(0); /* summary */
+    POPN(3);
+    PUSH(VAL(e));
+    return e;
+}
+
 /*
  * Errors can be caught. `aBlock onError: handler` runs aBlock; if an error
  * is raised before it finishes, everything it had started is abandoned and
@@ -466,19 +484,111 @@ SkepStatus skep_begin_print(SkepVat *v)
  * a return marks them, so a block that outlives them cannot return into
  * them. The handler then runs as if the context that sent onError: had
  * called it. Returns 0, having changed nothing, if no one is catching.
+ *
+ * A method whose status is #provisional catches too, if no onError: is
+ * nearer: an error that would leave it is offered to its receiver,
+ *
+ *     receiver provisional: selector failedWith: {arguments} because: anError
+ *
+ * and what that answers is the value of the send that ran the method. So
+ * such a method behaves as if its body stood in an onError: of that shape,
+ * and its source is still its own. The receiver opts in by having the
+ * method, as with notUnderstood:with:; one that has none is passed by.
+ * What the receiver does about it is not the VM's business.
  */
+
+/* Is `c` the context of a provisional method whose receiver takes its
+ * failures? Then `*taker` is the method that does. Nothing is allocated. */
+static int offers_failure(Vat *v, Value c, Value *taker)
+{
+    Obj *m = OBJ(OBJ(c)->f[C_METHOD]);
+    Lookup lk;
+    if (m->f[M_STATUS] != v->wk[WK_SYM_PROVISIONAL] ||
+        (INT_VAL(m->f[M_FLAGS]) & METHOD_BLOCK))
+        return 0;
+    if (!vat_lookup(v, OBJ(c)->f[C_SELF], v->wk[WK_SYM_PROVISIONAL_FAILED],
+                    &lk) ||
+        lk.kind != LK_READ || !is_type(lk.value, T_METHOD))
+        return 0;
+    m = OBJ(lk.value);
+    if (INT_VAL(m->f[M_NARGS]) != 3 ||
+        (INT_VAL(m->f[M_FLAGS]) & (METHOD_UNWRITTEN | METHOD_BLOCK)))
+        return 0;
+    *taker = lk.value;
+    return 1;
+}
+
 static int catch_error(Vat *v)
 {
     for (;;) {
         Value c = v->ctx;
+        Value taker = V_NIL;
         while (c != V_NIL &&
                !(INT_VAL(OBJ(OBJ(c)->f[C_METHOD])->f[M_FLAGS]) &
-                 METHOD_PROTECTS))
+                 METHOD_PROTECTS) &&
+               !offers_failure(v, c, &taker))
             c = OBJ(c)->f[C_SENDER];
-        if (c == V_NIL || OBJ(c)->f[C_SENDER] == V_NIL)
+        if (c == V_NIL || (taker == V_NIL && OBJ(c)->f[C_SENDER] == V_NIL))
             return 0;
         vat_build_trace(v);
         v->nstack = 0; /* roots left behind by whatever failed */
+
+        if (taker != V_NIL) {
+            /* The method's context is abandoned with all it had started,
+             * and the receiver's method runs in its place: for the same
+             * sender, which waits for a value, or for nobody if the
+             * method was what the turn began with. */
+            Obj *o = OBJ(c);
+            Obj *m = OBJ(o->f[C_METHOD]);
+            int64_t nargs = INT_VAL(m->f[M_NARGS]);
+            PUSH(taker);         /* ST(4) once all are there */
+            PUSH(o->f[C_SELF]);  /* ST(3) */
+            PUSH(m->f[M_NAME]);  /* ST(2) */
+            PUSH(c);             /* for its arguments: objects move */
+            Obj *args = vat_alloc_values(v, T_ARRAY, (size_t)nargs);
+            for (int64_t i = 0; i < nargs; i++)
+                args->f[i] = OBJ(ST(0))->f[C_FIXED + i];
+            c = ST(0);
+            ST(0) = VAL(args);   /* ST(1) once the error is there */
+            Value target = OBJ(c)->f[C_SENDER];
+            for (Value x = v->ctx;;) {
+                Obj *each = OBJ(x);
+                Value next = each->f[C_SENDER];
+                each->f[C_PC] = MK_INT(-1);
+                each->f[C_SENDER] = V_NIL;
+                if (x == c)
+                    break;
+                x = next;
+            }
+            v->ctx = target;
+            v->fail_retry_pc = v->fail_retry_sp = -1;
+            v->fail_base = v->fail_next = -1;
+            if (target != V_NIL) {
+                v->fail_base = INT_VAL(OBJ(target)->f[C_SP]);
+                v->fail_next = INT_VAL(OBJ(target)->f[C_PC]);
+            }
+            Obj *e = error_object(v); /* ST(0) the error */
+            if (!e) {
+                v->nstack = 0;
+                continue;
+            }
+            PUSH(ST(3)); /* the receiver */
+            PUSH(ST(5)); /* the method that takes the failure */
+            Obj *nc = vat_new_context(v);
+            POPN(2);
+            if (!nc) {
+                v->nstack = 0;
+                continue;
+            }
+            nc->f[C_FIXED] = ST(2);
+            nc->f[C_FIXED + 1] = ST(1);
+            nc->f[C_FIXED + 2] = ST(0);
+            POPN(5);
+            v->ctx = VAL(nc);
+            v->err[0] = 0;
+            v->trace[0] = 0;
+            return 1;
+        }
 
         Value handler = OBJ(c)->f[C_FIXED];
         Value target = OBJ(c)->f[C_SENDER];
@@ -506,31 +616,25 @@ static int catch_error(Vat *v)
         }
 
         PUSH(handler);
-        PUSH(str_new(v, v->err, strlen(v->err)));
-        PUSH(str_new(v, v->trace, strlen(v->trace)));
-        PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
-        size_t n = obj_size(OBJ(v->wk[WK_ERROR_PROTO]));
-        Obj *e = vat_alloc_values(v, T_SLOTS, n);
-        memcpy(e->f, OBJ(v->wk[WK_ERROR_PROTO])->f, n * sizeof(Value));
-        e->f[2] = ST(2); /* message */
-        e->f[3] = ST(1); /* trace */
-        e->f[4] = ST(0); /* summary */
-        PUSH(VAL(e));    /* ST(0) the error, ST(4) the handler */
-
-        PUSH(OBJ(ST(4))->f[B_SELF]);
-        PUSH(OBJ(ST(5))->f[B_METHOD]);
+        Obj *e = error_object(v); /* ST(0) the error, ST(1) the handler */
+        if (!e) {
+            v->nstack = 0;
+            continue;
+        }
+        PUSH(OBJ(ST(1))->f[B_SELF]);
+        PUSH(OBJ(ST(2))->f[B_METHOD]);
         Obj *nc = vat_new_context(v);
         POPN(2);
         if (!nc) {
             v->nstack = 0;
             continue;
         }
-        Obj *b = OBJ(ST(4));
+        Obj *b = OBJ(ST(1));
         nc->f[C_OUTER] = b->f[B_OUTER];
         nc->f[C_HOME] = b->f[B_HOME];
         if (INT_VAL(OBJ(b->f[B_METHOD])->f[M_NARGS]) == 1)
             nc->f[C_FIXED] = ST(0);
-        POPN(5);
+        POPN(2);
         v->ctx = VAL(nc);
         v->err[0] = 0;
         v->trace[0] = 0;

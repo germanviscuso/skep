@@ -1,0 +1,16 @@
+"That a method is provisional is in the image with the method, and in the
+ image the VM still knows whom to offer its failure to."
+shop := (|
+    stock := 5.
+    heard := nil.
+    sell: n = (
+        n > stock ifTrue: [ ^ self error: 'there are not that many' ].
+        stock := stock - n.
+        ^ stock ).
+    provisional: selector failedWith: arguments because: anError = (
+        heard := { selector. arguments. anError message }.
+        ^ #mended ).
+|).
+(traits mirror on: shop) provisional: #sell:.
+(shop sell: 9) printLine.
+(image save: 'skep-test.image') printLine.

@@ -22,13 +22,33 @@ traits mirror _AddSlots: (|
         ^ m ).
     sourceOf: name = ( (self method: name) _MethodSource ).
     intentOf: name = ( (self method: name) _MethodIntent ).
-    originOf: name = ( (self method: name) _MethodOrigin ).
+    "Where a method came from: nil for one written by hand, else a
+     symbol, such as #synthesised for one a model wrote. Whoever made it
+     may have noted more, which `recordOf:` answers: for a model's
+     method, the kind of request, how many replies it took and what the
+     one that was kept passed."
+    originOf: name = ( | origin |
+        origin := (self method: name) _MethodOrigin.
+        ^ origin _Kind == #array ifTrue: [ origin at: 1 ] ifFalse: [ origin ] ).
+    recordOf: name = ( | origin |
+        origin := (self method: name) _MethodOrigin.
+        ^ origin _Kind == #array ifTrue: [ origin at: 2 ] ifFalse: [ nil ] ).
     statusOf: name = ( (self method: name) _MethodStatus ).
     examplesOf: name = ( | list |
         list := (self method: name) _MethodExamples.
         list isNil ifTrue: [ ^ {} ].
         ^ list collect: [ :each | each _MethodSource ] ).
     approve: name = ( (self method: name) _MethodStatus: #approved. ^ self ).
+    "Say that a method is provisional: nobody vouches for it yet. An
+     error that would leave such a method is offered to the object it
+     ran for, if that object has a method for it,
+
+         provisional: selector failedWith: arguments because: anError
+
+     and what that answers is the answer of the send that failed. An
+     `onError:` inside the method still comes first, and an object with
+     no such method is passed by. `approve:` ends it."
+    provisional: name = ( (self method: name) _MethodStatus: #provisional. ^ self ).
     "Why a method is there, and what must be true of it, given to one
      that was written by hand as a declaration gives them (`= ?`). An
      example is the text of an expression, to be true with the subject as
@@ -52,8 +72,19 @@ traits mirror _AddSlots: (|
         list := (self method: name) _MethodExamples.
         list isNil ifTrue: [ ^ {} ].
         ^ (list select: [ :each |
-            (([ each _RunOn: subject _Clone ] onError: [ :e | false ]) == true) not ])
+            (([ each _RunOn: self trial ] onError: [ :e | false ]) == true) not ])
                 collect: [ :each | each _MethodSource ] ).
+    "A copy of the subject to try something on, so that trying changes
+     nothing. A provisional method that fails for the copy fails, and is
+     not offered to it: the copy is nobody to mend a method for."
+    trial = ( | copy |
+        copy := subject _Clone.
+        copy _Kind == #object ifTrue: [
+            copy _AddSlots: (|
+                provisional: selector failedWith: arguments because: anError = (
+                    ^ _Error: anError message ).
+            |) ].
+        ^ copy ).
     "The methods of the subject with an example that does not hold as
      things are, each as its name: none, if all hold."
     failing = (
