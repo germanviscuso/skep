@@ -1,0 +1,33 @@
+"A method written by hand is given its reason and what must be true of
+ it, and is then written again by a model for a reason: the request
+ carries all of that, and the method as it is. A reply the examples do
+ not hold with is sent back; when no reply will do, the method stays as
+ it was. The replies come from rewrite.replies, and each request is
+ printed."
+synth := traits synthesiser on: model.
+shop := (|
+    parent* = traits agent.
+    synthesiser = synth.
+    intent = 'A shop that never sells what it has not got'.
+    stock := 5.
+    sell: n = ( stock := stock - n. ^ stock ).
+|).
+m := traits mirror on: shop.
+m intent printLine.
+(m intentOf: #sell:) printLine.
+m intentOf: #sell: put: 'Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil'.
+m examplesOf: #sell: put: { '(self sell: 2) = 3'. '(self sell: 9) isNil' }.
+(m examplesOf: #sell:) printLine.
+(m failingOf: #sell:) printLine.
+(shop rewrite: #sell: because: 'it sells more than there is') printLine.
+(m failingOf: #sell:) printLine.
+(shop sell: 9) printLine.
+(shop sell: 2) printLine.
+(m intentOf: #sell:) printLine.
+(m originOf: #sell:) printLine.
+(m statusOf: #sell:) printLine.
+[ shop rewrite: #sell: because: 'make it shorter' ] onError: [ :e | e message printLine ].
+(m sourceOf: #sell:) printLine.
+(shop sell: 1) printLine.
+[ m examplesOf: #sell: put: { '3 _NumAdd: 4' } ] onError: [ :e | e message printLine ].
+[ shop rewrite: #stock because: 'no reason' ] onError: [ :e | e message printLine ].

@@ -29,6 +29,34 @@ traits mirror _AddSlots: (|
         list isNil ifTrue: [ ^ {} ].
         ^ list collect: [ :each | each _MethodSource ] ).
     approve: name = ( (self method: name) _MethodStatus: #approved. ^ self ).
+    "Why a method is there, and what must be true of it, given to one
+     that was written by hand as a declaration gives them (`= ?`). An
+     example is the text of an expression, to be true with the subject as
+     self; like all code that arrives while the image runs, it can name
+     no primitive."
+    intentOf: name put: aString = ( (self method: name) _MethodIntent: aString. ^ self ).
+    examplesOf: name put: texts = ( | made |
+        made := texts collect: [ :text | | m parts |
+            m := _ParseMethods: 'example = ( ^ ' , text , ' )'.
+            m _Kind == #string ifTrue: [ ^ self error: 'an example is an expression: ' , m ].
+            m := m _SlotAt: #example.
+            parts := m _MethodParts.
+            parts at: 8 put: text.
+            _MethodFrom: parts ].
+        (self method: name) _MethodExamples: made.
+        ^ self ).
+    "The examples of a method that do not hold as things are, each as its
+     text: none, if all hold. Each is tried with a copy of the subject as
+     self, so that trying changes nothing."
+    failingOf: name = ( | list |
+        list := (self method: name) _MethodExamples.
+        list isNil ifTrue: [ ^ {} ].
+        ^ (list select: [ :each |
+            ([ each _RunOn: subject _Clone ] onError: [ :e | false ]) ~~ true ])
+                collect: [ :each | each _MethodSource ] ).
+    "Why the subject is there: what its slot `intent` holds, if it has
+     one. An object says why it exists the way it says anything else."
+    intent = ( (subject understands: #intent) ifTrue: [ subject intent ] ifFalse: [ nil ] ).
     "A method as its parts: an array of its name, how many arguments and
      temporaries it has, its flags, its code as bytes, its literals, and
      the rest (the tutorial has the list). `methodFrom:` puts parts

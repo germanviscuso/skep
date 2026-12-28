@@ -33,7 +33,10 @@ evaluated with the receiver as self, so `(double: 3) = 6` calls your method
 with 3. A line starting `rejected:` says why your previous answer was not
 accepted, and `previous attempt:` shows that answer; fix what the reason
 names. When it names an example by number, that example did not come out
-true.
+true. A line starting `about:` says what the receiver is for. When the
+request is of kind `rewrite`, the method exists and is to be written again:
+`reason:` says why and `current:` shows it as it is. Keep what it did
+right and change what the reason names.
 
 Skep is close to Smalltalk and Self.
 

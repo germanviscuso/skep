@@ -535,13 +535,19 @@ that hardens"):
 - [x] Before these: a turn that fails in a served image is kept for
       the debugger (L1). A kept turn is the account of a failure that a
       model is given to try again with
-- [ ] **Why, as part of the code.** Intent and examples on a method
-      that was written by hand, and on an object, not only on one
-      declared with `= ?`. `regenerate`: the same intent and examples, a
-      new body, with the reason for asking. All of it through mirrors,
-      and so through the MCP tool
-- [ ] Where a method came from: who wrote it (a person, which model),
-      from what request, which checks it passed, how often it has run
+- [x] **Why, as part of the code.** Intent and examples on a method
+      that was written by hand (`intentOf:put:`, `examplesOf:put:` of a
+      mirror), the examples that do not hold (`failingOf:`), and why an
+      object is there (a slot `intent`, which a model is told).
+      `anAgent rewrite: #sel because: reason`: the same intent and
+      examples, a new body, kept only if the examples hold. The MCP
+      primer and the driver's say so
+- [ ] The same said in the source: `sell: n = ? 'why' example: ...
+      ( body )`, in both compilers and the editor's grammar
+- [ ] Where a method came from: `originOf:` and `statusOf:` say that a
+      model wrote it and that nobody has approved it. Not yet: which
+      model, from what request, which checks it passed, how often it
+      has run
 - [ ] **A vat forked.** A copy of a vat as it stands, under limits of
       fuel and memory of its own: somewhere to try a change with the
       real objects, and either send the result back or let the copy go.

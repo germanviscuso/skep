@@ -13,6 +13,14 @@ traits agent _AddSlots: (|
             ^ self error: method _MethodName printString ,
                           ' is declared but not written, and this agent has no synthesiser' ].
         ^ self synthesiser write: method for: self with: arguments ).
+    "Have one of this agent's methods written again, for a reason: it
+     keeps its intent and its examples, and the new one must satisfy
+     them. Answers the new source. The reason can be what went wrong
+     (`debug summary` of a kept turn)."
+    rewrite: selector because: reason = (
+        (self understands: #synthesiser) ifFalse: [
+            ^ self error: 'this agent has no synthesiser to write ' , selector printString , ' again' ].
+        ^ self synthesiser rewrite: selector on: self because: reason ).
 |).
 
 "An open agent goes further: a message it does not understand at all is
@@ -62,8 +70,52 @@ traits synthesiser _AddSlots: (|
     describe: agent with: arguments = ( | kinds |
         kinds := ''.
         arguments do: [ :each | kinds := kinds , ' ' , each _Kind asString ].
-        ^ 'arguments:' , kinds , '\n' ,
-        'receiver:\n' , (mirrors on: agent) describe ).
+        ^ 'arguments:' , kinds , '\n' , (self receiver: agent) ).
+    "The receiver as a request shows it: why it is there, if it says
+     (a slot `intent`), and its structure."
+    receiver: agent = ( | why |
+        why := (mirrors on: agent) intent.
+        ^ (why isString ifTrue: [ 'about: ' , why , '\n' ] ifFalse: [ '' ]) ,
+          'receiver:\n' , (mirrors on: agent) describe ).
+
+    "Write again a method the agent has. The request says why, shows the
+     method as it is, and carries the intent and the examples it was
+     given, by a declaration or by hand (`intentOf:put:`,
+     `examplesOf:put:` of a mirror). A reply is accepted if it is the one
+     method asked for and the examples hold with it; if none is, the
+     method is left as it was."
+    rewrite: selector on: agent because: reason = (
+        | old why examples request question tries source parsed problem |
+        agent _Kind == #object ifFalse: [
+            ^ self error: 'a method can only be written for an object' ].
+        old := agent _SlotAt: selector.
+        old _Kind == #method ifFalse: [
+            ^ self error: 'there is no method named ' , selector asString , ' to write again' ].
+        why := old _MethodIntent.
+        examples := old _MethodExamples.
+        request := 'skep synthesise 1\n' ,
+                   'kind: rewrite\n' ,
+                   'selector: ' , selector printString , '\n' ,
+                   (why isNil ifTrue: [ '' ] ifFalse: [ 'intent: ' , why , '\n' ]) ,
+                   (self list: examples) ,
+                   'reason: ' , reason , '\n' ,
+                   (self quote: old _MethodSource as: 'current:') ,
+                   (self receiver: agent).
+        tries := 0.
+        question := request.
+        [ tries < attempts ] whileTrue: [
+            tries := tries + 1.
+            source := port ask: question.
+            parsed := _ParseMethods: source.
+            problem := self check: parsed defines: selector.
+            problem isNil ifTrue: [
+                self install: parsed as: selector on: agent intent: why examples: examples.
+                problem := self try: examples on: agent.
+                problem isNil ifTrue: [ ^ (agent _SlotAt: selector) _MethodSource ].
+                agent _SlotAt: selector Put: old ].
+            question := request , 'rejected: ' , problem , '\n' , (self quote: source) ].
+        ^ _ErrorShown: 'no usable method for ' , selector printString , ' after ' ,
+                     attempts printString , ' attempts: ' , problem ).
 
     "The examples of a declaration, as the request shows them."
     list: examples = ( | text |
@@ -133,8 +185,9 @@ traits synthesiser _AddSlots: (|
                      attempts printString , ' attempts: ' , problem ).
 
     "A rejected reply is shown back, indented, under the reason."
-    quote: source = ( | text |
-        text := 'previous attempt:\n  '.
+    quote: source = ( self quote: source as: 'previous attempt:' ).
+    quote: source as: label = ( | text |
+        text := label , '\n  '.
         1 to: source size do: [ :i | | letter |
             letter := source at: i.
             text := text , letter.

@@ -1,0 +1,15 @@
+reply
+sell: n = ( stock := stock - n. ^ stock )
+.
+reply
+sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+.
+reply
+sold: n = ( 1 )
+.
+reply
+sell: n = ( ^ 3 )
+.
+reply
+sell: n = ( ^ nil )
+.

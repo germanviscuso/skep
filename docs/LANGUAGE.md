@@ -1138,6 +1138,58 @@ A declaration can carry examples the written method must satisfy:
 double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 ```
 
+### Why a method is there
+
+The description and the examples stay with the method after it is
+written, and a method you wrote yourself can be given them too. A mirror
+does it:
+
+```
+synth := traits synthesiser on: model.
+shop := (| parent* = traits agent. synthesiser = synth. stock := 5.
+           sell: n = ( stock := stock - n. ^ stock ) |).
+m := traits mirror on: shop.
+m intentOf: #sell: put: 'Take n from stock; with fewer than n, sell nothing and answer nil'.
+m examplesOf: #sell: put: { '(self sell: 2) = 3'. '(self sell: 9) isNil' }.
+(m failingOf: #sell:) printLine.
+```
+
+```
+{'(self sell: 9) isNil'}
+```
+
+An example is the text of an expression that must be true with the
+object as self. `failingOf:` tries each with a copy of the object, so
+nothing is changed by trying, and answers those that do not hold. Here
+the second does not: the method sells what the shop has not got.
+
+A method that has its reason can be written again for one. The model is
+shown the intent, the examples, why it is asked and the method as it
+is; its answer is installed only if the examples hold with it, and
+otherwise the method stays as it was:
+
+```
+(shop rewrite: #sell: because: 'it sells more than there is') printLine.
+(m failingOf: #sell:) printLine.
+(m statusOf: #sell:) printLine.
+```
+
+```
+sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+{}
+probation
+```
+
+`originOf:` is `#synthesised` for a method a model wrote, and its status
+is `#probation` until someone says `m approve: #sell:`. The reason given
+to `rewrite:because:` can be what went wrong in a kept turn (`debug
+summary`, section 11).
+
+An object says why it is there the way it says anything else, in a slot
+named `intent`: `(| intent = 'A shop that never sells what it has not
+got'. ... |)`. `aMirror intent` answers it, and a model that is asked to
+write a method for the object is told it.
+
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
 section 7 has what the model is shown and how its answers are checked.
@@ -2189,7 +2241,9 @@ understand `copyFrom:to:`. `traits mirror output` and `output:` say where
 the vat's printing goes. `image leave` ends the program, and `image
 leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
-`primitives`. The compiler, `traits compiler`: `objectFrom:` `methods:`
+`primitives`; and of why a method is there (section 13): `intentOf:`
+`intentOf:put:` `examplesOf:` `examplesOf:put:` `failingOf:` `originOf:`
+`statusOf:` `approve:` `intent`. An agent: `rewrite:because:`. The compiler, `traits compiler`: `objectFrom:` `methods:`
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`

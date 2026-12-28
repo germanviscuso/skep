@@ -595,6 +595,31 @@ m approve: #greet:
 Probation is a record, not yet a restriction. Publishing an approved method
 into shared behaviour belongs to lineages (M4).
 
+**Why, for any method.** The description and the examples are fields of
+a method, whoever wrote it, and a mirror gives them to one written by
+hand: `intentOf:put:` and `examplesOf:put:`, the examples as the texts
+of expressions, compiled as code that arrives at run time is (they can
+name no primitive). `failingOf:` answers the examples that do not hold
+as things are, each tried with a copy of the object. An object says why
+it is there in a slot named `intent`, by convention and with no
+mechanism of its own; a request for a method tells the model
+(`about:`).
+
+**Written again.** `anAgent rewrite: #sel because: reason` asks for a
+method that exists to be written again. The request is of kind
+`rewrite`: the intent, the examples, the reason, and the method as it
+is (`current:`), then the receiver as always. A reply is taken if it is
+the one method and the examples hold with it; if no reply will do in
+three tries the method is put back as it was. There is no call waiting
+to be tried, as there is when a method is first written, so the
+examples are the whole of the check: a method with none is rewritten on
+the model's word, and says so by its status.
+
+Not done: saying why in the source itself, for a method written by hand
+(`sell: n = ? 'why' example: ... ( body )`). It is the same change to
+both compilers and to the editor's grammar, and the mirror's messages
+do the same after the fact.
+
 ### Not asking twice
 
 A synthesiser remembers each request and the source that was accepted for

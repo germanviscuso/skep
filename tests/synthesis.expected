@@ -6,7 +6,7 @@ selector: #greet:
 intent: Greet the person by name, using greeting
 arguments: string
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   greeting := <string>
   greet: name = ? 'Greet the person by name, using greeting'
@@ -43,7 +43,7 @@ selector: #double:
 intent: Twice n
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   double: n = ? 'Twice n'
 ---
@@ -54,7 +54,7 @@ selector: #double:
 intent: Twice n
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   double: n = ? 'Twice n'
 rejected: line 1: expected an expression
@@ -68,7 +68,7 @@ selector: #double:
 intent: Twice n
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   double: n = ? 'Twice n'
 rejected: the method must be named double:, not triple:
@@ -83,7 +83,7 @@ selector: #hop
 intent: Hop
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   hop = ? 'Hop'
 ---
@@ -94,7 +94,7 @@ selector: #hop
 intent: Hop
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   hop = ? 'Hop'
 rejected: line 1: '_GC': primitives cannot be used in code compiled at run time
@@ -108,7 +108,7 @@ selector: #hop
 intent: Hop
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   hop = ? 'Hop'
 rejected: line 1: 'hop': code compiled at run time can only define methods
@@ -129,7 +129,7 @@ selector: #peek
 intent: Look around
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   peek = ? 'Look around'
 ---
@@ -140,7 +140,7 @@ selector: #peek
 intent: Look around
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   peek = ? 'Look around'
 rejected: it raised an error when called: 'model' is not understood by an object
@@ -154,7 +154,7 @@ selector: #peek
 intent: Look around
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   peek = ? 'Look around'
 rejected: it raised an error when called: 'traits' is not understood by an object
@@ -174,7 +174,7 @@ selector: #half:
 intent: Half of n
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   half: n = ? 'Half of n'
 ---
@@ -185,7 +185,7 @@ selector: #half:
 intent: Half of n
 arguments: integer
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   half: n = ? 'Half of n'
 rejected: it raised an error when called: 'halve' is not understood by an integer
@@ -205,7 +205,7 @@ selector: #wake
 intent: Wake up
 arguments:
 receiver:
-  parent* = <object> understanding unwritten:with:
+  parent* = <object> understanding unwritten:with: rewrite:because:
   synthesiser = <object>
   wake = ? 'Wake up'
 ---

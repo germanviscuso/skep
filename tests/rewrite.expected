@@ -1,0 +1,120 @@
+A shop that never sells what it has not got
+nil
+{'(self sell: 2) = 3'. '(self sell: 9) isNil'}
+{'(self sell: 9) isNil'}
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+  (self sell: 9) isNil
+reason: it sells more than there is
+current:
+  sell: n = ( stock := stock - n. ^ stock )
+about: A shop that never sells what it has not got
+receiver:
+  parent* = <object> understanding unwritten:with: rewrite:because:
+  synthesiser = <object>
+  intent = <string>
+  stock := <integer>
+  sell: n = ( stock := stock - n. ^ stock )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+  (self sell: 9) isNil
+reason: it sells more than there is
+current:
+  sell: n = ( stock := stock - n. ^ stock )
+about: A shop that never sells what it has not got
+receiver:
+  parent* = <object> understanding unwritten:with: rewrite:because:
+  synthesiser = <object>
+  intent = <string>
+  stock := <integer>
+  sell: n = ( stock := stock - n. ^ stock )
+rejected: example 2 does not hold: (self sell: 9) isNil
+previous attempt:
+  sell: n = ( stock := stock - n. ^ stock )
+---
+sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+{}
+nil
+3
+Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+synthesised
+probation
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+  (self sell: 9) isNil
+reason: make it shorter
+current:
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+about: A shop that never sells what it has not got
+receiver:
+  parent* = <object> understanding unwritten:with: rewrite:because:
+  synthesiser = <object>
+  intent = <string>
+  stock := <integer>
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+  (self sell: 9) isNil
+reason: make it shorter
+current:
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+about: A shop that never sells what it has not got
+receiver:
+  parent* = <object> understanding unwritten:with: rewrite:because:
+  synthesiser = <object>
+  intent = <string>
+  stock := <integer>
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+rejected: the method must be named sell:, not sold:
+previous attempt:
+  sold: n = ( 1 )
+---
+--- request
+skep synthesise 1
+kind: rewrite
+selector: #sell:
+intent: Take n from stock and answer what is left; with fewer than n, sell nothing and answer nil
+examples:
+  (self sell: 2) = 3
+  (self sell: 9) isNil
+reason: make it shorter
+current:
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+about: A shop that never sells what it has not got
+receiver:
+  parent* = <object> understanding unwritten:with: rewrite:because:
+  synthesiser = <object>
+  intent = <string>
+  stock := <integer>
+  sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+rejected: example 2 does not hold: (self sell: 9) isNil
+previous attempt:
+  sell: n = ( ^ 3 )
+---
+no usable method for #sell: after 3 attempts: example 1 does not hold: (self sell: 2) = 3
+sell: n = ( n > stock ifTrue: [ ^ nil ]. stock := stock - n. ^ stock )
+2
+an example is an expression: line 1: '_NumAdd:': primitives cannot be used in code compiled at run time
+there is no method named stock to write again

@@ -65,6 +65,8 @@ mirror shows any object from outside:
     (traits mirror on: shop) names                the names alone
     (traits mirror on: shop) sourceOf: #sell:     one method
     (traits mirror on: 3) kind                    what kind of built-in it is
+    (traits mirror on: shop) intentOf: #sell:     why a method is there, if it says
+    (traits mirror on: shop) intent               why the object is, if it says (a slot `intent`)
 
 Each agent or long piece of work can have a vat, with objects of its own:
 
