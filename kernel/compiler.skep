@@ -145,6 +145,12 @@ traits compiler _AddSlots: (|
         (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
         ^ scratch make ).
 
+    "The same, for a text that came from somewhere it may be wrong and
+     that being wrong is an answer: the object, or a string that says
+     what is wrong with the text. It is what an agent makes of a method
+     a model wrote."
+    parse: text = ( ^ [ self objectFrom: text ] onError: [ :e | e message ] ).
+
     "The next statement of `text` after its first `start` characters, as
      the parts of a method for the top level: one whose assignments to
      names nobody has make them, as at the prompt. Answers the parts and
@@ -652,18 +658,21 @@ traits compiler _AddSlots: (|
 
     "Keyword parts, each followed by one thing that `each` reads: the
      selector they make. How many there were is left in argCount."
-    keywords: each = ( | name text length |
+    keywords: each = ( | name text length count |
         name := tokValue.
         length := 0.
-        argCount := 0.
+        "(Counted here and not in argCount: what `each` reads may be a
+         message of the same kind, with a count of its own.)"
+        count := 0.
         [ tokType == #keyword ] whileTrue: [
             (length + tokLen) >= 256 ifTrue: [ ^ self fail: 'selector is too long' ].
             length := length + tokLen.
-            argCount = 1 ifTrue: [ text := name asString ].
-            argCount > 0 ifTrue: [ text := text , tokValue asString ].
+            count = 1 ifTrue: [ text := name asString ].
+            count > 0 ifTrue: [ text := text , tokValue asString ].
             self next.
             each value.
-            argCount := argCount + 1 ].
+            count := count + 1 ].
+        argCount := count.
         text notNil ifTrue: [ ^ text asSymbol ].
         ^ name ).
 
@@ -1461,3 +1470,7 @@ traits compiler marks
     at: 41 put: #lparen; at: 42 put: #rparen; at: 92 put: #lbrack; at: 94 put: #rbrack;
     at: 124 put: #lbrace; at: 126 put: #rbrace; at: 47 put: #dot; at: 95 put: #caret;
     at: 60 put: #semi; at: 125 put: #bar.
+
+"A mirror reads the text of examples with it (kernel/mirror.skep comes
+ before this file)."
+traits mirror _AddSlots: (| compilers = traits compiler |).

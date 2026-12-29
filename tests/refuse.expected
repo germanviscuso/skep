@@ -37,7 +37,7 @@ error: this object does not take this message, though a parent of it does
   in shouldNotImplement
   in at:put:
   in <top>
-vat 1 halted: 'answer' is not understood by an object
+vat 2 halted: 'answer' is not understood by an object
   in deliver:to:with:
 1
 a promise for 42

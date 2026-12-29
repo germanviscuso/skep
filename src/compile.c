@@ -9,9 +9,13 @@
  *   2. Materialise the finished Proto tree into method objects, rooting
  *      every intermediate value on the vat's root stack.
  *
- * This compiler exists to bootstrap. It is exposed to Skep code as a
- * primitive in M1 and is meant to be replaced by a compiler written in Skep
- * and living in the image.
+ * This compiler exists to bootstrap: it compiles the kernel, and the few
+ * statements with which the host starts something in the image. The
+ * compiler that runs programs, the prompt and what agents are written is
+ * the one in Skep (kernel/compiler.skep), which is this one again,
+ * statement for statement, and is compiled by this one. Skep code reaches
+ * this one only to measure the other against it (`_ParseMethods:`,
+ * `_ParseSlots:`).
  *
  * Grammar (the syntax is a placeholder; see SPEC.md):
  *

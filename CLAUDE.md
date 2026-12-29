@@ -25,19 +25,22 @@ src/journal.c   what entered the image from outside, written down and
 src/verify.c    whether the interpreter can run a method without harm
 src/parts.c     a method as parts Skep code can read, and parts made
                 into a method
-src/main.c      command-line host: the ports, the file runner, and the
-                loop that keeps an image going. No prompt: that is
-                lib/prompt.skep
+src/main.c      command-line host: the ports, and the loop that keeps an
+                image going. No prompt and no file runner: those are
+                lib/prompt.skep and kernel/runner.skep, which it starts
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
                 (Called the prelude before. "Kernel" never means the VM.)
+                kernel/compiler.skep is the compiler, in Skep:
+                src/compile.c again, statement for statement, answering
+                parts. It compiles everything but the kernel itself.
+                kernel/runner.skep runs a file or `-e`: a runner in the
+                vat that is spoken to, a reader with the text in vat 1
 lib/collections.skep  collections that grow: lists, dictionaries, sets;
                 order and a hash for the values they hold
 lib/agent.skep  agents and the synthesiser: methods a model writes
 lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
-lib/compiler.skep  the compiler, in Skep: src/compile.c again, statement
-                for statement, answering parts
 lib/os.skep     the machine's commands, its files, and the program's
                 own input, terminal and arguments, each through a port
                 of the host's
@@ -226,12 +229,22 @@ understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
 show real output: run each one you add or touch.
 
 A change to what `src/compile.c` makes of any text, or to what it says
-of a text that is wrong, is the same change to `lib/compiler.skep`, and
-the other way round. `tests/slow_compiler.skep` compares the two over
-every method in the image and fails on the first byte of difference; a
-new piece of syntax also gets a method in `tests/compiler.skep`. Keep the
-two shaped alike, function for function, so that a difference can be
-found.
+of a text that is wrong, is the same change to `kernel/compiler.skep`,
+and the other way round. `src/compile.c` compiles the kernel and nothing
+else that runs; the one in Skep compiles every program, so a mistake in
+it is a mistake in every program. `tests/slow_compiler.skep` compares
+the two over every method in the image and fails on the first byte of
+difference; a new piece of syntax also gets a method in
+`tests/compiler.skep`, whose `box` is compiled by both (`_ParseSlots:`
+is the test's door to the one in C, as `_ParseMethods:` is for text
+that is wrong). Keep the two shaped alike, function for function, so
+that a difference can be found.
+
+A statement of a file runs with the runner beneath it
+(`kernel/runner.skep`). What a program can see of that is listed in
+`SPEC.md` ("How a file is run"): keep the list true. The runner's own
+turns in the first vat must stay few sends long, since a program may
+put a limit on that vat.
 
 A change to what a compiled kernel means that the boot image's stamp
 would not see (`boot_stamp` in `src/vat.c`) needs `BOOT_FORMAT` raised.

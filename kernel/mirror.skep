@@ -57,7 +57,7 @@ traits mirror _AddSlots: (|
     intentOf: name put: aString = ( (self method: name) _MethodIntent: aString. ^ self ).
     examplesOf: name put: texts = ( | made |
         made := texts collect: [ :text | | m parts |
-            m := _ParseMethods: 'example = ( ^ ' , text , ' )'.
+            m := compilers parse: 'example = ( ^ ' , text , ' )'.
             m _Kind == #string ifTrue: [ ^ self error: 'an example is an expression: ' , m ].
             m := m _SlotAt: #example.
             parts := m _MethodParts.

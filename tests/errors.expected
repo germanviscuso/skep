@@ -39,3 +39,8 @@ error: onError: needs a block that takes the error, or nothing
 error: onError: needs a block that takes the error, or nothing
   in <top>
 onError: needs a block that takes the error, or nothing
+  in a block in <top>
+  in onError:
+  in <top>
+true
+true

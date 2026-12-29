@@ -175,7 +175,7 @@ int skep_image_restore(SkepImage *image, const void *bytes, size_t len,
 /*
  * The journal: everything that enters the image from outside, in order.
  * That is what the host does to it: statements compiled into a vat,
- * answers to ports, ports added, skep_begin_print, skep_halt_on_error. What
+ * answers to ports, ports added. What
  * the image does by itself follows from those, so a saved image and the
  * journal kept since are the image at any later entry.
  *
@@ -211,7 +211,7 @@ long skep_journal_replay(SkepImage *image, const void *bytes, size_t len,
 typedef struct SkepJournalEntry {
     int kind;      /* see skep_journal_kind */
     int vat;       /* the vat it went into */
-    int64_t code;  /* a port's number, or how a compile or a print ended */
+    int64_t code;  /* a port's number, or how a compile ended */
     int ran;       /* the image ran between the entry before and this one */
     int status;    /* how that run ended: a SkepStatus */
     uint64_t fuel; /* and the fuel it used */
@@ -223,8 +223,7 @@ typedef struct SkepJournalEntry {
  * entries. `text` points into `bytes`. */
 int skep_journal_next(const void *bytes, size_t len, size_t *pos,
                       SkepJournalEntry *entry);
-/* "check", "source", "print", "describe", "port", "reply", "error",
- * "halts". */
+/* "check", "source", "port", "reply", "error". */
 const char *skep_journal_kind(int kind);
 
 /* The vat with this number, or NULL; and the number of a vat. */
@@ -277,19 +276,6 @@ int skep_image_idle(SkepImage *image);
  * go past a vat it leaves waiting. */
 SkepVat *skep_image_waiting_after(SkepImage *image, SkepVat *after);
 
-/* Prepare a turn that sends printString to the main vat's last result.
- * Returns SKEP_YIELD when there is something to run: follow it with
- * skep_image_run, then read the text with skep_result_text. */
-SkepStatus skep_begin_print(SkepVat *vat);
-
-/* Replace the last result by a plain description of it that runs no Skep
- * code: slot names for an object. For when its printString has failed. */
-void skep_describe_result(SkepVat *vat);
-
-/* The last result as text, or NULL if it is not a string. The pointer is
- * valid only until the vat runs again. */
-const char *skep_result_text(SkepVat *vat, size_t *len);
-
 /*
  * Ports. A port is the only way code inside a vat can reach anything outside
  * it. The host creates one and puts it in the lobby of the main vat under
@@ -308,15 +294,6 @@ void skep_reply(SkepVat *vat, const char *text, size_t len);
 void skep_reply_error(SkepVat *vat, const char *message);
 
 /* The error that ended the main vat's last turn. */
-/*
- * Whether the vat keeps a turn that an error stops, so that it can be
- * looked at and taken up again (`traits vat current halted`). Off unless
- * asked for; Skep code changes it with `aVat haltOnError:`.
- */
-void skep_halt_on_error(SkepVat *vat, int on);
-int skep_halts_on_error(SkepVat *vat);
-int skep_halted_count(SkepVat *vat); /* how many turns it is keeping */
-
 const char *skep_error(SkepVat *vat);
 const char *skep_trace(SkepVat *vat);
 void skep_image_stats(SkepImage *image, SkepStats *out);

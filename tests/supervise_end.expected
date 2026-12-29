@@ -1,8 +1,8 @@
-vat 1 ended: true
-after end
 vat 2 ended: true
+after end
+vat 3 ended: true
 the vat that was asked has ended
 after leave
 quiet
-vat 4 ended: true
+vat 5 ended: true
 done

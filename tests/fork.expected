@@ -1,4 +1,4 @@
-vat 1 (idle)
+vat 2 (idle)
 {0. 0. 0. 1}
 3
 5
@@ -10,7 +10,7 @@ there are not that many
 22
 a block tried to return from a method that is not on its call chain
 3
-vat 6 (idle)
+vat 7 (idle)
 13
 4
 2

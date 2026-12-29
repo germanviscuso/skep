@@ -1,6 +1,6 @@
 "Every method of every object in traits, the compiler in Skep's own
  among them, compiled again from its text by the compiler in Skep
- (lib/compiler.skep). What it makes must be what the VM's compiler made
+ (kernel/compiler.skep). What it makes must be what the VM's compiler made
  of the same text, in every part. The image holds some hundreds of
  methods, which is a lot of text to read at one character a few sends,
  so this runs in one mode only."

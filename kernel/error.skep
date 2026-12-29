@@ -1,7 +1,22 @@
 "What a handler given to onError: receives. The VM fills in three more
- slots: `message`; `trace`, the methods that were running; and `summary`,
- the message with every value the program was working with left out."
+ slots: `message`; `wholeTrace`, the methods that were running; and
+ `summary`, the message with every value the program was working with
+ left out."
 traits error _AddSlots: (|
+    "The methods that were running, down to the statement of the top
+     level that the error came from. A statement that Skep code ran (a
+     file's runner, a prompt's evaluator) has that code's contexts
+     beneath it. They are no part of the program, so the trace ends at
+     the statement, as it does for a turn that is kept; `wholeTrace`
+     has all."
+    trace = ( | all end at |
+        all := wholeTrace lines.
+        end := 0.
+        at := 0.
+        all do: [ :line |
+            at := at + line size + 1.
+            line = '  in <top>' ifTrue: [ end := at ] ].
+        end = 0 ifTrue: [ ^ wholeTrace ].
+        ^ wholeTrace copyFrom: 1 to: end ).
     printString = ( 'an error: ' , message ).
 |).
-

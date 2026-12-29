@@ -46,3 +46,12 @@ keeper saved value.
 [ 1 zork ] onError: 3.
 [ 1 zork ] onError: [ :a :b | a ].
 ([ [ 1 zork ] onError: 3 ] onError: [ :e | e message ]) printLine.
+
+
+"The trace of an error ends at the statement it came from. What ran the
+ statement is beneath it: the kernel's runner, whose contexts are no
+ part of the program. `wholeTrace` has them."
+[ 1 zork ] onError: [ :e |
+    e trace print.
+    (e wholeTrace startsWith: e trace) printLine.
+    (e wholeTrace size > e trace size) printLine ].

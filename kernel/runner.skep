@@ -1,0 +1,235 @@
+"A text run at the top level: what `skep FILE` and `skep -e TEXT` do.
+
+     traits runner runIn: lobby echo: false keepGoing: false maker: aMaker.
+
+ Two vats do it, as two do at a prompt. The one whose top level the
+ text is for has a runner, which makes each statement a method and runs
+ it in a turn of its own. A vat of its own has a reader: it holds the
+ text, compiles it a statement at a time (traits compiler), hands each
+ to the runner as parts, and waits until nothing in the image is left
+ to do before it goes on to the next. So what a statement set going, in
+ this vat and in others, has happened by the time the next one runs,
+ and the work of compiling is not done in the vat that is spoken to,
+ whose limits are the program's own.
+
+ The text is trusted as the kernel is: its statements may name
+ primitives. That right is not the runner's. It is handed an object
+ that makes a method of parts (`methodFrom:`), and whoever starts it
+ decides what that object allows. The host, for a file it was told to
+ run, hands one that asks the VM for `_MethodFromTrusted:`.
+
+ What the host has of this is the statement that starts it, and what
+ the image port is asked: `text`, for the text there is to run; `next`,
+ answered when the image has nothing left to do; `report`, which says
+ something to whoever runs the program; `failed`, which makes the
+ program's status say so; and `statement`, which says that a turn the
+ vat may keep is a statement's, of which the runner will say what there
+ is to say."
+traits _AddSlots: (| runner = (| |). reader = (| |) |).
+
+traits runner _AddSlots: (|
+    proto = traits runner.
+    readers = traits reader.
+    mirrors = traits mirror.
+    vats = traits vat.
+    images = traits image.
+
+    "Run the statements of the text the host has, at the top level
+     `aLobby`, which is this vat's, one after another. With `shows`,
+     what each answers is printed, as at a prompt. The first that fails
+     is the last, unless `goesOn`. Answers at once: it is the reader's
+     vat that does the asking, and it asks the host for the text, which
+     this vat never holds."
+    runIn: aLobby echo: shows keepGoing: goesOn maker: aMaker = ( | host r far |
+        host := images on: aLobby imagePort.
+        r := (| parent* = proto. lobby = aLobby. maker = aMaker. image = host. echoes = shows.
+                reader := nil. method := nil. held := nil. done := false. ok := true.
+                waited := false. seen := nil |).
+        far := vats spawn: (| parent* = readers. shows = shows. goesOn = goesOn.
+                              text := nil. pos := 0. again := false. runner := nil. image := nil |).
+        r reader: far.
+        far <- read: r image: aLobby imagePort.
+        ^ nil ).
+
+    "The reader could make nothing of the text where it had got to."
+    refuse: aMessage = (
+        self fail: 'error: ' , aMessage , '\n'.
+        reader <- ran: false.
+        ^ nil ).
+
+    "Run a statement, given as the parts of its method, in a turn of its
+     own. The reader is told `ran:` with whether it came to its end."
+    statement: parts = (
+        ok := true.
+        "(`method` holds the statement's method inside an array, and
+         `held` what the statement answered: a method that is itself in
+         a slot is run when the slot is read.)"
+        method := [ { maker methodFrom: parts } ] onError: [ :e |
+            self fail: 'error: ' , e message , '\n'.
+            reader <- ran: false.
+            ^ nil ].
+        done := false.
+        waited := false.
+        held := nil.
+        seen := vats current halted.
+        "Where the turn does not come to its end as the statement, how
+         it did end comes back here: as another turn (`came`), or in an
+         error that nothing could catch and that was not kept."
+        (self <- run) whenResolved: [ :x | self came ] whenBroken: [ :e | self broke: e ].
+        self <- ran.
+        ^ nil ).
+    "The statement. In a vat that halts, nothing is there to catch what
+     goes wrong: a turn that fails here is the one that is kept, and
+     when a kept turn goes on, it is from here that it goes on. The host
+     says of a turn this vat keeps that it was kept, there and then; of
+     a statement's it is told not to, since that is said here. In a vat
+     that does not halt, what went wrong is said at once."
+    run = (
+        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        vats current haltsOnError
+            ifTrue: [
+                image statement: true.
+                held := { lobby doIt } ]
+            ifFalse: [
+                held := [ { lobby doIt } ] onError: [ :e |
+                    self failed.
+                    image report: (self report: e).
+                    nil ] ].
+        "A promise that a statement answers is about to be shown, broken
+         or not: if it breaks, that is not an error nobody heard of."
+        (echoes and: [ held notNil and: [ (held at: 1) _Kind == #promise ] ])
+            ifTrue: [ (held at: 1) whenBroken: [ :e | nil ] ].
+        done := true ).
+    "The turn came to an end, as itself or as another: a statement that
+     has a kept turn go on (`debug retry`) is over at that point and
+     continues as that turn, whose end is then its own."
+    came = ( done := true ).
+    "The turn ended in an error that nothing could catch, and was not
+     kept."
+    broke: e = (
+        done ifTrue: [ ^ nil ].
+        done := true.
+        self failed.
+        image report: (self report: e) ).
+    "The statement's turn is over, or was kept."
+    ran = ( | turn |
+        vats current haltsOnError ifTrue: [ image statement: false ].
+        done ifTrue: [ ^ self finish ].
+        turn := self kept.
+        turn isNil ifTrue: [
+            "It was not kept: `came` or `broke:` is on its way, and is
+             waited for once."
+            waited ifTrue: [
+                self fail: 'error: the statement did not come to its end\n'.
+                ^ self finish ].
+            waited := true.
+            self <- ran.
+            ^ nil ].
+        "A step that carried the statement past its end has stopped in
+         the method here that ran it: that is not somewhere to stop.
+         The turn goes on, and is looked at again when it is over."
+        (self steppedOut: turn) ifTrue: [
+            self <- ran.
+            ^ turn retry ].
+        "A step that reached its stop is not an error."
+        turn reason == #step ifTrue: [ ^ self finish ].
+        done := true.
+        self failed.
+        image report: 'error: ' , turn message , '\n' , turn trace.
+        "A statement that fails on the spot has nothing in it to look
+         at, and can be given again: its turn is not kept."
+        turn context isStatement ifTrue: [ turn terminate ].
+        ^ self finish ).
+    "The turn of this vat that was kept last, if it was kept since the
+     statement began."
+    kept = ( | turns turn |
+        turns := vats current halted.
+        turns size = 0 ifTrue: [ ^ nil ].
+        turn := turns at: turns size.
+        seen do: [ :each | each == turn ifTrue: [ ^ nil ] ].
+        ^ turn ).
+    steppedOut: turn = ( | c |
+        turn reason == #step ifFalse: [ ^ false ].
+        c := turn context.
+        ^ (c selector == #run) and: [ c receiver == self ] ).
+    finish = (
+        reader <- ran: ok.
+        ^ nil ).
+
+    "Show what the statement answered: what it prints as, or how it is
+     made when that cannot be had (an object such as `traits integer`
+     defines printString for the values that inherit from it and is not
+     one of them)."
+    echo = ( | value shown |
+        held notNil ifTrue: [
+            value := held at: 1.
+            held := nil.
+            shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
+            shown _Kind == #string ifTrue: [ (shown , '\n') print ] ].
+        reader <- shown.
+        ^ nil ).
+
+    "(The host is told that the program failed before it is told why:
+     saying why takes the more sends, and a program may have put a
+     limit on this vat's turns.)"
+    failed = (
+        ok := false.
+        image failed ).
+    fail: aReport = (
+        self failed.
+        image report: aReport ).
+    "An error as whoever runs the program is told of it: what went
+     wrong, and the methods that were running, down to the statement.
+     Under the statement is the method here that ran it."
+    report: e = ( | lines out |
+        out := 'error: ' , e message , '\n'.
+        lines := e wholeTrace lines.
+        1 to: lines size - 1 do: [ :i |
+            (((lines at: i) = '  in <top>') and: [ (lines at: i + 1) = '  in a block in run' ]) ifTrue: [
+                1 to: i do: [ :k | out := out , (lines at: k) , '\n' ].
+                ^ out ] ].
+        lines do: [ :line | out := out , line , '\n' ].
+        ^ out ).
+    printString = ( 'a runner' ).
+|).
+
+"What reads the text: a vat's first object, and all there is in it."
+traits reader _AddSlots: (|
+    compilers = traits compiler.
+    images = traits image.
+    vats = traits vat.
+
+    read: aRunner image: aPort = (
+        runner := aRunner.
+        image := images on: aPort.
+        text := image text.
+        ^ self next ).
+    "Compile the next statement and have it run."
+    next = ( | made |
+        made := [ compilers statement: text from: pos ] onError: [ :e |
+            pos := text size.
+            runner <- refuse: e message.
+            ^ nil ].
+        made isNil ifTrue: [ ^ self over ].
+        pos := made at: 2.
+        runner <- statement: (made at: 1).
+        ^ nil ).
+    "It has run. When all that followed from it has happened, show what
+     it answered, if that is wanted, and go on. After a text that could
+     not be read there is nothing to go on to."
+    ran: ok = ( | more |
+        more := image next and: [ (ok or: [ goesOn ]) and: [ pos < text size ] ].
+        (shows and: [ ok ]) ifTrue: [
+            again := more.
+            runner <- echo.
+            ^ nil ].
+        ^ self more: more ).
+    shown = ( self more: again ).
+    more: aBoolean = (
+        aBoolean ifTrue: [ ^ self next ].
+        ^ self over ).
+    over = (
+        vats current end.
+        ^ nil ).
+    printString = ( 'a reader' ).
+|).

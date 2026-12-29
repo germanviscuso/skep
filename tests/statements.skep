@@ -1,5 +1,5 @@
 "Statements at the top level, compiled by the compiler in Skep and run in
- a lobby (lib/compiler.skep), and the evaluator a served image has
+ a lobby (kernel/compiler.skep), and the evaluator a served image has
  (lib/serve.skep), which shows what a prompt would."
 c := traits compiler.
 text := 'x := 3 + 4. y := x * 2. { x. y }. [ :k | z := k ] value: 9. ^ ''caret''. x foo'.
@@ -30,6 +30,9 @@ e := traits evaluator on: lobby.
 (e evaluate: 'deep := (| down = ( 3 zork ) |). deep down') printLine.
 (e evaluate: '3 +') printLine.
 (e evaluate: '3 _NumAdd: 4') printLine.
+"A method that is declared and not written is one of the things a
+ statement can make."
+(e evaluate: 'later := (| twice: n = ? ''Twice n'' |). (traits mirror on: later) kindOf: #twice:') printLine.
 (e evaluate: '') printLine.
 "What the vat prints goes where it went before, afterwards."
 traits mirror output printLine.

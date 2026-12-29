@@ -3,7 +3,7 @@
  and what it was doing goes on as if it had always had it."
 me := traits vat current.
 { me isOwning. me isSharing } printLine.
-(me heapUsed < 30000) printLine.
+(me heapUsed < 60000) printLine.
 
 "Each way there is to change a built-in object, in a vat of its own that
  may: adding a slot, putting a method in a slot through a mirror, and

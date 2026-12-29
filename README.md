@@ -109,8 +109,9 @@ skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
 ```
 
 The compiler is in the image as well, written in Skep
-(`lib/compiler.skep`), beside the one in C that still builds the system
-and runs files. It is the prompt's compiler. It turns text into the code of methods, and the VM
+(`kernel/compiler.skep`), beside the one in C that still builds the
+system. It compiles everything you run: files, the prompt, what a model
+writes. It turns text into the code of methods, and the VM
 checks that code before it makes methods of it:
 
 ```

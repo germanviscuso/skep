@@ -10,7 +10,10 @@ traits vat _AddSlots: (|
 "One activation of a method or a block in a halted turn. Its variables are
  its arguments and then its temporaries; `names` lists them in that order."
 traits context _AddSlots: (|
-    sender = ( _CtxSender ).
+    "(A statement of the top level has no sender: what ran it, if Skep
+     code did, is no part of the program. `wholeStack` on the turn has
+     it.)"
+    sender = ( self isStatement ifTrue: [ nil ] ifFalse: [ _CtxSender ] ).
     receiver = ( _CtxReceiver ).
     selector = ( _CtxSelector ).
     isBlock = ( _CtxIsBlock ).
@@ -74,6 +77,7 @@ traits halt _AddSlots: (|
             out := out , line , '\n'.
             line = '  in <top>' ifTrue: [ ^ out ] ].
         ^ out ).
+    wholeTrace = ( _HaltInfo: #trace ).
     summary = ( _HaltInfo: #summary ).
     context = ( _HaltInfo: #context ).
     stack = ( | all |

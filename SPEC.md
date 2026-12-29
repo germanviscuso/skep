@@ -328,8 +328,14 @@ can be suspended in the middle of a protected block like anywhere else.
 Contexts that an error cuts short are marked finished, as a return marks
 them.
 
-An error answers `message`, `trace`, and `summary`. The summary is the
-message with every value the program was working with left out:
+An error answers `message`, `trace`, and `summary`. The VM gives it the
+methods that were running as `wholeTrace`, to the bottom of the turn.
+`trace` is that as far as the statement of the top level the error came
+from: a statement is run by Skep code (How a file is run), whose
+contexts lie beneath it and are no part of the program. It is cut in
+Skep (`kernel/error.skep`), where the VM does not know what a statement
+is. The summary is the message with every value the program was working
+with left out:
 
 ```
 message   'halve' is not understood by the integer 10
@@ -365,14 +371,18 @@ one, and every reference is redirected in one collection.
 output function, and optionally for two more: one to tell about errors
 that nobody inside the image took, and one to tell that a vat has kept a
 turn for a debugger (section 8), which also says whether the turn failed
-or only stopped at a step. `skep_halt_on_error` makes a vat keep them. `src/main.c` is one host: a REPL and a
-file runner.
+or only stopped at a step. Skep code makes a vat keep them (`aVat haltOnError:`). `src/main.c` is one host: ports, and the
+loop that keeps an image going. The prompt and the running of a file
+are Skep code that it starts (section 8).
 
 The host makes an image, compiles a statement into its main vat, and calls
 `skep_image_run` until it answers `SKEP_DONE`. That runs the statement and
 then every turn, in any vat, that follows from it. The command-line host
-does this for each statement in turn, so a file reads top to bottom: what a
-statement set going has finished before the next one starts.
+did this for each statement of a file in turn, until 29 December 2026.
+It now does it for one statement that starts the image's own runner
+(section 8, How a file is run), which keeps the rule: a file reads top to
+bottom, and what a statement set going has finished before the next one
+starts.
 
 At a terminal the REPL edits a line in place (arrow keys, Home, End,
 Delete, the usual Ctrl keys), recalls what was entered earlier with up and
@@ -617,8 +627,9 @@ since that could be the contents of a slot.
 ### What comes back
 
 The reply must be the source of exactly one method with the selector asked
-for. It is compiled by `_ParseMethods:`, the run-time entry to the
-compiler, which is stricter than the compiler the host uses:
+for. It is compiled by the compiler in Skep (`traits compiler parse:`),
+by its rules for text that arrives while the image runs, which are
+stricter than those for a file:
 
 - it accepts method definitions only, so compiling runs no code;
 - names starting with an underscore are refused, so the code cannot reach a
@@ -1197,11 +1208,9 @@ journal holds only the second, which is what the host does to the image:
 
 | Entry | Written by |
 |---|---|
-| `source` | `skep_compile_next`: the text of one statement and the vat it went into |
+| `source` | `skep_compile_next`: the text of one statement and the vat it went into. Since a file is run by the image these are the host's own few statements, which start things; a program's text comes in once, as the `reply` to the reader's `text` |
 | `reply`, `error` | `skep_reply`, `skep_reply_error`: the answer, the port, and a number for the request it answers |
 | `port` | `skep_port_add` |
-| `print`, `describe` | `skep_begin_print`, `skep_describe_result`: the prompt showing a result runs Skep code |
-| `halts` | `skep_halt_on_error` |
 | `check` | `skep_journal_begin` and `skep_image_save`: a number for the whole state |
 
 The core writes them (`src/journal.c`), since the core is where they come
@@ -2399,6 +2408,102 @@ compiler, which the kernel-only build has nothing else for; that build
 has no prompt, and says so. `--serve` checks in C that its path is
 free.
 
+### How a file is run
+
+`skep FILE` and `skep -e TEXT` are run by the image, as the prompt is.
+The host compiles one statement of its own, `traits runner runIn: lobby
+echo: ... keepGoing: ... maker: ...`, and from then on only keeps the
+image going (`kernel/runner.skep`). The VM's compiler compiles the kernel
+when the program is built and those few statements of the host's; the
+text of a program never reaches it.
+
+**Two vats.** The first vat, whose top level the text is for, has a
+runner. A second vat has a reader, which asks the host for the text
+(`text`, of the image port), compiles a statement with the compiler in
+Skep, sends the runner its parts, and when the runner says the statement
+has run asks the image port `next`: answered when nothing in the image
+is left to do, with whether to go on. The runner makes a method of the
+parts, queues a turn that runs it (`run`), and a turn after it that
+looks at what became of it (`ran`). So a statement has a turn of its
+own, and all that follows from it has happened before the next, as when
+the host ran statements itself.
+
+Why two vats, where the host needed none: compiling in Skep costs sends
+and memory (below), and a program may limit its first vat or look at
+its heap. The reader's vat has the text and the compiler's garbage; the
+first vat gets parts, already compiled, over the wire.
+
+**What fails.** In a vat that does not halt the statement runs inside
+`onError:`, and the runner says what went wrong on the spot (`report`,
+of the image port, which goes to standard error) and tells the host the
+program failed (`failed`). In a vat that halts nothing catches the
+error: the turn is kept, and `ran` finds it. A statement that failed on
+the spot, in its own context, is given up, as the VM gives up such a
+turn of the host's; one that failed beneath is kept for `debug`. The
+host is told while a statement's turn runs in a vat that halts
+(`statement`), so that of a kept turn of that vat it says nothing if
+the turn is the statement's, and says at once, as before, if it is any
+other. A statement that has a kept turn go on is over at that point and
+continues as that turn; its promise is settled when that turn ends,
+which is how the runner knows.
+
+**Trust.** A file's statements may name primitives, as when the VM's
+compiler ran them. Parts that name a primitive are refused by
+`_MethodFrom:` (invariant 6), so there is a second primitive,
+`_MethodFromTrusted:`, which lets them through and also takes what only
+the VM's compiler could say of a method: that it protects, and which
+primitive it does nothing but call. Naming it gives nothing away, since
+only code that may name primitives can. The runner does not name it. It
+is handed an object that answers `methodFrom:`, and the host's
+statement, which the VM's compiler compiles, writes that object out:
+`(| methodFrom: parts = ( _MethodFromTrusted: parts ) |)`. Who starts a
+runner decides what its text may do. The evaluator of the prompt and of
+a served image uses `traits mirror`, and theirs may not.
+
+**What a program can see of it.** This is the cost of the runner being
+in the image and not in the host, and the list is kept here so that it
+stays honest:
+
+- There is a vat 1, the reader's, in `image vats`; the first vat a
+  program starts is vat 2. (It was so at the prompt already, where vat 1
+  has the terminal.)
+- `traits vat current doing` is `run`; `queued` counts the runner's
+  `ran`; `exports` counts the runner, which the reader refers to.
+- A turn limit on the first vat counts the sends with which a statement
+  is started, 15 of fuel. The runner's own turns are a few sends each.
+- A trace would show the runner beneath a statement. `trace`, of an
+  error and of a kept turn, ends at the statement; `wholeTrace` and
+  `wholeStack` have the rest. A statement's context answers nil for its
+  sender.
+- Between vats, the order in which things are printed can differ from
+  what it was: the first vat has two more turns to a statement, and its
+  reactions to other vats' answers come after them.
+- The first vat's memory holds a statement's parts until it next
+  collects: an array of numbers for the code, eight bytes to the byte.
+
+**Saved images.** A reader that is in the middle of a file when the
+image is saved is in the image. A program that loads the image and runs
+a text of its own answers that reader's `next` with 0 until it has
+started its own, so the statement that was saving comes to its end and
+the rest of the other program's text is not run.
+
+**The journal** holds the text once, as the answer to `text`, and a
+`next` for each statement; the statements themselves no longer enter
+the image from outside. A rerun compiles them again, in the image.
+
+**What it costs.** Measured on 29 December 2026 against the commit
+before (`bench/results-2026-12-29.txt`). The compiler in Skep takes
+about 1.2 microseconds a character, the one in C 0.14. For the
+benchmarks, which are a few hundred characters each, that is under a
+millisecond, and none of them moved by more than the machine's noise. A
+program starts 0.1 to 0.2 ms later. A text of 100,000 characters takes
+0.12 s to compile where it took 0.014. The suite is what moved:
+`make test` from 152 s to 265 s, all of it in the mode that collects at
+every allocation, where the reader's vat now compiles every statement
+of every test. The C is no smaller for this: about as much came in (the
+trusted way of making a method, what the image port is asked) as went
+out (the host's loop over statements, its printing of results).
+
 ### Code that hardens
 
 Decided in December 2026, after weighing six proposals for what a
@@ -2609,7 +2714,9 @@ Two other ways for a method to come in are not checked: over the wire
 from another vat, and from a saved image. Both are the VM's own bytes
 today. A vat on another machine (M4) will make the first one matter.
 
-**The compiler in Skep.** `lib/compiler.skep` is the VM's compiler
+**The compiler in Skep.** `kernel/compiler.skep` (a library until 29
+December 2026, when it became part of the kernel and the compiler of
+everything but the kernel) is the VM's compiler
 written again in Skep: `traits compiler`, 1410 lines against the 2131 of
 `src/compile.c`. It reads the text of slots and answers the parts of a
 method that makes an object with those slots. `slots:` takes whatever an
@@ -2671,13 +2778,23 @@ more instructions on the benchmarks that make many contexts, and 2 to 8
 percent of CPU time (`bench/results-m2-supervisors.txt`; a first
 measurement, by the clock, said 5 to 15 and was too noisy to say it).
 
-What it does not do yet: a statement at the top level, which is what
-the prompt compiles (it differs from a method by one flag, and there is
-no way yet to get at what the C compiler made of one, to compare).
-Nothing uses it: agents' methods still come through `_ParseMethods:`,
-and the kernel is compiled by C. Moving the first is a decision about
-speed. The second needs methods that name primitives to be made from
-parts, by whoever is given the right to.
+Since 29 December 2026 everything goes through it: the statements of
+a file (How a file is run), the prompt, a served image, and the methods
+a model writes (`parse:`, which answers the object or what is wrong
+with the text). The VM's compiler compiles the kernel, and `box` in
+`tests/compiler.skep`, for the comparison. Running every program of the
+suite through the one in Skep found two things the comparison had not,
+because no method in the image had them: a cascade inside an argument
+of a message of a cascade was given the wrong number of arguments, the
+count being kept where the inner cascade overwrote it; and a method
+that is declared and not written could not be made from the parts the
+compilers give it, so a declaration entered at the prompt was refused.
+
+What is not done: there is no way to get at what the VM's compiler
+makes of a statement at the top level, to compare (it differs from a
+method by one flag). And the kernel is still compiled by C: the fixed
+point needs the kernel's source to be read by a Skep program that is
+handed the same right a file's runner is.
 
 **Not taken.** The paper also describes images grown by running: a small
 image that fetches from a full one whatever it finds missing (Spoon). The

@@ -1,2 +1,2 @@
 go south
-skep: cannot rerun skep-test.tampered: at entry 21 the image and the journal part ways: the image is not in the state written down
+skep: cannot rerun skep-test.tampered: at entry 23 the image and the journal part ways: the image is not in the state written down

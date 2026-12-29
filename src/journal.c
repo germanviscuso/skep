@@ -99,8 +99,7 @@ int skep_journal_next(const void *bytes, size_t len, size_t *pos,
 const char *skep_journal_kind(int kind)
 {
     static const char *const names[J_KINDS] = {
-        "",     "check", "source", "print", "describe",
-        "port", "reply", "error",  "halts",
+        "", "check", "source", "port", "reply", "error",
     };
     return kind >= J_CHECK && kind < J_KINDS ? names[kind] : "";
 }
@@ -185,13 +184,6 @@ static const char *apply(Image *img, const SkepJournalEntry *e)
             return "a statement did not compile as it did";
         return NULL;
     }
-    case J_PRINT:
-        if ((int64_t)skep_begin_print(v) != e->code)
-            return "a result did not print as it did";
-        return NULL;
-    case J_DESCRIBE:
-        skep_describe_result(v);
-        return NULL;
     case J_PORT: {
         char name[80];
         if (e->len >= sizeof name)
@@ -222,9 +214,6 @@ static const char *apply(Image *img, const SkepJournalEntry *e)
         }
         return NULL;
     }
-    case J_HALTS:
-        skep_halt_on_error(v, e->code != 0);
-        return NULL;
     }
     return "an entry of a kind that is not known";
 }

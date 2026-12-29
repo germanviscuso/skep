@@ -1,4 +1,4 @@
-vat 1 (idle)
+vat 2 (idle)
 vat 0 (running)
 nil
 the vat maker
@@ -8,11 +8,11 @@ false
 a far reference
 5
 {1. 1. 0. 0}
-1
+2
 busyWith
 running
 true
-nil
+run
 stopped
 {#add:. #add:. #whoAmI}
 3
@@ -21,7 +21,6 @@ a promise
 a promise for 16
 {0. 8. #idle}
 {#waiting. #greet:. #model}
-true
 --- request
 skep synthesise 1
 kind: declared
@@ -33,15 +32,16 @@ receiver:
   synthesiser = <object>
   greet: name = ? 'Greet the person by name'
 ---
+true
 Hello, Ada!
 ended it
 the vat that was asked has ended
-vat 4 (ended)
+vat 5 (ended)
 true
 0
 the vat that was asked has ended
 unhandled error in vat 0: the vat that was asked has ended
-{0. 1. 2. 3. 5}
+{0. 1. 2. 3. 4. 6}
 the vat that was asked has ended
 ended
 error: the main vat cannot be ended
@@ -49,10 +49,10 @@ error: the main vat cannot be ended
   in <top>
 true
 sent
-boss: vat 6 (busy): 'fall' is not understood by an object
+boss: vat 7 (idle): 'fall' is not understood by an object
 unhandled error in vat 0: 'nope' is not understood by an object
   in deliver:to:with:
-boss: vat 6 (idle): 'nope' is not understood by an object
+boss: vat 7 (idle): 'nope' is not understood by an object
 asked
 unhandled error in vat 0: 'giveUp' is not understood by an object
   in failed:in:
@@ -60,7 +60,7 @@ unhandled error in vat 0: 'giveUp' is not understood by an object
 ended a vat
 ended
 sent
-guard saw vat 8
+guard saw vat 9
 error: a supervisor is an object, or a far reference to one
   in start:supervisor:
   in <top>

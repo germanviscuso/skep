@@ -1,5 +1,7 @@
-33
+34
 0
+true
+7
 0 pushLocal 0
 2 pushInt 2
 4 send 0 1 0 ; #//

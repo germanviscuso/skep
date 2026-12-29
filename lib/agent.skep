@@ -75,6 +75,7 @@ traits openAgent _AddSlots: (|
      synth := traits synthesiser on: model"
 traits synthesiser _AddSlots: (|
     mirrors = traits mirror.
+    compilers = traits compiler.
     plainAgent = traits agent.
     openAgent = traits openAgent.
     on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3. mends := true |) ).
@@ -259,7 +260,7 @@ traits synthesiser _AddSlots: (|
      wrong with it: it is not that one method, an example of its own
      does not hold, or with it in place another method's does not."
     put: source as: selector on: agent intent: why examples: examples = ( | parsed problem broken |
-        parsed := _ParseMethods: source.
+        parsed := compilers parse: source.
         problem := self check: parsed defines: selector.
         problem isNil ifFalse: [ ^ self error: problem ].
         self install: parsed as: selector on: agent intent: why examples: examples.
@@ -312,7 +313,7 @@ traits synthesiser _AddSlots: (|
             ^ self error: 'a method can only be written for an object' ].
         source := self recall: request.
         source notNil ifTrue: [
-            self install: (_ParseMethods: source) as: selector on: agent intent: why
+            self install: (compilers parse: source) as: selector on: agent intent: why
                  examples: examples.
             self vouch: selector on: agent
                  as: { { #kind. why isNil ifTrue: [ #open ] ifFalse: [ #declared ] }. { #replies. 0 }. { #passed. { #before } } }.
@@ -324,7 +325,7 @@ traits synthesiser _AddSlots: (|
         [ tries < attempts ] whileTrue: [
             tries := tries + 1.
             source := port ask: question.
-            parsed := _ParseMethods: source.
+            parsed := compilers parse: source.
             problem := self check: parsed defines: selector.
             problem isNil ifTrue: [
                 problem := self passing: parsed as: selector on: agent declared: why notNil ].

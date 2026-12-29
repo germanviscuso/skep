@@ -834,8 +834,15 @@ static int prim_method_run_on(Vat *v, Value *res)
  * instead. Code compiled this way cannot name a primitive and is given no
  * object to start from: what it can do depends entirely on the object its
  * methods are later added to.
+ *
+ * `_ParseSlots: source` is the same for slots of any kind, primitives and
+ * all, as the kernel's are compiled. Nothing in the image is made this
+ * way: what runs code that arrives is the compiler in Skep
+ * (kernel/compiler.skep). The two are how that compiler is measured
+ * against this one (tests/compiler.skep, tests/slow_compiler.skep), and
+ * go when this one does.
  */
-static int prim_parse_methods(Vat *v, Value *res)
+static int parse(Vat *v, Value *res, int mode)
 {
     if (!is_type(P_ARG(0), T_STRING))
         return fail(v, "source code must be a string");
@@ -848,7 +855,7 @@ static int prim_parse_methods(Vat *v, Value *res)
     memcpy(buf + 2 + n, "|)", 3);
     size_t pos = 0;
     Value method = V_NIL;
-    int r = skep_compile(v, buf, n + 4, &pos, &method, COMPILE_METHODS);
+    int r = skep_compile(v, buf, n + 4, &pos, &method, mode);
     free(buf);
     if (r <= 0) {
         char msg[sizeof v->err];
@@ -867,6 +874,16 @@ static int prim_parse_methods(Vat *v, Value *res)
     OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase);
     v->ctx = VAL(c);
     return PRIM_ACTIVATED;
+}
+
+static int prim_parse_methods(Vat *v, Value *res)
+{
+    return parse(v, res, COMPILE_METHODS);
+}
+
+static int prim_parse_slots(Vat *v, Value *res)
+{
+    return parse(v, res, COMPILE_STATEMENT);
 }
 
 /* ------------------------------------------------------------------ ports */
@@ -1083,8 +1100,10 @@ const PrimDef skep_prims[] = {
     {"_MethodExamples:", 1, prim_method_set_examples},
     {"_MethodParts", 0, method_parts_prim},
     {"_MethodFrom:", 1, method_from_prim},
+    {"_MethodFromTrusted:", 1, method_from_trusted_prim},
     {"_RunOn:", 1, prim_method_run_on},
     {"_ParseMethods:", 1, prim_parse_methods},
+    {"_ParseSlots:", 1, prim_parse_slots},
     {"_EventualSend:With:", 2, vat_eventual_send},
     {"_EventualTell:With:", 2, vat_eventual_tell},
     {"_PromiseWhen:Broken:", 2, vat_promise_when},

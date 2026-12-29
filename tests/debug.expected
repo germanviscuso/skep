@@ -76,7 +76,7 @@ caught
 error: 'foo' is not understood by nil
   in <top>
 0
-vat 1 halted: 'withVat' is not understood by the integer 3
+vat 2 halted: 'withVat' is not understood by the integer 3
   in price:
   in deliver:to:with:
 a promise

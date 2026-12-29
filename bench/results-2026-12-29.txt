@@ -80,3 +80,38 @@ sends          0.155   0.158   0.144   0.156    -1.1%
 spread         0.148   0.149   0.147   0.149    +0.0%
 
 Nothing that the noise does not cover.
+
+The collections (d80ff05) against a file run by the image's own runner
+(kernel/runner.skep: a reader's vat compiles each statement with the
+compiler in Skep, where the host compiled it in C), fifteen runs each.
+`compile` is new: the compiler in Skep over a text of 6,598 characters,
+twenty times.
+
+                     before           after
+benchmark       best  middle    best  middle   change
+arrays         0.202   0.258   0.255   0.259    +0.3%
+asks           0.054   0.070   0.056   0.071    +1.4%
+blocks         0.079   0.080   0.079   0.080    +0.7%
+chatter        0.055   0.057   0.047   0.058    +1.5%
+compile        0.179   0.186   0.177   0.189    +1.4%
+fanout         0.153   0.183   0.158   0.188    +2.9%
+fib            0.160   0.199   0.158   0.199    +0.1%
+loop           0.167   0.213   0.167   0.211    -1.4%
+objects        0.094   0.095   0.076   0.096    +0.8%
+ring           0.115   0.172   0.136   0.172    +0.1%
+sends          0.156   0.166   0.125   0.162    -2.8%
+spread         0.147   0.155   0.119   0.155    +0.2%
+
+Nothing that the noise does not cover. What is known to be there and is
+too small for these to show: a program is compiled at about 1.2
+microseconds a character where C took 0.14, which is under a
+millisecond for any of these files (the longest is 600 characters), and
+it starts 0.1 to 0.2 ms later (-e 1, three hundred runs: 2.16 and 2.35 ms
+before, 2.40 and 2.41 after). By count and not by clock, bench/fib.skep
+takes 12,909 sends more of 9.4 million.
+
+What did move is the suite. `make test`: 152 s before, 265 s after. One
+pass over tests/*.skep in each mode, before and after: plain 2.8 and
+2.3 s; --fuel 7 --verify 1.9 and 2.3 s; --gc-stress 20.6 and 49.2 s. In
+that last mode the vat that reads a test's text collects at every
+allocation the compiler makes.

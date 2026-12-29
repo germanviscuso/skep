@@ -14,7 +14,7 @@ traits vat current printLine.
 traits vat current root printLine.
 traits vat printLine.
 (traits vat = traits vat) printLine.
-(worker = (traits image vats at: 2)) printLine.
+(worker = (traits image vats at: 3)) printLine.
 (worker == traits vat current) printLine.
 far := worker root.
 far printLine.
@@ -26,6 +26,8 @@ far printLine.
 (far <- busyWith) whenResolved: [ :s | s printLine ].
 (far <- myState) whenResolved: [ :s | s printLine ].
 (far <- myRoot) whenResolved: [ :b | b printLine ].
+"(This vat is doing what runs a statement of this file: `run`, of the
+ runner the kernel has for that.)"
 traits vat current doing printLine.
 
 "A stopped vat starts no new turn. Messages wait in its queue, where they
@@ -92,8 +94,9 @@ clumsy := traits vat start: (|
     careless: other = ( other <- nope. (other <- nope) yourself. ^ 'asked' ) |)
     supervisor: boss.
 (clumsy supervisor == boss) printLine.
-"The supervisor hears of the first message's error before the vat gets
- round to the second, which is why the vat shows as busy."
+"The supervisor hears of the first message's error in a turn of its own,
+ after the turn that runs this statement is seen off. The vat has taken
+ its second message by then, which is why it shows as idle."
 runner := (| go: far = ( far <- trip. far <- ok. ^ 'sent' ) |).
 (runner go: clumsy root) printLine.
 home := (| name = 'home' |).

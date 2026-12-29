@@ -45,7 +45,9 @@ typedef struct Check {
     /* For a method that Skep code has put together (parts.c): it may not
      * name a primitive, and how much stack it needs and how many send
      * sites it has are worked out here and written into it, so that they
-     * cannot be wrong. */
+     * cannot be wrong. 2 for one put together by code that may itself
+     * name primitives (`_MethodFromTrusted:`): it may name them too, and
+     * the rest is worked out as for any other. */
     int made;
 } Check;
 
@@ -249,7 +251,7 @@ static int check_code(Check *c, Obj *m, const char *name)
              * that piece of syntax means, they give nothing that `<-` in
              * a method the VM compiled does not, and they check what
              * they are handed themselves. */
-            if (c->made && skep_prims[a1].fn != vat_eventual_send &&
+            if (c->made == 1 && skep_prims[a1].fn != vat_eventual_send &&
                 skep_prims[a1].fn != vat_eventual_tell)
                 FAIL(pc, "it names a primitive, which only the VM's own "
                          "compiler may", 0, 0);
@@ -383,7 +385,7 @@ static int check_method(Check *c, Value method, int as_block)
                     0, 0);
     if (!c->made && !small(m->f[M_MAXSTACK], STACK_SLACK, 4096))
         return fail(c, name, -1, "a stack of no size the VM would give", 0, 0);
-    if (c->made && (m->f[M_PRIM] != V_NIL ||
+    if (c->made == 1 && (m->f[M_PRIM] != V_NIL ||
                     (INT_VAL(m->f[M_FLAGS]) & METHOD_PROTECTS)))
         return fail(c, name, -1, "it claims what only the VM's own compiler "
                                  "may give a method", 0, 0);
@@ -474,8 +476,9 @@ int method_verify(Vat *v, Value method, char *why, size_t whylen)
 /* The same for a method put together from parts, which is also finished
  * here: its stack and its send sites are counted and written into it, and
  * those of the methods inside it. Nothing is written if it does not pass
- * as far as the place that fails; it is then not to be used. */
-int method_finish(Vat *v, Value method, char *why, size_t whylen)
+ * as far as the place that fails; it is then not to be used. `trusted`
+ * is for parts from code that may name primitives itself. */
+int method_finish(Vat *v, Value method, int trusted, char *why, size_t whylen)
 {
-    return verify(v, method, 1, why, whylen);
+    return verify(v, method, trusted ? 2 : 1, why, whylen);
 }

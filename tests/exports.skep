@@ -16,6 +16,8 @@ b := traits vat start: keeper.
 c := traits vat start: keeper.
 b root <- vat: b.
 c root <- vat: c.
+"(One is kept from the start: what runs this file's statements, which
+ the vat that reads the file refers to.)"
 me exports printLine.
 
 "Kept while it is referred to; given up when the reference dies."

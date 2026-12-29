@@ -572,7 +572,11 @@ written in Skep is built on.
 ### The compiler, in Skep
 
 There is one, and it is an object in the image: `traits compiler`
-(`lib/compiler.skep`). It reads text and answers parts. Give it the
+(`kernel/compiler.skep`). It is the compiler that runs what you write:
+the statements of a file, what is entered at the prompt, and the methods
+a model writes. The VM's own compiler, in C, compiles the kernel when the
+program is built, this compiler included, and nothing after that. It
+reads text and answers parts. Give it the
 methods of an object, written as they would be between `(|` and `|)`:
 
 ```
@@ -684,7 +688,19 @@ skep> [ nil error: 'out of stock' ] onError: [ :e | 'caught: ' , e message ]
 'caught: out of stock'
 ```
 
-The error object answers `message`, `trace` and `summary`.
+The error object answers `message`, `trace` and `summary`. The trace
+ends at the statement the error came from:
+
+```
+skep> [ 1 zork ] onError: [ :e | e trace ]
+'  in a block in <top>
+  in onError:
+  in <top>
+'
+```
+
+Beneath a statement is the Skep code that ran it (section 15, "A file"),
+which is no part of your program. `wholeTrace` shows that too.
 
 An object can answer messages it has no slot for by defining
 `notUnderstood:with:`:
@@ -786,7 +802,8 @@ skep[1]> debug proceed
 ```
 
 A context answers `receiver`, `selector`, `source`, `sender`, `names`,
-`arguments`, `tempNamed:` and `tempNamed:put:`. A changed variable takes
+`arguments`, `tempNamed:` and `tempNamed:put:`. A statement of the top
+level has no sender: what ran it is not part of your program. A changed variable takes
 effect through `debug restart`, which starts the method over.
 
 ### Stepping
@@ -1021,8 +1038,9 @@ vat 2 (ended)
 
 Vat 0 is the one the prompt speaks to. Vat 1 is the prompt's own: the
 vat that has the terminal, which is idle while a statement is run and
-waits for a key otherwise. In a program that runs a file there is no
-such vat, and the first vat a file starts is vat 1.
+waits for a key otherwise. A program that runs a file has a vat 1 as
+well: the one that reads the file (section 15, "A file"). So the first
+vat your code starts is vat 2 either way.
 
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
@@ -2735,6 +2753,74 @@ A line editor of your own is `traits lineEditor on: console`, and
 `readLine: 'name> '` answers a line, nil at the end of input, or
 `#cancel` after Ctrl-C.
 
+### A file
+
+A file, and the text after `-e`, are run by the image too. `skep
+file.skep` says `traits runner runIn: lobby ...`, and the rest is
+`kernel/runner.skep`. Two vats do it, as at the prompt. Vat 0, the one
+the file's top level is in, has a runner: it runs each statement in a
+turn of its own. Vat 1 has a reader: it holds the text, compiles it a
+statement at a time with the compiler in Skep, hands the runner each as
+parts, and waits until nothing in the image is left to do before the
+next. So what a statement sets off, in this vat and in others, has
+happened before the next statement runs.
+
+A program can see both, and its own text, which the reader asked the
+host for:
+
+```
+traits image vats printLine.
+traits vat current doing printLine.
+(image text lines at: 1) printLine.
+```
+
+```
+{vat 0 (running). vat 1 (idle)}
+run
+traits image vats printLine.
+```
+
+`run` is the runner's method that runs a statement. The first vat's
+`exports` counts one for the runner, which the reader refers to, and a
+limit you put on the first vat (`turnLimit:`) counts the few sends with
+which a statement is started. The compiling is done in vat 1, and is
+not counted against vat 0.
+
+The first statement that fails is the last one run, and the program's
+status is 1. `--keep-going` runs the rest; the status is 1 all the same.
+
+```
+'one' printLine.
+nil zork.
+'two' printLine.
+```
+
+```
+$ build/skep demo.skep
+one
+error: 'zork' is not understood by nil
+  in <top>
+$ build/skep --keep-going demo.skep
+one
+error: 'zork' is not understood by nil
+  in <top>
+two
+```
+
+**A file is trusted.** Its statements may name primitives (the names
+that begin with `_`), as the kernel's code does. Nothing else that is
+compiled while the image runs may: not what is entered at a prompt, not
+what a served image is asked to run, not a method a model wrote. The
+right is not the runner's own. The host hands it an object that makes a
+method of parts, and for a file it was told to run that object lets
+primitives through. A runner handed `traits mirror` instead would refuse
+them.
+
+When an image that was saved in the middle of a file is loaded by a
+program that runs another, the statement that was saving comes to its
+end, and the rest of the old file is not run: its reader is told that
+the text is no longer this program's, and ends.
+
 ### An image that stays up
 
 A saved image is a system you come back to. A served one is a system that
@@ -3108,7 +3194,8 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
 the vat's printing goes. `image leave` ends the program, and `image
-leave: 1` with that status. The image: `save:` `vats` (section 15). A mirror, besides what section 8 shows: `partsOf:`
+leave: 1` with that status. The image: `save:` `vats` `text` (section 15).
+An error: `message` `trace` `wholeTrace` `summary` (section 10). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
 `intentOf:put:` `examplesOf:` `examplesOf:put:` `failingOf:` `failing`

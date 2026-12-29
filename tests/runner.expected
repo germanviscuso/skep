@@ -1,0 +1,11 @@
+0
+{0. 1}
+run
+1
+true
+true
+{#a}
+42
+error: 'zork' is not understood by nil
+  in <top>
+after

@@ -21,6 +21,22 @@ traits image _AddSlots: (|
      running a statement and showing what it answered. Only the vat that
      asks waits, so it is asked by a vat that has nothing else to do."
     settled = ( port ask: 'settled'. ^ self ).
+    "What the runner of a text and its reader ask (kernel/runner.skep).
+     `text` is the text the host was told to run, empty if it was told
+     to run none. `next` is answered
+     like `settled`, with whether the next statement is to be run.
+     `report:` says something to whoever runs the program, on standard
+     error, and `failed` makes the program's status say that a
+     statement failed. `statement: true` says that the turn the asking
+     vat is in is a statement's: if the vat keeps it, the host leaves it
+     to the image to say so; `statement: false`, that it is over."
+    text = ( port ask: 'text' ).
+    next = ( (port ask: 'next') = '1' ).
+    report: aString = ( port ask: 'report ' , aString. ^ self ).
+    statement: aBoolean = (
+        port ask: (aBoolean ifTrue: [ 'statement 1' ] ifFalse: [ 'statement 0' ]).
+        ^ self ).
+    failed = ( port ask: 'failed'. ^ self ).
     printString = ( 'the image' ).
 |).
 

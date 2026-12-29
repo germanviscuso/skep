@@ -422,38 +422,6 @@ int vat_start(Vat *v, Value method)
     return 0;
 }
 
-static SkepStatus begin_print(Vat *v)
-{
-    Lookup lk;
-    Value recv = v->result;
-    if (!vat_lookup(v, recv, v->wk[WK_SYM_PRINTSTRING], &lk) ||
-        lk.kind != LK_READ) {
-        vat_error(v, "the result does not understand printString");
-        v->trace[0] = 0;
-        return SKEP_ERROR;
-    }
-    if (!is_type(lk.value, T_METHOD)) {
-        v->result = lk.value;
-        return SKEP_DONE;
-    }
-    v->ctx = V_NIL;
-    PUSH(recv);
-    PUSH(lk.value);
-    Obj *c = vat_new_context(v);
-    POPN(2);
-    if (!c)
-        return SKEP_ERROR;
-    v->ctx = VAL(c);
-    return SKEP_YIELD;
-}
-
-SkepStatus skep_begin_print(SkepVat *v)
-{
-    SkepStatus st = begin_print(v);
-    journal_note(v->image, J_PRINT, v->id, (int)st, 0, NULL, 0);
-    return st;
-}
-
 /* The error that is being raised, as an object for whoever catches it:
  * pushed on the root stack, where the caller finds it at ST(0). */
 static Obj *error_object(Vat *v)

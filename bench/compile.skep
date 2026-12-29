@@ -1,0 +1,15 @@
+"The compiler written in Skep (kernel/compiler.skep) over a program of some
+ six thousand characters, twenty times: each statement read and made
+ into the parts of a method. This is what code compiled at run time
+ costs, and what running a file would cost if the file went through it.
+ The text is bench/compile.input, kept as it is so that the same work is
+ timed from one commit to the next. There is no Python or Lua beside
+ this one: it times Skep's own compiler."
+text := files read: console folder , '/compile.input'.
+statements := 0.
+1 to: 20 do: [ :round | | pos made |
+    pos := 0.
+    [ pos < text size and: [ made := traits compiler statement: text from: pos. made notNil ] ] whileTrue: [
+        statements := statements + 1.
+        pos := made at: 2 ] ].
+statements printLine.

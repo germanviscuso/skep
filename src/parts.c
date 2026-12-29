@@ -12,7 +12,7 @@
  *    4 flags         1 for a block's code, 2 for a method that is declared
  *                    and not written (4, set by the VM's compiler for a
  *                    method that protects, cannot be given)
- *    5 code          an array of the bytes, or nil for one not written
+ *    5 code          an array of the bytes; one not written may have nil
  *    6 literals      an array, or nil. A number, a string or a symbol
  *                    stands for itself. { #method. parts } is a method
  *                    inside this one: a block's code, or a method of an
@@ -253,8 +253,10 @@ static Value make_map(Vat *v, Value slots)
 }
 
 /* The method these parts describe, not yet checked, or 0 with the vat's
- * error set. */
-static Value make_method(Vat *v, Value parts, int inside)
+ * error set. `trusted` parts may say what only the VM's own compiler
+ * says otherwise: that the method protects, and which primitive it does
+ * nothing but call. */
+static Value make_method(Vat *v, Value parts, int inside, int trusted)
 {
     if (inside > MAX_INSIDE)
         return (Value)wrong(v, "methods inside methods, too deep");
@@ -265,15 +267,28 @@ static Value make_method(Vat *v, Value parts, int inside)
         return (Value)wrong(v, "the name is a symbol");
     if (!count(d->f[D_NARGS], 255) || !count(d->f[D_NTEMPS], 255))
         return (Value)wrong(v, "arguments and temporaries are counts");
-    if (!count(d->f[D_FLAGS], METHOD_BLOCK | METHOD_UNWRITTEN))
+    if (!count(d->f[D_FLAGS], METHOD_BLOCK | METHOD_UNWRITTEN |
+                                  (trusted ? METHOD_PROTECTS : 0)))
         return (Value)wrong(v, "the flags are 0 to 3");
+    int full = trusted && obj_size(d) >= D_SIZE;
+    if (full && ((d->f[D_PRIM] != V_NIL &&
+                  !count(d->f[D_PRIM], skep_nprims - 1)) ||
+                 !count(d->f[D_STACK], 4096) ||
+                 INT_VAL(d->f[D_STACK]) < STACK_SLACK ||
+                 !count(d->f[D_SITES], 256)))
+        return (Value)wrong(v, "the stack, the primitive and the send "
+                               "sites are counts");
     int unwritten = (INT_VAL(d->f[D_FLAGS]) & METHOD_UNWRITTEN) != 0;
-    if (unwritten ? d->f[D_CODE] != V_NIL
-                  : !is_array(d->f[D_CODE], 1) ||
-                        obj_size(OBJ(d->f[D_CODE])) > 65535)
-        return (Value)wrong(v, "the code is an array of bytes, and there is "
-                               "none for a method that is not written");
-    for (size_t i = 0; !unwritten && i < obj_size(OBJ(d->f[D_CODE])); i++)
+    /* A method that is not written has no code that is ever run. The
+     * VM's compiler gives it an instruction all the same, and so may
+     * whoever else makes one. */
+    if (d->f[D_CODE] == V_NIL ? !unwritten
+                              : !is_array(d->f[D_CODE], unwritten ? 0 : 1) ||
+                                    obj_size(OBJ(d->f[D_CODE])) > 65535)
+        return (Value)wrong(v, "the code is an array of bytes, and only a "
+                               "method that is not written can be without");
+    for (size_t i = 0;
+         d->f[D_CODE] != V_NIL && i < obj_size(OBJ(d->f[D_CODE])); i++)
         if (!count(OBJ(d->f[D_CODE])->f[i], 255))
             return (Value)wrong(v, "the code is an array of bytes");
     if (d->f[D_LITS] != V_NIL &&
@@ -308,11 +323,18 @@ static Value make_method(Vat *v, Value parts, int inside)
     M->f[M_NTEMPS] = D->f[D_NTEMPS];
     M->f[M_FLAGS] = D->f[D_FLAGS];
     M->f[M_MAXSTACK] = MK_INT(STACK_SLACK); /* until it is counted */
+    if (full) {
+        /* The verifier counts these again, when there is one. */
+        M->f[M_MAXSTACK] = D->f[D_STACK];
+        M->f[M_PRIM] = D->f[D_PRIM];
+        if (INT_VAL(D->f[D_SITES]) > 0)
+            M->f[M_CACHES] = D->f[D_SITES];
+    }
     M->f[M_SOURCE] = D->f[D_SOURCE];
     M->f[M_INTENT] = D->f[D_INTENT];
     M->f[M_ORIGIN] = D->f[D_ORIGIN];
     M->f[M_STATUS] = D->f[D_STATUS];
-    if (!unwritten) {
+    if (D->f[D_CODE] != V_NIL) {
         size_t n = obj_size(OBJ(D->f[D_CODE]));
         Obj *code = bytes_alloc(v, T_BYTES, n);
         uint8_t *b = (uint8_t *)bytes_ptr(code);
@@ -334,7 +356,7 @@ static Value make_method(Vat *v, Value parts, int inside)
             Value x = OBJ(D->f[D_LITS])->f[i];
             if (is_type(x, T_ARRAY)) {
                 if (obj_size(OBJ(x)) == 2 && tag_is(x, "method"))
-                    x = make_method(v, OBJ(x)->f[1], inside + 1);
+                    x = make_method(v, OBJ(x)->f[1], inside + 1, trusted);
                 else if (obj_size(OBJ(x)) == 2 && tag_is(x, "map"))
                     x = make_map(v, OBJ(x)->f[1]);
                 else
@@ -359,7 +381,8 @@ static Value make_method(Vat *v, Value parts, int inside)
         Obj *all = vat_alloc_values(v, T_ARRAY, n);
         M->f[M_EXAMPLES] = VAL(all);
         for (size_t i = 0; i < n; i++) {
-            Value x = make_method(v, OBJ(D->f[D_EXAMPLES])->f[i], inside + 1);
+            Value x = make_method(v, OBJ(D->f[D_EXAMPLES])->f[i], inside + 1,
+                                  trusted);
             if (!x) {
                 POPN(2);
                 return 0;
@@ -374,18 +397,33 @@ static Value make_method(Vat *v, Value parts, int inside)
     return result;
 }
 
-/* `_MethodFrom: parts`: the method, if the verifier lets it be one. */
-int method_from_prim(Vat *v, Value *res)
+static int method_from(Vat *v, Value *res, int trusted)
 {
     char why[240];
-    Value m = make_method(v, P_ARG(0), 0);
+    Value m = make_method(v, P_ARG(0), 0, trusted);
     if (!m)
         return PRIM_FAIL;
     if (v->image->cfg.verify >= 0 &&
-        !method_finish(v, m, why, sizeof why)) {
+        !method_finish(v, m, trusted, why, sizeof why)) {
         vat_error(v, "this would not be a method the VM can run: %s", why);
         return PRIM_FAIL;
     }
     *res = m;
     return PRIM_OK;
+}
+
+/* `_MethodFrom: parts`: the method, if the verifier lets it be one. */
+int method_from_prim(Vat *v, Value *res) { return method_from(v, res, 0); }
+
+/*
+ * `_MethodFromTrusted: parts`: the same, and the method may name
+ * primitives. Nothing is given away by that: only code that names a
+ * primitive can ask for this, and such code can name any other. It is how
+ * a compiler written in Skep makes the methods of a text that is trusted
+ * as the kernel is: a program's file, when the host hands its runner an
+ * object that asks for this.
+ */
+int method_from_trusted_prim(Vat *v, Value *res)
+{
+    return method_from(v, res, 1);
 }

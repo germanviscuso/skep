@@ -44,7 +44,7 @@ passed on: 'nope' is not understood by an object
 'nope' is not understood by an object
 seen
 sent
-unhandled error in vat 1: 'nope' is not understood by an object
+unhandled error in vat 2: 'nope' is not understood by an object
   in deliver:to:with:
 20
 10

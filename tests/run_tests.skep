@@ -254,6 +254,28 @@ shown = '{''one''. ''two words''. ''--threads''. ''''}\n4\nstatus 4' ifFalse: [
     fail value: 'a program told its arguments'.
     shown printLine ].
 
+"A text is run a statement at a time by the image's own runner
+ (kernel/runner.skep). With -e what each answers is shown. The first
+ statement that fails is the last, and the program's status says that
+ one failed; with --keep-going the rest are run, and it says so still.
+ A text that cannot be read is told of where it cannot, and what came
+ before that has run."
+{ { ' -e "1 + 1. nil foo. 3"'.
+    '2\nerror: ''foo'' is not understood by nil\n  in <top>\nstatus 1' }.
+  { ' --keep-going -e "1 + 1. nil foo. 3"'.
+    '2\nerror: ''foo'' is not understood by nil\n  in <top>\n3\nstatus 1' }.
+  { ' -e "1 + 1. (3 + . 4"'.
+    '2\nerror: line 1: expected an expression\nstatus 1' }.
+  { ' -e "(| a := 1 |) _SlotNames"'.
+    '{#a}\nstatus 0' }.
+  { ' -e ""'.
+    'status 0' } } do: [ :each |
+    count := count + 1.
+    shown := run value: skep , (each at: 1) , ' 2>&1; echo "status $?"'.
+    shown = (each at: 2) ifFalse: [
+        fail value: 'a text run:' , (each at: 1).
+        shown printLine ] ].
+
 "The driver that is a Skep program (tools/driver.skep), with a stand-in
  for the endpoint in place of curl: a method that comes back in a code
  fence and through JSON's escapes, a plain one, and an endpoint that
@@ -425,10 +447,10 @@ stage value: 'journal asked, rerun' value: jdir , '/asked.expected'
     value: '--rerun skep-test.journal --save skep-test.end2 -e ""'.
 alike value: 'skep-test.end' value: 'skep-test.end2' value: 'journal asked, rerun: another file'.
 stage value: 'journal asked, until' value: jdir , '/asked.until.expected'
-    value: '--rerun skep-test.journal --until 19 -e "n"'.
+    value: '--rerun skep-test.journal --until 20 -e "n"'.
 count := count + 1.
-(there value: '--show-journal skep-test.journal') lines size = 21
-    ifFalse: [ fail value: 'journal asked: not 21 entries' ].
+(there value: '--show-journal skep-test.journal') lines size = 23
+    ifFalse: [ fail value: 'journal asked: not 23 entries' ].
 "One word of what the model was told is changed, in each line the first."
 changed := traits writeStream new.
 first := true.

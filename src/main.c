@@ -151,6 +151,10 @@ static void pool_end(void)
  * image's own prompt has the terminal (lib/prompt.skep). What is kept in
  * the vat that is spoken to, the prompt says. */
 static int prompting;
+static int running; /* or a text is run by the image's runner */
+/* That runner is running a statement in a vat that halts: if the turn is
+ * kept, it says so itself. */
+static int statement_turn;
 
 static void report(SkepVat *vat)
 {
@@ -158,31 +162,17 @@ static void report(SkepVat *vat)
     fprintf(stderr, "error: %s\n%s", skep_error(vat), skep_trace(vat));
 }
 
-/* Set while results are being printed (the REPL and -e): a broken promise
- * that is itself the result is about to be shown, so it is not also
- * reported. */
-static int echoing;
-
 /* An error with no one left to take it: see SkepHost in skep.h. */
 static void host_unhandled(void *ud, int vat, const char *message,
                            const char *trace, int is_result)
 {
     (void)ud;
-    if (is_result && echoing)
-        return;
+    (void)is_result;
     pthread_mutex_lock(&pool.say);
     fflush(stdout);
     fprintf(stderr, "unhandled error in vat %d: %s\n%s", vat, message, trace);
     pthread_mutex_unlock(&pool.say);
 }
-
-/*
- * A vat kept a turn that an error stopped: see SkepHost in skep.h. For the
- * statement the host is running, the error itself is about to be reported;
- * what is noted here is that there is a turn to look at.
- */
-enum { KEPT_NOT, KEPT_ERROR, KEPT_STEP };
-static int kept_statement;
 
 /* What the vats share is made read-only, so that a mistake in the VM stops
  * here and does not reach another vat. */
@@ -192,19 +182,18 @@ static void host_seal(void *ud, void *mem, size_t len, int on)
     mprotect(mem, len, on ? PROT_READ : PROT_READ | PROT_WRITE);
 }
 
-
+/* A vat kept a turn that an error stopped: see SkepHost in skep.h. */
 static void host_halted(void *ud, int vat, const char *message,
                         const char *trace, int host_turn, int stepped)
 {
     (void)ud;
-    if (prompting && vat == 0)
+    if ((prompting || statement_turn) && vat == 0)
+        return;
+    /* Of a statement of the host's own, the error is about to be
+     * reported (run_to_end). */
+    if (host_turn)
         return;
     pthread_mutex_lock(&pool.say);
-    if (host_turn) {
-        kept_statement = stepped ? KEPT_STEP : KEPT_ERROR;
-        pthread_mutex_unlock(&pool.say);
-        return;
-    }
     fflush(stdout);
     if (stepped)
         fprintf(stderr, "vat %d stopped at a step\n%s", vat, trace);
@@ -1371,6 +1360,9 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
 
 static int leaving; /* the image has asked for the program to end */
 static int leave_status; /* and with what status, if it said */
+static int run_failed; /* and a statement of it failed */
+static const char *run_text_now; /* the text, while the image may ask for it */
+static size_t run_text_len;
 
 /*
  * The host offers the port `imagePort`, and the top level an object
@@ -1394,6 +1386,19 @@ static int leave_status; /* and with what status, if it said */
  * input. A prompt asks it between running a statement and showing what
  * the statement answered, so that what followed from the statement in
  * this vat and in others has happened, and been printed, by then.
+ *
+ * What runs a file's text in the image (kernel/runner.skep) asks five
+ * more. "text" is answered with the text the host was told to run, or with
+ * none if it is running none.
+ * "next" is "settled" with an answer: 1 if the next statement is
+ * to be run, 0 if the program has been asked to end, or if this program
+ * started no such reader, which is then one that was reading when the
+ * image was saved by another. "report TEXT" puts TEXT on standard error:
+ * it is how the image says what went wrong to whoever runs the program.
+ * "failed" makes the program's status 1, unless it leaves with another.
+ * "statement 1" says that the turn the first vat is in is a statement
+ * the runner runs, and "statement 0" that it is over: of such a turn,
+ * if the vat keeps it, the runner says what there is to say (host_halted).
  */
 static SkepImage *image;
 static int image_port; /* its number, or 0 before it is added */
@@ -1439,9 +1444,37 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         skep_reply(vat, leaving ? "1" : "0", 1);
         return;
     }
+    if (len == 6 && memcmp(text, "failed", 6) == 0) {
+        run_failed = 1;
+        skep_reply(vat, "", 0);
+        return;
+    }
+    if (len == 4 && memcmp(text, "text", 4) == 0) {
+        /* None, to a reader that another program left in the image, or
+         * that a journal cut short brought back before it had asked:
+         * with nothing to read, it ends. */
+        skep_reply(vat, run_text_now ? run_text_now : "",
+                   run_text_now ? run_text_len : 0);
+        return;
+    }
+    if (len == 11 && memcmp(text, "statement ", 10) == 0) {
+        statement_turn = text[10] == '1';
+        skep_reply(vat, "", 0);
+        return;
+    }
+    if (len >= 7 && memcmp(text, "report ", 7) == 0) {
+        pthread_mutex_lock(&pool.say);
+        fflush(stdout);
+        fwrite(text + 7, 1, len - 7, stderr);
+        pthread_mutex_unlock(&pool.say);
+        skep_reply(vat, "", 0);
+        return;
+    }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
         skep_reply_error(vat, "the image port is asked 'save FILE', "
-                              "'leave', 'leave N', 'leaving' or 'settled'");
+                              "'leave', 'leave N', 'leaving', 'settled', "
+                              "'text', 'next', 'report TEXT', 'failed' "
+                              "or 'statement N'");
     } else if (len - 5 >= sizeof path) {
         skep_reply_error(vat, "that file name is too long");
     } else {
@@ -1535,7 +1568,19 @@ static int settlers;
 
 static int is_settled(const char *text, size_t len)
 {
-    return len == 7 && memcmp(text, "settled", 7) == 0;
+    return (len == 7 && memcmp(text, "settled", 7) == 0) ||
+           (len == 4 && memcmp(text, "next", 4) == 0);
+}
+
+/* What the image's own runner and prompt ask the image port: none of it
+ * is a reply of a model's. */
+static int is_runners(const char *text, size_t len)
+{
+    return (len == 7 && memcmp(text, "leaving", 7) == 0) ||
+           (len == 6 && memcmp(text, "failed", 6) == 0) ||
+           (len == 4 && memcmp(text, "text", 4) == 0) ||
+           (len == 11 && memcmp(text, "statement ", 10) == 0) ||
+           (len >= 7 && memcmp(text, "report ", 7) == 0);
 }
 
 /* Is this something the console port is asked about the terminal? */
@@ -1566,7 +1611,7 @@ static int serve(SkepVat *vat)
         settlers++; /* answered when the image has settled */
         return 0;
     }
-    if (port == image_port && len == 7 && memcmp(text, "leaving", 7) == 0) {
+    if (port == image_port && is_runners(text, len)) {
         serve_image(vat, text, len);
         return 1;
     }
@@ -1635,7 +1680,6 @@ static int serve(SkepVat *vat)
 }
 
 static SkepImage *image;
-static int stopped; /* KEPT_*: how the statement just run was kept, if it was */
 
 /*
  * Run the image until nothing is left to do: the turn just prepared in the
@@ -1687,8 +1731,19 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                         const char *text;
                         size_t len;
                         if (skep_request(asking, &port, &text, &len) &&
-                            port == image_port && is_settled(text, len))
-                            skep_reply(asking, "", 0);
+                            port == image_port && is_settled(text, len)) {
+                            /* A reader is told whether to go on: not
+                             * when the program is to end, and not when
+                             * the text it reads is one that another
+                             * program was running when the image was
+                             * saved. */
+                            if (len == 4)
+                                skep_reply(asking,
+                                           !leaving && running ? "1" : "0",
+                                           1);
+                            else
+                                skep_reply(asking, "", 0);
+                        }
                     }
                     continue;
                 }
@@ -1699,10 +1754,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                 poll(parked, (nfds_t)parked_count, -1);
             }
         } else if (st == SKEP_ERROR) {
-            /* A step that reached its stop is not an error anywhere. */
-            stopped = quiet ? KEPT_NOT : kept_statement;
-            kept_statement = KEPT_NOT;
-            if (!quiet && stopped != KEPT_STEP)
+            if (!quiet)
                 report(vat);
             result = SKEP_ERROR;
         } else if (st == SKEP_DONE) {
@@ -1711,62 +1763,23 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
     }
 }
 
-/* Run every statement in src. Returns 0 if all of them succeeded. */
-static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel,
-                      int echo, int stop_on_error)
+/*
+ * Run a statement of the host's own: one that starts something in the
+ * image (its runner, its prompt, the other end of a served image).
+ * Returns 0 if it came to its end. What the image is given to run, it
+ * runs itself.
+ */
+static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel)
 {
     size_t pos = 0;
-    int failed = 0;
-    echoing = echo;
-    for (;;) {
-        /* `image leave`: what is left of the text is not run. */
-        if (leaving)
-            break;
-        int r = skep_compile_next(vat, src, len, &pos);
-        if (r == 0)
-            break;
-        if (r < 0)
-            report(vat);
-        if (r >= 0 && run_to_end(vat, fuel, 0) == SKEP_ERROR && stopped) {
-            int how = stopped;
-            stopped = KEPT_NOT;
-            if (how == KEPT_STEP)
-                continue; /* it stopped where it was told to */
-            failed = 1;
-            if (stop_on_error)
-                break;
-            continue;
-        } else if (r < 0 || skep_error(vat)[0]) {
-            failed = 1;
-            if (r < 0 || stop_on_error)
-                break;
-            continue;
-        }
-        if (!echo)
-            continue;
-        /* An error in printing the result is not one to keep the turn of. */
-        int halts = skep_halts_on_error(vat);
-        skep_halt_on_error(vat, 0);
-        SkepStatus st = skep_begin_print(vat);
-        if (st == SKEP_YIELD)
-            st = run_to_end(vat, fuel, 1);
-        skep_halt_on_error(vat, halts);
-        if (st == SKEP_ERROR) {
-            /* The result's printString failed. That is routine for an
-             * object such as `traits integer`, which defines printString
-             * for the values that inherit from it and is not one of them.
-             * Show the plain form; sending printString by hand still
-             * shows the error. */
-            skep_describe_result(vat);
-        }
-        size_t n;
-        const char *text = skep_result_text(vat, &n);
-        if (text) {
-            fwrite(text, 1, n, stdout);
-            fputc('\n', stdout);
-        }
+    int r = skep_compile_next(vat, src, len, &pos);
+    if (r == 0)
+        return 0;
+    if (r < 0) {
+        report(vat);
+        return 1;
     }
-    return failed;
+    return run_to_end(vat, fuel, 0) == SKEP_ERROR || skep_error(vat)[0] != 0;
 }
 
 /* ----------------------------------------------------------- an image served */
@@ -1831,6 +1844,36 @@ static char *statement(const char *text, const char *a, const char *b,
     return said;
 }
 
+/*
+ * Run a text at the top level: a file's, or what followed -e. The image
+ * does that itself (kernel/runner.skep). What is here is the statement
+ * that starts it, which hands the runner an object that makes methods as
+ * the kernel's own are made, primitives and all: a text the host was
+ * told to run is trusted as the kernel is. The text is asked for through
+ * the image port, and has to stay where it is for as long as the program
+ * runs. Returns 0 if every statement came to its end.
+ */
+static int run_text(SkepVat *vat, const char *text, size_t len, int64_t fuel,
+                    int echo, int keep_going)
+{
+    char said[200];
+    size_t i = 0;
+    while (i < len && (text[i] == ' ' || text[i] == '\t' ||
+                       text[i] == '\n' || text[i] == '\r'))
+        i++;
+    if (i == len)
+        return 0; /* nothing to run, and nothing is started for it */
+    int n = sprintf(said,
+                    "traits runner runIn: lobby echo: %s keepGoing: %s maker: "
+                    "(| methodFrom: parts = ( _MethodFromTrusted: parts ) |).",
+                    echo ? "true" : "false", keep_going ? "true" : "false");
+    running = 1;
+    run_text_now = text;
+    run_text_len = len;
+    int failed = run_source(vat, said, (size_t)n, fuel);
+    return failed || run_failed;
+}
+
 static int local_address(const char *path, struct sockaddr_un *a)
 {
     memset(a, 0, sizeof *a);
@@ -1893,7 +1936,7 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
     act.sa_handler = on_serve_signal;
     sigaction(SIGINT, &act, NULL);
     sigaction(SIGTERM, &act, NULL);
-    int failed = run_source(vat, said, n, fuel, 0, 1);
+    int failed = run_source(vat, said, n, fuel);
     free(said);
     while (!failed && !leaving && !serve_over && parked_count > 0) {
         if (poll(parked, (nfds_t)parked_count, -1) < 0)
@@ -2279,10 +2322,10 @@ int main(int argc, char **argv)
                                ask_path, file, &n)
                    : statement("traits prompt ask: % in: lobby.", ask_path,
                                NULL, &n);
-        failed = !said || run_source(vat, said, n, fuel, 0, 1);
+        failed = !said || run_source(vat, said, n, fuel);
         free(said);
     } else if (code) {
-        failed = run_source(vat, code, strlen(code), fuel, 1, 1);
+        failed = run_text(vat, code, strlen(code), fuel, 1, keep_going);
     } else if (file) {
         size_t len;
         char *src = read_file(file, &len);
@@ -2291,7 +2334,8 @@ int main(int argc, char **argv)
             skep_image_free(image);
             return 1;
         }
-        failed = run_source(vat, src, len, fuel, 0, !keep_going);
+        failed = run_text(vat, src, len, fuel, 0, keep_going);
+        run_text_now = NULL;
         free(src);
     } else if (!serve_path) {
         /* The prompt is Skep code. It is started, and the image is kept
@@ -2307,7 +2351,7 @@ int main(int argc, char **argv)
                             "run, or -e\n");
             failed = 2;
         } else if (!leaving) {
-            failed = run_source(vat, start, sizeof start - 1, fuel, 0, 1);
+            failed = run_source(vat, start, sizeof start - 1, fuel);
         }
         while (!failed && !leaving && parked_count > 0) {
             if (poll(parked, (nfds_t)parked_count, -1) < 0)
@@ -2360,5 +2404,7 @@ int main(int argc, char **argv)
     if (journal_out)
         fclose(journal_out);
     stop_driver();
+    if (!failed && run_failed)
+        failed = 1;
     return failed ? failed : leave_status;
 }

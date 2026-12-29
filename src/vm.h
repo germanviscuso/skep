@@ -787,10 +787,12 @@ uint64_t boot_stamp(void);
  * not, why. debug.c: how many bytes an instruction takes, 0 if there is
  * no such instruction. */
 int method_verify(Vat *v, Value method, char *why, size_t whylen);
-int method_finish(Vat *v, Value method, char *why, size_t whylen);
+int method_finish(Vat *v, Value method, int trusted, char *why,
+                  size_t whylen);
 /* parts.c */
 int method_parts_prim(Vat *v, Value *res);
 int method_from_prim(Vat *v, Value *res);
+int method_from_trusted_prim(Vat *v, Value *res);
 int opcode_length(int op);
 int primitives_prim(Vat *v, Value *res);
 /* snap.c: the image as bytes, and a number for the state they hold. */
@@ -802,12 +804,9 @@ SkepStatus image_run(Image *img, int64_t *fuel);
 enum {
     J_CHECK = 1, /* the state at this point: aux is its number */
     J_SOURCE,    /* a statement compiled into a vat: code is the result */
-    J_PRINT,     /* skep_begin_print: code is its answer */
-    J_DESCRIBE,  /* skep_describe_result */
     J_PORT,      /* a port added: the text is its name, code its number */
     J_REPLY,     /* an answer to a waiting vat: code is the port, aux a */
     J_REPLY_ERROR, /*   number for the request it answers */
-    J_HALTS,     /* skep_halt_on_error: code is what it was set to */
     J_KINDS
 };
 void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,

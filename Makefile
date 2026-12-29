@@ -33,12 +33,13 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
            kernel/block.skep kernel/string.skep kernel/array.skep \
            kernel/error.skep kernel/port.skep kernel/vat.skep \
            kernel/image.skep kernel/debug.skep kernel/promise.skep \
-           kernel/mirror.skep kernel/resolver.skep
+           kernel/mirror.skep kernel/resolver.skep kernel/compiler.skep \
+           kernel/runner.skep
 # The libraries built in on top of it: agents whose methods a model
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
 LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
-           lib/time.skep lib/compiler.skep \
+           lib/time.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
 

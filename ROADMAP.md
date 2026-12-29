@@ -108,6 +108,10 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] Who is waiting for a halted turn's outcome (the VM knows; Skep code
       cannot ask)
 - [x] Refusing a message from its handler (`refuse:with:`)
+- [x] What runs a program's text: the runner and its reader are objects
+      in two vats that `image vats` shows, and the text is `image text`
+- [x] The methods beneath a statement: `wholeTrace` of an error and of
+      a kept turn, `wholeStack` of a kept turn
 - [ ] That a context is handling a message for the VM, and which (the VM
       notes it in the context; Skep code cannot ask)
 - [ ] `super`, or Self's resend: a method cannot yet call the one it
@@ -208,12 +212,60 @@ Stays in the VM
 Moves into Skep. Decided 29 December 2026: the next four are done
 after the collections and before the agent library, in this order, each
 kept only if `make bench-against` shows it costs nothing that matters:
-the `-e` and file runner; code compiled at run time through the Skep
-compiler; promises out of `image.c`; the text of traces and of the
-journal's listing, and primitives that are only conveniences.
+the `-e` and file runner (done); code compiled at run time through the
+Skep compiler (done); promises out of `image.c`; the text of traces and
+of the journal's listing, and primitives that are only conveniences.
 - [x] Starting is loading an image. The C compiler is still what makes
-      that image, when the program is built, and what compiles code at
-      run time.
+      that image, when the program is built. It compiles nothing else
+      that runs.
+- [x] A file and `-e` are run by the image (`kernel/runner.skep`), with
+      the compiler in Skep, which is now part of the kernel
+      (`kernel/compiler.skep`). The host's statement loop, its printing
+      of results and its account of kept statements are gone from
+      `main.c` and from the embedding API (`skep_begin_print`,
+      `skep_describe_result`, `skep_result_text`, `skep_halt_on_error`
+      and its two questions). A file is trusted as before, through
+      `_MethodFromTrusted:` and an object the host hands the runner.
+      What this did and did not do, measured on the day:
+  - The C did not get smaller: 15,777 lines before, 15,792 after. What
+    left (some 110 lines) is about what came in: the trusted way of
+    making a method, five things the image port is asked, and
+    `_ParseSlots:` for the tests. The compiler in C is what is large,
+    and it stays for as long as it compiles the kernel
+  - What it did: one compiler runs every program, the prompt and what
+    a model writes, where there were two and the one in Skep ran
+    little. Running the suite through it found two mistakes at once
+    (`SPEC.md`, The compiler in Skep)
+  - `make test` went from 152 s to 265 s on the machine it was measured
+    on. All of that is the suite's mode that collects on every
+    allocation, in which the reader's vat compiles every statement of
+    every test (one pass over `tests/*.skep`: 21 s before, 49 s after;
+    the other two modes did not move)
+  - A program starts 0.1 to 0.2 ms later (2.2 to 2.4 ms from start to
+    exit), and pays about 1.2 microseconds a character to be compiled,
+    where C took 0.14: 1 ms for the benchmarks, which are short, and
+    0.12 s for a program of 100,000 characters. No benchmark moved by
+    more than the machine's noise (`bench/results-2026-12-29.txt`)
+  - What a program can see of the runner is listed in `SPEC.md` (How a
+    file is run): a vat 1, one export, `doing`, 15 of fuel to a
+    statement under a limit on the first vat
+  - [ ] The runner's turns count against a limit the program puts on
+        its first vat. Under about 40 of fuel to a turn no statement
+        gets as far as running, and under a few hundred a failure is
+        told of only as far as the limit lets it be; the status says
+        that it failed all the same. When the host ran statements none
+        of this was the first vat's to pay
+  - [ ] A vat that could say it is not to be collected at every
+        allocation in that mode, or a reader that allocates less, would
+        give the suite its time back
+  - [ ] The prompt's evaluator (`lib/serve.skep`) and the runner are two
+        objects that do nearly the same. The evaluator still compiles in
+        the vat that is spoken to; it should hand that to the terminal's
+        vat as the runner hands it to the reader, and the two should be
+        one
+  - [ ] `_ParseMethods:` has no user left in the image. It and
+        `_ParseSlots:` are how the tests measure the compiler in Skep
+        against the one in C, and go when that one does
 - [x] The prompt: the line editor, the loop, what is said of a
       statement that fails, and the asker's end of a served image. In C
       it was some 650 lines of `main.c`; what the host does for it now
@@ -221,14 +273,14 @@ journal's listing, and primitives that are only conveniences.
       person sees is the same, byte for byte, in the sessions of
       `tests/prompt/`, which were recorded from the C prompt. Left
       over, and noted so that it is not taken for done:
-  - [ ] `-e` and a file are still run by the host with the bootstrap
-        compiler, a statement at a time. They need no terminal, and the
-        kernel-only build has nothing else to run them with
-  - [ ] the Skep compiler takes about 0.6 ms for a statement of a
-        hundred characters, forty times the C one. At a prompt that is
-        nothing; a paste of six hundred statements takes 0.3 s where
-        it took 0.01 s. It is the compiler as a whole that is slow, not
-        the prompt, and making it fast is its own piece of work
+  - [x] `-e` and a file are run by the image too (above)
+  - [ ] the Skep compiler takes about 1.2 microseconds a character at a
+        steady rate, nine times the C one (a first statement costs more:
+        its caches are cold). At a prompt that is nothing; a file of
+        100,000 characters takes 0.12 s to compile where it took 0.014.
+        Two fifths of it is reading tokens, and the text is read about
+        three times because looking ahead reads again. Making it fast
+        is its own piece of work, and `bench/compile.skep` times it
   - [ ] `--serve` still looks in C whether the path is taken already
         (`ask_open`), because it is C that unlinks the path afterwards
   - [ ] what other vats print while a line is being edited is printed
@@ -237,8 +289,9 @@ journal's listing, and primitives that are only conveniences.
         an answer, as the C prompt did by never returning sooner. With a
         vat that never rests it waits for ever. A limit on the wait,
         for a terminal, would let such an image be spoken to
-  - [ ] a kernel-only build has no prompt (the prompt needs the
-        compiler, which is a library) and says so
+  - [ ] a kernel-only build has no prompt and says so. It has the
+        compiler now; what the prompt still needs of the libraries is
+        streams, the console and the line editor
 - [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
       compiler by intent. A compiler in Skep needed the image to be saved
       and loaded first, which it now is, so that the system starts from
@@ -264,8 +317,10 @@ journal's listing, and primitives that are only conveniences.
         `listingOf:` on a mirror). Every method in the image that names
         no primitive comes back the same; methods with their bytes
         changed are refused or run without harm
-  - [ ] Making a method that names a primitive from parts, for whoever
-        holds the right to: the bootstrap in Skep needs it
+  - [x] Making a method that names a primitive from parts, for whoever
+        holds the right to (`_MethodFromTrusted:`, which only code that
+        names primitives can ask for; a file's runner is handed an
+        object that does). The bootstrap in Skep needs it
   - [ ] The mutation test with backward jumps, run under a fuel limit
   - [x] A compiler in Skep, in the image, written in what the C compiler
         can compile (`lib/compiler.skep`, `traits compiler`). Of every
@@ -274,17 +329,21 @@ journal's listing, and primitives that are only conveniences.
         It answers parts; that a method made at run time cannot name a
         primitive (invariant 6) stays with the VM, where parts become a
         method, and the compiler has nothing to guard
-  - [ ] Code compiled at run time goes through it: agents' methods
-        (`lib/agent.skep` uses `_ParseMethods:`; `objectFrom:` does the
-        same in Skep, some fifty times slower), then the prompt
+  - [x] Code compiled at run time goes through it: the prompt, a served
+        image, files and `-e`, and agents' methods and examples
+        (`parse:`, in place of `_ParseMethods:`)
   - [x] It compiles a statement at the top level (`statement:from:`),
         which a served image now runs on
   - [ ] A way to compare what it makes of a statement with what the C
-        compiler makes of it, byte for byte, as there is for methods: for
-        now the served image's test shows what the prompt shows
+        compiler makes of it, byte for byte, as there is for methods.
+        Every test is now a statement it compiled, which is how a
+        mistake in cascades was found; that is not the same as a
+        comparison
   - [ ] It keeps the tokens it has read: looking ahead reads the text
         again, about three times in all
-  - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the VM
+  - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the
+        VM. Nothing in the image uses them since 29 December 2026; the
+        tests do, to hold the two compilers to each other
   - [ ] The fixed point: the image whose kernel the Skep compiler
         compiled, compiling the kernel again, writes the same boot image
         byte for byte. The C compiler then compiles the compiler and

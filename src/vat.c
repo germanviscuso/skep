@@ -65,7 +65,7 @@ static void bootstrap(Vat *v)
     static const struct {
         const char *name;
         int flags;
-    } eslots[] = {{"parent", SLOT_PARENT}, {"message", 0}, {"trace", 0},
+    } eslots[] = {{"parent", SLOT_PARENT}, {"message", 0}, {"wholeTrace", 0},
                   {"summary", 0}};
     v->wk[WK_ERROR_PROTO] = new_slot_object(v, 4);
     for (size_t i = 0; i < 4; i++) {
@@ -125,7 +125,7 @@ static Vat *vat_register(Image *img, Vat *v, int held)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 2
+#define BOOT_FORMAT 3
 
 uint64_t boot_stamp(void)
 {
@@ -323,23 +323,6 @@ int skep_compile_next(SkepVat *v, const char *src, size_t len, size_t *pos)
     return r;
 }
 
-void skep_describe_result(SkepVat *v)
-{
-    journal_note(v->image, J_DESCRIBE, v->id, 0, 0, NULL, 0);
-    v->ctx = V_NIL;
-    v->result = vat_plain_string(v, v->result);
-}
-
-const char *skep_result_text(SkepVat *v, size_t *len)
-{
-    if (!is_type(v->result, T_STRING))
-        return NULL;
-    Obj *s = OBJ(v->result);
-    if (len)
-        *len = bytes_len(s);
-    return bytes_ptr(s);
-}
-
 /* ------------------------------------------------------------------ ports */
 
 int skep_port_find(SkepVat *v, const char *name)
@@ -430,11 +413,6 @@ void skep_reply_error(SkepVat *v, const char *message)
     v->pending_error = 1;
 }
 
-void skep_halt_on_error(SkepVat *v, int on)
-{
-    journal_note(v->image, J_HALTS, v->id, on != 0, 0, NULL, 0);
-    v->halts = on != 0;
-}
 /*
  * A change to an object every vat shares. In a vat that may have its own
  * built-in objects this is where it takes them: the vat copies what it
@@ -465,12 +443,6 @@ Value method_source(Vat *v, Value method)
     if (off + len > skep_kernel_len)
         return V_NIL;
     return str_new(v, skep_kernel + off, len);
-}
-
-int skep_halts_on_error(SkepVat *v) { return v->halts; }
-int skep_halted_count(SkepVat *v)
-{
-    return v->halted == V_NIL ? 0 : (int)obj_size(OBJ(v->halted));
 }
 
 const char *skep_error(SkepVat *v) { return v->err; }

@@ -28,5 +28,8 @@ error: ''zork'' is not understood by the integer 3
 '}
 {false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM''s own compiler may
 '}
+{true. '(| twice: |)
+#unwritten
+'}
 {true. ''}
 nil

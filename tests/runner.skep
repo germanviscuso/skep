@@ -1,0 +1,33 @@
+"A file is run by the image itself (kernel/runner.skep). The vat whose top
+ level the file is for has a runner, which runs each statement in a turn
+ of its own; a second vat, the reader, has the text and compiles it a
+ statement at a time. Both can be seen."
+me := traits vat current.
+me id printLine.
+(traits image vats collect: [ :v | v id ]) printLine.
+me doing printLine.
+"(The runner is kept for the reader, which holds a reference to it.)"
+me exports printLine.
+
+"The text is the host's. The image port gives it to whoever holds that
+ port: the reader, and here the program itself."
+source := image text.
+(source startsWith: '"A file is run by the image itself') printLine.
+(source size > 1000) printLine.
+
+"A statement of a file may name a primitive, as the kernel does: the
+ host hands the runner what makes such methods."
+(| a := 1 |) _SlotNames printLine.
+
+"What follows from a statement, in this vat and in others, has happened
+ before the next one is run."
+far := traits vat spawn: (| double: n = ( n * 2 ) |).
+answer := nil.
+(far <- double: 21) whenResolved: [ :n | answer := n ].
+answer printLine.
+
+"A statement that fails is told of on the spot, down to the statement
+ and no further. The tests are run with --keep-going, so what comes
+ after it is run too."
+nil zork.
+'after' printLine.

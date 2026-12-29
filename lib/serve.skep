@@ -261,7 +261,7 @@ traits evaluator _AddSlots: (|
     report: e = ( | out lines |
         out := streams new.
         out nextPutAll: 'error: ' , e message; nl.
-        lines := e trace lines.
+        lines := e wholeTrace lines.
         1 to: lines size - 1 do: [ :i |
             (((lines at: i) = '  in <top>') and: [ self ran: (lines at: i + 1) ]) ifTrue: [
                 1 to: i do: [ :k | out nextPutAll: (lines at: k); nl ].
