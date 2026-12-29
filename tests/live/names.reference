@@ -2,7 +2,7 @@ reply
 remaining = ( ^ self count )
 .
 reply
-purchase: n = ( ^ self sell: n )
+vend: n = ( ^ self sell: n )
 .
 reply
 total: numbers = ( numbers inject: 0 into: [ :sum :each | sum + each ] )

@@ -48,8 +48,8 @@ understands that does what the name asks, among its own slots and under
 `inherits:`. If there is one, reply with a method that only passes the
 message on to it:
 
-    remaining = ( ^ self count )
-    purchase: n = ( ^ self sell: n )
+    howMany = ( ^ self size )
+    discard: item = ( ^ self remove: item )
 
 Pass a message on only to one that is listed. If the arguments cannot go on
 exactly as they came (one is left out, their order changes, a value of your

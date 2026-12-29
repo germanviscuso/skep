@@ -21,8 +21,11 @@ shop := (|
     stock := 5.
 |).
 shop remaining printLine.
-(shop purchase: 2) printLine.
-(shop purchase: 9) printLine.
+"Another word for selling. (`purchase:` stood here first, and a model
+ took it for the shop buying stock in, which is a fair reading: the
+ name has to say which way the goods go.)"
+(shop vend: 2) printLine.
+(shop vend: 9) printLine.
 shop remaining printLine.
 "The first of them should be no more than the message passed on."
 ((traits mirror on: shop) passOnOf: #remaining) notNil printLine.
