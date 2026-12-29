@@ -19,6 +19,8 @@ line 1: 'a': code compiled at run time can only define methods | true
 line 1: code compiled at run time must define its methods in full | true
 line 1: code compiled at run time must define its methods in full | true
 line 1: expected '.' between statements or ')' to close the method | true
+line 1: after a description comes example: with an expression, or the body in parentheses, not 'examples:' | true
+line 1: example: comes before the body of a method, after its description: name = ? 'why' example: expression ( body ) | true
 line 1: expected a description in quotes after '?' | true
 line 1: a method must start with its name and parameters, as in 'name: x = ( ... )' | true
 line 1: unexpected text after the method | true

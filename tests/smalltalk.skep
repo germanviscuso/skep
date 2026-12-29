@@ -80,6 +80,11 @@ a do: [ :x | x print ] separatedBy: [ ', ' print ].
 '' printLine.
 { 'abc' first. 'abc' last. 'abc' notEmpty. '' notEmpty } printLine.
 
+"Any object answers itself to value, so a plain value will do where a
+ block is asked for. A block still answers what it evaluates to."
+{ 3 value. 'abc' value. nil value. [ 5 ] value } printLine.
+{ true and: false. true and: true. false or: true. true ifTrue: 4. false ifTrue: 4 ifFalse: 6 } printLine.
+
 "A method that inheriting objects must supply."
 shape := (| area = ( self subclassResponsibility ) |).
 shape area.

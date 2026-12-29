@@ -47,6 +47,8 @@ error: detect: found nothing
 6543
 3, 4, 5, 6
 {'a'. 'c'. true. false}
+{3. 'abc'. nil. 5}
+{false. true. true. 4. 6}
 error: an object that inherits this method must define its own
   in childMustImplement
   in subclassResponsibility

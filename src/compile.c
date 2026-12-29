@@ -822,6 +822,12 @@ static void parse_unwritten(Comp *c, const char *sel, size_t n, char **args,
         end = c->tok.start + 1;
         next(c);
     } else {
+        /* A keyword here is a slip for example:, or an example put in the
+         * wrong place: nothing that may follow a declaration begins so. */
+        if (c->tok.type == TK_KEYWORD)
+            cerror(c, "after a description comes example: with an expression, "
+                      "or the body in parentheses, not '%.*s'",
+                   (int)c->tok.len, tok_text(c));
         if (c->runtime)
             cerror(c, "code compiled at run time must define its methods "
                       "in full");
@@ -971,6 +977,10 @@ static void parse_object(Comp *c)
             break;
         next(c);
     }
+    if (c->tok.type == TK_KEYWORD &&
+        word_is(tok_text(c), c->tok.len, "example:"))
+        cerror(c, "example: comes before the body of a method, after its "
+                  "description: name = ? 'why' example: expression ( body )");
     expect(c, TK_BAR, "'.' between slots or '|' to close the slot list");
     expect(c, TK_RPAREN, "')' after '|'");
     make_object(c, m);

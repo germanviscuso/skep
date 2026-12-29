@@ -2882,6 +2882,7 @@ too.
 | `repeat`, `ifError:` | `loop`, `onError:` |
 | `messageText`, `description` (of an error) | `message` |
 | `even`, `odd` | `isEven` |
+| `value`, of anything that is not a block | the thing itself |
 
 ```
 skep> 3 respondsTo: #squared
@@ -2892,6 +2893,17 @@ skep> 'text' printNl
 'text'
 skep> 'text' displayNl
 text
+```
+
+As in Smalltalk, anything that is not a block answers itself to `value`.
+So a plain value will do where a block is asked for, which is a slip
+models make often:
+
+```
+skep> (3 > 2) and: (2 > 1)
+true
+skep> 3 value
+3
 ```
 
 (Each of the last two also echoes its receiver at the prompt, which is

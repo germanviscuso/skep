@@ -12,6 +12,10 @@ traits object _AddSlots: (|
     shallowCopy = ( self clone ).
     respondsTo: selector = ( self understands: selector ).
     ~~ other = ( (self == other) not ).
+    "Any object answers itself to `value`, as in Smalltalk, so a plain
+     value will do where a block is asked for: `a and: b`, `x ifTrue: 3`.
+     A block answers what it evaluates to, as always."
+    value = ( self ).
     ifNil: nilBlock ifNotNil: aBlock = (
         self isNil ifTrue: [ nilBlock value ] ifFalse: [ aBlock value: self ] ).
     ifNotNil: aBlock ifNil: nilBlock = ( self ifNil: nilBlock ifNotNil: aBlock ).

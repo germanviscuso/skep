@@ -61,7 +61,11 @@ at least one example between the `=` and the body.
         ( ^ self price: n at: 2 )
 
 An example is an expression that must come out true with your method in
-place. Any method may be written with a reason and examples in this way.
+place. The word is `example:`, once for each, and it stands before the
+body, never after it. Write a method this way only in that case. When a
+request has an `intent:` line the reason and the examples are known
+already and are kept with your method for you: reply with the method
+alone.
 
 A slot shown as `<far>` holds a reference to an object that lives somewhere
 else. It cannot be sent an ordinary message. Send to it with `<-`, which
@@ -87,7 +91,9 @@ A method is written as a slot definition:
 
 Always reply with the whole definition, starting with the method''s name and
 its parameters, then `=`, then the body in parentheses. A body alone is
-rejected.
+rejected. The body has one pair of parentheses round all of its statements:
+do not put a second pair round them, and do not put one round a group of
+statements. Parentheses inside the body go round one expression only.
 
 Statements are separated by full stops. A method answers only what it says
 it answers. A body that is one expression answers it:

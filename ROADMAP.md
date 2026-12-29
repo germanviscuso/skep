@@ -59,13 +59,21 @@ The design behind each item is in `SPEC.md`.
 - [x] Cascades (`a foo; bar`)
 - [ ] From E, with `freeze`: guards on what a method takes and answers,
       and objects declared to cross between vats as copies
-- [ ] Run `make live` against more models and tune the primer in the driver
-      (passing: `xai.grok-4.3`, `xai.grok-4.6`, `xai.grok-4.7`,
-      `xai.grok-4.20-non-reasoning` and `google.gemini-2.5-pro` with
-      nothing sent back; `google.gemini-2.5-flash` and `-flash-lite` after
-      replies were sent back for a missing method header and for
-      temporaries declared late, not yet rerun with the primer that
-      states both rules)
+- [ ] Run `make live` against more models and tune the primer in the driver.
+      As of 29 December 2026, with four programs (the fourth has a
+      message passed on, a rewrite with a check and a send to another
+      vat), all pass on: `xai.grok-4.3`, `xai.grok-4.7`,
+      `google.gemini-2.5-flash` (a gateway); and through OpenRouter
+      `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5.6`,
+      `deepseek/deepseek-v4.1-flash-1214`, `mistralai/mistral-5-nano`
+      and `qwen/qwen4-35b-a3b`, a small open model. Six replies in some
+      forty runs were sent back, each put right at the next: a second
+      pair of parentheses round the body; `a and: b` with no block
+      (any object answers itself to `value` now, as in Smalltalk);
+      `example:` after the body, or spelt `examples:`, on a method that
+      needed neither (the compilers say what is wrong, and the primer
+      says when to write one); quotes doubled inside a reply;
+      temporaries declared late. Not yet rerun since those changes
 - [x] Examples in a declaration (`example: (double: 3) = 6`), shown to the
       model and run on a copy of the agent before a reply is kept
 - [ ] Decide what probation restricts (open decision 10)

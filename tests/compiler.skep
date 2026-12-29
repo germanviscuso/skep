@@ -119,6 +119,8 @@ judge of: 'a = 3'.
 judge of: 'a = ? ''x'''.
 judge of: 'a = ? ''x'' example: 1 = 1'.
 judge of: 'a = ? ''x'' ( 1 '.
+judge of: 'a = ? ''x'' examples: 1 = 1 ( 1 )'.
+judge of: 'a: n = ? ''x'' ( n ) example: (self a: 1) = 1'.
 judge of: 'a = ? ( 1 )'.
 judge of: '3'.
 judge of: 'a = ( 1 ) |) b'.

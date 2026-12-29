@@ -632,6 +632,9 @@ traits compiler _AddSlots: (|
                 end := tokStart + 1.
                 self next ]
             ifFalse: [
+                tokType == #keyword ifTrue: [
+                    ^ self fail: 'after a description comes example: with an expression, or the body in parentheses, not ''' ,
+                        (src copyFrom: tokStart + 1 to: tokStart + tokLen) , '''' ].
                 runtime ifTrue: [ ^ self fail: 'code compiled at run time must define its methods in full' ].
                 m isUnwritten: true.
                 self op: 18 delta: 0 ].
@@ -742,6 +745,8 @@ traits compiler _AddSlots: (|
             shape size = 255 ifTrue: [ ^ self fail: 'too many slots in one object literal' ].
             self parseSlot: shape.
             tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
+        (self isKeyword: #example:) ifTrue: [
+            ^ self fail: 'example: comes before the body of a method, after its description: name = ? ''why'' example: expression ( body )' ].
         self expect: #bar or: '''.'' between slots or ''|'' to close the slot list'.
         self expect: #rparen or: ''')'' after ''|'''.
         self makeObject: shape ).
