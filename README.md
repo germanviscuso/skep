@@ -156,9 +156,11 @@ The top level holds `processes`, which runs the machine's commands
 (`processes run: 'ls'` answers the status, the output and the time
 taken), and `files`, which reads and writes its files; a program is told
 what follows its file on the command line (`console arguments`). So
-tools are Skep programs: `build/skep bench/run.skep` times the benchmarks
-against Python and Lua, and `build/skep tests/run_threads.skep build/skep`
-is one of the test runners.
+tools are Skep programs: `make bench` times the benchmarks against
+Python and Lua (`bench/run.skep`), `make bench-against REF=commit`
+builds another commit and runs them on the two builds in turn
+(`bench/against.skep`), and `build/skep tests/run_threads.skep
+build/skep` is one of the test runners.
 
 `sockets` connects an image to other programs (`sockets listenOn: 8080`,
 `aListener accept`, `aConnection readLine`). A vat that reads and finds

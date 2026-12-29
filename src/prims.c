@@ -226,6 +226,26 @@ static int prim_float_sqrt(Vat *v, Value *res)
 
 /* ---------------------------------------------------------------- strings */
 
+/* A number that is the same for strings of the same bytes, whatever vat
+ * they are in and whenever it is asked: for tables that find a key by
+ * it. Thirty bits, so that arithmetic on it does not overflow. A symbol
+ * and a string of the same letters have the same one. */
+static int prim_str_hash(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING) && !is_type(P_RECV, T_SYMBOL))
+        return fail(v, "not a string");
+    Obj *o = OBJ(P_RECV);
+    uint64_t h = 1469598103934665603ull;
+    const unsigned char *b = (const unsigned char *)bytes_ptr(o);
+    size_t n = bytes_len(o);
+    for (size_t i = 0; i < n; i++) {
+        h ^= b[i];
+        h *= 1099511628211ull;
+    }
+    *res = MK_INT((int64_t)((h ^ (h >> 31)) & 0x3fffffff));
+    return PRIM_OK;
+}
+
 static int prim_str_size(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_STRING) && !is_type(P_RECV, T_SYMBOL))
@@ -1010,6 +1030,7 @@ const PrimDef skep_prims[] = {
     {"_FloatTruncated", 0, prim_float_truncated},
     {"_Sqrt", 0, prim_float_sqrt},
     {"_StrSize", 0, prim_str_size},
+    {"_StrHash", 0, prim_str_hash},
     {"_StrConcat:", 1, prim_str_concat},
     {"_StrEQ:", 1, prim_str_eq},
     {"_StrAt:", 1, prim_str_at},

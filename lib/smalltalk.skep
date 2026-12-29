@@ -7,6 +7,9 @@
  kernel depends on this file. It is loaded straight after the kernel and
  is part of the same embedded source."
 
+"Smalltalk's name for a list."
+traits _AddSlots: (| orderedCollection = traits list |).
+
 traits object _AddSlots: (|
     "clone copies the slots and nothing they refer to."
     shallowCopy = ( self clone ).

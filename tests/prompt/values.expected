@@ -5,7 +5,7 @@ skep> 5
 skep> 'text'
 skep> nil
 skep> (| a. b |)
-skep> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. isInteger. even. odd. asInteger. truncated |)
+skep> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. hash. isInteger. even. odd. asInteger. truncated |)
 skep> printed
 'printed'
 skep> skep> skep> 1

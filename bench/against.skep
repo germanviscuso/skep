@@ -1,0 +1,83 @@
+"Time each benchmark on two builds of Skep, run in turn, to tell whether
+ a change made anything slower or faster.
+
+     build/skep bench/against.skep path/to/skep-before path/to/skep-after [RUNS]
+     make bench-against REF=<commit>      builds that commit and does this
+
+ A machine's own noise is a few percent from one run to the next, and
+ more when it is busy, so two timings taken apart say little. Here each
+ benchmark is run once on one build and once on the other, RUNS times
+ over (11 if not said), and the best and the middle time of each are
+ shown, in seconds, with how much the middle one changed. The middle is
+ what is compared because a shared machine has fast spells: the best of
+ a few runs is whichever build was running during one. A change smaller
+ than the gap between a build's own best and middle is still noise;
+ run it again, or with more runs, before believing one.
+
+ This is a Skep program, like bench/run.skep beside it."
+told := console arguments.
+told size < 2 ifTrue: [
+    'usage: skep bench/against.skep path/to/skep-before path/to/skep-after [RUNS]' printLine.
+    image leave: 2 ].
+before := told at: 1.
+after := told at: 2.
+runs := told size > 2 ifTrue: [ (told at: 3) asInteger ] ifFalse: [ 11 ].
+middle := (runs + 1) // 2.
+dir := console folder.
+
+quoted := [ :s | processes quote: s ].
+left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
+right := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := ' ' , t ]. t ].
+"Microseconds as seconds to the nearest thousandth."
+seconds := [ :micros | | k f |
+    k := (micros + 500) // 1000.
+    f := (k \\ 1000) printString.
+    [ f size < 3 ] whileTrue: [ f := '0' , f ].
+    (k // 1000) printString , '.' , f ].
+"Tenths of a percent, with its sign: 12 is +1.2%."
+percent := [ :tenths | | t |
+    t := tenths abs.
+    (tenths < 0 ifTrue: [ '-' ] ifFalse: [ '+' ]) , (t // 10) printString , '.' , (t \\ 10) printString , '%' ].
+"One more time among those there are, kept in order, least first."
+keep := [ :times :count :micros | | at |
+    at := count + 1.
+    [ at > 1 and: [ (times at: at - 1) > micros ] ] whileTrue: [
+        times at: at put: (times at: at - 1).
+        at := at - 1 ].
+    times at: at put: micros ].
+"How long one run of a benchmark takes, or nil if it did not end well."
+time := [ :skep :file | | r |
+    r := processes run: (quoted value: skep) , ' ' , (quoted value: file) , ' >/dev/null 2>&1'.
+    r succeeded ifTrue: [ r micros ] ifFalse: [ nil ] ].
+
+('             ' , (right value: 'before' value: 14) , (right value: 'after' value: 16)) printLine.
+((left value: 'benchmark' value: 13) , (right value: 'best' value: 7) , (right value: 'middle' value: 8) ,
+    (right value: 'best' value: 8) , (right value: 'middle' value: 8) , (right value: 'change' value: 9)) printLine.
+(files list: dir) do: [ :each | | name file a b bad x y change |
+    (each endsWith: '.skep') ifTrue: [
+        name := each copyFrom: 1 to: each size - 5.
+        "Three of the files here are tools, not benchmarks."
+        ((name = 'run') or: [ (name = 'threads') or: [ name = 'against' ] ]) ifFalse: [
+            file := dir , '/' , each.
+            a := {} new: runs.
+            b := {} new: runs.
+            bad := false.
+            1 to: runs do: [ :i |
+                bad ifFalse: [
+                    x := time value: before value: file.
+                    y := time value: after value: file.
+                    (x isNil or: [ y isNil ])
+                        ifTrue: [ bad := true ]
+                        ifFalse: [
+                            keep value: a value: i - 1 value: x.
+                            keep value: b value: i - 1 value: y ] ] ].
+            bad
+                ifTrue: [ ((left value: name value: 13) , '  did not run on both builds') printLine ]
+                ifFalse: [
+                    change := (((b at: middle) - (a at: middle)) * 1000) // (a at: middle).
+                    ((left value: name value: 13) ,
+                        (right value: (seconds value: (a at: 1)) value: 7) ,
+                        (right value: (seconds value: (a at: middle)) value: 8) ,
+                        (right value: (seconds value: (b at: 1)) value: 8) ,
+                        (right value: (seconds value: (b at: middle)) value: 8) ,
+                        (right value: (percent value: change) value: 9)) printLine ] ] ] ].

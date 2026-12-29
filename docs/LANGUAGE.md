@@ -2114,6 +2114,97 @@ driver of section 13: it reads requests with
 `console`, has `curl` carry them with `processes`, and makes and reads
 the endpoint's JSON with the object below.
 
+### Collections that grow
+
+An array has the size it was made with. A list, a dictionary and a set
+hold as much as is put into them.
+
+A **list** is things in an order, Smalltalk's `OrderedCollection`:
+
+```
+skep> l := traits list new.
+list {}
+skep> l add: 3; add: 1; add: 2.
+2
+skep> l
+list {3. 1. 2}
+skep> l sort
+list {1. 2. 3}
+skep> l removeFirst
+1
+skep> l collect: [ :x | x * 10 ]
+list {20. 30}
+```
+
+`add:` answers what was added, as in Smalltalk, and so does each of
+`addFirst:` and `add:at:`; `removeFirst`, `removeLast`, `removeAt:` and
+`remove:` answer what was taken out. A list is gone through like an
+array (`do:` `collect:` `select:` `detect:ifNone:` `inject:into:` and
+the rest), and `asArray` and `anArray asList` go between the two.
+
+A **dictionary** is things found by a key. Any value can be a key:
+
+```
+skep> d := traits dictionary new.
+dictionary {}
+skep> d at: #tea put: 3.
+3
+skep> d at: 'milk' put: 2.
+2
+skep> d
+dictionary {#tea -> 3. 'milk' -> 2}
+skep> d at: #tea
+3
+skep> d at: #cake ifAbsent: [ 0 ]
+0
+skep> d keys
+{#tea. 'milk'}
+```
+
+`at:` of a key that is not there is an error, as in Smalltalk;
+`at:ifAbsent:` and `at:ifAbsentPut:` say what to do instead. `key ->
+value` makes a pair, and a dictionary is made from pairs and gone
+through by key and value:
+
+```
+skep> prices := traits dictionary withAll: { #tea -> 3. #cake -> 5 }.
+dictionary {#tea -> 3. #cake -> 5}
+skep> prices keysAndValuesDo: [ :name :price | (name printString , ' costs ' , price printString) printLine ].
+#tea costs 3
+#cake costs 5
+dictionary {#tea -> 3. #cake -> 5}
+```
+
+A **set** is things, each once:
+
+```
+skep> s := traits set withAll: { 3. 1. 3. 2. 1 }.
+set {3. 1. 2}
+skep> s includes: 2
+true
+```
+
+Things to know:
+
+- A dictionary and a set keep the order things were first put in, and
+  going through one is the same in every run. Nothing depends on where
+  an object lies in memory.
+- A key is found by its `hash` and then by `=`. Numbers, strings,
+  symbols and arrays have a hash that goes with their `=`: `7` and `7.0`
+  are one key, `'tea'` and `#tea` are two. An object of your own is a
+  key as well; give it a `hash` to go with its `=` if a dictionary will
+  hold many, since without one each is compared in turn.
+- Arrays and lists are put in order with `sorted` (a new one) and lists
+  also with `sort` (in place): smallest first by `<=`, or as a block
+  says. Strings now have an order, by their bytes.
+
+```
+skep> { 'pear'. 'apple'. 'fig' } sorted
+{'apple'. 'fig'. 'pear'}
+skep> #(5 3 8 1) sorted: [ :a :b | a >= b ]
+{8. 5. 3. 1}
+```
+
 ### Streams
 
 A stream is somewhere to put things one after another, or to take them
@@ -2883,6 +2974,7 @@ too.
 | `messageText`, `description` (of an error) | `message` |
 | `even`, `odd` | `isEven` |
 | `value`, of anything that is not a block | the thing itself |
+| `traits orderedCollection` | `traits list` |
 
 ```
 skep> 3 respondsTo: #squared
@@ -3038,7 +3130,31 @@ of the one byte with that code, which `codeAt:` undoes. A symbol understands
 
 Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
 `select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.
-Arrays cannot grow.
+Arrays cannot grow; with the collections library they also understand
+`,` `indexOf:` `reversed` `sorted` `sorted:` `asList` `hash`, and strings
+and symbols `<` `<=` `>` `>=` `compare:` `hash`.
+
+Lists (`traits list`): `new` `withAll:` `add:` `addFirst:` `addLast:`
+`add:at:` `addAll:` `at:` `at:put:` `first` `last` `removeFirst`
+`removeLast` `removeAt:` `remove:` `remove:ifAbsent:` `removeAll`
+`indexOf:` `includes:` `size` `isEmpty` `notEmpty` `do:` `doWithIndex:`
+`reverseDo:` `do:separatedBy:` `collect:` `select:` `reject:` `detect:`
+`detect:ifNone:` `inject:into:` `anySatisfy:` `allSatisfy:` `sort`
+`sort:` `sorted` `sorted:` `reversed` `,` `copyFrom:to:` `copy`
+`asArray` `=`.
+
+Dictionaries (`traits dictionary`): `new` `withAll:` `at:` `at:put:`
+`at:ifAbsent:` `at:ifAbsentPut:` `includesKey:` `removeKey:`
+`removeKey:ifAbsent:` `removeAll` `keys` `values` `associations`
+`keysAndValuesDo:` `keysDo:` `do:` `collect:` `select:` `reject:`
+`detect:ifNone:` `inject:into:` `anySatisfy:` `allSatisfy:` `includes:`
+`keyAtValue:` `addAll:` `size` `isEmpty` `notEmpty` `copy` `=`. Any
+value: `-> thing`, a pair that answers `key` and `value`.
+
+Sets (`traits set`): `new` `withAll:` `add:` `addAll:` `includes:`
+`remove:` `remove:ifAbsent:` `removeAll` `size` `isEmpty` `do:`
+`collect:` `select:` `reject:` `detect:ifNone:` `inject:into:`
+`union:` `intersection:` `difference:` `asArray` `asList` `copy` `=`.
 
 Blocks: `value` `value:` and so on up to four arguments, `whileTrue:`
 `whileFalse:` `whileTrue` `loop` `onError:`.

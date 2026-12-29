@@ -73,7 +73,13 @@ The design behind each item is in `SPEC.md`.
       `example:` after the body, or spelt `examples:`, on a method that
       needed neither (the compilers say what is wrong, and the primer
       says when to write one); quotes doubled inside a reply;
-      temporaries declared late. Not yet rerun since those changes
+      temporaries declared late. Rerun after those changes, the same
+      day: nothing sent back by `qwen/qwen4-35b-a3b`,
+      `anthropic/claude-haiku-5.5`, `anthropic/claude-sonnet-5.6` or
+      `xai.grok-4.3`, and all three of the first wrote `vend:` as the
+      message passed on to `sell:`. `google.gemini-2.5-flash` still
+      declares a temporary after its first statements, once a run, and
+      puts it right when told
 - [x] Examples in a declaration (`example: (double: 3) = 6`), shown to the
       model and run on a copy of the agent before a reply is kept
 - [ ] Decide what probation restricts (open decision 10)
@@ -178,8 +184,8 @@ What Skep code can see of the running system, and what it cannot yet.
       collection. A part of its heap that stays put would end that
 - [ ] The method object is 16 words; four of them are small numbers that
       fit in one, and four more are nil for almost every method.
-- [ ] Arrays: `,` `copyFrom:to:` `indexOf:` `reversed`. Strings:
-      `includesSubstring:` `asUppercase` `indexOf:` `do:`
+- [ ] Strings: `asUppercase` `do:` (arrays have `,` `indexOf:`
+      `reversed` with the collections library)
 
 ## Out of C
 
@@ -199,7 +205,12 @@ Stays in the VM
 - Primitives for arithmetic, strings and arrays, and those that show the
   VM's state
 
-Moves into Skep
+Moves into Skep. Decided 29 December 2026: the next four are done
+after the collections and before the agent library, in this order, each
+kept only if `make bench-against` shows it costs nothing that matters:
+the `-e` and file runner; code compiled at run time through the Skep
+compiler; promises out of `image.c`; the text of traces and of the
+journal's listing, and primitives that are only conveniences.
 - [x] Starting is loading an image. The C compiler is still what makes
       that image, when the program is built, and what compiles code at
       run time.
@@ -563,8 +574,16 @@ take one from somebody else.
       client (the side that offers tools is `lib/mcp.skep`)
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
       `lines`, `trimmed`, `startsWith:`, `endsWith:`
-- [ ] What every program wants and is missing: collections that grow,
-      dictionaries, sets, streams; strings that are text and not bytes
+- [x] Collections that grow (`lib/collections.skep`): lists,
+      dictionaries and sets, in Skep over arrays; dictionaries and sets
+      keep the order things were put in, and find a key by `hash` and
+      `=`; arrays and lists are sorted, strings have an order. The VM
+      gives one thing, a number for a string's bytes. Left: an object
+      with no `hash` of its own hashes as 0, so many such keys are
+      compared one by one (a number kept with each object would need a
+      word in it); `traits jsonObject` is still its own table, searched
+      in order; the compiler keeps its own list
+- [ ] Strings that are text and not bytes
 - [ ] Ports of what exists, where the licence allows and with its
       notice kept: from other Smalltalks (collections, streams, a test
       framework), and from Python where a library is mostly logic

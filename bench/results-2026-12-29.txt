@@ -1,0 +1,82 @@
+Taken 29 December 2026, at 4ef1857 (after attempts, the provisional
+hook and what an object offers; before the collections library).
+
+A Linux machine, shared, 2 cores: gcc -O2 with the Makefile's alignment
+options, Python 3.13, Lua 5.3 (luatex --luaonly). Best of 7, seconds.
+
+benchmark      skep   python      lua
+arrays        0.255    0.099    0.083
+asks          0.055    0.544    0.041
+blocks        0.077    0.038    0.047
+chatter       0.054    0.032    0.053
+fanout        0.181    0.098    0.058
+fib           0.195    0.097    0.095
+loop          0.165    0.109    0.053
+objects       0.087    0.075    0.132
+ring          0.117    0.799    0.084
+sends         0.154    0.091    0.123
+spread        0.149    0.061    0.077
+
+program     1 thread       --threads 2
+crowd          1.062     0.584 (1.817x)
+spread         0.149     0.079 (1.873x)
+fanout         0.182     0.113 (1.616x)
+chatter        0.055     0.063 (0.866x)
+mixed          0.692     0.456 (1.517x)
+ring           0.109     0.166 (0.657x)
+asks           0.069     0.082 (0.845x)
+
+A MacBook Pro (M5, 15 cores), the same commit, Apple's cc, its own
+python3 and lua. Best of 5, seconds.
+
+benchmark      skep   python      lua
+arrays        0.157    0.083    0.038
+asks          0.056    2.890    0.025
+blocks        0.065    0.055    0.025
+chatter       0.048    0.049    0.027
+fanout        0.102    0.090    0.020
+fib           0.137    0.087    0.041
+loop          0.133    0.090    0.031
+objects       0.071    0.087    0.067
+ring          0.078    4.306    0.064
+sends         0.112    0.086    0.058
+spread        0.111    0.073    0.033
+
+program     1 thread       --threads 2       --threads 4       --threads 8
+crowd          0.765     0.411 (1.861x)     0.223 (3.431x)     0.141 (5.399x)
+spread         0.112     0.070 (1.599x)     0.046 (2.413x)     0.037 (3.019x)
+fanout         0.101     0.064 (1.556x)     0.063 (1.600x)     0.057 (1.769x)
+chatter        0.048     0.062 (0.781x)     0.054 (0.895x)     0.050 (0.952x)
+mixed          0.373     0.252 (1.477x)     0.208 (1.793x)     0.204 (1.824x)
+ring           0.081     0.087 (0.936x)     0.088 (0.926x)     0.088 (0.919x)
+asks           0.056     0.059 (0.940x)     0.062 (0.900x)     0.060 (0.929x)
+
+Two builds in turn (`make bench-against`, bench/against.skep), on the
+Linux machine. That machine has fast spells, and the best of a few runs
+is whichever build was running during one: over seven runs the best
+times of the same two builds differed by up to a quarter either way
+while the middle times agreed within a hundredth. So the middle time is
+what is compared.
+
+Before this session's changes to the VM (e3f64ce) against 4ef1857, nine
+runs each: no benchmark slower; every difference smaller than the gap
+between a build's own best and middle.
+
+4ef1857 against the collections library built in (a primitive for a
+string's hash, and methods added to every object), fifteen runs each:
+
+                     before           after
+benchmark       best  middle    best  middle   change
+arrays         0.201   0.257   0.204   0.259    +0.7%
+asks           0.058   0.070   0.068   0.070    +0.5%
+blocks         0.063   0.080   0.063   0.080    +0.3%
+chatter        0.045   0.056   0.045   0.057    +0.5%
+fanout         0.159   0.184   0.182   0.185    +0.5%
+fib            0.178   0.198   0.156   0.198    +0.1%
+loop           0.165   0.211   0.166   0.212    +0.5%
+objects        0.092   0.095   0.094   0.095    -0.4%
+ring           0.139   0.169   0.144   0.168    -0.7%
+sends          0.155   0.158   0.144   0.156    -1.1%
+spread         0.148   0.149   0.147   0.149    +0.0%
+
+Nothing that the noise does not cover.

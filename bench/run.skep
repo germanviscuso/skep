@@ -42,8 +42,8 @@ row value: 'benchmark' value: 'skep' value: 'python' value: 'lua'.
 (files list: dir) do: [ :each | | name s p l |
     (each endsWith: '.skep') ifTrue: [
         name := each copyFrom: 1 to: each size - 5.
-        "Two of the files here are tools, not benchmarks."
-        ((name = 'run') or: [ name = 'threads' ]) ifFalse: [
+        "Three of the files here are tools, not benchmarks."
+        ((name = 'run') or: [ (name = 'threads') or: [ name = 'against' ] ]) ifFalse: [
             s := best value: (quoted value: skep) , ' ' , (quoted value: dir , '/' , each).
             p := '-'.
             l := '-'.

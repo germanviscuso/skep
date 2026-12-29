@@ -31,6 +31,8 @@ src/main.c      command-line host: the ports, the file runner, and the
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
                 (Called the prelude before. "Kernel" never means the VM.)
+lib/collections.skep  collections that grow: lists, dictionaries, sets;
+                order and a hash for the values they hold
 lib/agent.skep  agents and the synthesiser: methods a model writes
 lib/smalltalk.skep  Smalltalk's names: wrappers only
 lib/time.skep   dates and times; the clock is a port of the host's
@@ -84,7 +86,8 @@ tests/net/      a server program that tests/server.skep starts as a
                 process of its own
 tests/tool/     a program told its arguments, which leaves with a status
 bench/          benchmarks, each with a Python and a Lua version, and
-                the two programs that time them (run.skep, threads.skep);
+                the three programs that time them (run.skep, threads.skep,
+                and against.skep for two builds in turn);
                 bench/threads/ has programs for bench/threads.skep only
 tests/live/     programs run against a real model by `make live`; each has
                 NAME.reference, replies that `make test` checks it with
@@ -103,9 +106,12 @@ make san        the same under ASan and UBSan
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/run_live.skep). Not part of `make test`.
-build/skep bench/run.skep   time every benchmark against Python and Lua
-build/skep bench/threads.skep  time the programs of many vats on one
-                thread and on several
+make bench      time every benchmark against Python and Lua, and the
+                programs of many vats on one thread and on several
+                (bench/run.skep, bench/threads.skep)
+make bench-against REF=commit   build that commit beside this one and
+                run every benchmark on the two in turn (REF=HEAD: what
+                is not committed against what is)
 build/skep      the prompt (Skep code: lib/prompt.skep)
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
@@ -205,12 +211,14 @@ see without recording that it is a gap.
 
 `make test` and `make san` must both pass, and `make tsan` after a change
 to `src/image.c`, to what vats share, or to anything a thread other than
-a vat's holder could reach. A new feature needs a test in `tests/`. After a change to the interpreter or to message passing, run
-`build/skep bench/run.skep` and compare with the latest
-`bench/results-*.txt`. The
-machine's noise is a few percent, so for a close call build the commit
-before with the same options and run the two in turn, as the latest
-results file describes. Write the expected output by reasoning about it,
+a vat's holder could reach. A new feature needs a test in `tests/`. After
+a change that could make anything slower (the interpreter, message
+passing, the collector, lookup, a primitive, a kernel method that much
+else calls, or code moved out of C), run `make bench-against REF=HEAD`
+before committing: it builds what is committed beside what is not and
+runs every benchmark on the two in turn. The machine's noise is a few
+percent, and a change smaller than the gap between a build's own best
+and middle time is noise. Say in the commit message what was measured. Write the expected output by reasoning about it,
 then check that the VM agrees; do not accept whatever the VM prints.
 
 A change to how the language behaves, or to what the built-in objects

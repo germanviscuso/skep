@@ -4,6 +4,8 @@
 #   make test       run the test suite (normal, GC-stress and low-fuel runs)
 #   make san        build with ASan and UBSan and run the suite under them
 #   make live       run the model-written tests against a real endpoint
+#   make bench      time the benchmarks, against Python and Lua
+#   make bench-against REF=commit   the same on two builds, run in turn
 #   make clean
 
 CC      ?= cc
@@ -35,7 +37,8 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 # The libraries built in on top of it: agents whose methods a model
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
-LIBS     = lib/agent.skep lib/smalltalk.skep lib/time.skep lib/compiler.skep \
+LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
+           lib/time.skep lib/compiler.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
 
@@ -127,7 +130,30 @@ tsan:
 live: $(BUILD)/skep
 	@$(BUILD)/skep tests/run_live.skep $(BUILD)/skep $(MODELS)
 
+# How fast it is: every benchmark against Python and Lua, where those are
+# installed, and the programs of many vats on one thread and on several.
+bench: $(BUILD)/skep
+	@$(BUILD)/skep bench/run.skep $(BUILD)/skep
+	@echo
+	@$(BUILD)/skep bench/threads.skep $(BUILD)/skep
+
+# Whether a change made it slower: another commit is built beside this
+# one with the same options, and each benchmark is run on the two in
+# turn. See bench/against.skep.
+#   make bench-against               against the commit before this one
+#   make bench-against REF=ORIG_HEAD after a pull, against where it was
+#   make bench-against REF=HEAD      what is not committed, against what is
+REF ?= HEAD~1
+bench-against: $(BUILD)/skep
+	@git worktree prune
+	@rm -rf $(BUILD)/ref
+	@git worktree add -q --detach $(BUILD)/ref $(REF)
+	@$(MAKE) --no-print-directory -C $(BUILD)/ref BUILD=build > /dev/null
+	@echo "before: $$(git rev-parse --short $(REF))    after: this build"
+	@$(BUILD)/skep bench/against.skep $(BUILD)/ref/build/skep $(BUILD)/skep $(RUNS)
+	@git worktree remove --force $(BUILD)/ref
+
 clean:
 	rm -rf build build-san build-tsan
 
-.PHONY: all test san tsan live clean
+.PHONY: all test san tsan live bench bench-against clean
