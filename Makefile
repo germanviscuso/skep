@@ -44,6 +44,7 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/time.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
+           lib/tool.skep lib/errand.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
 
 # A make that was asked for by name runs itself once more for the same

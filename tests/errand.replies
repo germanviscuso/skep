@@ -1,0 +1,57 @@
+reply
+{"text":null,"calls":[{"id":"a","name":"sell","arguments":{"anInteger":2}},{"id":"b","name":"left","arguments":{}}]}
+.
+reply
+{"text":"Three are left."}
+.
+reply
+{"text":"I will try.","calls":[{"id":"c","name":"sell","arguments":{"anInteger":9}},{"id":"d","name":"secret"},{"id":"e","name":"left","arguments":"{"},{"id":"f","name":"ask","arguments":{"aString":"?"}}]}
+.
+reply
+{"text":"There are only three.","calls":[]}
+.
+reply
+{"calls":[{"id":"g","name":"today"},{"id":"h","name":"shop_ask","arguments":{"aString":"How many are left?"}}]}
+.
+reply
+{"calls":[{"id":"i","name":"left"}]}
+.
+reply
+{"text":"Three."}
+.
+reply
+{"text":"It is Tuesday, and three are left."}
+.
+reply
+{"calls":[{"id":"j","name":"double","arguments":{"anInteger":21}}]}
+.
+reply
+double: anInteger = ( anInteger * 2 )
+.
+reply
+{"text":"42"}
+.
+reply
+{"calls":[{"id":"k","name":"look"}]}
+.
+reply
+{"calls":[{"id":"l","name":"look"}]}
+.
+reply
+{"text":"Nothing came."}
+.
+reply
+words, and no JSON
+.
+reply
+[1]
+.
+reply
+{"text":null}
+.
+reply
+{"text":"x","calls":[{"id":"m"}]}
+.
+error
+the model could not be reached: HTTP 500
+.

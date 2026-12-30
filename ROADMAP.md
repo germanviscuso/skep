@@ -704,8 +704,20 @@ take one from somebody else.
 - [ ] Agents first, on what `lib/agent.skep` has. Five steps, in this
       order (decided 30 December 2026), each with its tests, and a
       program in `tests/live/` where a model takes part:
-  - [ ] 1. Tools as objects an agent is handed, and an agent that uses
-        them in a loop until it has an answer
+  - [x] 1. Tools as objects an agent is handed, and an agent that uses
+        them in a loop until it has an answer (`lib/tool.skep`,
+        `lib/errand.skep`; `SPEC.md`, "An errand"). An object's messages
+        with a reason are its tools; objects in other vats and other
+        agents are handed over the same way; no change to the VM. Left:
+    - [ ] a far tool offered over MCP: the server answers a line at
+          once and does not wait for a promise
+    - [ ] what an argument is for: a tool made from a message can say
+          its kind (by its name) and no more
+    - [ ] a tool's answer that is more than text (a picture)
+    - [ ] an example of the method (`example:`) shown to the model with
+          the tool
+    - [ ] waiting for several promises at once is the errand's own
+          method (`when:do:`); others will want it in the kernel
   - [ ] 2. Conversations and memory as objects in the image, there again
         when a saved image is loaded
   - [ ] 3. Several models behind one port, chosen for each agent

@@ -798,6 +798,81 @@ written. Both compilers read it. Code compiled at run time may say why
 in this way, since such a method is defined in full; what it still may
 not do is declare one and leave it unwritten.
 
+### An errand: an agent that uses tools
+
+Everything above has a model write code. The other thing an agent is
+asked for is to get something done: `anAgent ask: 'text'` puts the text
+to a model with the agent's tools, has the tools called that the model
+asks for, tells it what came of them, and asks again until it answers in
+words. All of it is Skep code (`lib/tool.skep`, `lib/errand.skep`) over
+`offers`, promises and the same port; the VM has nothing new.
+
+**A tool is an object, and an object is a set of tools.** The protocol is
+the one `lib/mcp.skep` had: `name`, `description`, `schema`, `call:`.
+Tools are made from what an object offers (`offers`, section 8): each
+message that says why it is there, its reason as the description, its
+arguments by their names, their kinds from the names where Smalltalk's
+way of naming them says it (`anInteger`). Three things follow that were
+the reason for doing it so:
+
+- An agent's tools are by default its own methods. There is no second
+  description of what an agent can do, to be kept true beside the first.
+- An unwritten method is a tool. A model that calls it has it written,
+  by the rules above, and the two ways of using a model meet there
+  without either knowing of the other.
+- An agent is a tool of another agent's, since `ask:` is a message with
+  a reason. Its description carries the agent's `intent`, or two helpers
+  would look alike.
+
+A message with no reason is not offered. So a reason is what hands a
+method to a model, and the choice is made where the method is, not in a
+list elsewhere.
+
+**What a model may do** is call the tools it was shown with values it
+made. It names a tool by a text that is looked up among those; there is
+no way for it to name another object or message. Everything it gets
+wrong (no such tool, arguments missing, unknown, of another kind or not
+JSON) is told to it as what came of the call, and so is an error in the
+method. This is where the rule for what a model is shown differs from
+the one for writing methods: a written request never carries what slots
+hold, and here what a tool answers is the point. An agent's tools should
+be chosen as what may be told to its model.
+
+**The loop is an object.** An errand has the question, the conversation,
+the tools as they were when it began, how often the model was asked, and
+a state. It can be looked at from outside, is saved with the image, and
+after a failure goes on from where it stood when `run` is sent again. If
+it was stopped while its tools ran (a limit on the turn, say), the calls
+that were under way are told to the model as cut short and are not made
+again: the first may have done its work.
+
+**Waiting.** The port suspends the vat, as always. A tool that is far
+away answers a promise, and the errand then goes on in a later turn, when
+all that were called together have answered. So `ask:` answers a text if
+nothing had to be waited for and a promise for one otherwise. That is
+one answer in two forms, and was chosen over always answering a promise
+because an agent whose tools are near is then as easy to use as any
+object; whoever may be handed either says `whenResolved:`, which every
+object understands. Calls to several vats are under way at once. A vat
+that ends while it is waited for is a tool that failed.
+
+**The port** is asked with a text whose first line is `skep converse 1`,
+and then one JSON object: `messages`, each with a `role` (`system`,
+`user`, `assistant`, `tool`) and a `text`, an assistant's with its
+`calls`, a tool's with the `id`, the `name` and whether it went `ok`; and
+`tools`, each a `name`, a `description` and a `schema`. The answer is a
+JSON object with a `text`, or `calls` (each an `id`, a `name`,
+`arguments`), or both. It names no vendor's format; `tools/driver.skep`
+puts it into the words of an OpenAI-compatible endpoint and back. A model
+is an object with `rounds` and `answer:with:`, so one can be made that
+asks no port at all, as `tests/errand_vats.skep` does.
+
+Not there yet: what a call may cost and what needs a person's yes
+(step 4 of the agent library), a tool's calls undone when an errand
+fails (each call could be an attempt, but an attempt may ask no port),
+answers with more than text, an answer that is shown as it comes, and a
+far tool offered over MCP, whose server does not wait for promises.
+
 ### Not asking twice
 
 A synthesiser remembers each request and the source that was accepted for

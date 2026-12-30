@@ -1,0 +1,39 @@
+reply
+{"calls":[{"id":"1","name":"sell","arguments":{"anInteger":2}}]}
+.
+reply
+{"text":"3"}
+.
+reply
+{"calls":[{"id":"1","name":"sell","arguments":{"anInteger":9}}]}
+.
+reply
+{"calls":[{"id":"2","name":"sell","arguments":{"anInteger":3}}]}
+.
+reply
+{"text":"Sold the last three."}
+.
+reply
+{"calls":[{"id":"1","name":"cubesUpTo","arguments":{"anInteger":10}}]}
+.
+reply
+cubesUpTo: anInteger = ( | sum |
+    sum := 0.
+    1 to: anInteger do: [ :i | sum := sum + (i * i * i) ].
+    ^ sum )
+.
+reply
+{"text":"3025"}
+.
+reply
+{"calls":[{"id":"1","name":"north_move","arguments":{"anInteger":4}},{"id":"2","name":"south_move","arguments":{"anInteger":-4}}]}
+.
+reply
+{"text":"Done."}
+.
+reply
+{"calls":[{"id":"1","name":"sums_cubesUpTo","arguments":{"anInteger":4}}]}
+.
+reply
+{"text":"It is 100."}
+.

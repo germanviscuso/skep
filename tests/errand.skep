@@ -1,0 +1,66 @@
+"An agent asked for something: it is asked again with what its tools
+ answered until it answers in words. The model's part is in
+ errand.replies, and every request is in what is expected."
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps the stock of a small shop'.
+    stock := 5.
+    sell: anInteger = ? 'Take so many from stock, and answer how many are left'
+        (
+            anInteger > stock ifTrue: [ ^ self error: 'only ' , stock printString , ' left' ].
+            stock := stock - anInteger.
+            ^ stock ).
+    left = ? 'How many are in stock' ( stock ).
+    secret = ( 42 ).
+|).
+(keeper ask: 'Sell two, and say what is left.') printLine.
+
+"What a model gets wrong is told to it, and is an error to nobody else."
+e := keeper errand: 'Sell nine.'.
+e printLine.
+e run.
+e printLine.
+e conversation transcript show.
+e run printLine.
+
+"Other things to use: an object under a name, a tool made by hand, and
+ another agent, which is asked in words and asks a model of its own."
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    tools = { #shop -> keeper. traits tool named: 'today' why: 'What day it is' takes: {} do: [ 'Tuesday' ] }.
+|).
+(clerk ask: 'Is there anything left today?') printLine.
+
+"A method that is declared and not written is a tool like the others,
+ and is written when the model first calls it."
+synth := traits synthesiser on: model.
+adder := (|
+    parent* = traits agent.
+    model = model.
+    synthesiser = synth.
+    double: anInteger = ? 'Twice a number' example: (double: 3) = 6.
+|).
+(adder ask: 'Twice 21?') printLine.
+((traits mirror on: adder) originOf: #double:) printLine.
+
+"What stops an errand, and going on with one."
+[ (| parent* = traits agent |) ask: 'Anything?' ] onError: [ :x | x message printLine ].
+[ (| parent* = traits agent. model = model. tools = { keeper. keeper } |) ask: 'Anything?' ]
+    onError: [ :x | x message printLine ].
+brief := traits model on: model.
+brief rounds: 2.
+busy := (|
+    parent* = traits agent.
+    model = brief.
+    tools = { traits tool named: 'look' why: 'Look' takes: {} do: [ 'nothing yet' ] }.
+|).
+e := busy errand: 'Look until there is something.'.
+[ e run ] onError: [ :x | x message printLine ].
+e conversation size printLine.
+brief rounds: 3.
+e run printLine.
+
+"Answers that are not one."
+1 to: 5 do: [ :i | [ busy ask: 'Well?' ] onError: [ :x | x message printLine ] ].

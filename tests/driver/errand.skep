@@ -1,0 +1,10 @@
+"A conversation with tools, through the driver to a stand-in for the
+ endpoint that says back what it was sent (tests/driver/endpoint.skep)."
+bot := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Doubles numbers'.
+    twice: anInteger = ? 'Twice a number' ( anInteger * 2 ).
+|).
+(bot ask: 'Twice 2?') printLine.
+#('cut' 'odd') do: [ :each | [ bot ask: each ] onError: [ :e | e message printLine ] ].

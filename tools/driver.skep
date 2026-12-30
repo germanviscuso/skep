@@ -7,10 +7,13 @@
  route, which covers hosted gateways and the local servers used on edge
  boards. SKEP_MODEL_KEY, if set, is sent as a bearer token.
 
- The VM knows nothing about models. It sends a request describing the
- method it needs (see lib/agent.skep, `traits synthesiser`); this program
- turns that into a prompt and sends the model's answer back. Frames on
- standard input and output are described in src/main.c.
+ The VM knows nothing about models. What an image asks is one of two
+ things. A request for a method (see lib/agent.skep, `traits
+ synthesiser`) is turned into a prompt here, and the method is sent
+ back. A conversation with tools to use (lib/errand.skep, `traits
+ model`) is put into the endpoint's words and what the model says next
+ is put back into the image's. Frames on standard input and output are
+ described in src/main.c.
 
  This is a Skep program. It reads the frames with `console`, makes and
  reads JSON with `traits json`, and has `curl` carry the request, run
@@ -234,38 +237,110 @@ squeeze := [ :text | | out gap c |
                 out := out , (text at: i) ] ].
     out ].
 
-"Ask the endpoint. Answers { 'reply'. the method } or { 'error'. why }."
-complete := [ :command :name :request | | system user payload sent all status said |
-    system := json object.
-    system at: 'role' put: 'system'.
-    system at: 'content' put: primer.
-    user := json object.
-    user at: 'role' put: 'user'.
-    user at: 'content' put: request.
-    payload := json object.
-    payload at: 'model' put: name.
-    payload at: 'temperature' put: 0.
-    payload at: 'messages' put: { system. user }.
+unreachable := 'the model could not be reached: '.
+
+"Give the endpoint a body to answer. Answers { 'message'. what the model
+ said, as the endpoint puts it } or { 'error'. why }."
+carried := [ :command :name :payload | | sent all status said |
     sent := processes run: command input: (json write: payload).
     all := sent lines.
     (sent succeeded not or: [ all isEmpty ])
-        ifTrue: [ { 'error'. 'the model could not be reached: ' , (squeeze value: sent output) } ]
+        ifTrue: [ { 'error'. unreachable , (squeeze value: sent output) } ]
         ifFalse: [
             status := all last.
             said := sent output copyFrom: 1 to: ((sent output size - status size - 1) max: 0).
             status = '200'
                 ifFalse: [
                     "The body usually says why: an unknown model name, a bad key."
-                    { 'error'. 'the model could not be reached: HTTP ' , status ,
+                    { 'error'. unreachable , 'HTTP ' , status ,
                         ' for model ' , name , ': ' ,
                         (squeeze value: (said copyFrom: 1 to: (said size min: 400))) } ]
                 ifTrue: [
-                    [ | text |
-                      text := ((((json parse: said) at: 'choices') at: 1) at: 'message') at: 'content'.
-                      text isString
-                          ifTrue: [ { 'reply'. stripFence value: text } ]
-                          ifFalse: [ { 'error'. 'the model could not be reached: its answer has no text' } ] ]
-                        onError: [ :e | { 'error'. 'the model could not be reached: ' , e message } ] ] ] ].
+                    [ | choice |
+                      choice := ((json parse: said) at: 'choices') at: 1.
+                      (choice at: 'finish_reason') = 'length'
+                          ifTrue: [ { 'error'. 'the model''s answer was cut off at its limit' } ]
+                          ifFalse: [ { 'message'. choice at: 'message' } ] ]
+                        onError: [ :e | { 'error'. unreachable , e message } ] ] ] ].
+
+"A body for the endpoint, with its messages still to come."
+payloadFor := [ :name |
+    json object: { 'model'. name. 'temperature'. 0 } ].
+
+"A request for a method. Answers { 'reply'. the method } or { 'error'. why }."
+complete := [ :command :name :request | | payload got text |
+    payload := payloadFor value: name.
+    payload at: 'messages' put: {
+        json object: { 'role'. 'system'. 'content'. primer }.
+        json object: { 'role'. 'user'. 'content'. request } }.
+    got := carried value: command value: name value: payload.
+    (got at: 1) = 'error'
+        ifTrue: [ got ]
+        ifFalse: [
+            text := [ (got at: 2) at: 'content' ] onError: [ :e | nil ].
+            text isString
+                ifTrue: [ { 'reply'. stripFence value: text } ]
+                ifFalse: [ { 'error'. unreachable , 'its answer has no text' } ] ] ].
+
+"A message of a conversation in the endpoint's words. It wants the
+ arguments of a call as text, and has no word for a tool that failed: the
+ text says so."
+outward := [ :m | | o calls |
+    o := json object: { 'role'. m at: 'role'. 'content'. m at: 'text' }.
+    calls := m at: 'calls'.
+    calls notNil ifTrue: [
+        o at: 'tool_calls' put: (calls collect: [ :each | | arguments |
+            arguments := each at: 'arguments'.
+            json object: {
+                'id'. each at: 'id'.
+                'type'. 'function'.
+                'function'. json object: {
+                    'name'. each at: 'name'.
+                    'arguments'. arguments isString
+                        ifTrue: [ arguments ]
+                        ifFalse: [ json write: arguments ] } } ]) ].
+    (m at: 'role') = 'tool' ifTrue: [ o at: 'tool_call_id' put: (m at: 'id') ].
+    o ].
+
+"What the model said, in the image's words. Arguments that are not a JSON
+ object go on as the text they are, for the image to tell the model."
+inward := [ :message | | calls |
+    calls := message at: 'tool_calls'.
+    json object: {
+        'text'. message at: 'content'.
+        'calls'. (calls isNil ifTrue: [ {} ] ifFalse: [ calls ]) collect: [ :each | | asked arguments read |
+            asked := each at: 'function'.
+            arguments := asked at: 'arguments'.
+            arguments isString ifTrue: [
+                read := arguments trimmed isEmpty
+                    ifTrue: [ json object ]
+                    ifFalse: [ json parse: arguments ifBad: [ :e | nil ] ].
+                read isJsonObject ifTrue: [ arguments := read ] ].
+            json object: {
+                'id'. each at: 'id'. 'name'. asked at: 'name'. 'arguments'. arguments } ] } ].
+
+"A conversation. Answers { 'reply'. what is said next, as JSON } or
+ { 'error'. why }."
+converse := [ :command :name :request | | asked tools payload got |
+    asked := json parse: (request copyFrom: opening size + 1 to: request size).
+    payload := payloadFor value: name.
+    payload at: 'messages' put: ((asked at: 'messages') collect: outward).
+    tools := asked at: 'tools'.
+    (tools isNil or: [ tools isEmpty ]) ifFalse: [
+        payload at: 'tools' put: (tools collect: [ :each |
+            json object: {
+                'type'. 'function'.
+                'function'. json object: {
+                    'name'. each at: 'name'.
+                    'description'. each at: 'description'.
+                    'parameters'. each at: 'schema' } } ]) ].
+    got := carried value: command value: name value: payload.
+    (got at: 1) = 'error'
+        ifTrue: [ got ]
+        ifFalse: [
+            [ { 'reply'. json write: (inward value: (got at: 2)) } ]
+                onError: [ :e | { 'error'. unreachable , 'its answer makes no sense: ' , e message } ] ] ].
+opening := 'skep converse 1\n'.
 
 command := env value: 'SKEP_MODEL_COMMAND'.
 standIn := command size > 0.
@@ -277,5 +352,6 @@ name := env value: 'SKEP_MODEL_NAME'.
     ((name size = 0) or: [ (url size = 0) and: [ standIn not ] ])
         ifTrue: [ writeFrame value: 'error' value: 'set SKEP_MODEL_URL and SKEP_MODEL_NAME' ]
         ifFalse: [ | answer |
-            answer := complete value: command value: name value: request.
+            answer := ((request startsWith: opening) ifTrue: [ converse ] ifFalse: [ complete ])
+                value: command value: name value: request.
             writeFrame value: (answer at: 1) value: (answer at: 2) ] ].

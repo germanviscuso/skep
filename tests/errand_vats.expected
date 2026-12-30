@@ -1,0 +1,26 @@
+a promise for 'Four on one, seven on two.'
+an errand (done)
+system: MANNERS
+user: Take three from one and nine from two.
+assistant:
+  calls one_take {"anInteger":3}
+  calls two_take {"anInteger":9}
+  calls here {}
+tool one_take: 4
+tool two_take: error: only 7 there
+tool here: near
+assistant: Four on one, seven on two.
+one_take - Take so many off the shelf, and answer how many are left on it
+two_take - Take so many off the shelf, and answer how many are left on it
+here - Near
+an errand (waiting)
+the errand is waiting for its tools
+Nothing to do.
+It has gone.
+tool take: error: the vat that was asked has ended
+what a tool offers cannot be learned: the vat that was asked has ended
+an errand (new)
+It has gone.
+Flat, I am told.
+tool helper_ask: Shelves are flat.
+Ask this agent to find something out or to do something. It answers with a text. What it is for: Knows about shelves

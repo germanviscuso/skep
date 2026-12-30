@@ -11,13 +11,9 @@
      server serve: console         answer the lines of this program's
                                    input, printing, until there are none
 
- A tool is any object that understands
-
-     name            what it is asked for by: letters, digits, _ - .
-     description     what a model reads to decide whether to use it
-     schema          a JSON Schema for its arguments, as text
-     call: arguments the arguments are a JSON object (lib/json.skep)
-
+ A tool is any object that understands `name`, `description`, `schema`
+ and `call:` (lib/tool.skep, which also makes tools of an object's
+ messages: `(traits tool from: shop) do: [ :each | server add: each ]`),
  and may understand `title`. `call:` answers a text, or `{ ok. text }`
  where `ok` is whether it went well; an error in it is caught and is its
  answer, as one that did not go well. Either way the model is told and
@@ -43,6 +39,7 @@ traits _AddSlots: (| mcpServer = (| |) |).
 traits mcpServer _AddSlots: (|
     proto = traits mcpServer.
     json = traits json.
+    makers = traits tool.
     name = ''.
     version = ''.
     "The versions a request may name, and those `initialize` settles on."
@@ -161,7 +158,7 @@ traits mcpServer _AddSlots: (|
         ^ self refuse: id code: -32601 saying: 'Method not found: ' , method ).
 
     "Have a tool run, and put what came of it into `r`."
-    call: params into: r id: id signed: isSigned = ( | called tool arguments outcome ok text |
+    call: params into: r id: id signed: isSigned = ( | called tool arguments outcome |
         called := params at: 'name'.
         called isString
             ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: tools/call names a tool' ].
@@ -171,15 +168,10 @@ traits mcpServer _AddSlots: (|
         arguments isNil ifTrue: [ arguments := json object ].
         (json isObject: arguments)
             ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: arguments is an object' ].
-        outcome := [ tool call: arguments ] onError: [ :e | { false. 'error: ' , e message } ].
-        ok := true.
-        text := outcome.
-        (outcome isArray and: [ outcome size = 2 and: [ (outcome at: 2) isString ] ]) ifTrue: [
-            ok := (outcome at: 1) == true.
-            text := outcome at: 2 ].
-        text isString ifFalse: [ text := text printString ].
-        r at: 'content' put: { json object: { 'type'. 'text'. 'text'. text } }.
-        r at: 'isError' put: ok not.
+        outcome := makers outcome:
+            ([ tool call: arguments ] onError: [ :e | { false. 'error: ' , e message } ]).
+        r at: 'content' put: { json object: { 'type'. 'text'. 'text'. outcome at: 2 } }.
+        r at: 'isError' put: (outcome at: 1) not.
         ^ self reply: id with: (isSigned ifTrue: [ self signed: r ] ifFalse: [ r ]) ).
 
     "The tools, as a client is told of them, in the order they were added."

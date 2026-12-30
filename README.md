@@ -264,5 +264,24 @@ understands already, and may answer with the message passed on under
 that name (`remaining = ( ^ self count )`), which is then an ordinary
 method to read. The tutorial has both (section 13).
 
-`make live` runs four programs whose methods are all written by a model and
-checks the results; `tests/run_live.skep` says how to point it at an endpoint.
+An agent can also be asked to get something done. Its methods that say
+why they are there are its tools, and it is asked again until it has an
+answer:
+
+```
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    stock := 5.
+    sell: anInteger = ? 'Take so many from stock, and answer how many are left'
+        (
+            stock := stock - anInteger.
+            ^ stock ).
+|).
+keeper ask: 'Sell two, and say what is left.'
+```
+
+Any other object can be handed to it as well, in this vat or another, and
+so can another agent.
+
+`make live` runs five programs that need a model and checks the results; `tests/run_live.skep` says how to point it at an endpoint.

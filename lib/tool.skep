@@ -1,0 +1,226 @@
+"Tools: what an agent, or a model's program elsewhere, is handed to use.
+
+ A tool is any object that understands
+
+     name            what it is asked for by: letters, digits, _ - .
+     description     what a model reads to decide whether to use it
+     schema          a JSON Schema for its arguments, as text
+     call: arguments the arguments are a JSON object (lib/json.skep)
+
+ `call:` answers a text, or `{ ok. text }` where `ok` is true or false:
+ whether it went well. An MCP server offers such objects to others
+ (lib/mcp.skep), and an agent uses them itself (lib/errand.skep).
+
+ Most tools need not be written. An object is already asked for things by
+ messages, and a message that says why it is there says what a model has
+ to know:
+
+     shop := (|
+         stock := 5.
+         sell: anInteger = ? 'Take so many from stock, and answer how many are left'
+             (
+                 stock := stock - anInteger.
+                 ^ stock ).
+     |).
+     traits tool from: shop            {the tool sell}
+
+ A message without a reason is not offered, so giving a method its reason
+ is what hands it over. A tool can also be made by hand, from a block:
+
+     traits tool named: 'add'
+         why: 'Add two numbers'
+         takes: { 'a' -> 'number'. 'b' -> 'number' }
+         do: [ :a :b | a + b ]"
+traits _AddSlots: (| tool = (| |) |).
+
+traits tool _AddSlots: (|
+    proto = traits tool.
+    json = traits json.
+    lists = traits list.
+    name = ''.
+    description = ''.
+    names = {}.
+    form = nil.
+    receiver = nil.
+    selector = nil.
+    schema = ( json write: form ).
+
+    "A tool that runs a block. `arguments` says what it takes, in the
+     order the block does: a name, or a name with the kind of value it
+     is to be (`'n' -> 'integer'`), or with a JSON object that describes
+     it. A kind is one of JSON Schema's: string, integer, number,
+     boolean, array, object."
+    named: aName why: aString takes: arguments do: aBlock = (
+        arguments size > 4 ifTrue: [
+            ^ self error: 'a block takes no more than four arguments: give the tool an object with a method for it' ].
+        self check: aName.
+        ^ self name: aName why: aString
+               takes: (arguments collect: [ :each |
+                   each isString ifTrue: [ each -> nil ] ifFalse: [ each ] ])
+               receiver: aBlock
+               selector: (#(#value #value: #value:value: #value:value:value: #value:value:value:value:)
+                              at: arguments size + 1) ).
+
+    "The tools an object is: itself if it is one, and otherwise a tool
+     for each message it offers that says why it is there (`offers`).
+     An object in another vat is asked what it offers, so for a far
+     reference this answers a promise for them."
+    from: anObject = ( self from: anObject named: nil ).
+    "The same, each named after `prefix` and what it does, `shop_sell`,
+     so that two objects with a message of the same name can be handed
+     over together."
+    from: anObject named: prefix = (
+        (self isTool: anObject) ifTrue: [
+            prefix isNil ifTrue: [ ^ { anObject } ].
+            ^ { self rename: anObject to: prefix asString } ].
+        anObject _Kind == #far ifTrue: [
+            ^ anObject offers whenResolved: [ :told |
+                (told select: [ :each | (each at: 1) == #intent ]) isEmpty
+                    ifTrue: [ self from: anObject offering: told about: nil named: prefix ]
+                    ifFalse: [
+                        (anObject <- intent) whenResolved: [ :why |
+                            self from: anObject offering: told about: why named: prefix ] ] ] ].
+        ^ self from: anObject offering: anObject offers
+               about: ((anObject understands: #intent) ifTrue: [ anObject intent ] ifFalse: [ nil ])
+               named: prefix ).
+    "The same, for an object that is known to offer this much, and to be
+     there for this reason. What is asked for in words (`ask:`, as an
+     agent is) says nothing of what to ask it, so that tool's
+     description says what the object is for."
+    from: anObject offering: told about: why named: prefix = ( | made |
+        made := lists new.
+        told do: [ :each |
+            ((each at: 3) isString and: [ self isWord: (each at: 1) ]) ifTrue: [
+                made add: (self name: (self nameFor: (each at: 1) after: prefix)
+                                why: (((each at: 1) == #ask: and: [ why isString ])
+                                    ifTrue: [ (each at: 3) , '. What it is for: ' , why ]
+                                    ifFalse: [ each at: 3 ])
+                                takes: (self argumentsOf: (each at: 2))
+                                receiver: anObject
+                                selector: (each at: 1)) ] ].
+        ^ made asArray ).
+    "A far reference is not looked into: what it leads to is asked what
+     it offers."
+    isTool: anObject = (
+        anObject _Kind == #object ifFalse: [ ^ false ].
+        ^ (anObject understands: #call:) and: [ anObject understands: #schema ] ).
+    rename: aTool to: aName = (
+        self check: aName.
+        ^ (| parent* = aTool. name = aName |) ).
+
+    name: aName why: aString takes: arguments receiver: anObject selector: aSelector = ( | called shape |
+        self check: aName.
+        called := arguments collect: [ :each | each key ].
+        shape := self formOf: arguments.
+        ^ (|
+            parent* = proto.
+            name = aName.
+            description = aString.
+            names = called.
+            form = shape.
+            receiver = anObject.
+            selector = aSelector.
+        |) ).
+    "What a model may be asked to call a tool by is narrower than what a
+     message may be named."
+    check: aName = ( | c |
+        (aName size between: 1 and: 64) ifFalse: [
+            ^ self error: 'a tool''s name has 1 to 64 characters: ' , aName printString ].
+        1 to: aName size do: [ :i |
+            c := aName codeAt: i.
+            ((self isLetter: c) or: [ (c between: 48 and: 57) or: [ c = 95 or: [ c = 45 ] ] ]) ifFalse: [
+                ^ self error: 'a tool''s name is letters, digits, _ and -: ' , aName printString ] ].
+        ^ self ).
+    isLetter: code = ( (code between: 97 and: 122) or: [ code between: 65 and: 90 ] ).
+    "Whether a message is named by words, as + is not."
+    isWord: aSelector = ( self isLetter: (aSelector asString codeAt: 1) ).
+    "`sell:at:` as a model is told of it: sell_at."
+    nameFor: aSelector after: prefix = ( | text |
+        text := aSelector asString.
+        (text endsWith: ':') ifTrue: [ text := text copyFrom: 1 to: text size - 1 ].
+        text := text copyReplaceAll: ':' with: '_'.
+        ^ prefix isNil ifTrue: [ text ] ifFalse: [ prefix asString , '_' , text ] ).
+
+    "The arguments of a message as it is called, 'sell: anInteger at:
+     place': every other word. Smalltalk names an argument for what it
+     is to be, and where the name says so the model is told."
+    argumentsOf: aSignature = ( | found words from |
+        found := lists new.
+        words := 0.
+        from := 1.
+        1 to: aSignature size + 1 do: [ :i |
+            (i > aSignature size or: [ (aSignature codeAt: i) = 32 ]) ifTrue: [
+                words := words + 1.
+                words isEven ifTrue: [ | word |
+                    word := aSignature copyFrom: from to: i - 1.
+                    found add: word -> (self kindIn: word) ].
+                from := i + 1 ] ].
+        ^ found asArray ).
+    kindIn: aWord = (
+        #(#('Integer' 'integer') #('Number' 'number') #('Float' 'number')
+          #('String' 'string') #('Text' 'string') #('Boolean' 'boolean')
+          #('Array' 'array'))
+            do: [ :each | (aWord endsWith: (each at: 1)) ifTrue: [ ^ each at: 2 ] ].
+        ^ nil ).
+    formOf: arguments = ( | shapes |
+        shapes := json object.
+        arguments do: [ :each | shapes at: each key put: (self shapeOf: each value) ].
+        ^ json object: {
+            'type'. 'object'.
+            'properties'. shapes.
+            'required'. arguments collect: [ :each | each key ] } ).
+    shapeOf: kind = (
+        kind isNil ifTrue: [ ^ json object ].
+        kind isString ifFalse: [ ^ kind ].
+        kind = 'array' ifTrue: [ ^ json object: { 'type'. kind. 'items'. json object } ].
+        ^ json object: { 'type'. kind } ).
+
+    "Send the message with the arguments a model gave by name. Answers
+     { true. what came of it as a text }, or a promise for that where the
+     receiver is in another vat or its method answered a promise. What is
+     wrong with the arguments is an error that says which, for the model
+     to read."
+    call: arguments = ( | given result |
+        given := names collect: [ :each |
+            (arguments includesKey: each) ifFalse: [
+                ^ self error: name , ' needs ' , each ].
+            self check: (arguments at: each) for: each.
+            arguments at: each ].
+        arguments keys do: [ :each |
+            (names indexOf: each) = 0 ifTrue: [
+                ^ self error: name , ' takes no ' , each ] ].
+        result := receiver _Kind == #far
+            ifTrue: [ receiver <- perform: selector with: given ]
+            ifFalse: [ receiver _Perform: selector With: given ].
+        result _Kind == #promise ifTrue: [
+            ^ result whenResolved: [ :value | { true. self textOf: value } ] ].
+        ^ { true. self textOf: result } ).
+    check: value for: aName = ( | kind |
+        kind := ((form at: 'properties') at: aName) at: 'type'.
+        kind isString ifFalse: [ ^ self ].
+        (self is: value a: kind) ifFalse: [
+            ^ self error: aName , ' is to be of type ' , kind , ', and is ' , (json write: value) ].
+        ^ self ).
+    is: value a: kind = (
+        kind = 'integer' ifTrue: [ ^ value isInteger ].
+        kind = 'number' ifTrue: [ ^ value isNumber ].
+        kind = 'string' ifTrue: [ ^ value isString ].
+        kind = 'boolean' ifTrue: [ ^ value == true or: [ value == false ] ].
+        kind = 'array' ifTrue: [ ^ value isArray ].
+        kind = 'object' ifTrue: [ ^ json isObject: value ].
+        ^ true ).
+
+    "What a tool answered, as { whether it went well. a text }."
+    outcome: value = (
+        (value isArray and: [ value size = 2
+            and: [ ((value at: 1) == true or: [ (value at: 1) == false ])
+            and: [ (value at: 2) isString ] ] ]) ifTrue: [ ^ value ].
+        ^ { true. self textOf: value } ).
+    "A text is told as it is, JSON as it is written, and anything else
+     as it prints."
+    textOf: value = (
+        value isString ifTrue: [ ^ value asString ].
+        value isJsonObject ifTrue: [ ^ json write: value ].
+        ^ value printString ).
+    printString = ( name isEmpty ifTrue: [ 'the tool maker' ] ifFalse: [ 'the tool ' , name ] ).
+|).

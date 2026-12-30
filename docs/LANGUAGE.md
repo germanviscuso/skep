@@ -1913,6 +1913,126 @@ named `intent`: `(| intent = 'A shop that never sells what it has not
 got'. ... |)`. `aMirror intent` answers it, and a model that is asked to
 write a method for the object is told it.
 
+### An agent that uses tools
+
+A model can also be asked to get something done. It is told what the
+agent can do, asks for one thing after another to be done, is told what
+came of each, and answers when it has an answer. `ask:` does that:
+
+```
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps the stock of a small shop'.
+    stock := 5.
+    sell: anInteger = ? 'Take so many from stock, and answer how many are left'
+        (
+            anInteger > stock ifTrue: [
+                ^ self error: 'only ' , stock printString , ' left' ].
+            stock := stock - anInteger.
+            ^ stock ).
+|).
+(keeper ask: 'Sell two, and say what is left.') printLine.
+keeper stock printLine.
+```
+
+```
+Two are sold, and three are left.
+3
+```
+
+(What a model says differs from one to the next; what `stock` then holds
+does not.) Nothing was written to describe the tool. **An agent's own
+methods are its tools, those of them that say why they are there**, and
+the reason is what the model reads. A method without a reason is not
+offered, so giving it one is what hands it over. The name of an argument
+says what it is to be, as Smalltalk's names do: a model that is to give
+`anInteger` is told so, and a text is refused before the method runs. The
+endings that count are `Integer`, `Number`, `Float`, `String`, `Text`,
+`Boolean` and `Array`; an argument named otherwise takes anything. A
+method that is declared and has no body yet is a tool like the others: it
+is written, by the agent's synthesiser, when the model first calls it.
+
+What goes on in between is an object, an errand. `ask:` is `errand:` and
+then `run`, and with the two apart there is something to look at:
+
+```
+e := keeper errand: 'Sell nine, or as many as there are.'.
+e run printLine.
+1 to: e conversation size do: [ :i |
+    i > 1 ifTrue: [ (e conversation messages at: i) printLine ] ].
+```
+
+```
+There were only three, so I sold those.
+user: Sell nine, or as many as there are.
+assistant:
+  calls sell {"anInteger":9}
+tool sell: error: only 3 left
+assistant:
+  calls sell {"anInteger":3}
+tool sell: 0
+assistant: There were only three, so I sold those.
+```
+
+The first message, left out here, is what the agent is for (its
+`intent`) and how to go about using tools. `e conversation transcript` is
+all of it as a text. A tool that fails is not an error of the program's:
+the model is told, as above, and so it is of a tool that does not exist
+or arguments that will not do. What stops an errand is a model that
+cannot be reached, an answer that is none, or being asked `rounds` times
+(20) without an end. The errand is then as it stood, and `run` goes on
+with it.
+
+**Other things to use.** An agent with a slot or a method named `tools`
+uses what is in it: any object, for the messages it says a reason for; a
+tool; or either of them under a name, which goes before the name of each
+message (`shop_sell`), so that two objects that are asked in the same
+words can be told apart. `tools = ( { self. shop } )` keeps the agent's
+own.
+
+```
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    tools = {
+        #shop -> keeper.
+        traits tool named: 'price'
+            why: 'What a number of things cost'
+            takes: { 'count' -> 'integer' }
+            do: [ :count | count * 3 ] }.
+|).
+(clerk ask: 'What would all that is left cost?') printLine.
+```
+
+```
+Nothing: none are left.
+```
+
+Here `keeper` is an agent itself, and so one of its tools is `shop_ask`:
+the clerk can put a question to it in words, and the keeper asks a model
+of its own. That is all there is to one agent working with another.
+
+**In other vats.** A far reference is handed over like any other object.
+It is asked what it offers when the errand begins, and the errand waits
+for it, and for each tool that is far away, while the vat goes on with
+other things; several called at once work at the same time. `ask:` then
+answers a promise for the text. (An agent in a vat of its own is asked
+with `helper <- ask: 'something'`, which answers a promise anyway.)
+
+**A tool** is any object with `name`, `description`, `schema` and
+`call:`, the same as for MCP (section 14), and `traits tool from:
+anObject` answers those an object is. So what an agent uses can be
+offered to other programs as it is:
+
+```
+(traits tool from: keeper) do: [ :each | server add: each ].
+```
+
+A model does with a tool whatever the object it belongs to can do, and
+nothing else: it names one of the tools and gives it values, and what it
+was not handed it cannot name.
+
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
 section 7 has what the model is shown and how its answers are checked.
@@ -2420,7 +2540,9 @@ MCP, the Model Context Protocol, is how a model's program (an agent, an
 editor) is offered tools by another program. `traits mcpServer` is the
 side that offers them. A tool is any object that understands `name`,
 `description`, `schema` (a JSON Schema for its arguments, as text) and
-`call:`, which is given the arguments as a JSON object:
+`call:`, which is given the arguments as a JSON object. An object's own
+messages can be made into tools (`traits tool from:`, section 13); this
+is one made by hand:
 
 ```
 skep> server := traits mcpServer named: 'shop' version: '1'.

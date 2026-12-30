@@ -1,0 +1,70 @@
+"Tools made of an object's messages, and by hand. No model takes part."
+json := traits json.
+shop := (|
+    stock := 5.
+    sell: anInteger to: aString = ? 'Take so many from stock for someone'
+        (
+            anInteger > stock ifTrue: [ ^ self error: 'only ' , stock printString , ' left' ].
+            stock := stock - anInteger.
+            ^ aString , ' has ' , anInteger printString ).
+    left = ? 'How many are in stock' ( stock ).
+    note: thing = ? 'Keep anything at all' ( thing ).
+    + other = ? 'Not a name a model can call' ( other ).
+    secret = ( 'nobody said why' ).
+|).
+show := [ :tool |
+    (tool name , ' - ' , tool description) printLine.
+    ('  ' , tool schema) printLine ].
+try := [ :tool :text |
+    [ (tool call: (json parse: text)) printLine ] onError: [ :e | e message printLine ] ].
+
+"An argument's name says what it is to be, as in Smalltalk."
+tools := traits tool from: shop.
+tools do: show.
+sell := tools at: 1.
+note := tools at: 3.
+try value: sell value: '{"anInteger":2,"aString":"Ada"}'.
+try value: sell value: '{"aString":"Ada","anInteger":9}'.
+try value: sell value: '{"anInteger":"2","aString":"Ada"}'.
+try value: sell value: '{"anInteger":2.5,"aString":"Ada"}'.
+try value: sell value: '{"anInteger":1}'.
+try value: sell value: '{"anInteger":1,"aString":"Ada","now":true}'.
+shop left printLine.
+
+"What is told to a model as a text."
+try value: note value: '{"thing":"as it is"}'.
+try value: note value: '{"thing":{"a":[1,null]}}'.
+try value: note value: '{"thing":[1,"b",null]}'.
+try value: note value: '{"thing":[true,"not whether it went well"]}'.
+
+"By hand, and under a name."
+add := traits tool named: 'add'
+    why: 'Add two numbers'
+    takes: { 'a' -> 'number'. 'b' }
+    do: [ :a :b | a + b ].
+show value: add.
+try value: add value: '{"a":2,"b":3}'.
+(traits tool from: shop named: #corner) do: [ :each | each name printLine ].
+((traits tool from: add named: #plus) at: 1) name printLine.
+((traits tool from: add named: #plus) at: 1) printLine.
+[ traits tool named: 'two words' why: '' takes: {} do: [ 1 ] ] onError: [ :e | e message printLine ].
+[ traits tool named: 'many' why: '' takes: #('a' 'b' 'c' 'd' 'e') do: [ 1 ] ] onError: [ :e | e message printLine ].
+
+"An object in another vat is asked what it offers, and its tools answer
+ promises."
+far := traits vat spawn: shop.
+(traits tool from: far named: #away) whenResolved: [ :made |
+    made size printLine.
+    ((made at: 1) call: (json parse: '{"anInteger":3,"aString":"Bo"}'))
+        whenResolved: [ :said | said printLine. shop left printLine ].
+    ((made at: 1) call: (json parse: '{"anInteger":3,"aString":"Cy"}'))
+        whenResolved: [ :said | said printLine ]
+        whenBroken: [ :e | e message printLine ].
+    nil ].
+
+"The same tools offered to a model's program elsewhere."
+server := traits mcpServer named: 'shop' version: '1'.
+tools do: [ :each | server add: each ].
+server answer: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'.
+(server answer: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"left"}}') printLine.
+(server answer: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sell_to","arguments":{"anInteger":8,"aString":"Di"}}}') printLine.

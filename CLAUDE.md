@@ -49,6 +49,10 @@ lib/prompt.skep the prompt (`skep` with nothing to run) and `--ask`: a
                 vat with the terminal, and the evaluator of
                 lib/serve.skep
 lib/json.skep   JSON text to values and back
+lib/tool.skep   tools: an object's messages, or a block, as what a model
+                can be told of and call
+lib/errand.skep an agent asked to get something done (`ask:`): the
+                model, the conversation and the loop between them
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/stream.skep streams to write to and to read from

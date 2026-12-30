@@ -8,7 +8,14 @@
  a quote, a line's end and a character beyond ASCII to carry through
  JSON; `missing` gets a 404; `broken` gets a body that is not JSON; and
  `silent` an answer with no text. The request must itself be JSON that
- names the model and carries the primer."
+ names the model and carries the primer.
+
+ A conversation is the request that has tools. Asked `cut` or `odd` it
+ gets an answer cut off at its limit, or one that is no message; asked
+ anything else, three calls, one with no arguments and one whose
+ arguments are not JSON; and once those are answered, it says back what
+ it was sent, so that the test sees the endpoint's words."
+json := traits json.
 request := ''.
 [ line := console readLine. line notNil ] whileTrue: [
     request := request isEmpty ifTrue: [ line ] ifFalse: [ request , '\n' , line ] ].
@@ -18,6 +25,29 @@ asks := [ :part | | found |
         (found not and: [ (request copyFrom: i to: i + part size - 1) = part ])
             ifTrue: [ found := true ] ].
     found ].
+converse := [ :sent | | said last |
+    said := sent at: 'messages'.
+    last := said last.
+    (last at: 'role') = 'tool'
+        ifTrue: [
+            json object: { 'message'. json object: { 'role'. 'assistant'. 'content'.
+                json write: { said copyFrom: 2 to: said size. sent at: 'tools' } } } ]
+        ifFalse: [
+            (last at: 'content') = 'cut'
+                ifTrue: [ json object: { 'finish_reason'. 'length'. 'message'. json object: { 'content'. 'And so' } } ]
+                ifFalse: [
+            (last at: 'content') = 'odd'
+                ifTrue: [ json object: { 'message'. json object: { 'tool_calls'. { 7 } } } ]
+                ifFalse: [
+                    json object: { 'finish_reason'. 'tool_calls'. 'message'. json object: {
+                        'content'. nil.
+                        'tool_calls'. #(#('t1' '{"anInteger": 2}') #('t2' '') #('t3' '{"anInteger": ')) collect: [ :each |
+                            json object: { 'id'. each at: 1. 'type'. 'function'. 'function'.
+                                json object: { 'name'. 'twice'. 'arguments'. each at: 2 } } ] } } ] ] ] ].
+(request includesSubstring: '"tools":[')
+    ifTrue: [
+        ((json write: (json object: { 'choices'. { converse value: (json parse: request) } })) , '\n200') show.
+        image leave ].
 (request startsWith: '{"model":"stand-in","temperature":0,"messages":[{"role":"system","content":"You write one method')
     ifFalse: [ 'the request was not what a driver sends\n400' show ]
     ifTrue: [

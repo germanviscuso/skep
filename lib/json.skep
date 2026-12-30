@@ -16,9 +16,12 @@
  and passed through, and a \\u escape is written out as UTF-8."
 traits _AddSlots: (| json = (| |). jsonObject = (| |). jsonReader = (| |) |).
 
+traits object _AddSlots: (| isJsonObject = ( false ) |).
+
 "Names and what each stands for, in the order they were put."
 traits jsonObject _AddSlots: (|
     proto = traits jsonObject.
+    isJsonObject = ( true ).
     names = {}.
     things = {}.
     count = 0.

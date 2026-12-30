@@ -1,0 +1,70 @@
+"Agents that use tools. What a model says is its own affair, so what is
+ printed is what came of it: what the objects hold afterwards, and
+ whether the answer has the number in it."
+says := [ :text :digit :word | (text includesSubstring: digit) or: [ text includesSubstring: word ] ].
+
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps the apples of a small shop'.
+    apples := 5.
+    sell: anInteger = ? 'Sell so many apples, and answer how many are left'
+        (
+            anInteger > apples ifTrue: [ ^ self error: 'there are only ' , apples printString ].
+            apples := apples - anInteger.
+            ^ apples ).
+    count = ? 'How many apples there are' ( apples ).
+|).
+said := keeper ask: 'Sell two apples. How many are left? Answer with the number.'.
+keeper apples printLine.
+(says value: said value: '3' value: 'hree') printLine.
+
+"It is told that this cannot be done, and has to find what can."
+keeper ask: 'A customer wants nine apples, or all there are if there are fewer. Sell them.'.
+keeper apples printLine.
+
+"A method nobody has written yet, as a tool."
+synth := traits synthesiser on: model.
+sums := (|
+    parent* = traits agent.
+    model = model.
+    synthesiser = synth.
+    cubesUpTo: anInteger = ? 'Answer the sum of the cubes of the whole numbers from 1 to anInteger'
+        example: (cubesUpTo: 3) = 36.
+|).
+said := sums ask: 'What is the sum of the cubes of 1 to 10? Use your tool, and answer with the digits alone.'.
+((said copyReplaceAll: ',' with: '') includesSubstring: '3025') printLine.
+((traits mirror on: sums) originOf: #cubesUpTo:) printLine.
+
+"Two shelves in vats of their own, under names, and an agent that has to
+ tell them apart."
+shelf := [ :many |
+    traits vat spawn: (|
+        held := many.
+        move: anInteger = ? 'Take so many boxes off this shelf (a negative number puts them on), and answer how many are then on it'
+            (
+                anInteger > held ifTrue: [ ^ self error: 'there are only ' , held printString , ' on it' ].
+                held := held - anInteger.
+                ^ held ).
+        boxes = ? 'How many boxes are on this shelf' ( held ).
+    |) ].
+north := shelf value: 6.
+south := shelf value: 1.
+porter := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Moves boxes between two shelves'.
+    tools = { #north -> north. #south -> south }.
+|).
+(porter ask: 'Move four boxes from the north shelf to the south shelf.') whenResolved: [ :x |
+    (north <- boxes) whenResolved: [ :n | n printLine ].
+    (south <- boxes) whenResolved: [ :n | n printLine ] ].
+
+"One agent asks another."
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    tools = { #sums -> sums }.
+|).
+said := clerk ask: 'What is the sum of the cubes of the numbers from 1 to 4? Find out with your tools.'.
+((said copyReplaceAll: ',' with: '') includesSubstring: '100') printLine.

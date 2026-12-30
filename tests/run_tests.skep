@@ -314,6 +314,12 @@ endpoint := 'export SKEP_MODEL_NAME=stand-in SKEP_MODEL_COMMAND=' ,
     check value: 'the driver in Skep (' , (how at: 1) , ')'
         value: (run value: endpoint , skep , ' --keep-going ' , (how at: 2) , ' ' , (quoted value: dir , '/driver/skep.skep'))
         value: dir , '/driver/skep.expected' ].
+"The same for a conversation with tools (lib/errand.skep)."
+check value: 'the driver in Skep (a conversation)'
+    value: (run value: endpoint , skep , ' --keep-going --driver ' ,
+        (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
+        (quoted value: dir , '/driver/errand.skep'))
+    value: dir , '/driver/errand.expected'.
 
 "A saved image: tests/image/NAME.skep saves one, a second process goes on
  from it with NAME.next, and a third with NAME.last from the image that
