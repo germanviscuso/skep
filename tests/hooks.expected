@@ -58,7 +58,7 @@ Later
 nil
 nil
 error: there is no method named label
-  in error:
+  in error:kind:
   in method:
   in sourceOf:
   in <top>

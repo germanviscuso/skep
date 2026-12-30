@@ -1,0 +1,50 @@
+error
+soldOut
+notUnderstood
+argument
+argument
+bounds
+bounds
+arithmetic
+syntax
+missing
+argument
+argument
+caught by its kind:
+3
+later (only 5 left)
+not caught there: how many?
+one of two
+true
+the second
+passed by
+only 5 left, still soldOut
+error: 'zork' is not understood by the integer 3
+  in a block in <top>
+  in on:do:
+  in <top>
+in other vats:
+soldOut
+notUnderstood
+limit
+ended
+the supervisor: soldOut
+a promise broken with an error:
+soldOut: only 5 left
+error: words alone
+argument
+in a debugger:
+vat 5 halted: only 5 left
+  in error:kind:
+  in sell:
+  in a block in go
+  in on:do:
+  in go
+  in deliver:to:with:
+soldOut
+  in error:kind:
+  in sell:
+  in a block in go
+  in on:do:
+  in go
+  in deliver:to:with:

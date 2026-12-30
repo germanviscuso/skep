@@ -66,9 +66,9 @@ static void bootstrap(Vat *v)
         const char *name;
         int flags;
     } eslots[] = {{"parent", SLOT_PARENT}, {"message", 0}, {"wholeTrace", 0},
-                  {"summary", 0}};
-    v->wk[WK_ERROR_PROTO] = new_slot_object(v, 4);
-    for (size_t i = 0; i < 4; i++) {
+                  {"summary", 0}, {"kind", 0}};
+    v->wk[WK_ERROR_PROTO] = new_slot_object(v, 5);
+    for (size_t i = 0; i < 5; i++) {
         name = sym_intern(v, eslots[i].name, strlen(eslots[i].name));
         v->wk[WK_ERROR_PROTO] =
             obj_set_slot(v, v->wk[WK_ERROR_PROTO], name, eslots[i].flags,
@@ -411,7 +411,7 @@ void skep_reply_error(SkepVat *v, const char *message)
     if (!v->waiting)
         return;
     note_answer(v, J_REPLY_ERROR, message, strlen(message));
-    vat_error(v, "%.400s", message);
+    vat_error(v, KIND("port") "%.400s", message);
     v->waiting = 0;
     v->wait_request = V_NIL;
     v->pending_error = 1;
@@ -433,7 +433,7 @@ int vat_frozen(Vat *v)
         v->own_retry = 1;
         return -1;
     }
-    return vat_error(v, "that object is shared by every vat and cannot be "
+    return vat_error(v, KIND("shared") "that object is shared by every vat and cannot be "
                         "changed in this one. A vat started with "
                         "startOwning: has its own");
 }

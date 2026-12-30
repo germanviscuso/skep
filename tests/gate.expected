@@ -1,0 +1,60 @@
+three calls, one question:
+{{'pay_to'. '{"anInteger":3,"aString":"Ada"}'}. {'pay_to'. '{"anInteger":400,"aString":"Bo"}'}. {'pay_to'. '{"anInteger":5,"aString":"Cy"}'}}
+{{'pay_to'. '{"anInteger":40,"aString":"Bo"}'}}
+Done.
+tool pay_to: paid
+tool pay_to: error: this was not allowed: too much
+tool pay_to: paid
+tool pay_to: paid
+Ada 3. Cy 5. Bo 40. 
+2
+one answer for all:
+tool pay_to: paid
+tool pay_to: paid
+Di 1. Ed 2. 
+tool pay_to: error: this was not allowed: not today
+tool pay_to: error: this was not allowed: not today
+
+tool pay_to: error: this was not allowed
+tool pay_to: error: this was not allowed
+
+tool pay_to: error: this was not allowed: the answer was not one for each
+tool pay_to: error: this was not allowed: the answer was not one for each
+
+tool pay_to: error: this was not allowed
+tool pay_to: error: this was not allowed
+
+tool pay_to: error: this was not allowed: nobody could be asked: 'foo' is not understood by an array of 1
+a person who takes a while:
+{'Ada'}
+{'Bo'. 'Cy'}
+Ada is done
+Bo is done
+Cy is done
+2
+at a terminal:
+May this be done?
+  1. sell {}
+  2. buy {}
+  3. burn {}
+yes, no, or the numbers of those that may: maybe <-
+yes, no, or the numbers of those that may:  <-
+yes, no, or the numbers of those that may: 4 <-
+yes, no, or the numbers of those that may: 1, 3 <-
+sell: true
+buy: 'the person said no'
+burn: true
+May this be done?
+  1. sell {}
+  2. buy {}
+yes, no, or the numbers of those that may: y <-
+sell: true
+buy: true
+May this be done?
+  1. sell {}
+yes or no: no <-
+sell: 'the person said no'
+May this be done?
+  1. sell {}
+yes or no: 
+sell: 'nobody answered'

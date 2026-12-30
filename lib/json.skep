@@ -154,7 +154,7 @@ traits jsonReader _AddSlots: (|
     streams = traits writeStream.
     text = ''.
     at = 1.
-    bad: what = ( self error: 'not JSON: ' , what , ' at ' , at printString ).
+    bad: what = ( self error: 'not JSON: ' , what , ' at ' , at printString kind: #syntax ).
     more = ( at <= text size ).
     code = ( self more ifTrue: [ text codeAt: at ] ifFalse: [ 0 ] ).
     digit = ( | c | c := self code. ^ (c >= 48) and: [ c <= 57 ] ).

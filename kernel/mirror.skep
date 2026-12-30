@@ -18,7 +18,7 @@ traits mirror _AddSlots: (|
     method: name = ( | m |
         m := subject _SlotAt: name.
         m _Kind == #method ifFalse: [
-            ^ self error: 'there is no method named ' , name asString ].
+            ^ self error: 'there is no method named ' , name asString kind: #missing ].
         ^ m ).
     sourceOf: name = ( (self method: name) _MethodSource ).
     intentOf: name = ( (self method: name) _MethodIntent ).

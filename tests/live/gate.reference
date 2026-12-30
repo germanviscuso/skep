@@ -1,0 +1,6 @@
+reply
+{"calls":[{"id":"1","name":"pay_to","arguments":{"anInteger":3,"aString":"Ada"}},{"id":"2","name":"pay_to","arguments":{"anInteger":400,"aString":"Bo"}},{"id":"3","name":"pay_to","arguments":{"anInteger":5,"aString":"Cy"}}],"tokens":50}
+.
+reply
+{"text":"Ada and Cy are paid. Bo could not be.","tokens":50}
+.

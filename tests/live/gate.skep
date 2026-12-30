@@ -1,0 +1,22 @@
+"Several payments that each need a yes, and a rule in the place of a
+ person. How many questions it takes is the model's affair (one, if it
+ makes the calls together); what is paid is not."
+till := (|
+    paid := {}.
+    pay: anInteger to: aString = ? 'Pay someone an amount in euros' (
+        paid := paid , { aString , ' ' , anInteger printString }.
+        ^ 'paid' ).
+|).
+gate := traits gate asking: [ :calls |
+    calls collect: [ :each |
+        (((traits json parse: (each at: 2)) at: 'anInteger') < 100) or: [ 'nobody is paid 100 or more' ] ] ].
+careful := (traits tool from: till) collect: [ :each | each asking: gate ].
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Pays the bills of a small shop'.
+    tools = careful.
+|).
+(clerk ask: 'Pay Ada 3 euros, Bo 400 euros and Cy 5 euros. Make the payments together. If one is not allowed leave it, and do not split it up.')
+    whenResolved: [ :it | nil ].
+till paid sorted printLine.

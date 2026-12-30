@@ -72,7 +72,7 @@ traits memory _AddSlots: (|
     key: aString = ( aString trimmed asLowercase ).
     note: aSubject = (
         ^ notes at: (self key: aSubject)
-                ifAbsent: [ self error: 'nothing is noted under ' , aSubject printString ] ).
+                ifAbsent: [ self error: 'nothing is noted under ' , aSubject printString kind: #missing ] ).
     size = ( notes size ).
     subjects = ( notes values collect: [ :each | each subject ] ).
     do: aBlock = (

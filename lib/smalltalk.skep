@@ -119,7 +119,7 @@ traits array _AddSlots: (|
     detect: aBlock ifNone: noneBlock = (
         self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
         ^ noneBlock value ).
-    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' ] ).
+    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] ).
     includes: anObject = ( self anySatisfy: [ :each | each = anObject ] ).
     anySatisfy: aBlock = (
         self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].

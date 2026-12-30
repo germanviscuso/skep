@@ -20,15 +20,15 @@ Thursday
 Tuesday
 {true. true. false. true}
 error: there is no such date
-  in error:
+  in error:kind:
   in year:month:day:
   in <top>
 error: there is no such date
-  in error:
+  in error:kind:
   in year:month:day:
   in <top>
 error: a date is written YYYY-MM-DD
-  in error:
+  in error:kind:
   in fromString:
   in <top>
 2026-12-26T04:30:15+01:00
@@ -56,12 +56,12 @@ true
 2026-12-26T00:00:00Z
 2026-12-26T00:00:00+01:00
 error: a date and time is written YYYY-MM-DDThh:mm:ss, then Z or +hh:mm
-  in error:
+  in error:kind:
   in malformed
   in fromString:
   in <top>
 error: there is no such time
-  in error:
+  in error:kind:
   in year:month:day:hour:minute:second:offset:
   in fromString:
   in <top>

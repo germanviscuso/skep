@@ -31,6 +31,10 @@ traits object _AddSlots: (|
     print = ( self asString show. ^ self ).
     printLine = ( (self asString , '\n') show. ^ self ).
     error: message = ( _Error: message ).
+    "An error of a kind of its own, a symbol, for whoever catches one
+     sort and not another (`aBlock on: kind do: handler`). The kinds the
+     system uses are listed with `traits error`."
+    error: message kind: kind = ( _Error: message Kind: kind ).
     "Try a change, and keep it only if what was to hold afterwards does.
      `aBlock` is run; then `aCheck`, which must answer true. If it does,
      what `aBlock` answered is the answer. If it does not, or either of

@@ -147,7 +147,7 @@ traits list _AddSlots: (|
     notEmpty = ( count > 0 ).
     check: index = (
         (index >= 1 and: [ index <= count ]) ifFalse: [
-            ^ self error: 'there is no place ' , index printString , ' in a list of ' , count printString ].
+            ^ self error: 'there is no place ' , index printString , ' in a list of ' , count printString kind: #bounds ].
         ^ self ).
     at: index = ( self check: index. ^ items at: index ).
     at: index put: thing = ( self check: index. items at: index put: thing. ^ thing ).
@@ -174,7 +174,7 @@ traits list _AddSlots: (|
      up by one."
     add: thing at: index = (
         (index >= 1 and: [ index <= (count + 1) ]) ifFalse: [
-            ^ self error: 'there is no place ' , index printString , ' to add at in a list of ' , count printString ].
+            ^ self error: 'there is no place ' , index printString , ' to add at in a list of ' , count printString kind: #bounds ].
         self room: 1.
         count to: index by: -1 do: [ :i | items at: i + 1 put: (items at: i) ].
         items at: index put: thing.
@@ -192,14 +192,14 @@ traits list _AddSlots: (|
         count := count - 1.
         ^ thing ).
     removeFirst = (
-        count = 0 ifTrue: [ ^ self error: 'the list is empty' ].
+        count = 0 ifTrue: [ ^ self error: 'the list is empty' kind: #missing ].
         ^ self removeAt: 1 ).
     removeLast = (
-        count = 0 ifTrue: [ ^ self error: 'the list is empty' ].
+        count = 0 ifTrue: [ ^ self error: 'the list is empty' kind: #missing ].
         ^ self removeAt: count ).
     "The first thing equal to this one."
     remove: thing = (
-        ^ self remove: thing ifAbsent: [ self error: 'the list has no ' , thing printString ] ).
+        ^ self remove: thing ifAbsent: [ self error: 'the list has no ' , thing printString kind: #missing ] ).
     remove: thing ifAbsent: aBlock = ( | i |
         i := self indexOf: thing.
         i = 0 ifTrue: [ ^ aBlock value ].
@@ -239,7 +239,7 @@ traits list _AddSlots: (|
     detect: aBlock ifNone: noneBlock = (
         self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
         ^ noneBlock value ).
-    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' ] ).
+    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] ).
     inject: initial into: aBlock = ( | acc |
         acc := initial.
         self do: [ :each | acc := aBlock value: acc value: each ].
@@ -357,7 +357,7 @@ traits dictionary _AddSlots: (|
     "What a key stands for. A key that is not there is an error, as in
      Smalltalk; `at:ifAbsent:` says what to answer instead."
     at: key = (
-        ^ self at: key ifAbsent: [ self error: 'the dictionary has no ' , key printString ] ).
+        ^ self at: key ifAbsent: [ self error: 'the dictionary has no ' , key printString kind: #missing ] ).
     at: key ifAbsent: aBlock = ( | entry |
         entry := table at: (self find: key).
         entry isNil ifTrue: [ ^ aBlock value ].
@@ -368,7 +368,7 @@ traits dictionary _AddSlots: (|
         ^ things at: entry ).
     includesKey: key = ( (table at: (self find: key)) notNil ).
     removeKey: key = (
-        ^ self removeKey: key ifAbsent: [ self error: 'the dictionary has no ' , key printString ] ).
+        ^ self removeKey: key ifAbsent: [ self error: 'the dictionary has no ' , key printString kind: #missing ] ).
     removeKey: key ifAbsent: aBlock = ( | entry thing |
         entry := table at: (self find: key).
         entry isNil ifTrue: [ ^ aBlock value ].
@@ -475,7 +475,7 @@ traits set _AddSlots: (|
         ^ things ).
     includes: thing = ( held includesKey: thing ).
     remove: thing = (
-        ^ self remove: thing ifAbsent: [ self error: 'the set has no ' , thing printString ] ).
+        ^ self remove: thing ifAbsent: [ self error: 'the set has no ' , thing printString kind: #missing ] ).
     remove: thing ifAbsent: aBlock = (
         (held includesKey: thing) ifFalse: [ ^ aBlock value ].
         held removeKey: thing.

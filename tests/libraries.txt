@@ -9,6 +9,7 @@ vats_objects
 owning_slots
 processes
 beside
+kinds_libraries
 json
 sockets
 server
@@ -27,6 +28,7 @@ collaborators
 mending
 collections
 tools
+gate
 task
 answers
 shelf

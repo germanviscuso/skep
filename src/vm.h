@@ -251,6 +251,7 @@ enum {
     H_NEXT,
     H_OWED,
     H_REASON, /* HALT_BY_*: what stopped it */
+    H_KIND,   /* the error's kind, a symbol */
     H_SIZE
 };
 enum { HALT_HALTED, HALT_RESUMED, HALT_ENDED };
@@ -665,6 +666,7 @@ struct SkepVat {
     int id;
     char err[512];
     char err_plain[512]; /* the same message with every value left out */
+    char err_kind[32];   /* what sort of error it is, a symbol's name */
     char trace[2048];
 
     /*
@@ -753,6 +755,9 @@ Value vat_behavior(Vat *v, Value x);
 void vat_describe(Vat *v, Value x, char *buf, size_t n);
 
 /* interp.c */
+/* What a message begins with to say of what kind the error is; without it
+ * the kind is "error" (SPEC.md, "Errors"). */
+#define KIND(name) "\004" name "\005"
 int vat_error(Vat *v, const char *fmt, ...);
 int vat_start(Vat *v, Value method);
 

@@ -378,15 +378,15 @@ traits asker _AddSlots: (|
     stop = ( self ask: 'stop' with: '' ).
     ask: aWord with: aText = ( | c answer |
         c := [ sockets connectAt: path ]
-            onError: [ :e | ^ self error: 'no image is served at ' , path ].
+            onError: [ :e | ^ self error: 'no image is served at ' , path kind: #missing ].
         answer := [ self ask: aWord with: aText over: c ]
-            onError: [ :e | [ c close ] onError: [ :x | nil ]. ^ self error: e message ].
+            onError: [ :e | [ c close ] onError: [ :x | nil ]. ^ e pass ].
         c close.
         ^ answer ).
     ask: aWord with: aText over: c = ( | head space count body |
         c write: aWord , ' ' , aText size printString , '\n' , aText.
         head := c readLine.
-        head isNil ifTrue: [ ^ self error: 'the image at ' , path , ' went away before it answered' ].
+        head isNil ifTrue: [ ^ self error: 'the image at ' , path , ' went away before it answered' kind: #ended ].
         space := 0.
         1 to: head size do: [ :i |
             (space = 0 and: [ (head codeAt: i) = 32 ]) ifTrue: [ space := i ] ].
@@ -396,7 +396,7 @@ traits asker _AddSlots: (|
         count isNil ifTrue: [ ^ self error: 'what is at ' , path , ' does not answer as a served image does' ].
         body := c read: count.
         body size < count
-            ifTrue: [ ^ self error: 'the image at ' , path , ' went away in the middle of its answer' ].
+            ifTrue: [ ^ self error: 'the image at ' , path , ' went away in the middle of its answer' kind: #ended ].
         ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body } ).
     printString = ( 'an asker of the image at ' , path ).
 |).

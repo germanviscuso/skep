@@ -438,28 +438,30 @@ static Value pending_take(Vat *v, int64_t id)
     return p;
 }
 
-/* An error as Skep code sees it. ST(2) message, ST(1) trace, ST(0) summary,
- * all strings; they are popped. */
-static Value error_from_strings(Vat *v)
+/* An error as Skep code sees it. ST(3) message, ST(2) trace, ST(1) summary,
+ * all strings, ST(0) the kind, a symbol; they are popped. */
+static Value error_from_parts(Vat *v)
 {
     size_t n = obj_size(OBJ(v->wk[WK_ERROR_PROTO]));
     Obj *e = vat_alloc_values(v, T_SLOTS, n);
     memcpy(e->f, OBJ(v->wk[WK_ERROR_PROTO])->f, n * sizeof(Value));
-    e->f[2] = ST(2);
-    e->f[3] = ST(1);
-    e->f[4] = ST(0);
-    POPN(3);
+    e->f[2] = ST(3);
+    e->f[3] = ST(2);
+    e->f[4] = ST(1);
+    e->f[5] = ST(0);
+    POPN(4);
     return VAL(e);
 }
 
 /* The text must not be in the heap. */
 static Value error_object(Vat *v, const char *message, const char *trace,
-                          const char *summary)
+                          const char *summary, const char *kind)
 {
     PUSH(str_new(v, message, strlen(message)));
     PUSH(str_new(v, trace, strlen(trace)));
     PUSH(str_new(v, summary, strlen(summary)));
-    return error_from_strings(v);
+    PUSH(sym_intern(v, kind, strlen(kind)));
+    return error_from_parts(v);
 }
 
 /*
@@ -470,14 +472,14 @@ static Value error_object(Vat *v, const char *message, const char *trace,
  * goes to the host. Nothing here allocates.
  */
 typedef struct ErrText {
-    char message[512], trace[2048], summary[512];
+    char message[512], trace[2048], summary[512], kind[32];
 } ErrText;
 
 static void copy_text(char *dst, size_t cap, Value s, const char *otherwise)
 {
     const char *p = otherwise;
     size_t n = strlen(otherwise);
-    if (is_type(s, T_STRING)) {
+    if (is_type(s, T_STRING) || is_type(s, T_SYMBOL)) {
         p = bytes_ptr(OBJ(s));
         n = bytes_len(OBJ(s));
     }
@@ -487,14 +489,23 @@ static void copy_text(char *dst, size_t cap, Value s, const char *otherwise)
     dst[n] = 0;
 }
 
-static void err_text_of(Value error, ErrText *t)
+/* Whether a value is an error object as the VM makes them. */
+static int is_error(const Vat *v, Value x)
 {
-    int shaped = is_type(error, T_SLOTS) && obj_size(OBJ(error)) >= 5;
+    return is_type(x, T_SLOTS) && obj_size(OBJ(x)) >= 6 &&
+           OBJ(x)->f[1] == v->wk[WK_ERROR];
+}
+
+static void err_text_of(const Vat *v, Value error, ErrText *t)
+{
+    int shaped = is_error(v, error);
     copy_text(t->message, sizeof t->message,
               shaped ? OBJ(error)->f[2] : V_NIL, "an error");
     copy_text(t->trace, sizeof t->trace, shaped ? OBJ(error)->f[3] : V_NIL, "");
     copy_text(t->summary, sizeof t->summary,
               shaped ? OBJ(error)->f[4] : V_NIL, "an error");
+    copy_text(t->kind, sizeof t->kind,
+              shaped ? OBJ(error)->f[5] : V_NIL, "error");
 }
 
 static void unhandled(Vat *v, const ErrText *t, int is_result, int to_host)
@@ -503,10 +514,11 @@ static void unhandled(Vat *v, const ErrText *t, int is_result, int to_host)
     if (!to_host && v->sup_vat >= 0 && !vat_gone(v, v->sup_vat)) {
         Wire w;
         memset(&w, 0, sizeof w);
-        wire_array(&w, 4);
+        wire_array(&w, 5);
         wire_text(&w, 's', t->message, strlen(t->message));
         wire_text(&w, 's', t->trace, strlen(t->trace));
         wire_text(&w, 's', t->summary, strlen(t->summary));
+        wire_text(&w, 'y', t->kind, strlen(t->kind));
         wire_int(&w, v->id);
         post(v, v->sup_vat, msg_new(MSG_FAILED, v->id, v->sup_id, -1, &w));
         wire_free(&w);
@@ -531,7 +543,7 @@ static void queue_settle(Vat *v, Value promise, int state, Value value)
 /*
  * Tell another vat how the promise it holds came out. ST(0) is the value,
  * or the error if the promise is broken; it is popped. An error travels as
- * its three strings and is an error object again on the other side.
+ * its three strings and its kind, and is an error object again on the other side.
  */
 static void post_outcome(Vat *v, int state, int to, int64_t id)
 {
@@ -540,20 +552,17 @@ static void post_outcome(Vat *v, int state, int to, int64_t id)
     if (state == PROMISE_RESOLVED && wire_encode(v, &w, WIRE_MESSAGE) < 0) {
         /* The answer cannot travel. Say that instead. */
         wire_free(&w);
-        ST(0) = error_object(v, v->err, "", v->err_plain);
+        ST(0) = error_object(v, v->err, "", v->err_plain, v->err_kind);
         state = PROMISE_BROKEN;
     }
     if (state == PROMISE_BROKEN) {
-        wire_array(&w, 3);
-        for (int i = 0; i < 3; i++) {
-            Value part = is_type(ST(0), T_SLOTS) && obj_size(OBJ(ST(0))) >= 5
-                             ? OBJ(ST(0))->f[2 + i]
-                             : V_NIL;
-            if (is_type(part, T_STRING))
-                wire_text(&w, 's', bytes_ptr(OBJ(part)), bytes_len(OBJ(part)));
-            else
-                wire_text(&w, 's', "an error", i == 1 ? 0 : 8);
-        }
+        ErrText t;
+        err_text_of(v, ST(0), &t);
+        wire_array(&w, 4);
+        wire_text(&w, 's', t.message, strlen(t.message));
+        wire_text(&w, 's', t.trace, strlen(t.trace));
+        wire_text(&w, 's', t.summary, strlen(t.summary));
+        wire_text(&w, 'y', t.kind, strlen(t.kind));
     }
     post(v, to,
          msg_new(state == PROMISE_RESOLVED ? MSG_RESOLVE : MSG_BREAK, v->id,
@@ -618,7 +627,7 @@ static int dispatch(Vat *v, int raise)
                 POPN(4);
                 return -1;
             }
-            Value error = error_object(v, v->err, "", v->err_plain);
+            Value error = error_object(v, v->err, "", v->err_plain, v->err_kind);
             Value answer = ST(0);
             POPN(4);
             queue_settle(v, answer, PROMISE_BROKEN, error);
@@ -632,7 +641,7 @@ static int dispatch(Vat *v, int raise)
         wire_free(&w);
         if (!sent && reply >= 0) {
             pending_take(v, reply);
-            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED, "ended");
             Value answer = ST(0);
             POPN(4);
             queue_settle(v, answer, PROMISE_BROKEN, error);
@@ -661,7 +670,8 @@ static void settle(Vat *v, int state)
         Obj *q = OBJ(ST(0));
         if (q == p) {
             ST(0) = error_object(v, "a promise was resolved with itself", "",
-                                 "a promise was resolved with itself");
+                                 "a promise was resolved with itself",
+                                 "argument");
             state = PROMISE_BROKEN;
         } else if (INT_VAL(q->f[PR_STATE]) == PROMISE_PENDING) {
             Value follower = ST(1), leader = ST(0);
@@ -683,7 +693,7 @@ static void settle(Vat *v, int state)
     if (state == PROMISE_BROKEN && p->f[PR_FIRST] == V_NIL) {
         /* Broken, and nobody has asked to hear about it. */
         ErrText text;
-        err_text_of(ST(0), &text);
+        err_text_of(v, ST(0), &text);
         unhandled(v, &text,
                   v->id == 0 && (ST(1) == v->result || ST(1) == v->held), 0);
     }
@@ -750,11 +760,12 @@ static void drain(Vat *v)
             /* For a supervisor here: the error, and the vat it was in. */
             PUSH(x);
             Obj *parts = OBJ(ST(0));
-            int64_t whose = INT_VAL(parts->f[3]);
+            int64_t whose = INT_VAL(parts->f[4]);
             PUSH(parts->f[0]);
             PUSH(parts->f[1]);
             PUSH(parts->f[2]);
-            Value error = error_from_strings(v); /* pops the three */
+            PUSH(parts->f[3]);
+            Value error = error_from_parts(v); /* pops the four */
             ST(0) = error;
             Obj *vat = vat_alloc_values(v, T_VAT, VAT_SIZE);
             vat->f[VAT_ID] = MK_INT(whose);
@@ -830,11 +841,13 @@ static void drain(Vat *v)
                  * while the error object is made. */
                 Obj *parts = OBJ(ST(0));
                 Value a = parts->f[0], b = parts->f[1], c = parts->f[2];
+                Value d = parts->f[3];
                 ST(0) = promise;
                 PUSH(a);
                 PUSH(b);
                 PUSH(c);
-                Value error = error_from_strings(v);
+                PUSH(d);
+                Value error = error_from_parts(v);
                 promise = ST(0);
                 POPN(1);
                 queue_settle(v, promise, PROMISE_BROKEN, error);
@@ -920,7 +933,7 @@ static void break_orphans(Vat *v)
             !vat_gone(v, (int)INT_VAL(a->f[2 * i + 1])))
             continue;
         PUSH(pending_take(v, (int64_t)i));
-        Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+        Value error = error_object(v, VAT_ENDED, "", VAT_ENDED, "ended");
         Value promise = ST(0);
         POPN(1);
         queue_settle(v, promise, PROMISE_BROKEN, error);
@@ -1022,7 +1035,7 @@ static void deliver(Vat *v, int state, Value promise, int to, int64_t id)
              * supervisor's handler goes to the host, so that two vats
              * supervising each other cannot pass one back and forth. */
             ErrText text;
-            err_text_of(ST(0), &text);
+            err_text_of(v, ST(0), &text);
             unhandled(v, &text, 0, to == SUPERVISING);
         }
         POPN(1);
@@ -1077,7 +1090,7 @@ static void finish_turn(Vat *v, SkepStatus st)
     v->result = v->held;
     v->held = V_NIL;
     if (st == SKEP_ERROR) {
-        ST(0) = error_object(v, v->err, v->trace, v->err_plain);
+        ST(0) = error_object(v, v->err, v->trace, v->err_plain, v->err_kind);
         state = PROMISE_BROKEN;
     }
     Value promise = v->turn_promise;
@@ -1102,7 +1115,7 @@ static void finish_host_turn(Vat *v, SkepStatus st)
         return;
     PUSH(v->result);
     if (st == SKEP_ERROR) {
-        ST(0) = error_object(v, v->err, v->trace, v->err_plain);
+        ST(0) = error_object(v, v->err, v->trace, v->err_plain, v->err_kind);
         state = PROMISE_BROKEN;
     }
     deliver_extra(v, state);
@@ -1161,7 +1174,8 @@ static void halt_end(Vat *v)
     PUSH(h->f[H_MESSAGE]);
     PUSH(h->f[H_TRACE]);
     PUSH(h->f[H_SUMMARY]);
-    Value error = error_from_strings(v);
+    PUSH(h->f[H_KIND]);
+    Value error = error_from_parts(v);
     PUSH(error);
     PUSH(OBJ(ST(1))->f[H_OWED]); /* ST(0) owed, ST(1) the error, ST(2) it */
     OBJ(ST(2))->f[H_OWED] = V_NIL;
@@ -1178,7 +1192,7 @@ static void halt_end(Vat *v)
             post_outcome(v, PROMISE_BROKEN, to, id);
         } else if (to != OWED_HOST) {
             ErrText text;
-            err_text_of(ST(1), &text);
+            err_text_of(v, ST(1), &text);
             unhandled(v, &text, 0, to == SUPERVISING);
         }
     }
@@ -1210,7 +1224,10 @@ static void park(Vat *v)
     PUSH(str_new(v, v->err, strlen(v->err)));
     PUSH(str_new(v, v->trace, strlen(v->trace)));
     PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
+    PUSH(sym_intern(v, v->err_kind, strlen(v->err_kind)));
     Obj *h = vat_alloc_values(v, T_HALT, H_SIZE);
+    h->f[H_KIND] = ST(0);
+    POPN(1);
     h->f[H_MESSAGE] = ST(2);
     h->f[H_TRACE] = ST(1);
     h->f[H_SUMMARY] = ST(0);
@@ -1281,7 +1298,7 @@ static void hand_over(Vat *v, Msg *m)
         if (ST(0) == V_NIL) {
             POPN(1);
         } else {
-            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED);
+            Value error = error_object(v, VAT_ENDED, "", VAT_ENDED, "ended");
             Value promise = ST(0);
             POPN(1);
             queue_settle(v, promise, PROMISE_BROKEN, error);
@@ -1330,7 +1347,7 @@ int attempt_refuses(Vat *v, const char *what)
 {
     if (v->attempt == V_NIL)
         return 0;
-    vat_error(v, "%s inside an attempt: that could not be undone", what);
+    vat_error(v, KIND("attempt") "%s inside an attempt: that could not be undone", what);
     return 1;
 }
 
@@ -1397,13 +1414,13 @@ int attempt_begin_prim(Vat *v, Value *res)
     Value ports = P_ARG(0);
     if (ports != V_NIL) {
         if (!is_type(ports, T_ARRAY)) {
-            vat_error(v, "an attempt is told the ports it may ask as an "
+            vat_error(v, KIND("argument") "an attempt is told the ports it may ask as an "
                          "array of them");
             return PRIM_FAIL;
         }
         for (size_t i = 0; i < obj_size(OBJ(ports)); i++)
             if (!is_type(OBJ(ports)->f[i], T_PORT)) {
-                vat_error(v, "an attempt is told the ports it may ask as "
+                vat_error(v, KIND("argument") "an attempt is told the ports it may ask as "
                              "an array of them");
                 return PRIM_FAIL;
             }
@@ -1421,7 +1438,7 @@ int attempt_begin_prim(Vat *v, Value *res)
 int attempt_undo_prim(Vat *v, Value *res)
 {
     if (v->attempt == V_NIL) {
-        vat_error(v, "there is no attempt to undo");
+        vat_error(v, KIND("argument") "there is no attempt to undo");
         return PRIM_FAIL;
     }
     Value why = P_ARG(0);
@@ -1451,7 +1468,7 @@ int attempt_undo_prim(Vat *v, Value *res)
 int attempt_keep_prim(Vat *v, Value *res)
 {
     if (v->attempt == V_NIL) {
-        vat_error(v, "there is no attempt to keep");
+        vat_error(v, KIND("argument") "there is no attempt to keep");
         return PRIM_FAIL;
     }
     v->attempt = OBJ(v->attempt)->f[AT_OUTER];
@@ -1562,7 +1579,7 @@ static SkepStatus attempt_abandon(Vat *v, SkepStatus st)
     v->wait_request = V_NIL;
     v->halting = 0;
     if (st != SKEP_ERROR) {
-        vat_error(v, "the turn ended inside an attempt, which was undone");
+        vat_error(v, KIND("attempt") "the turn ended inside an attempt, which was undone");
         v->trace[0] = 0;
     }
     return SKEP_ERROR;
@@ -1621,7 +1638,7 @@ static SkepStatus out_of_fuel(Vat *v)
         v->fail_base = sp - b[pc + 2] - 1;
         v->fail_next = pc + 4;
     }
-    vat_error(v, "the turn used all the fuel a turn may use in this vat (%lld)",
+    vat_error(v, KIND("limit") "the turn used all the fuel a turn may use in this vat (%lld)",
               (long long)v->turn_limit);
     vat_build_trace(v);
     v->halt_kind = HALT_BY_ERROR;
@@ -1680,7 +1697,7 @@ int vat_over_memory(Vat *v)
     if (v->memory_due) {
         vat_gc(v, 0);
         if (v->live_after_gc / 2 > v->memory_limit) {
-            vat_error(v, "the turn was stopped: the vat holds %zu bytes, "
+            vat_error(v, KIND("limit") "the turn was stopped: the vat holds %zu bytes, "
                          "more than twice its limit of %zu",
                       v->live_after_gc, v->memory_limit);
             return 1;
@@ -2173,7 +2190,7 @@ SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
 int vat_eventual_send(Vat *v, Value *res)
 {
     if (!is_type(P_ARG(0), T_SYMBOL) || !is_type(P_ARG(1), T_ARRAY)) {
-        vat_error(v, "an eventual send needs a symbol and an array");
+        vat_error(v, KIND("argument") "an eventual send needs a symbol and an array");
         return PRIM_FAIL;
     }
     PUSH(promise_new(v));
@@ -2195,7 +2212,7 @@ int vat_eventual_send(Vat *v, Value *res)
 int vat_eventual_tell(Vat *v, Value *res)
 {
     if (!is_type(P_ARG(0), T_SYMBOL) || !is_type(P_ARG(1), T_ARRAY)) {
-        vat_error(v, "an eventual send needs a symbol and an array");
+        vat_error(v, KIND("argument") "an eventual send needs a symbol and an array");
         return PRIM_FAIL;
     }
     PUSH(P_RECV);
@@ -2224,11 +2241,11 @@ static int handler_ok(Value x)
 int vat_promise_when(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_PROMISE)) {
-        vat_error(v, "not a promise");
+        vat_error(v, KIND("argument") "not a promise");
         return PRIM_FAIL;
     }
     if (!handler_ok(P_ARG(0)) || !handler_ok(P_ARG(1))) {
-        vat_error(v, "a promise is handled by a block that takes its value, "
+        vat_error(v, KIND("argument") "a promise is handled by a block that takes its value, "
                      "or nothing");
         return PRIM_FAIL;
     }
@@ -2289,7 +2306,7 @@ int resolver_settle_prim(Vat *v, Value *res)
 {
     Value p = P_ARG(0);
     if (!is_type(p, T_PROMISE) || OBJ(p)->f[PR_KEY] != P_RECV) {
-        vat_error(v, "this resolver has settled its promise already, or "
+        vat_error(v, KIND("argument") "this resolver has settled its promise already, or "
                      "the promise is not its own");
         return PRIM_FAIL;
     }
@@ -2298,13 +2315,20 @@ int resolver_settle_prim(Vat *v, Value *res)
         queue_settle(v, p, PROMISE_RESOLVED, P_ARG(2));
     } else {
         char why[512];
+        if (is_error(v, P_ARG(2))) {
+            OBJ(p)->f[PR_KEY] = V_NIL;
+            queue_settle(v, p, PROMISE_BROKEN, P_ARG(2));
+            *res = P_RECV;
+            return PRIM_OK;
+        }
         if (!is_type(P_ARG(2), T_STRING)) {
-            vat_error(v, "a promise is broken with a string that says why");
+            vat_error(v, KIND("argument") "a promise is broken with a string that says why, "
+                         "or with an error");
             return PRIM_FAIL;
         }
         copy_text(why, sizeof why, P_ARG(2), "");
         OBJ(p)->f[PR_KEY] = V_NIL;
-        Value error = error_object(v, why, "", why);
+        Value error = error_object(v, why, "", why, "error");
         queue_settle(v, P_ARG(0), PROMISE_BROKEN, error);
     }
     *res = P_RECV;
@@ -2333,7 +2357,7 @@ static int at_work(const Vat *t, const Vat *mine)
 static Vat *vat_of(Vat *v, Value x)
 {
     if (!is_type(x, T_VAT)) {
-        vat_error(v, "not a vat: ask traits vat for the current one, or "
+        vat_error(v, KIND("argument") "not a vat: ask traits vat for the current one, or "
                      "start one");
         return NULL;
     }
@@ -2342,7 +2366,7 @@ static Vat *vat_of(Vat *v, Value x)
     vat_lock(v);
     if (id < 0 || id >= img->nvats) {
         vat_unlock(v);
-        vat_error(v, "there is no such vat");
+        vat_error(v, KIND("argument") "there is no such vat");
         return NULL;
     }
     Vat *t = img->vats[id];
@@ -2388,11 +2412,11 @@ int vat_start_prim(Vat *v, Value *res)
 {
     Value sup = P_ARG(1);
     if (!is_type(P_ARG(0), T_SLOTS)) {
-        vat_error(v, "a vat is started from an object");
+        vat_error(v, KIND("argument") "a vat is started from an object");
         return PRIM_FAIL;
     }
     if (sup != V_NIL && !is_type(sup, T_SLOTS) && !is_type(sup, T_FAR)) {
-        vat_error(v, "a supervisor is an object, or a far reference to one");
+        vat_error(v, KIND("argument") "a supervisor is an object, or a far reference to one");
         return PRIM_FAIL;
     }
     Wire w;
@@ -2530,7 +2554,7 @@ int vat_fork_prim(Vat *v, Value *res)
     if (!t)
         return PRIM_FAIL;
     if (t->ended) {
-        vat_error(v, "the vat has ended: there is nothing to copy");
+        vat_error(v, KIND("ended") "the vat has ended: there is nothing to copy");
         return PRIM_FAIL;
     }
     if (t->attempt != V_NIL) {
@@ -2746,7 +2770,7 @@ int vat_info_prim(Vat *v, Value *res)
     if (!t)
         return PRIM_FAIL;
     if (!is_type(P_ARG(0), T_SYMBOL)) {
-        vat_error(v, "a vat is asked about itself with a symbol");
+        vat_error(v, KIND("argument") "a vat is asked about itself with a symbol");
         return PRIM_FAIL;
     }
     const char *what = bytes_ptr(OBJ(P_ARG(0)));
@@ -2836,7 +2860,7 @@ int vat_info_prim(Vat *v, Value *res)
     } else if (IS("memoryLimit")) {
         *res = t->memory_limit ? MK_INT((int64_t)t->memory_limit) : V_NIL;
     } else {
-        vat_error(v, "a vat cannot be asked for '%.60s'", what);
+        vat_error(v, KIND("argument") "a vat cannot be asked for '%.60s'", what);
         return PRIM_FAIL;
     }
 #undef IS
@@ -2853,7 +2877,7 @@ int vat_limit_prim(Vat *v, Value *res)
     Value n = P_ARG(1);
     if (!is_type(P_ARG(0), T_SYMBOL) ||
         (n != V_NIL && (!IS_INT(n) || INT_VAL(n) <= 0))) {
-        vat_error(v, "a limit is a whole number above zero, or nil for none");
+        vat_error(v, KIND("argument") "a limit is a whole number above zero, or nil for none");
         return PRIM_FAIL;
     }
     int64_t limit = n == V_NIL ? 0 : INT_VAL(n);
@@ -2941,7 +2965,7 @@ int vat_supervisor_prim(Vat *v, Value *res)
     if (!t)
         return PRIM_FAIL;
     if (sup != V_NIL && !is_type(sup, T_SLOTS) && !is_type(sup, T_FAR)) {
-        vat_error(v, "a supervisor is an object, or a far reference to one");
+        vat_error(v, KIND("argument") "a supervisor is an object, or a far reference to one");
         return PRIM_FAIL;
     }
     if (sup == V_NIL) {
@@ -2967,7 +2991,7 @@ int vat_halts_prim(Vat *v, Value *res)
     if (!t)
         return PRIM_FAIL;
     if (P_ARG(0) != V_TRUE && P_ARG(0) != V_FALSE) {
-        vat_error(v, "haltOnError: takes true or false");
+        vat_error(v, KIND("argument") "haltOnError: takes true or false");
         return PRIM_FAIL;
     }
     if (!t->ended)
@@ -2988,7 +3012,7 @@ int vat_spare_prim(Vat *v, Value *res)
     if (!t)
         return PRIM_FAIL;
     if (P_ARG(0) != V_TRUE && P_ARG(0) != V_FALSE) {
-        vat_error(v, "spare: takes true or false");
+        vat_error(v, KIND("argument") "spare: takes true or false");
         return PRIM_FAIL;
     }
     if (!t->ended)
@@ -3025,7 +3049,7 @@ int halt_end_prim(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_HALT) ||
         INT_VAL(OBJ(P_RECV)->f[H_STATE]) != HALT_HALTED) {
-        vat_error(v, "this is not a turn that is halted");
+        vat_error(v, KIND("argument") "this is not a turn that is halted");
         return PRIM_FAIL;
     }
     PUSH(P_RECV);

@@ -38,9 +38,17 @@ int vat_error(Vat *v, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(both, sizeof both, fmt, ap);
     va_end(ap);
-    size_t f = 0, p = 0;
+    size_t f = 0, p = 0, k = 0;
     int part = 0; /* 0 shared, 1 plain only, 2 full only */
-    for (const char *s = both; *s; s++) {
+    const char *s = both;
+    if (*s == '\004')
+        for (s++; *s && *s++ != '\005';)
+            if (k + 1 < sizeof v->err_kind)
+                v->err_kind[k++] = s[-1];
+    v->err_kind[k] = 0;
+    if (!k)
+        strcpy(v->err_kind, "error");
+    for (; *s; s++) {
         if (*s >= 1 && *s <= 3) {
             part = *s == 3 ? 0 : *s;
             continue;
@@ -151,7 +159,7 @@ Obj *vat_new_context(Vat *v)
     int64_t maxstack = INT_VAL(m->f[M_MAXSTACK]);
     int64_t depth = v->ctx == V_NIL ? 0 : INT_VAL(OBJ(v->ctx)->f[C_DEPTH]) + 1;
     if (depth > MAX_CONTEXT_DEPTH) {
-        vat_error(v, "call depth exceeded %d (runaway recursion?)",
+        vat_error(v, KIND("limit") "call depth exceeded %d (runaway recursion?)",
                   MAX_CONTEXT_DEPTH);
         return NULL;
     }
@@ -241,7 +249,7 @@ static int not_understood(Vat *v, Value sel, Value recv)
     /* The object behind a far reference or a promise may well understand
      * the message; it just cannot be asked this way. */
     int remote = is_type(recv, T_FAR) || is_type(recv, T_PROMISE);
-    return vat_error(v, "'%s' is not understood by %s%s", sym_text(sel), what,
+    return vat_error(v, KIND("notUnderstood") "'%s' is not understood by %s%s", sym_text(sel), what,
                      remote ? "; send to it with <-" : "");
 }
 
@@ -260,7 +268,7 @@ static int activate(Vat *v, Value method, int argc)
 {
     Obj *m = OBJ(method);
     if (INT_VAL(m->f[M_NARGS]) != argc)
-        return vat_error(v, "'%s' takes %d argument(s), not %d",
+        return vat_error(v, KIND("argument") "'%s' takes %d argument(s), not %d",
                          sym_text(m->f[M_NAME]), (int)INT_VAL(m->f[M_NARGS]),
                          argc);
     Obj *caller = OBJ(v->ctx);
@@ -319,7 +327,7 @@ static int finish_read(Vat *v, Value sel, Value holder, int64_t index,
     if (is_type(value, T_METHOD))
         return activate(v, value, argc);
     if (argc != 0)
-        return vat_error(v, "'%s' is a data slot and takes no arguments",
+        return vat_error(v, KIND("argument") "'%s' is a data slot and takes no arguments",
                          sym_text(sel));
     Obj *ctx = OBJ(v->ctx);
     ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = value;
@@ -430,15 +438,48 @@ static Obj *error_object(Vat *v)
     PUSH(str_new(v, v->err, strlen(v->err)));
     PUSH(str_new(v, v->trace, strlen(v->trace)));
     PUSH(str_new(v, v->err_plain, strlen(v->err_plain)));
+    PUSH(sym_intern(v, v->err_kind, strlen(v->err_kind)));
     size_t n = obj_size(OBJ(v->wk[WK_ERROR_PROTO]));
     Obj *e = vat_alloc_values(v, T_SLOTS, n);
     memcpy(e->f, OBJ(v->wk[WK_ERROR_PROTO])->f, n * sizeof(Value));
-    e->f[2] = ST(2); /* message */
-    e->f[3] = ST(1); /* trace */
-    e->f[4] = ST(0); /* summary */
-    POPN(3);
+    e->f[2] = ST(3); /* message */
+    e->f[3] = ST(2); /* trace */
+    e->f[4] = ST(1); /* summary */
+    e->f[5] = ST(0); /* kind */
+    POPN(4);
     PUSH(VAL(e));
     return e;
+}
+
+/* Whether a kind an error is asked for by is its own. "error" is the kind
+ * of all: every error is one, whatever else it is. */
+static int is_kind(const Vat *v, Value x)
+{
+    if (!is_type(x, T_SYMBOL))
+        return 0;
+    size_t n = bytes_len(OBJ(x));
+    const char *s = bytes_ptr(OBJ(x));
+    return (n == 5 && memcmp(s, "error", 5) == 0) ||
+           (n == strlen(v->err_kind) && memcmp(s, v->err_kind, n) == 0);
+}
+
+/* Whether a context runs a method that catches this error: one that calls
+ * _Protect, and if it has two arguments, only when the first is the
+ * error's kind or an array with that in it. */
+static int catches(const Vat *v, Obj *c)
+{
+    Obj *m = OBJ(c->f[C_METHOD]);
+    if (!(INT_VAL(m->f[M_FLAGS]) & METHOD_PROTECTS))
+        return 0;
+    if (INT_VAL(m->f[M_NARGS]) != 2)
+        return 1;
+    Value kind = c->f[C_FIXED];
+    if (!is_type(kind, T_ARRAY))
+        return is_kind(v, kind);
+    for (size_t i = 0; i < obj_size(OBJ(kind)); i++)
+        if (is_kind(v, OBJ(kind)->f[i]))
+            return 1;
+    return 0;
 }
 
 /*
@@ -493,8 +534,7 @@ static int catch_error(Vat *v)
         Value c = v->ctx;
         Value taker = V_NIL;
         while (c != V_NIL &&
-               !(INT_VAL(OBJ(OBJ(c)->f[C_METHOD])->f[M_FLAGS]) &
-                 METHOD_PROTECTS) &&
+               !catches(v, OBJ(c)) &&
                !offers_failure(v, c, &taker))
             c = OBJ(c)->f[C_SENDER];
         if (c == V_NIL || (taker == V_NIL && OBJ(c)->f[C_SENDER] == V_NIL))
@@ -559,7 +599,8 @@ static int catch_error(Vat *v)
             return 1;
         }
 
-        Value handler = OBJ(c)->f[C_FIXED];
+        Obj *cm = OBJ(OBJ(c)->f[C_METHOD]);
+        Value handler = OBJ(c)->f[C_FIXED + (INT_VAL(cm->f[M_NARGS]) == 2)];
         Value target = OBJ(c)->f[C_SENDER];
         for (Value x = v->ctx;;) {
             Obj *o = OBJ(x);
@@ -579,7 +620,7 @@ static int catch_error(Vat *v)
         v->fail_next = INT_VAL(OBJ(target)->f[C_PC]);
         if (!is_type(handler, T_BLOCK) ||
             INT_VAL(OBJ(OBJ(handler)->f[B_METHOD])->f[M_NARGS]) > 1) {
-            vat_error(v, "onError: needs a block that takes the error, or "
+            vat_error(v, KIND("argument") "onError: needs a block that takes the error, or "
                          "nothing");
             continue;
         }
@@ -620,7 +661,7 @@ int vat_perform(Vat *v, Value *res)
 #define P_RECV (OBJ(v->ctx)->f[v->pbase])
 #define P_ARG(i) (OBJ(v->ctx)->f[v->pbase + 1 + (i)])
     if (!is_type(P_ARG(0), T_SYMBOL) || !is_type(P_ARG(1), T_ARRAY)) {
-        vat_error(v, "perform needs a symbol and an array of arguments");
+        vat_error(v, KIND("argument") "perform needs a symbol and an array of arguments");
         return PRIM_FAIL;
     }
     int64_t n = (int64_t)obj_size(OBJ(P_ARG(1)));
@@ -630,7 +671,7 @@ int vat_perform(Vat *v, Value *res)
         handler = WK_SYM_NOT_UNDERSTOOD;
     } else if (lk.kind == LK_WRITE) {
         if (n != 1) {
-            vat_error(v, "'%s' takes 1 argument(s), not %d",
+            vat_error(v, KIND("argument") "'%s' takes 1 argument(s), not %d",
                       sym_text(P_ARG(0)), (int)n);
             return PRIM_FAIL;
         }
@@ -645,14 +686,14 @@ int vat_perform(Vat *v, Value *res)
         return PRIM_OK;
     } else if (!is_type(lk.value, T_METHOD)) {
         if (n != 0) {
-            vat_error(v, "'%s' is a data slot and takes no arguments",
+            vat_error(v, KIND("argument") "'%s' is a data slot and takes no arguments",
                       sym_text(P_ARG(0)));
             return PRIM_FAIL;
         }
         *res = lk.value;
         return PRIM_OK;
     } else if (INT_VAL(OBJ(lk.value)->f[M_NARGS]) != n) {
-        vat_error(v, "'%s' takes %d argument(s), not %d", sym_text(P_ARG(0)),
+        vat_error(v, KIND("argument") "'%s' takes %d argument(s), not %d", sym_text(P_ARG(0)),
                   (int)INT_VAL(OBJ(lk.value)->f[M_NARGS]), (int)n);
         return PRIM_FAIL;
     } else if (INT_VAL(OBJ(lk.value)->f[M_FLAGS]) & METHOD_UNWRITTEN) {
@@ -719,7 +760,7 @@ int vat_refuse(Vat *v, Value *res)
     Value recv = P_RECV, sel = P_ARG(0);
     Value shown = V_NIL; /* a method run without a context, for the trace */
     if (!is_type(sel, T_SYMBOL)) {
-        vat_error(v, "refuse needs the selector of the message");
+        vat_error(v, KIND("argument") "refuse needs the selector of the message");
         return PRIM_FAIL;
     }
     Value h = v->ctx;
@@ -814,6 +855,7 @@ SkepStatus vat_run(Vat *v, int64_t *fuelp)
         /* The host answered a request with an error. The context that
          * asked has nil where the reply would have gone. */
         v->pending_error = 0;
+        strcpy(v->err_kind, "port"); /* its words may come from a file */
         v->fail_retry_pc = v->fail_retry_sp = -1;
         v->fail_base = INT_VAL(OBJ(v->ctx)->f[C_SP]) - 1;
         v->fail_next = INT_VAL(OBJ(v->ctx)->f[C_PC]);
@@ -973,7 +1015,7 @@ run:
                 pc -= 3;
                 SAVE();
                 vat_describe(v, cond, what, sizeof what);
-                vat_error(v, "a condition must be true or false, not %s",
+                vat_error(v, KIND("argument") "a condition must be true or false, not %s",
                           what);
                 FAILED(pc, sp, sp - 1, pc);
                 goto error;
@@ -1141,7 +1183,7 @@ run:
                               : OBJ(v->attempt)->f[AT_CTX];
             for (c = v->ctx; c != V_NIL && c != home; c = OBJ(c)->f[C_SENDER])
                 if (c == began) {
-                    vat_error(v, "a block cannot return out of an attempt: "
+                    vat_error(v, KIND("attempt") "a block cannot return out of an attempt: "
                                  "the attempt is kept or undone first");
                     FAILED(-1, -1, -1, -1);
                     goto error;
@@ -1207,7 +1249,7 @@ error:
             LOAD();
             goto run;
         }
-        vat_error(v, "this vat took its own copy of the built-in objects "
+        vat_error(v, KIND("shared") "this vat took its own copy of the built-in objects "
                      "for a change that cannot be made from here; make it "
                      "again");
     }

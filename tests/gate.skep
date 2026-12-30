@@ -1,0 +1,105 @@
+"Asking a person once (lib/gate.skep): what waits for a yes at one moment
+ is put in one question. The models are objects that say what they were
+ told to; the person is a block, a resolver that is settled later, and a
+ list of lines typed."
+json := traits json.
+mind := [ :rounds |
+    (|
+        said = rounds.
+        rounds = 9.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = ( | each |
+            at := at + 1.
+            each := said at: at.
+            each isString ifTrue: [ ^ words assistant: each calls: {} ].
+            ^ words assistant: nil calls: each ).
+    |) ].
+pay := [ :who :sum | json object: {
+    'id'. who. 'name'. 'pay_to'. 'arguments'. json object: { 'anInteger'. sum. 'aString'. who } } ].
+till := (|
+    paid := ''.
+    pay: anInteger to: aString = ? 'Pay someone' (
+        paid := paid , aString , ' ' , anInteger printString , '. '.
+        ^ 'paid' ).
+|).
+clerk := [ :gate :rounds | | mine |
+    mine := (traits tool from: till) collect: [ :each | each asking: gate ].
+    (| parent* = traits agent. model = mind value: rounds. tools = mine |) ].
+shown := [ :t | t conversation messages do: [ :each |
+    each role = 'tool' ifTrue: [ each printLine ] ] ].
+
+'three calls, one question:' printLine.
+gate := traits gate asking: [ :calls |
+    calls printLine.
+    calls collect: [ :each | (((json parse: (each at: 2)) at: 'anInteger') < 100) or: [ 'too much' ] ] ].
+t := (clerk value: gate value: {
+    { pay value: 'Ada' value: 3. pay value: 'Bo' value: 400. pay value: 'Cy' value: 5 }.
+    { pay value: 'Bo' value: 40 }.
+    'Done.' }) task: 'Pay them.'.
+t run whenResolved: [ :x | x printLine ].
+shown value: t.
+till paid printLine.
+gate asked printLine.
+
+'one answer for all:' printLine.
+all := [ :said | | t |
+    t := (clerk value: (traits gate asking: [ :calls | said ]) value: {
+        { pay value: 'Di' value: 1. pay value: 'Ed' value: 2 }. 'Done.' }) task: 'Pay.'.
+    till paid: ''.
+    t run whenResolved: [ :x | shown value: t. till paid printLine ] ].
+all value: true.
+all value: 'not today'.
+all value: false.
+all value: { true }.
+all value: 3.
+t := (clerk value: (traits gate asking: [ :calls | calls foo ]) value: { { pay value: 'Di' value: 1 }. 'Done.' }) task: 'Pay.'.
+t run whenResolved: [ :x | shown value: t ].
+
+"Agents in vats of their own. The first asks, and the person takes a
+ while; what the two others ask for meanwhile is one question more."
+'a person who takes a while:' printLine.
+held := nil.
+gate := traits gate asking: [ :calls | | r |
+    (calls collect: [ :each | (json parse: (each at: 2)) at: 'aString' ]) printLine.
+    r := traits resolver new.
+    held := r.
+    r promise ].
+till paid: ''.
+spawned := [ :who | | mine |
+    mine := (traits tool from: till) collect: [ :each | each asking: gate ].
+    traits vat spawn: (|
+        parent* = traits agent.
+        model = mind value: { { pay value: who value: 7 }. who , ' is done' }.
+        tools = mine.
+    |) ].
+a := spawned value: 'Ada'.
+b := spawned value: 'Bo'.
+c := spawned value: 'Cy'.
+(a <- ask: 'Pay.') whenResolved: [ :x | x printLine ].
+(b <- ask: 'Pay.') whenResolved: [ :x | x printLine ].
+(c <- ask: 'Pay.') whenResolved: [ :x | x printLine ].
+first := held.
+held := nil.
+first resolve: true.
+held resolve: { 'no'. true }.
+gate asked printLine.
+
+'at a terminal:' printLine.
+typed := [ :lines |
+    (|
+        left := lines.
+        readLine = ( | one |
+            left isEmpty ifTrue: [ ^ nil ].
+            one := left at: 1.
+            left := left copyFrom: 2 to: left size.
+            (one , ' <-') printLine.
+            ^ one ).
+    |) ].
+at := [ :lines :calls | | g |
+    g := traits gate on: (typed value: lines).
+    calls do: [ :each | (g request: each with: '{}') whenResolved: [ :x | (each , ': ' , x printString) printLine ] ] ].
+at value: { 'maybe'. ''. '4'. '1, 3' } value: { 'sell'. 'buy'. 'burn' }.
+at value: { 'y' } value: { 'sell'. 'buy' }.
+at value: { 'no' } value: { 'sell' }.
+at value: {} value: { 'sell' }.

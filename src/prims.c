@@ -23,7 +23,8 @@
 
 static int fail(Vat *v, const char *msg)
 {
-    vat_error(v, "%s", msg);
+    /* What a primitive refuses is an argument, unless it says otherwise. */
+    vat_error(v, *msg == '\004' ? "%s" : KIND("argument") "%s", msg);
     return PRIM_FAIL;
 }
 
@@ -54,7 +55,7 @@ static int mul_overflows(int64_t a, int64_t b)
 static int int_result(Vat *v, Value *res, int64_t r)
 {
     if (r > SMALLINT_MAX || r < SMALLINT_MIN)
-        return fail(v, "integer overflow");
+        return fail(v, KIND("arithmetic") "integer overflow");
     *res = MK_INT(r);
     return PRIM_OK;
 }
@@ -71,11 +72,11 @@ static int num_arith(Vat *v, Value *res, int op)
             return int_result(v, res, x - y);
         case '*':
             if (mul_overflows(x, y))
-                return fail(v, "integer overflow");
+                return fail(v, KIND("arithmetic") "integer overflow");
             return int_result(v, res, x * y);
         default:
             if (y == 0)
-                return fail(v, "division by zero");
+                return fail(v, KIND("arithmetic") "division by zero");
             if (x % y == 0)
                 return int_result(v, res, x / y);
         }
@@ -95,7 +96,7 @@ static int num_arith(Vat *v, Value *res, int op)
         break;
     default:
         if (y == 0)
-            return fail(v, "division by zero");
+            return fail(v, KIND("arithmetic") "division by zero");
         r = x / y;
     }
     *res = float_new(v, r);
@@ -139,7 +140,7 @@ static int int_divmod(Vat *v, Value *res, int want_mod)
         return fail(v, "integer division needs two integers");
     int64_t x = INT_VAL(a), y = INT_VAL(b);
     if (y == 0)
-        return fail(v, "division by zero");
+        return fail(v, KIND("arithmetic") "division by zero");
     int64_t q = x / y, r = x % y;
     if (r != 0 && ((r < 0) != (y < 0))) {
         q -= 1;
@@ -209,7 +210,7 @@ static int prim_float_truncated(Vat *v, Value *res)
         return fail(v, "not a float");
     double d = trunc(float_val(P_RECV));
     if (!(d >= -4.0e18 && d <= 4.0e18))
-        return fail(v, "float is too large to be an integer");
+        return fail(v, KIND("arithmetic") "float is too large to be an integer");
     return int_result(v, res, (int64_t)d);
 }
 
@@ -219,7 +220,7 @@ static int prim_float_sqrt(Vat *v, Value *res)
     if (!to_double(P_RECV, &d))
         return fail(v, "not a number");
     if (d < 0)
-        return fail(v, "square root of a negative number");
+        return fail(v, KIND("arithmetic") "square root of a negative number");
     *res = float_new(v, sqrt(d));
     return PRIM_OK;
 }
@@ -289,7 +290,7 @@ static int str_index(Vat *v, int64_t *i)
         return fail(v, "a string is indexed with an integer");
     *i = INT_VAL(P_ARG(0));
     if (*i < 1 || (uint64_t)*i > bytes_len(OBJ(P_RECV)))
-        return fail(v, "string index out of bounds");
+        return fail(v, KIND("bounds") "string index out of bounds");
     return PRIM_OK;
 }
 
@@ -320,7 +321,7 @@ static int prim_str_from_to(Vat *v, Value *res)
     int64_t a = INT_VAL(P_ARG(0)), b = INT_VAL(P_ARG(1));
     int64_t len = (int64_t)bytes_len(OBJ(P_RECV));
     if (a < 1 || b > len || a > b + 1)
-        return fail(v, "string range out of bounds");
+        return fail(v, KIND("bounds") "string range out of bounds");
     size_t n = (size_t)(b - a + 1);
     Obj *o = bytes_alloc(v, T_STRING, n);
     memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)) + (a - 1), n);
@@ -467,7 +468,7 @@ static int prim_array_new(Vat *v, Value *res)
         INT_VAL(P_ARG(0)) > 100000000)
         return fail(v, "array size must be a non-negative integer");
     if (v->memory_limit && (uint64_t)INT_VAL(P_ARG(0)) * 4 > v->memory_limit)
-        return fail(v, "an array of that size is more than this vat may hold");
+        return fail(v, KIND("limit") "an array of that size is more than this vat may hold");
     *res = VAL(vat_alloc_values(v, T_ARRAY, (size_t)INT_VAL(P_ARG(0))));
     return PRIM_OK;
 }
@@ -486,7 +487,7 @@ static int array_index(Vat *v, int64_t *out)
         return fail(v, "array access needs an integer index");
     int64_t i = INT_VAL(P_ARG(0));
     if (i < 1 || (uint64_t)i > obj_size(OBJ(P_RECV)))
-        return fail(v, "array index out of bounds");
+        return fail(v, KIND("bounds") "array index out of bounds");
     *out = i - 1;
     return PRIM_OK;
 }
@@ -593,7 +594,7 @@ static int raise(Vat *v, int shown)
         const char *s = bytes_ptr(OBJ(P_ARG(0)));
         size_t len = bytes_len(OBJ(P_ARG(0)));
         for (; n < len && n < sizeof text - 1; n++)
-            text[n] = s[n] >= 1 && s[n] <= 3 ? '?' : s[n];
+            text[n] = s[n] >= 1 && s[n] <= 5 ? '?' : s[n];
     }
     text[n] = 0;
     if (!is_type(P_ARG(0), T_STRING))
@@ -603,6 +604,20 @@ static int raise(Vat *v, int shown)
     else
         vat_error(v, "\001an error raised with error:, whose message is "
                      "not shown\002%s\003", text);
+    return PRIM_FAIL;
+}
+
+/* `_Error: aText Kind: aSymbol`: the same, of a kind the program names. */
+static int prim_error_kind(Vat *v, Value *res)
+{
+    (void)res;
+    if (!is_type(P_ARG(1), T_SYMBOL) || bytes_len(OBJ(P_ARG(1))) == 0 ||
+        bytes_len(OBJ(P_ARG(1))) >= sizeof v->err_kind)
+        return fail(v, "the kind of an error is a symbol of at most 31 "
+                       "characters");
+    raise(v, 0);
+    memcpy(v->err_kind, bytes_ptr(OBJ(P_ARG(1))), bytes_len(OBJ(P_ARG(1))));
+    v->err_kind[bytes_len(OBJ(P_ARG(1)))] = 0;
     return PRIM_FAIL;
 }
 
@@ -726,7 +741,9 @@ static int prim_remove_slot(Vat *v, Value *res)
 }
 
 /*
- * `_Protect` says that the method calling it catches errors. The compiler
+ * `_Protect` says that the method calling it catches errors: with the
+ * method's one argument, or, if it has two, those of the kind that is its
+ * first with its second. The compiler
  * has seen the call and marked the method (METHOD_PROTECTS), which is what
  * catch_error in interp.c looks for, so at run time there is nothing left
  * to do. The method may be one that every vat shares: it is not written to.
@@ -901,7 +918,7 @@ static int prim_port_call(Vat *v, Value *res)
     if (!is_type(P_ARG(0), T_STRING))
         return fail(v, "a port is asked with a string");
     if (!attempt_allows(v, P_RECV))
-        return fail(v, "this port may not be asked inside the attempt: "
+        return fail(v, KIND("attempt") "this port may not be asked inside the attempt: "
                        "what it does could not be undone");
     v->wait_request = P_ARG(0);
     v->wait_name = OBJ(P_RECV)->f[PORT_NAME];
@@ -1075,6 +1092,7 @@ const PrimDef skep_prims[] = {
     {"_ObjPrintString", 0, prim_obj_print_string},
     {"_Error:", 1, prim_error},
     {"_ErrorShown:", 1, prim_error_shown},
+    {"_Error:Kind:", 2, prim_error_kind},
     {"_Restart", 0, prim_restart},
     {"_Value", 0, prim_block_value},
     {"_Value:", 1, prim_block_value},

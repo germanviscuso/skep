@@ -226,13 +226,15 @@ traits files _AddSlots: (|
         ^ said ).
     facts: aPath = ( | said space |
         said := self stat: aPath.
-        (said startsWith: 'file ') ifFalse: [ ^ self error: 'that is not a file: ' , aPath ].
+        (said startsWith: 'file ') ifFalse: [ ^ self error: 'that is not a file: ' , aPath kind: #missing ].
         space := 6.
         [ (said codeAt: space) ~= 32 ] whileTrue: [ space := space + 1 ].
         ^ { 'file'. (said copyFrom: 6 to: space - 1) asInteger.
             (said copyFrom: space + 1 to: said size) asInteger } ).
     ask: request about: aPath = (
-        ^ [ port ask: request ] onError: [ :e | self error: e message , ': ' , aPath ] ).
+        ^ [ port ask: request ] onError: [ :e |
+            self error: e message , ': ' , aPath
+                 kind: ((e message startsWith: 'there is no such file') ifTrue: [ #missing ] ifFalse: [ e kind ]) ] ).
     "The path the machine is asked about."
     path: aPath = ( | from |
         root isEmpty ifTrue: [ ^ aPath ].
@@ -244,7 +246,7 @@ traits files _AddSlots: (|
                 from := i + 1 ] ].
         aPath isEmpty ifTrue: [ ^ root ].
         ^ root , '/' , aPath ).
-    outside: aPath = ( self error: 'that is not under ' , root , ': ' , aPath ).
+    outside: aPath = ( self error: 'that is not under ' , root , ': ' , aPath kind: #refused ).
     printString = (
         root isEmpty ifTrue: [ ^ 'the machine''s files' ].
         ^ 'the files under ' , root ).

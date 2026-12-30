@@ -13,12 +13,10 @@ c close.
 "A read that waits no longer than so much. What comes later is not lost."
 c := processes start: 'read x; echo late; sleep 60'.
 c patience: 50.
-[ c readLine ] onError: [ :e | e message printLine ].
-c late printLine.
+[ c readLine ] on: #late do: [ :e | e message printLine ].
 c writeLine: 'go'.
 c patience: 60000.
 c readLine printLine.
-c late printLine.
 "Told to end, it does, and so does what it started."
 c stop.
 c readLine printLine.

@@ -1,0 +1,104 @@
+"Asking a person once.
+
+ A tool can be made to ask before each call (`asking:`, lib/tool.skep).
+ A model that asks for five things at once then has a person asked five
+ times. A gate gathers what waits for a yes at one moment and asks one
+ question about all of it:
+
+     gate := traits gate asking: [ :calls | desk <- approve: calls ].
+     careful := (traits tool from: shop) collect: [ :each |
+         each asking: gate ].
+
+ The block is given an array with { the tool's name. its arguments, as
+ the JSON text they are } for each call, and answers
+
+     true                       all of it may be done
+     a text, or false           none of it, and why
+     an array, one for each     true, or a text, or false, for each
+
+ or a promise for one of those. Anything else is no.
+
+ What is asked for in one turn, as the calls a model makes together are,
+ is in one question. What is asked for while a question is out waits for
+ the answer to that one, and is then asked together: so a person who
+ takes a while finds one question waiting and not a queue of them,
+ however many agents there are. The gate stays in the vat it was made in,
+ and agents in other vats ask it there.
+
+ `traits gate on: console` is a gate whose question is put to whoever is
+ at the terminal of a program that is run from a file."
+traits _AddSlots: (| gate = (| |) |).
+
+traits gate _AddSlots: (|
+    proto = traits gate.
+    lists = traits list.
+    resolvers = traits resolver.
+    asking: aBlock = ( | none |
+        none := lists new.
+        ^ (|
+            parent* = proto.
+            ask = { aBlock }.
+            waiting := none.
+            isOut := false.
+            asked := 0.
+        |) ).
+    "What `asking:` of a tool takes for the gate. A block stays where it
+     was made, and an agent that is copied into another vat takes a
+     reference to it along; the gate itself would be copied."
+    door = ( ^ [ :name :text | self request: name with: text ] ).
+    "A promise for whether this call may be made."
+    request: name with: text = ( | r |
+        r := resolvers new.
+        waiting add: { name. text. r }.
+        (isOut or: [ waiting size > 1 ]) ifFalse: [ self <- put ].
+        ^ r promise ).
+    put = ( | calls said |
+        calls := waiting asArray.
+        waiting := lists new.
+        isOut := true.
+        asked := asked + 1.
+        said := [ (ask at: 1) value: (calls collect: [ :each | { each at: 1. each at: 2 } ]) ]
+            onError: [ :e | self unasked: e ].
+        said _Kind == #promise ifFalse: [ ^ self heard: said of: calls ].
+        ^ said
+            whenResolved: [ :it | self heard: it of: calls ]
+            whenBroken: [ :e | self heard: (self unasked: e) of: calls ] ).
+    unasked: anError = ( 'nobody could be asked: ' , anError message ).
+    heard: said of: calls = (
+        isOut := false.
+        1 to: calls size do: [ :i |
+            ((calls at: i) at: 3) resolve: (self answer: i of: said for: calls size) ].
+        waiting size > 0 ifTrue: [ self <- put ].
+        ^ self ).
+    answer: i of: said for: count = (
+        said isArray ifFalse: [ ^ said ].
+        said size = count ifTrue: [ ^ said at: i ].
+        ^ 'the answer was not one for each' ).
+    printString = ( waiting isNil ifTrue: [ 'the gate maker' ] ifFalse: [ 'a gate' ] ).
+    waiting = nil.
+
+    "A gate that asks at a terminal, or whatever else has `readLine`."
+    on: aConsole = ( ^ self asking: [ :calls | self ask: calls at: aConsole ] ).
+    ask: calls at: aConsole = ( | line said |
+        'May this be done?' printLine.
+        1 to: calls size do: [ :i |
+            ('  ' , i printString , '. ' , ((calls at: i) at: 1) , ' ' , ((calls at: i) at: 2)) printLine ].
+        [ true ] whileTrue: [
+            (calls size = 1 ifTrue: [ 'yes or no: ' ] ifFalse: [ 'yes, no, or the numbers of those that may: ' ]) print.
+            line := aConsole readLine.
+            line isNil ifTrue: [ '' printLine. ^ 'nobody answered' ].
+            said := self read: line trimmed for: calls size.
+            said isNil ifFalse: [ ^ said ] ] ).
+    "What was typed as an answer, or nil if it is none."
+    read: line for: count = ( | out n |
+        (#('yes' 'y') includes: line) ifTrue: [ ^ true ].
+        (#('no' 'n') includes: line) ifTrue: [ ^ 'the person said no' ].
+        line isEmpty ifTrue: [ ^ nil ].
+        out := ({} new: count) collect: [ :each | 'the person said no' ].
+        ((line copyReplaceAll: ',' with: ' ') copyReplaceAll: ' ' with: '\n') lines do: [ :word |
+            word isEmpty ifFalse: [
+                n := word asInteger.
+                (n isNil or: [ (n between: 1 and: count) not ]) ifTrue: [ ^ nil ].
+                out at: n put: true ] ].
+        ^ out ).
+|).

@@ -60,7 +60,10 @@ clerk := [ :lines |
 "Pieces of code, one after another in one task, and what the model was
  told of each."
 shown := [ :t | t conversation messages do: [ :each |
-    each role = 'tool' ifTrue: [ each text printLine ] ] ].
+    each role = 'tool' ifTrue: [
+        "(How many bytes were held moves with every change to Skep.)"
+        ((each text includesSubstring: 'twice its limit')
+            ifTrue: [ 'stopped for what it held' ] ifFalse: [ each text ]) printLine ] ] ].
 try := [ :pieces | | t |
     t := (clerk value: (pieces collect: [ :each | code value: each ]) , { says value: 'done' }) task: 'x'.
     t run whenResolved: [ :x | shown value: t ] ].

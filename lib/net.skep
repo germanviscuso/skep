@@ -33,23 +33,19 @@ traits connection _AddSlots: (|
     held = ''.
     ended = false.
     "How many thousandths of a second a read waits for something to come
-     before it is an error, or nil for as long as it takes. What had come
-     by then is still there to be read, and `late` says that this was
-     the error."
+     before it is an error of the kind #late, or nil for as long as it
+     takes. What had come by then is still there to be read."
     patience = nil.
-    late = false.
     on: aPort id: aNumber = (
-        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil. late := false |) ).
+        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil |) ).
     "What the socket has, waiting for it if it has nothing: nil at the end."
     more = ( | reply |
         ended ifTrue: [ ^ nil ].
-        late := false.
         reply := port ask: 'read ' , id printString , ' 65536' ,
             (patience isNil ifTrue: [ '' ] ifFalse: [ ' ' , patience printString ]).
         (reply codeAt: 1) = 48 ifTrue: [ ended := true. ^ nil ].
         (reply codeAt: 1) = 50 ifTrue: [
-            late := true.
-            ^ self error: 'nothing came for ' , patience printString , ' ms' ].
+            ^ self error: 'nothing came for ' , patience printString , ' ms' kind: #late ].
         ^ reply copyFrom: 2 to: reply size ).
     read = ( | out |
         held size = 0 ifTrue: [ ^ self more ].
@@ -123,7 +119,7 @@ traits program _AddSlots: (|
     parent* = traits connection.
     proto = traits program.
     on: aPort id: aNumber = (
-        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil. late := false |) ).
+        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil |) ).
     "Tell it to end, as one that does not when its input has (SIGTERM)."
     stop = ( port ask: 'stop ' , id printString. ^ self ).
     printString = ( 'a program' ).

@@ -49,9 +49,9 @@ traits budget _AddSlots: (|
     "Before a call: count it, or say why not."
     take = (
         (calls notNil and: [ called >= calls ]) ifTrue: [
-            ^ self error: 'the budget is used up: ' , called printString , ' of ' , calls printString , ' calls' ].
+            ^ self error: 'the budget is used up: ' , called printString , ' of ' , calls printString , ' calls' kind: #limit ].
         (tokens notNil and: [ used >= tokens ]) ifTrue: [
-            ^ self error: 'the budget is used up: ' , used printString , ' of ' , tokens printString , ' tokens' ].
+            ^ self error: 'the budget is used up: ' , used printString , ' of ' , tokens printString , ' tokens' kind: #limit ].
         called := called + 1.
         ^ self ).
     "After it: how many tokens it took, a number, or nil if nobody knows."
@@ -111,7 +111,7 @@ traits crew _AddSlots: (|
         member vat: v.
         ^ self ).
     member: aName = (
-        ^ members at: aName ifAbsent: [ self error: 'the crew has no ' , aName asString ] ).
+        ^ members at: aName ifAbsent: [ self error: 'the crew has no ' , aName asString kind: #missing ] ).
     "Who has a name now. One that was started again is another object, so
      ask for it by name and do not keep what this answers."
     at: aName = ( ^ (self member: aName) vat root ).

@@ -688,8 +688,66 @@ skep> [ nil error: 'out of stock' ] onError: [ :e | 'caught: ' , e message ]
 'caught: out of stock'
 ```
 
-The error object answers `message`, `trace` and `summary`. The trace
-ends at the statement the error came from:
+The error object answers `message`, `kind`, `trace` and `summary`. The
+message is for people, and its words may change from one version to the
+next. The kind is a symbol for programs:
+
+```
+skep> [ 10 foo ] onError: [ :e | e kind ]
+#notUnderstood
+skep> [ { 1. 2 } at: 3 ] onError: [ :e | e kind ]
+#bounds
+skep> [ files read: '/no/such/file' ] onError: [ :e | e kind ]
+#missing
+```
+
+`on:do:` catches errors of one kind, or of any in an array of kinds, and
+no others:
+
+```
+skep> [ files read: '/no/such/file' ] on: #missing do: [ :e | 'the default' ]
+'the default'
+skep> [ files read: '/' ] on: #missing do: [ :e | 'the default' ]
+error: that is a directory: /
+```
+
+The second was not caught at all, and not caught and raised again: it is
+reported, and kept for the debugger, where it happened. A handler that
+has taken an error and does not want it can raise it again with `e pass`.
+
+An error of your own has the kind you give it, and is an `#error` if you
+say nothing. Every error is an `#error`, whatever else it is, so `on:
+#error do:` is `onError:`.
+
+```
+skep> shop := (| sell: n = ( n > 5 ifTrue: [ ^ self error: 'only 5 left' kind: #soldOut ]. ^ n ) |).
+skep> [ shop sell: 9 ] on: #soldOut do: [ :e | e message ]
+'only 5 left'
+```
+
+| kind | |
+|---|---|
+| `#error` | an error that says no more |
+| `#notUnderstood` | a message nobody answers |
+| `#argument` | a value of the wrong sort, or the wrong number of them |
+| `#bounds` | a position outside a string, an array or a list |
+| `#missing` | something asked for by a name, a key or a path that is not there |
+| `#arithmetic` | a division by zero, a number too large |
+| `#syntax` | a text that is not what it is read as: Skep, JSON, a date |
+| `#port` | what the host answered a port with |
+| `#late` | something that did not come in time |
+| `#ended` | a vat or a program that is no more |
+| `#limit` | a turn, a vat or a budget that has had all it may |
+| `#refused` | something whoever asks may not have or do |
+| `#shared` | a change to an object that every vat shares |
+| `#attempt` | something an attempt could not undo |
+| `#crossing` | a value that cannot leave its vat |
+| `#noAnswer` | a model that says there is no answer |
+
+An error keeps its kind on its way to another vat: `whenBroken:` and a
+supervisor get it with the rest.
+
+The trace ends at the statement the error came from:
 
 ```
 skep> [ 1 zork ] onError: [ :e | e trace ]
@@ -2523,6 +2581,53 @@ The block may answer a promise, so it can ask a person and take as long
 as that takes. It stays where it was written: an agent in a crew asks it
 from its own vat, and waits.
 
+**Asking once.** A model that wants five things at once would have a
+person asked five times. A *gate* in place of the block gathers what
+waits for a yes at one moment and asks one question about all of it:
+
+```
+till := (|
+    paid := {}.
+    pay: anInteger to: aString = ? 'Pay someone an amount in euros' (
+        paid := paid , { aString , ' ' , anInteger printString }.
+        ^ 'paid' ).
+|).
+gate := traits gate asking: [ :calls |
+    calls printLine.
+    calls collect: [ :each |
+        (((traits json parse: (each at: 2)) at: 'anInteger') < 100)
+            or: [ 'nobody is paid 100 or more' ] ] ].
+careful := (traits tool from: till) collect: [ :each | each asking: gate ].
+```
+
+An agent with these tools that is told to pay three people puts this to
+the gate, once:
+
+```
+{{'pay_to'. '{"anInteger":3,"aString":"Ada"}'}. {'pay_to'. '{"anInteger":400,"aString":"Bo"}'}. {'pay_to'. '{"anInteger":5,"aString":"Cy"}'}}
+```
+
+The block answers true for all of it, a text or false for none of it, or
+an array with one of those for each; or a promise. Anything else is no.
+What is asked for while a question is out waits, and is asked together
+when that one is answered. So one gate can stand before a whole crew, and
+a person who was away finds two questions and not twenty.
+
+`traits gate on: console` puts the question to whoever is at the terminal
+of a program run from a file, who answers yes, no, or the numbers of
+those that may be done:
+
+```
+May this be done?
+  1. sell {}
+  2. buy {}
+yes, no, or the numbers of those that may: 2
+```
+
+(At the prompt the terminal is the prompt's.) Code that a model writes
+waits for each call before it makes the next, so there each is a question
+of its own.
+
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
 section 7 has what the model is shown and how its answers are checked.
@@ -2666,7 +2771,7 @@ error: nothing came for 100 ms
 ```
 
 `patience:` says how many thousandths of a second a read may wait before
-that is an error; without it a read waits for as long as it takes. What
+that is an error, of the kind `#late`; without it a read waits for as long as it takes. What
 comes later is not lost. `c end` says that nothing more will be written,
 so that the command finds the end of its input and can still answer; `c
 close` is the end of the connection, and `c stop` tells the command, and
@@ -3739,7 +3844,8 @@ changed while it runs, and a debugger that keeps the failed computation.
 | `Date today`, `DateAndTime now` | `clock today`, `clock now`, with a clock you were handed (section 14) |
 | `super` | None yet. A method cannot call the one it overrides |
 | `perform: #at: with: 1` | `perform: #at: with: { 1 }`: the arguments are an array |
-| `on: Error do:` | `onError:`, which catches every error |
+| `on: Error do:` | `onError:`, which catches every error, or `on: #error do:`. A kind of error is a symbol and not a class (section 10) |
+| `e signal`, `e pass` | `e pass` |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
 | `Smalltalk snapshot: true andQuit: false` | `image save: 'file'`, which answers the same way: `true` in the image that was started from the file (section 15) |
 | Characters: `$a` | None. A one-character string |
@@ -3893,7 +3999,7 @@ that also understands `stop`. `console`: `readLine` `arguments` `program` `folde
 `makeDirectory:` `in:`. `sockets`: `listenOn:`
 `listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
 `accept` `acceptId` `number` `close`; a connection: `readLine` `read`
-`read:` `write:` `writeLine:` `end` `close` `patience:` `late`. `traits json`: `parse:`
+`read:` `write:` `writeLine:` `end` `close` `patience:`. `traits json`: `parse:`
 `parse:ifBad:` `write:` `object` `object:` `isObject:`. `traits
 mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `serveFrom:to:`. `traits mcpClient`: `on:run:` `over:` `toolList`
@@ -3956,7 +4062,7 @@ Sets (`traits set`): `new` `withAll:` `add:` `addAll:` `includes:`
 `union:` `intersection:` `difference:` `asArray` `asList` `copy` `=`.
 
 Blocks: `value` `value:` and so on up to four arguments, `whileTrue:`
-`whileFalse:` `whileTrue` `loop` `onError:`.
+`whileFalse:` `whileTrue` `loop` `onError:` `on:do:`.
 
 Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:`
 (`traits promise all: {a. b}` for what several come to) `state`

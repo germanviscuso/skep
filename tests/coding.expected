@@ -52,7 +52,7 @@ error in statement 1: 'processes' is not understood by an object
 error: nothing was run. line 1: unknown primitive '_IntAdd:'
 error in statement 1: slots can only be added to a slot object
 error: the turn used all the fuel a turn may use in this vat (60000)
-error: the turn was stopped: the vat holds 321744 bytes, more than twice its limit of 150000
+stopped for what it held
 error in statement 1: this code has made 6 calls, and may make no more
 6
 0

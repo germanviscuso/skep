@@ -14,6 +14,11 @@ traits block _AddSlots: (|
      and answer what the handler answers when given the error. The handler
      may take the error or nothing."
     onError: handler = ( _Protect. ^ self value ).
+    "The same for errors of one kind, or of any in an array of kinds:
+     `[ ... ] on: #missing do: [ :e | ... ]`. An error of another kind
+     is not caught here at all: it goes on to whoever takes it, and a
+     debugger finds it where it happened. #error is the kind of all."
+    on: kind do: handler = ( _Protect. ^ self value ).
     printString = ( 'a block' ).
 |).
 

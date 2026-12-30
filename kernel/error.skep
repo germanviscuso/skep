@@ -1,7 +1,30 @@
-"What a handler given to onError: receives. The VM fills in three more
- slots: `message`; `wholeTrace`, the methods that were running; and
+"What a handler given to onError: receives. The VM fills in four more
+ slots: `message`; `wholeTrace`, the methods that were running;
  `summary`, the message with every value the program was working with
- left out."
+ left out; and `kind`, what sort of error it is.
+
+     #error           an error raised with `error:`, which says no more
+     #notUnderstood   a message nobody answers
+     #argument        a value of the wrong sort, or a message with the
+                      wrong number of them
+     #bounds          a position outside a string, an array or a list
+     #missing         something asked for by a name, key or path that is
+                      not there
+     #arithmetic      a division by zero, a number too large
+     #syntax          a text that is not what it is read as: Skep, JSON
+     #port            what the host answered a port with
+     #refused         something whoever asks may not have or do
+     #late            something that did not come in time
+     #ended           a vat or a program that is no more
+     #limit           a turn, a vat or a budget that has had all it may
+     #shared          a change to an object that every vat shares
+     #attempt         something an attempt could not undo
+     #crossing        a value that cannot leave its vat
+     #noAnswer        a model that says there is no answer
+
+ A program can have kinds of its own (`self error: '...' kind: #soldOut`).
+ The words of a message may change from one version to the next, and a
+ kind does not."
 traits error _AddSlots: (|
     "The methods that were running, down to the statement of the top
      level that the error came from. A statement that Skep code ran (a
@@ -19,4 +42,8 @@ traits error _AddSlots: (|
         end = 0 ifTrue: [ ^ wholeTrace ].
         ^ wholeTrace copyFrom: 1 to: end ).
     printString = ( 'an error: ' , message ).
+    "Whether it is of a kind: every error is an #error."
+    is: aKind = ( ^ aKind == #error or: [ kind == aKind ] ).
+    "Raise it again, from here, for the next that catches errors."
+    pass = ( _Error: message Kind: kind ).
 |).

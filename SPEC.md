@@ -328,7 +328,7 @@ can be suspended in the middle of a protected block like anywhere else.
 Contexts that an error cuts short are marked finished, as a return marks
 them.
 
-An error answers `message`, `trace`, and `summary`. The VM gives it the
+An error answers `message`, `kind`, `trace`, and `summary`. The VM gives it the
 methods that were running as `wholeTrace`, to the bottom of the turn.
 `trace` is that as far as the statement of the top level the error came
 from: a statement is run by Skep code (How a file is run), whose
@@ -345,6 +345,30 @@ summary   'halve' is not understood by an integer
 A message passed to `error:` is the program's own text and may be built
 from anything, so the summary of such an error does not include it. The
 summary is the only form of an error that is ever sent to a model.
+
+**An error has a kind**, a symbol (`anError kind`), so that a program does
+not have to read the words. The VM names its own: a message begins with
+the kind in the C source (`KIND("bounds") "array index out of bounds"`),
+which `vat_error` takes off, so an error without one is seen where it is
+written. `error:kind:` is for Skep code. The kinds are few and say what a
+program could do about it, not where it came from: `#missing` is a key
+that is not in a dictionary and a file that is not on the disk. They are
+listed in `kernel/error.skep`, and a kind once there keeps its meaning.
+It travels with the error: in a broken promise, to a supervisor, in a
+halted turn.
+
+`aBlock on: kind do: handler` is `onError:` for one kind, or an array of
+them. The VM looks at the kind while it walks up the contexts, and a
+method that catches (`_Protect`) and has two arguments is passed by when
+its first is not the error's. It could have been Skep code that catches
+everything and raises again what it does not want. Then every error under
+an `on:do:` would seem to come from there, and a debugger would find the
+turn with the place of the error gone. `#error` is the kind of all, so
+there is one way to say everything.
+
+There is no order among kinds, and no kind of a kind. Smalltalk's
+exceptions are classes and can be refined; here a second level would have
+been one more thing to agree on, for names of which there are sixteen.
 
 There is no way yet to run code on the way out of an abandoned block, and
 no way to resume where the error was raised.
@@ -906,6 +930,15 @@ sort of thing it came to.
 The block of `asking:` and a box of tools get arguments as JSON text, so
 they get the text of a thing in the place of its name. They are on the
 program's side: a person who is to allow a payment has to see it.
+
+**A person is asked once** (`lib/gate.skep`). A gate stands where the
+block of `asking:` does and answers promises. The first call that comes to
+it has it send itself a message; that is delivered when the turn is over,
+by when the other calls of the same round have come. While a question is
+out nothing more is asked. It has no notion of time, so nothing waits to
+see whether more will come: two agents in vats of their own that ask at
+nearly the same moment get two questions, and a third and fourth, which
+came while the person was reading, share the next.
 
 **A model may write code instead of calls** (`coding`, `lib/code.skep`).
 The question was what the code may touch. Handing it the agent's objects
@@ -1910,7 +1943,7 @@ level `debug` is the newest, or `nil`. The prompt shows how many there are.
 
 | A halted turn answers | |
 |---|---|
-| `message`, `trace`, `summary` | the error, as an error object gives it |
+| `message`, `kind`, `trace`, `summary` | the error, as an error object gives it |
 | `context` | the context the error happened in |
 | `stack` | that context and its senders, newest first |
 | `state` | `#halted`, `#resumed` (it went on) or `#ended` |

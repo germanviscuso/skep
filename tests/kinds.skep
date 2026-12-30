@@ -1,0 +1,74 @@
+"What sort of error an error is (`anError kind`), and catching one sort
+ and not another. The words of a message are for people and may change;
+ what is in a kind is for programs."
+kind := [ :aBlock | [ aBlock value ] onError: [ :e | e kind ] ].
+say := [ :aBlock | (kind value: aBlock) printLine ].
+say value: [ nil error: 'no more is said' ].
+say value: [ nil error: 'none left' kind: #soldOut ].
+say value: [ 3 zork ].
+say value: [ 3 + 'a' ].
+say value: [ (| at: n = ( n ) |) perform: #at: with: {} ].
+say value: [ { 1. 2 } at: 3 ].
+say value: [ 'ab' codeAt: 0 ].
+say value: [ 1 // 0 ].
+say value: [ traits compiler objectFrom: 'x = (' ].
+say value: [ (traits mirror on: 3) sourceOf: #zork ].
+say value: [ nil error: 'x' kind: 'a text' ].
+say value: [ nil error: 'x' kind: #aKindThatIsMuchTooLongToBeOneOfThem ].
+
+'caught by its kind:' printLine.
+shop := (|
+    sell: n = (
+        n < 1 ifTrue: [ ^ self error: 'how many?' ].
+        n > 5 ifTrue: [ ^ self error: 'only 5 left' kind: #soldOut ].
+        ^ n ).
+    "Knows what to do when there is nothing left, and with nothing else."
+    order: n = ( ^ [ self sell: n ] on: #soldOut do: [ :e | 'later (' , e message , ')' ] ).
+|).
+(shop order: 3) printLine.
+(shop order: 9) printLine.
+([ shop order: 0 ] onError: [ :e | 'not caught there: ' , e message ]) printLine.
+([ shop sell: 9 ] on: #(#bounds #soldOut) do: [ 'one of two' ]) printLine.
+"Every error is an #error."
+([ 3 zork ] on: #error do: [ :e | e is: #error ]) printLine.
+"The nearest that takes the kind, and what is between them is over."
+([ [ [ shop sell: 9 ] on: #bounds do: [ 'no' ] ] on: #soldOut do: [ 'the second' ] ] onError: [ 'the third' ]) printLine.
+"What is no kind catches nothing."
+([ [ shop sell: 9 ] on: 3 do: [ 'no' ] ] onError: [ 'passed by' ]) printLine.
+"Taken, looked at and passed on."
+([ [ shop sell: 9 ] onError: [ :e | e pass ] ] on: #soldOut do: [ :e | e message , ', still ' , e kind asString ]) printLine.
+"One that nobody takes is reported as it was, from where it was."
+[ 3 zork ] on: #bounds do: [ 'no' ].
+
+'in other vats:' printLine.
+far := traits vat spawn: shop.
+(far <- sell: 9) whenBroken: [ :e | e kind printLine ].
+(far <- zork) whenBroken: [ :e | e kind printLine ].
+v := traits vat start: (| spin = ( [ true ] whileTrue: [ ] ) |).
+v turnLimit: 100.
+(v root <- spin) whenBroken: [ :e | e kind printLine ].
+v end.
+(v root <- spin) whenBroken: [ :e | e kind printLine ].
+"A supervisor is told of the kind."
+boss := (| failed: anError in: aVat = ( ('the supervisor: ' , anError kind asString) printLine ) |).
+w := traits vat start: shop supervisor: boss.
+[ w root <- sell: 9. nil ] value.
+
+'a promise broken with an error:' printLine.
+r := traits resolver new.
+r promise whenBroken: [ :e | (e kind asString , ': ' , e message) printLine ].
+r break: ([ shop sell: 9 ] onError: [ :e | e ]).
+r := traits resolver new.
+r promise whenBroken: [ :e | (e kind asString , ': ' , e message) printLine ].
+r break: 'words alone'.
+[ r break: 3 ] onError: [ :e | e kind printLine ].
+
+'in a debugger:' printLine.
+halter := traits vat start: (|
+    vats = traits vat.
+    shop = shop.
+    go = ( vats current haltOnError: true. ^ [ shop sell: 9 ] on: #bounds do: [ 'no' ] ).
+    look = ( ^ { (vats current halted at: 1) kind. (vats current halted at: 1) trace } ).
+|).
+halter root <- go.
+(halter root <- look) whenResolved: [ :x | (x at: 1) printLine. (x at: 2) print ].

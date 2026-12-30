@@ -140,7 +140,7 @@ traits compiler _AddSlots: (|
     objectFrom: text = ( | scratch parts |
         "What is wrong with the text is the caller's error, raised here:
          where in the compiler it was found is no use to them."
-        parts := [ self methods: text ] onError: [ :e | ^ self error: e message ].
+        parts := [ self methods: text ] onError: [ :e | ^ e pass ].
         scratch := (| |).
         (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
         ^ scratch make ).
@@ -204,7 +204,7 @@ traits compiler _AddSlots: (|
         line := 1.
         1 to: (tokStart min: len) do: [ :i |
             (src codeAt: i) = 10 ifTrue: [ line := line + 1 ] ].
-        ^ self error: 'line ' , line printString , ': ' , message ).
+        ^ self error: 'line ' , line printString , ': ' , message kind: #syntax ).
 
     "------------------------------------------------------------ reader"
 

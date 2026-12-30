@@ -27,17 +27,17 @@ traits date _AddSlots: (|
     fromDays: count = ( (| parent* = proto. days = count |) ).
     year: y month: m day: d = (
         ((m between: 1 and: 12) and: [ d between: 1 and: (self daysIn: m of: y) ])
-            ifFalse: [ ^ self error: 'there is no such date' ].
+            ifFalse: [ ^ self error: 'there is no such date' kind: #argument ].
         ^ self fromDays: (self daysToYear: y month: m day: d) ).
     "From YYYY-MM-DD."
     fromString: text = ( | y m d |
         ((text size = 10) and: [ ((text at: 5) = '-') and: [ (text at: 8) = '-' ] ])
-            ifFalse: [ ^ self error: 'a date is written YYYY-MM-DD' ].
+            ifFalse: [ ^ self error: 'a date is written YYYY-MM-DD' kind: #syntax ].
         y := (text copyFrom: 1 to: 4) asInteger.
         m := (text copyFrom: 6 to: 7) asInteger.
         d := (text copyFrom: 9 to: 10) asInteger.
         ((y isNil or: [ m isNil ]) or: [ d isNil ])
-            ifTrue: [ ^ self error: 'a date is written YYYY-MM-DD' ].
+            ifTrue: [ ^ self error: 'a date is written YYYY-MM-DD' kind: #syntax ].
         ^ self year: y month: m day: d ).
 
     isLeap: y = ( ((y \\ 4) = 0) and: [ ((y \\ 100) ~= 0) or: [ (y \\ 400) = 0 ] ] ).
@@ -124,7 +124,7 @@ traits dateTime _AddSlots: (|
     micros: count = ( self micros: count offset: 0 ).
     year: y month: mo day: d hour: h minute: mi second: s offset: minutes = ( | date |
         (((h between: 0 and: 23) and: [ mi between: 0 and: 59 ]) and: [ s between: 0 and: 59 ])
-            ifFalse: [ ^ self error: 'there is no such time' ].
+            ifFalse: [ ^ self error: 'there is no such time' kind: #argument ].
         date := dates year: y month: mo day: d.
         ^ self micros: ((date days * 86400) + (h * 3600) + (mi * 60) + s - (minutes * 60)) * 1000000
                offset: minutes ).
@@ -162,7 +162,7 @@ traits dateTime _AddSlots: (|
                     ifFalse: [ (rest at: 1) = '+' ifFalse: [ ^ self malformed ] ] ] ].
         ^ (self year: date year month: date month day: date day
                 hour: h minute: mi second: s offset: minutes) addMicros: frac ).
-    malformed = ( ^ self error: 'a date and time is written YYYY-MM-DDThh:mm:ss, then Z or +hh:mm' ).
+    malformed = ( ^ self error: 'a date and time is written YYYY-MM-DDThh:mm:ss, then Z or +hh:mm' kind: #syntax ).
 
     "What a clock on the wall at that offset shows."
     wallMicros = ( micros + (offset * 60000000) ).

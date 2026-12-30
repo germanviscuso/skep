@@ -74,6 +74,7 @@ traits context _AddSlots: (|
  terminate gives it up: everyone waiting for it gets its error."
 traits halt _AddSlots: (|
     message = ( _HaltInfo: #message ).
+    kind = ( _HaltInfo: #kind ).
     "A turn that is a statement which Skep code ran (a prompt's
      evaluator) has that code's contexts beneath the statement. They are
      no part of what was entered, so the trace and the stack end at the

@@ -67,7 +67,7 @@ traits shelf _AddSlots: (|
         ^ (n between: 1 and: things size) ifTrue: [ n ] ifFalse: [ nil ] ).
     entry: aName = ( | n |
         n := self placeOf: aName.
-        (n isNil or: [ n = 0 ]) ifTrue: [ ^ self error: 'nothing is kept as ' , aName ].
+        (n isNil or: [ n = 0 ]) ifTrue: [ ^ self error: 'nothing is kept as ' , aName kind: #missing ].
         ^ things at: n ).
     at: aName = ( (self entry: aName) at: 2 ).
     textAt: aName = ( (self entry: aName) at: 1 ).
@@ -90,7 +90,7 @@ traits shelf _AddSlots: (|
     fetch: value asText: isText noting: found = ( | n thing out |
         value isString ifTrue: [
             n := self placeOf: value.
-            n isNil ifTrue: [ ^ self error: 'nothing is kept as ' , value ].
+            n isNil ifTrue: [ ^ self error: 'nothing is kept as ' , value kind: #missing ].
             n = 0 ifTrue: [ ^ value ].
             thing := things at: n.
             (thing at: 3) ifTrue: [ found at: 1 put: true ].

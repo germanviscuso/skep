@@ -35,7 +35,8 @@
 
 static int fail(Vat *v, const char *msg)
 {
-    vat_error(v, "%s", msg);
+    /* What a primitive refuses is an argument, unless it says otherwise. */
+    vat_error(v, *msg == '\004' ? "%s" : KIND("argument") "%s", msg);
     return PRIM_FAIL;
 }
 
@@ -354,6 +355,8 @@ int halt_info_prim(Vat *v, Value *res)
         *res = h->f[H_TRACE];
     } else if (IS("summary")) {
         *res = h->f[H_SUMMARY];
+    } else if (IS("kind")) {
+        *res = h->f[H_KIND];
     } else if (IS("context")) {
         *res = h->f[H_CONTEXT];
     } else if (IS("stack")) {

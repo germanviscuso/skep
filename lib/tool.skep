@@ -264,12 +264,12 @@ traits tool _AddSlots: (|
     call: arguments = ( | given result |
         given := names collect: [ :each |
             (arguments includesKey: each) ifFalse: [
-                ^ self error: name , ' needs ' , each ].
+                ^ self error: name , ' needs ' , each kind: #argument ].
             self check: (arguments at: each) for: each.
             arguments at: each ].
         arguments keys do: [ :each |
             (names indexOf: each) = 0 ifTrue: [
-                ^ self error: name , ' takes no ' , each ] ].
+                ^ self error: name , ' takes no ' , each kind: #argument ] ].
         result := receiver _Kind == #far
             ifTrue: [ receiver <- perform: selector with: given ]
             ifFalse: [ receiver _Perform: selector With: given ].
@@ -282,7 +282,7 @@ traits tool _AddSlots: (|
         kind isString ifFalse: [ ^ self ].
         (self is: value a: kind) ifFalse: [
             ^ self error: aName , ' is to be of type ' , kind , ', and is ' ,
-                (json write: (self plain: value)) ].
+                (json write: (self plain: value)) kind: #argument ].
         ^ self ).
     is: value a: kind = (
         kind = 'integer' ifTrue: [ ^ value isInteger ].
@@ -303,8 +303,14 @@ traits tool _AddSlots: (|
              each asking: [ :name :arguments | desk <- approve: name with: arguments ] ]
 
      The block stays where it was written. An agent that is started in a
-     vat of its own with such a tool asks it from there, and waits."
-    asking: aBlock = ( self guard: self asking: aBlock ).
+     vat of its own with such a tool asks it from there, and waits.
+
+     In place of a block it can be a gate (lib/gate.skep), which has a
+     person asked once about all that waits for a yes."
+    asking: aBlock = (
+        (aBlock _Kind == #object and: [ aBlock understands: #door ])
+            ifTrue: [ ^ self guard: self asking: aBlock door ].
+        ^ self guard: self asking: aBlock ).
     guard: aTool asking: aBlock = ( | one |
         one := aTool.
         ^ (|

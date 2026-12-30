@@ -1,0 +1,30 @@
+"The kinds of the libraries' errors: what a program can go by without
+ reading the words."
+say := [ :aBlock | ([ aBlock value ] onError: [ :e | e kind ]) printLine ].
+say value: [ traits dictionary new at: #gone ].
+say value: [ traits list new first ].
+say value: [ (traits list withAll: { 1 }) at: 4 ].
+say value: [ traits json parse: '{' ].
+say value: [ files read: '/no/such/file' ].
+say value: [ (files in: '/tmp') read: '../etc/passwd' ].
+say value: [ traits date year: 2026 month: 13 day: 1 ].
+c := processes start: 'sleep 5'.
+c patience: 20.
+say value: [ c readLine ].
+c stop.
+c close.
+say value: [ (traits budget calls: 0) take ].
+say value: [ (traits tool named: 'add' why: 'Add' takes: { 'a' -> 'integer' } do: [ :a | a ]) call: traits json object ].
+lost := traits json parse: '{"id":"1","name":"answer","arguments":{"problem":"lost"}}'.
+mind := (|
+    rounds = 2.
+    words = traits message.
+    one = lost.
+    answer: c with: tools = ( ^ words assistant: nil calls: { one } ).
+|).
+gone := (| parent* = traits agent. tools = {}. model = mind |).
+say value: [ gone ask: 'x' as: #integer ].
+"A default for what is not there, and for nothing else."
+setting := [ :path | [ files read: path ] on: #missing do: [ 'the default' ] ].
+(setting value: '/no/such/file') printLine.
+([ setting value: '/' ] onError: [ :e | e message ]) printLine.

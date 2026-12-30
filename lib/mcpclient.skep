@@ -92,8 +92,9 @@ traits mcpClient _AddSlots: (|
             into: [ :line :each | line , ' ${' , each , '+' , each , '="$' , each , '"}' ]) ,
             ' sh -c ' , (starter quote: command) ).
     "A client of whatever the block connects to: it answers something
-     that understands `readLine`, `writeLine:`, `close`, `patience:` and
-     `late`, as a connection does (lib/net.skep)."
+     that understands `readLine`, `writeLine:`, `close` and `patience:`,
+     as a connection does (lib/net.skep). A read that waited too long is
+     an error of the kind #late."
     over: aBlock = (
         (|
             parent* = proto.
@@ -136,7 +137,7 @@ traits mcpClient _AddSlots: (|
         chosen isNil ifFalse: [
             chosen do: [ :name |
                 (out anySatisfy: [ :each | (each at: 1) = name ]) ifFalse: [
-                    ^ self error: called , ' has no tool ' , name ] ] ].
+                    ^ self error: called , ' has no tool ' , name kind: #missing ] ] ].
         ^ out asArray ).
     list: aTool in: out = ( | name why schema |
         (json isObject: aTool) ifFalse: [ ^ self ].
@@ -155,7 +156,7 @@ traits mcpClient _AddSlots: (|
      is not made again: it may have been done."
     callTool: name with: arguments = ( | params result |
         (self isChosen: name) ifFalse: [
-            ^ self error: name , ' is not one of the tools that may be used' ].
+            ^ self error: name , ' is not one of the tools that may be used' kind: #refused ].
         params := json object: { 'name'. name. 'arguments'. json parse: arguments }.
         result := self ask: 'tools/call' with: params again: false.
         (result at: 'resultType') = 'input_required' ifTrue: [
@@ -212,18 +213,18 @@ traits mcpClient _AddSlots: (|
             (isHarmless and: [ fresh not ])
                 ifTrue: [ ^ self ask: method with: params again: false ].
             isHarmless ifTrue: [ ^ self ended ].
-            ^ self error: called , ' ended before it answered: what it was asked for may have been done' ].
+            ^ self error: called , ' ended before it answered: what it was asked for may have been done' kind: #ended ].
         reply == #late ifTrue: [
             self tell: 'notifications/cancelled'
                  with: (json object: { 'requestId'. id. 'reason'. 'it took too long' }).
-            ^ self error: called , ' did not answer within ' , patience printString , ' ms' ].
+            ^ self error: called , ' did not answer within ' , patience printString , ' ms' kind: #late ].
         ^ self resultOf: reply ).
-    ended = ( self close. self error: called , ' ended before it answered' ).
+    ended = ( self close. self error: called , ' ended before it answered' kind: #ended ).
     resultOf: reply = ( | e |
         e := reply at: 'error'.
         (json isObject: e) ifTrue: [
             ^ self error: called , ' refused: ' ,
-                ((e at: 'message') isString ifTrue: [ e at: 'message' ] ifFalse: [ json write: e ]) ].
+                ((e at: 'message') isString ifTrue: [ e at: 'message' ] ifFalse: [ json write: e ]) kind: #refused ].
         (json isObject: (reply at: 'result')) ifFalse: [
             ^ self error: called , ' gave an answer without a result' ].
         ^ reply at: 'result' ).
@@ -236,7 +237,7 @@ traits mcpClient _AddSlots: (|
         (link notNil and: [ home = vats current id ]) ifTrue: [ ^ false ].
         link := self connect.
         home := vats current id.
-        [ self settle ] onError: [ :e | self close. ^ self error: e message ].
+        [ self settle ] onError: [ :e | self close. ^ e pass ].
         ^ true ).
 
     "Which generation of the protocol the server speaks. The question a
@@ -265,13 +266,13 @@ traits mcpClient _AddSlots: (|
             ifTrue: [ reply := self answerTo: { probe } ].
         reply == #ended ifTrue: [ ^ self ended ].
         reply == #late ifTrue: [
-            ^ self error: called , ' did not answer within ' , patience printString , ' ms' ].
+            ^ self error: called , ' did not answer within ' , patience printString , ' ms' kind: #late ].
         (probe notNil and: [ (reply at: 'id') = probe ]) ifTrue: [
             (self isModern: reply) ifTrue: [ era := #modern. ^ self discovered: reply ].
             reply := self answerTo: { hello }.
             reply == #ended ifTrue: [ ^ self ended ].
             reply == #late ifTrue: [
-                ^ self error: called , ' did not answer within ' , patience printString , ' ms' ] ].
+                ^ self error: called , ' did not answer within ' , patience printString , ' ms' kind: #late ] ].
         ^ self initialized: (self resultOf: reply) ).
     is: reply refusing: id = (
         ^ reply isSymbol not and: [ (reply at: 'id') = id and: [ reply includesKey: 'error' ] ] ).
@@ -324,7 +325,7 @@ traits mcpClient _AddSlots: (|
     answerTo: ids within: millis = ( | line message |
         link patience: millis.
         [ true ] whileTrue: [
-            line := [ link readLine ] onError: [ :e | link late ifTrue: [ #late ] ifFalse: [ nil ] ].
+            line := [ link readLine ] onError: [ :e | e kind == #late ifTrue: [ #late ] ifFalse: [ nil ] ].
             line isNil ifTrue: [ ^ #ended ].
             line == #late ifTrue: [ ^ #late ].
             message := json parse: line ifBad: [ :e | nil ].

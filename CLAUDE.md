@@ -51,6 +51,7 @@ lib/prompt.skep the prompt (`skep` with nothing to run) and `--ask`: a
 lib/json.skep   JSON text to values and back
 lib/tool.skep   tools: an object's messages, or a block, as what a model
                 can be told of and call
+lib/gate.skep   one question to a person about all that waits for a yes
 lib/answer.skep what an answer is to be when it is a value and not a
                 text, and the tool a model gives it by
 lib/kept.skep   what a tool answered and a model is given a name for

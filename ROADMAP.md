@@ -62,8 +62,8 @@ pieces that are each committed and measured.
 
 Goose, Zero, Jacquard, Jac, Unison, Quasar, tacit (capabilities tracked in
 Scala 3) and the catalogue at agentlanguages.dev were read for what would
-make sense here. Six are taken. The first three are done; the other three
-are wanted and have no date.
+make sense here. Six are taken. The first five are done; the sixth waits for
+L3 and packages.
 
 - [x] 1. **An answer that is a value.** `ask:` answers a text. A program that
       asks for a number, a yes or one of several things should get that,
@@ -91,10 +91,14 @@ are wanted and have no date.
     - [ ] several calls of one piece of code at the same time: each is
           waited for before the next, also when they go to different vats
     - [ ] a piece of code that proved useful, kept as a tool
-- [ ] 4. **Asking a person once.** What waits for a yes at one moment is put
-      in one question. From Quasar. Small.
-- [ ] 5. **An error has a kind**, a symbol beside its text, for programs that
-      catch one sort and not another. From Zero's stable codes. Small.
+- [x] 4. **Asking a person once.** What waits for a yes at one moment is put
+      in one question. From Quasar. Small. Done: `lib/gate.skep`. Left:
+    - [ ] a yes that holds for later calls like it, and what "like it" is
+    - [ ] a question to whoever is at the prompt, whose terminal it is
+- [x] 5. **An error has a kind**, a symbol beside its text, for programs that
+      catch one sort and not another. From Zero's stable codes. Small. Done:
+      `error:kind:`, `on:do:`, `e kind`; the list is in
+      `kernel/error.skep`.
 - [ ] 6. **A method known by a hash of its parts**, for the package format and
       for images that send each other code. From Unison and Jacquard. With
       L3 and packages, not before.

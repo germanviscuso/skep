@@ -444,7 +444,7 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
         return 0;
     }
     if (depth > MAX_DEPTH)
-        return vat_error(v, "a value nested this deeply cannot leave its vat");
+        return vat_error(v, KIND("crossing") "a value nested this deeply cannot leave its vat");
     Obj *o = OBJ(x);
     size_t n = obj_size(o);
     switch (obj_type(o)) {

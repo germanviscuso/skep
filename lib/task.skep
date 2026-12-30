@@ -106,7 +106,7 @@ traits model _AddSlots: (|
                 ^ [ first answer: aConversation with: tools ] onError: [ :e |
                     self after: e try: [ second answer: aConversation with: tools ] ] ).
             after: anError try: aBlock = (
-                ^ aBlock onError: [ :e | self error: anError message , '; and then: ' , e message ] ).
+                ^ aBlock onError: [ :e | self error: anError message , '; and then: ' , e message kind: e kind ] ).
         |) ).
     "What it says next in a conversation, as a message."
     answer: aConversation with: tools = ( | asked said calls |
@@ -417,7 +417,7 @@ traits task _AddSlots: (|
                 ifTrue: [
                     each whenBroken: [ :e |
                         state := #new.
-                        self error: 'what a tool offers cannot be learned: ' , e message ] ] ].
+                        self error: 'what a tool offers cannot be learned: ' , e message kind: e kind ] ] ].
         ^ self when: all do: [ self open: all. self go ] ).
     "What is in `tools`: an object or a tool, or either under a name of
      its own (`#shop -> anObject`)."
@@ -495,10 +495,10 @@ traits task _AddSlots: (|
                 state := #waiting.
                 ^ said
                     whenResolved: [ :it | self goAfter: (self hear: it) ]
-                    whenBroken: [ :e | state := #working. self error: e message ] ].
+                    whenBroken: [ :e | state := #working. e pass ] ].
             next := self hear: said.
             next == self ifFalse: [ ^ next ] ].
-        ^ self error: 'no answer after asking the model ' , rounds printString , ' times' ).
+        ^ self error: 'no answer after asking the model ' , rounds printString , ' times' kind: #limit ).
     goAfter: next = ( ^ next == self ifTrue: [ self go ] ifFalse: [ next ] ).
     "Take in what the model said. Answers what the task comes to, or a
      promise for it, or the task itself if the model is to be asked again."
@@ -522,7 +522,7 @@ traits task _AddSlots: (|
         ending missing isNil ifFalse: [ | why |
             why := ending missing.
             ending missing: nil.
-            ^ self error: 'no answer: ' , why ].
+            ^ self error: 'no answer: ' , why kind: #noAnswer ].
         ^ ending given isNil ifTrue: [ self ] ifFalse: [ self end: (ending given at: 1) ] ).
     end: value = (
         talk isNil ifFalse: [ talk addAll: (conversation from: begun) ].

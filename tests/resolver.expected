@@ -10,7 +10,7 @@ error: this resolver has settled its promise already, or the promise is not its 
 a promise for 42
 a broken promise: out of stock
 a promise for 'heard: out of stock'
-error: a promise is broken with a string that says why
+error: a promise is broken with a string that says why, or with an error
   in break:
   in <top>
 error: this resolver has settled its promise already, or the promise is not its own
