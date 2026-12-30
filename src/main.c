@@ -406,10 +406,10 @@ static void stop_drivers(void)
     free(model.asked);
 }
 
-/* The boot image the build put into the program, or nothing (see the
- * Makefile). */
-extern const char skep_boot[];
-extern const size_t skep_boot_len;
+/* What the build put into the program for it to start from (see the
+ * Makefile): the boot image, or, in the first stage, a compiled kernel. */
+extern const char skep_boot[], skep_seed[];
+extern const size_t skep_boot_len, skep_seed_len;
 
 /* --------------------------------------------------------- the clock port */
 
@@ -2459,7 +2459,8 @@ static void usage(void)
 "  --show-journal FILE  list a journal's entries\n"
 "  --verify       check every method the compiler makes before it may run\n"
 "  --no-verify    check no method (none is checked yet without --verify)\n"
-"  --no-boot      compile the kernel at the start; do not use the boot image\n"
+"  --kernel FILE  make the built-in objects from a kernel compiled by\n"
+"                 tools/kernel.skep; do not use the boot image\n"
 "  --write-boot FILE  write the built-in objects as a boot image, and stop\n"
             "  --record FILE  write each reply the port gets to FILE\n"
             "  --show-requests  print what is asked of the port\n"
@@ -2484,7 +2485,6 @@ int main(int argc, char **argv)
     const char *serve_path = NULL, *ask_path = NULL;
     int ask_stop = 0;
     long until = 0;
-    int no_boot = 0;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--gc-stress")) {
@@ -2522,8 +2522,6 @@ int main(int argc, char **argv)
             write_boot = argv[++i];
         } else if (!strcmp(argv[i], "--kernel") && i + 1 < argc) {
             kernel = argv[++i];
-        } else if (!strcmp(argv[i], "--no-boot")) {
-            no_boot = 1;
         } else if (!strcmp(argv[i], "--serve") && i + 1 < argc) {
             serve_path = argv[++i];
         } else if (!strcmp(argv[i], "--ask") && i + 1 < argc) {
@@ -2586,7 +2584,7 @@ int main(int argc, char **argv)
     atexit(pool_end);
 
     /* The built-in objects come ready made inside the program, as the
-     * boot image the build wrote. Writing one starts from the source. */
+     * boot image the build wrote. */
     char *kernel_text = NULL; /* what was read is needed only to start */
     if (kernel) {
         cfg.kernel = kernel_text = read_file(kernel, &cfg.kernel_len);
@@ -2594,9 +2592,12 @@ int main(int argc, char **argv)
             fprintf(stderr, "skep: cannot read %s\n", kernel);
             return 1;
         }
-    } else if (skep_boot_len && !no_boot && !write_boot) {
+    } else if (skep_boot_len) {
         cfg.boot = skep_boot;
         cfg.boot_len = skep_boot_len;
+    } else if (skep_seed_len) {
+        cfg.kernel = skep_seed;
+        cfg.kernel_len = skep_seed_len;
     }
     char err[1024];
     image = skep_image_new(&cfg, err, sizeof err);

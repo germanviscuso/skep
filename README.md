@@ -109,9 +109,9 @@ skep> (traits date year: 2026 month: 12 day: 26) addMonths: 2
 ```
 
 The compiler is in the image as well, written in Skep
-(`kernel/compiler.skep`), beside the one in C that still builds the
-system. It compiles everything you run: files, the prompt, what a model
-writes. It turns text into the code of methods, and the VM
+(`kernel/compiler.skep`), and it is the only one: the VM, in C, has none.
+It compiles everything you run (files, the prompt, what a model writes)
+and the system itself, its own text included. It turns text into the code of methods, and the VM
 checks that code before it makes methods of it:
 
 ```
@@ -120,8 +120,9 @@ skep> made double: 21
 42
 ```
 
-The tests hold the two compilers to making the same code of every method
-in the image, the Skep compiler's own included.
+A build begins with a kernel that was compiled before and is kept as text
+(`boot/seed.kernel`), and the tests check that the kernel it makes, given
+its own text, makes itself again byte for byte.
 
 Vats share nothing they can change, so they can run at the same moment:
 `build/skep --threads 4 program.skep` runs them on up to four threads,

@@ -8,7 +8,7 @@ error: 'foo' is not understood by the integer 7
 line 1: expected an expression
 line 1: expected '.' or the end of input after the statement
 nil
-this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM's own compiler may
+this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 a promise
 4
 {true. '42
@@ -26,7 +26,7 @@ error: ''zork'' is not understood by the integer 3
 '}
 {false. 'error: line 1: expected an expression
 '}
-{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM''s own compiler may
+{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 '}
 {true. '(| twice: |)
 #unwritten

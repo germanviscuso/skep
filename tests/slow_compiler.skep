@@ -1,7 +1,6 @@
-"Every method of every object in traits, the compiler in Skep's own
- among them, compiled again from its text by the compiler in Skep
- (kernel/compiler.skep). What it makes must be what the VM's compiler made
- of the same text, in every part. The image holds some hundreds of
+"Every method of every object in traits, the compiler's own among them,
+ compiled again from its text (kernel/compiler.skep). What it makes must
+ be what the build made of the same text, in every part. The image holds some hundreds of
  methods, which is a lot of text to read at one character a few sends,
  so this runs in one mode only."
 walk := (|
@@ -25,50 +24,3 @@ walk all: (traits mirror on: traits compiler lists).
 walk all: (traits mirror on: traits compiler functions).
 walk wrong printLine.
 (walk same > 400) printLine.
-
-"Text that has been damaged: one character in every hundred or so, across
- all those methods, is taken out, and then swapped with the next. Of each
- damaged text the two compilers must make the same methods, or refuse it
- in the same words. Here both are compiling as they do at run time, so a
- method that names a primitive is refused by both."
-damage := (|
-    mirrors = traits mirror.
-    compiler = traits compiler.
-    step := 0.
-    tried := 0.
-    agreed := 0.
-    refused := 0.
-    wrong := 0.
-    all: aMirror = (
-        aMirror names do: [ :name |
-            (aMirror kindOf: name) == #method ifTrue: [ self source: (aMirror sourceOf: name) ] ] ).
-    source: text = (
-        1 to: text size - 1 do: [ :p |
-            step := step + 1.
-            step % 101 = 0 ifTrue: [
-                self try: (text copyFrom: 1 to: p - 1) , (text copyFrom: p + 1 to: text size).
-                self try: (text copyFrom: 1 to: p - 1) , (text at: p + 1) , (text at: p)
-                    , (text copyFrom: p + 2 to: text size) ] ] ).
-    try: text = ( | mine theirs made shape there |
-        tried := tried + 1.
-        mine := [ compiler methods: text ] onError: [ :e | e message ].
-        theirs := _ParseMethods: text.
-        theirs _Kind == #string ifTrue: [
-            mine = theirs ifTrue: [ refused := refused + 1. ^ self ].
-            ^ self differ: text ].
-        mine _Kind == #string ifTrue: [ ^ self differ: text ].
-        "The last literal is the shape of the object: a name for each of
-         the methods before it."
-        made := mine at: 6.
-        shape := (made at: made size) at: 2.
-        there := mirrors on: theirs.
-        1 to: shape size do: [ :i |
-            ((made at: i) at: 2) = (there partsOf: ((shape at: i) at: 1))
-                ifFalse: [ ^ self differ: text ] ].
-        agreed := agreed + 1 ).
-    differ: text = ( wrong := wrong + 1. text printLine ).
-|).
-(traits mirror on: traits) names do: [ :each |
-    damage all: (traits mirror on: (traits perform: each with: {})) ].
-damage wrong printLine.
-{ damage tried > 1000. damage agreed > 500. damage refused > 250 } printLine.

@@ -169,7 +169,31 @@ Rules worth knowing:
 - Two arrays are `=` when their elements are. Other objects are `=` only
   to themselves.
 
-The grammar is at the top of `src/compile.c`.
+The grammar:
+
+```
+statement  = ["^"] expr
+expr       = IDENT ":=" expr | eventual
+eventual   = keyword { "<-" message }
+message    = IDENT | BINOP unary | KEYWORD binary { KEYWORD binary }
+keyword    = [binary] { KEYWORD binary } | [binary] "addSlot:" slot
+binary     = unary { BINOP unary }
+unary      = primary { IDENT }
+primary    = IDENT | literal | "(" expr ")" | object | block | array
+           | literals
+object     = "(" "|" { slot "." } "|" ")"
+slot       = IDENT ["*"] [ "=" value | ":=" expr ]
+           | BINOP IDENT "=" method
+           | { KEYWORD IDENT } "=" method
+value      = method | declared | expr
+declared   = "?" STRING { "example:" binary } [ method ]
+method     = "(" [ "|" { IDENT } "|" ] { statement "." } ")"
+literals   = "#(" { element } ")"
+element    = INT | FLOAT | STRING | SYMBOL | IDENT | KEYWORD | BINOP
+           | "#(" { element } ")" | "(" { element } ")"
+block      = "[" { ":" IDENT } ["|"] [ "|" { IDENT } "|" ] statements "]"
+array      = "{" { expr "." } "}"
+```
 
 ## 4. Execution (implemented)
 
@@ -1400,17 +1424,18 @@ image always says it lies at the same address, so the same kernel gives
 the same bytes from any build.
 
 The command-line program is built twice. The first build has no image and
-compiles the kernel; it is run once, by the Makefile, to write the image.
-The second build has the image inside it and starts from it: its first vat
-shares it, like every vat. Starting and leaving takes 1.2 ms
-where compiling the kernel takes 3.5.
+makes the built-in objects of a kernel that was compiled before; it is run
+by the Makefile to compile the kernel as it is now and to write the image
+(The build, below). The second build has the image inside it and starts
+from it: its first vat shares it, like every vat. Starting and leaving
+takes 1.9 ms, of which 1.3 is the process.
 
 An image is loaded only by the VM that wrote it. It carries a stamp made
 from the kernel's text, the table of primitives (compiled code names a
 primitive by its place in it), and the numbers that lay out objects and
-code. An image with another stamp is ignored and the kernel is compiled
-instead, so the worst a stale image can do is cost the time it was meant
-to save. `--no-boot` asks for that; `--stats` says which happened.
+code. An image with another stamp is ignored, and a program that was given
+no compiled kernel beside it (`--kernel`) does not start and says so.
+`--stats` says which of the two it started from.
 
 This was the first piece of M3. It saves what no vat has changed.
 
@@ -2603,7 +2628,7 @@ that nobody serves there already, and taking the socket's name away.
 What made it possible, each of which is there for its own sake too:
 
 - *A statement compiled in Skep.* The compiler in Skep had the whole of
-  the VM's compiler but its entry for the top level, where an assignment
+  the compiler then in C but its entry for the top level, where an assignment
   to a name nobody has makes the name. `statement:from:` is that entry,
   and `run:in:` makes the method (the VM checks it, as it checks any
   method made from parts) and runs it in a lobby, where it is kept as
@@ -2882,11 +2907,10 @@ free.
 ### How a file is run
 
 `skep FILE` and `skep -e TEXT` are run by the image, as the prompt is.
-The host compiles one statement of its own, `traits runner runIn: lobby
-echo: ... keepGoing: ... maker: ...`, and from then on only keeps the
-image going (`kernel/runner.skep`). The VM's compiler compiles the kernel
-when the program is built and those few statements of the host's; the
-text of a program never reaches it.
+The host sends one message, `run:how:` to `traits host`
+(`kernel/host.skep`), and from then on only keeps the
+image going (`kernel/runner.skep`). The text of
+a program is compiled in the image like any other.
 
 **Two vats.** The first vat, whose top level the text is for, has a
 runner. A second vat has a reader, which asks the host for the text
@@ -2918,16 +2942,15 @@ other. A statement that has a kept turn go on is over at that point and
 continues as that turn; its promise is settled when that turn ends,
 which is how the runner knows.
 
-**Trust.** A file's statements may name primitives, as when the VM's
-compiler ran them. Parts that name a primitive are refused by
-`_MethodFrom:` (invariant 6), so there is a second primitive,
-`_MethodFromTrusted:`, which lets them through and also takes what only
-the VM's compiler could say of a method: that it protects, and which
-primitive it does nothing but call. Naming it gives nothing away, since
+**Trust.** A file's statements may name primitives. Parts that name a
+primitive are refused by `_MethodFrom:` (invariant 6), so there is a
+second primitive, `_MethodFromTrusted:`, which lets them through and also
+takes what no other parts may say of a method: that it protects, and
+which primitive it does nothing but call. Naming it gives nothing away, since
 only code that may name primitives can. The runner does not name it. It
-is handed an object that answers `methodFrom:`, and the host's
-statement, which the VM's compiler compiles, writes that object out:
-`(| methodFrom: parts = ( _MethodFromTrusted: parts ) |)`. Who starts a
+is handed an object that answers `methodFrom:`, which `traits host` writes
+out where the host asked for it: `(| methodFrom: parts = (
+_MethodFromTrusted: parts ) |)`. Who starts a
 runner decides what its text may do. The evaluator of the prompt and of
 a served image uses `traits mirror`, and theirs may not.
 
@@ -3001,8 +3024,7 @@ part of the vat's record in a saved image: the collector then runs at
 the same moments in a rerun, which matters where vats pass references
 (above, One state, one file). And every start of a program that
 compiles the kernel made the built-in objects in that mode, 0.4 s a
-start, which is the one place the VM's compiler is tested so and needs
-testing once; `SkepConfig.gc_stress` is 2 to ask for it
+start, which needs testing once; `SkepConfig.gc_stress` is 2 to ask for it
 (`--gc-stress-boot`), and the suite does, once for each build. `make
 test`: 152 s before the runner, 265 s with it, 130 s now.
 
@@ -3102,10 +3124,12 @@ paper counts as the important property: the starting state is known, the
 code that sets the system up runs every time and cannot rot, and a deep
 change (the layout of an object, the bytecodes) is made by building again
 and not by operating on a live image. Of the Smalltalks the paper
-surveys only GNU Smalltalk does this, and Skep does it the way GNU
-Smalltalk does: the loader is a compiler written in C. The paper's
-complaint about that is Skep's too. Changing the language means changing
-C, and the process cannot be read or changed from inside.
+surveys only GNU Smalltalk does this, with a compiler written in C for a
+loader, and until 31 December 2026 Skep did it the same way. The paper's
+complaint about that was Skep's too: changing the language meant changing
+C, and the process could not be read or changed from inside. Now the
+loader is `traits compiler` and what runs it is an earlier Skep (The
+build, below).
 
 **What to keep.** A Smalltalk traditionally grows by changing an image
 and saving it, and after some years nobody can make that image from
@@ -3131,10 +3155,8 @@ methods in it and refuses to start without them: `traits vat
 deliver:to:with:`, in which every delivered message starts, and `traits
 halt answer:`. It sends five messages by name: `printString`,
 `notUnderstood:with:`, `unwritten:with:`, `failed:in:`, `ended:`. The
-command-line host runs three statements of its own that name library
-objects: `traits prompt startIn: lobby` when it has nothing else to run,
-the `traits prompt ask:` forms for `--ask`, and `traits server ...
-serveAt:` for `--serve`. The other direction is
+command-line host sends `traits host` what it has to say (`begin:`,
+`run:how:`, and what the prompt and serving add). The other direction is
 the table of primitives, which only the kernel may name. This list is the
 whole agreement, and it is what a kernel written from nothing would have
 to meet.
@@ -3143,7 +3165,7 @@ to meet.
 `nil`, `true`, `false` and the classes, fills them, compiles the methods,
 and writes the image. Skep has fewer knots to untie, having no classes
 or metaclasses, and it has one thing those systems lacked: a written
-image is the same bytes from any build. So when the compiler is Skep
+image is the same bytes from any build. So, the compiler being Skep
 code, the test that it is right is a comparison of files. The image
 whose kernel it compiled compiles the kernel again and must write the
 same image.
@@ -3151,7 +3173,7 @@ same image.
 **The verifier.** The interpreter trusts a method. It does not ask at
 each instruction whether the stack has room, whether a variable's number
 is one the context has, or whether a literal is what the instruction takes
-it for. That was sound while the only maker of methods was the compiler
+it for. That was sound while the only maker of methods was a compiler
 inside the VM. A compiler in the image can be changed from inside the
 image, by a person or by an agent, and the VM must stay whole whatever it
 produces. So before a method made outside the VM may run it is checked
@@ -3173,8 +3195,8 @@ write outside a context, a method's code or its literals:
 It is decided (December 2026) that the check is in C and can be switched
 off (`SkepConfig.verify`, `--no-verify`), for when a build is trusted and
 the check is in the way. It is built before anything needs it, and tried
-the other way round: with `--verify` the VM holds its own compiler to the
-same rules, and one of the suite's three modes runs so, so the verifier
+the other way round: with `--verify` what comes with the program is held
+to the same rules, and one of the suite's three modes runs so, so the verifier
 passes every method of the kernel, the libraries and the tests. Its rules
 are tight: allow one word of stack less, or one variable fewer, and the
 kernel does not load. What it must refuse is tried below.
@@ -3218,14 +3240,13 @@ today. A vat on another machine (M4) will make the first one matter.
 
 **The compiler in Skep.** `kernel/compiler.skep` (a library until 29
 December 2026, when it became part of the kernel and the compiler of
-everything but the kernel) is the VM's compiler
-written again in Skep: `traits compiler`, 1410 lines against the 2131 of
-`src/compile.c`. It reads the text of slots and answers the parts of a
+everything but the kernel, and on 31 December the only one there is) is
+`traits compiler`, 1,500 lines of Skep. It was written after one in C, of
+which this section still tells, because that is how it was tested. It reads the text of slots and answers the parts of a
 method that makes an object with those slots. `slots:` takes whatever an
 object can hold; `methods:` takes what the VM takes at run time, methods
 written in full and no primitives; `objectFrom:` goes on to make the
-methods and the object, and is `_ParseMethods:` with no C in it but the
-verifier. `statement:from:` takes the next statement of a text for the
+methods and the object. `statement:from:` takes the next statement of a text for the
 top level, where an assignment to a name nobody has makes the name, and
 `run:in:` runs it in a lobby: what a served image evaluates with.
 
@@ -3237,7 +3258,7 @@ and the rule that code compiled at run time cannot name a primitive
 (invariant 6) does not rest on it. Its own `methods:` refuses a primitive
 only so that the complaint names the line.
 
-It is the same compiler, statement for statement: one pass, code written
+It was made as the same compiler again, statement for statement: one pass, code written
 as the text is read, control flow inlined by trying and undoing, the
 same literal tables and the same numbering of send sites. A compiler
 shaped differently, one that built a tree first, could make code as good
@@ -3270,12 +3291,11 @@ again, as it does in C where reading costs nothing.
 **It reads the text once** (31 December 2026). Every token is kept as it is
 read, and with each opening bracket the number of the token that closes
 it, so looking past a block is one step and going back is setting a
-number. This is where the two compilers are no longer shaped alike: the
-one in C still reads again. What they make is the same, and the
-comparison on damaged text was made again for it, over every place of
-every method and not a sample: of 553,820 texts both made the same
-methods of 358,344 and refused 195,476 in the same words, and they
-differed on none.
+number. This is where the two compilers were no longer shaped alike: the
+one in C read again. What they made was the same, and the comparison on
+damaged text was made again for it, over every place of every method and
+not a sample: of 553,820 texts both made the same methods of 358,344 and
+refused 195,476 in the same words, and they differed on none.
 
 What made the rest of the difference is not about compiling, and is there
 for every program:
@@ -3303,7 +3323,7 @@ for every program:
 Together the kernel's text takes 0.41 microseconds a character where it
 took 1.2 (with its comments), and dense code without comments 0.9 where
 it took 1.2. About 180 sends a token are left, most of them reads of the
-compiler's own slots; the C compiler is three to six times faster still.
+compiler's own slots; the one in C was three to six times faster still.
 
 The built-in image grew from 143 KB to 230, and starting
 from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
@@ -3319,8 +3339,7 @@ measurement, by the clock, said 5 to 15 and was too noisy to say it).
 Since 29 December 2026 everything goes through it: the statements of
 a file (How a file is run), the prompt, a served image, and the methods
 a model writes (`parse:`, which answers the object or what is wrong
-with the text). The VM's compiler compiles the kernel, and `box` in
-`tests/compiler.skep`, for the comparison. Running every program of the
+with the text). Running every program of the
 suite through the one in Skep found two things the comparison had not,
 because no method in the image had them: a cascade inside an argument
 of a message of a cascade was given the wrong number of arguments, the
@@ -3332,29 +3351,74 @@ compilers give it, so a declaration entered at the prompt was refused.
 kernel's text, and that of the libraries, with this compiler: it writes
 every statement as the parts of its method. A VM started with `--kernel`
 and that file makes its built-in objects from it (`src/load.c`: read a
-value, make the method, run it, 190 lines) and compiles nothing. The boot
-image it then writes is the one the C compiler's kernel gives, byte for
-byte, and it did at the first try but for two symbols of 4,000 that
+value, make the method, run it) and compiles nothing. The boot
+image it then wrote was the one the C compiler's kernel gave, byte for
+byte, and it was at the first try but for two symbols of 4,000 that
 wanted the same place in the table of symbols, where the one made first
 had it; the table is laid out by what is in it now. Started from that
-kernel, the same tool writes the same file again. `make test` does all of
-this.
+kernel, the same tool writes the same file again, which `make test`
+checks.
 
 The file is text, so it does not depend on the machine and what changed
 in it can be read. A method of the kernel does not carry its source, which
 is inside the program already; it says where in the text it is.
 
-This also closes what was left open: the statements at the top level are
-compared too, since they are what the file holds.
+**No compiler in C** (31 December 2026). With that the C compiler had one
+use left, to make the first kernel of a build, and it was taken out: 2,176
+lines, the largest file there was. The VM has no compiler now. It has a
+loader of 272 lines for what the compiler in Skep wrote.
+
+*The build.* A compiler that compiles itself has to begin somewhere, and
+it begins with `boot/seed.kernel`: the kernel and the four libraries that
+`tools/kernel.skep` needs, compiled, 214 KB of text kept in the
+repository. `build/skep-first` is the VM with the seed inside. It compiles
+the kernel and the libraries as they are now (`build/kernel.parts`),
+starts from those and writes the boot image, and `build/skep` is the VM
+with that image inside. The steps between the two take 0.6 s of a build.
+
+*When the seed changes.* Seldom. Its compiler has to understand the text
+of the kernel, and not to be the same. A change to the kernel, to the
+libraries or to the VM's primitives needs no new seed: the file begins
+with the names of the primitives it was compiled for, and their numbers
+are translated. New syntax goes into the compiler first; `make seed` then
+makes a seed that knows it, and after that the kernel may use it. A change
+to the instructions that is more than an addition needs the same care:
+the old seed has to run on the new VM once.
+
+*What this costs.* The paper warns against a system that can only be made
+from an earlier copy of itself, and there is an old argument why
+(Thompson, "Reflections on Trusting Trust"): a compiler can carry
+something from copy to copy that no source shows. Three things answer it
+here. The seed is text, and says method by method what is in it. It is
+checked at every build of the suite that the kernel compiled by the seed
+compiles itself to the same bytes. And it can be made without itself: the
+commit before the one that removed `src/compile.c` builds from C alone,
+and its `skep-first --no-boot`, whose kernel the C compiler made, was
+given today's kernel and `tools/kernel.skep --seed`. It wrote
+`boot/seed.kernel`, byte for byte. (`make seed` writes the same with other
+numbers for the primitives, since two of them went with that compiler.)
+The same can be done again for any
+later seed, as long as that old compiler understands the kernel, or
+through the seeds in between.
+
+*What holds the compiler to its word now.* It was compared with the one in
+C to the end, and what the two agreed on is kept as sums: of the parts of
+eighty methods of the kernel and the libraries (`tests/slow_texts.skep`), as
+they stand and damaged at every fifth place, 7,432 texts in all of which
+5,468 compile, and of the methods of `tests/compiler.skep`, which has one
+for each thing the language can say.
+A change to the compiler that is meant to change nothing leaves the sums
+alone. One that is meant to change what it makes changes them, and then
+it is the methods' behaviour that has to be looked at, and the fixed
+point.
 
 **What the host says** (`kernel/host.skep`). The host used to have a dozen
-sentences compiled, by the C compiler, at each start: `clock := traits
+sentences compiled, by the compiler in C, at each start: `clock := traits
 clock on: clockPort.` and what starts the runner, the prompt and a served
 image. It sends messages now (`skep_send`): a selector and some texts, to
 `traits host`, which gets the top level as its first argument. What there
 is to start is Skep code, and a library adds what it brings: the prompt
-and serving add theirs. So the C compiler is no longer needed by a
-program that runs, only to make the first boot image, and an object a
+and serving add theirs. An object a
 program was not built with (`clock` without `lib/time.skep`) is left out
 and does not fail quietly.
 
@@ -3383,7 +3447,7 @@ beside a full system. It is not a way to define the kernel.
 - A delivered message starts in a kernel method that performs it, so it
   goes through the same lookup and the same hooks as an ordinary send. A
   declared method of an agent in another vat is written on first use there.
-- The first vat compiles the kernel. Every later one starts from a copy
+- The first vat has the kernel from the boot image. Every later one starts from a copy
   of the first one's memory taken just after, with the pointers moved.
   Starting a vat takes about 50 microseconds. Its heap starts at 234 KB,
   of which the kernel fills 117 KB.

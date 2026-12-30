@@ -80,8 +80,6 @@ line 1: unexpected text after the method
 line 1: a method must start with its name and parameters, as in 'name: x = ( ... )'
 line 1: temporaries must be declared at the start of the method or block, before its first statement
 line 1: expected an expression
-error: source code must be a string
-  in <top>
 error: 'traits' is not understood by an object
   in peek
   in <top>

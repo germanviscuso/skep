@@ -10,7 +10,7 @@ at := 0.
         onError: [ :e | 'error: ' , e message ]) printLine ].
 "Names nobody had are made at the top level, also from inside a block."
 { x. y. z } printLine.
-"What is no statement is refused in the words the VM's compiler uses."
+"What is no statement is refused in the words the compiler uses for a file."
 ([ c statement: '3 + . 4' from: 0 ] onError: [ :e | e message ]) printLine.
 ([ c statement: '3 4 )' from: 0 ] onError: [ :e | e message ]) printLine.
 (c statement: '  "only a comment"  ' from: 0) printLine.

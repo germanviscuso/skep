@@ -86,17 +86,16 @@ typedef struct SkepConfig {
      * For testing the VM. 1: every vat collects at every allocation, but
      * for a vat that Skep code has spared (`aVat spare:`). 2: the first
      * vat does so while the built-in objects are made as well, which is
-     * where the VM's compiler and the bootstrap are tested and takes
-     * long: once is enough for that, where a suite starts the program
-     * a thousand times.
+     * where the bootstrap is tested and takes long: once is enough for
+     * that, where a suite starts the program a thousand times.
      */
     int gc_stress;
     /*
      * Which methods are checked before the interpreter may run them
      * (src/verify.c): that they cannot make it read or write where it
-     * should not. 0: those that Skep code puts together, which nothing
-     * does yet; the VM's own compiler is trusted. 1: what that compiler
-     * makes as well. -1: none, for when the checking itself is in the
+     * should not. 0: those made of parts nobody vouches for: what is
+     * typed at a prompt or written by a model. 1: the kernel's and a
+     * file's as well. -1: none, for when the checking itself is in the
      * way.
      */
     int verify;
@@ -112,18 +111,17 @@ typedef struct SkepConfig {
     SkepHost host;
     /*
      * A boot image: the built-in objects as skep_boot_image wrote them.
-     * An image starts from it instead of compiling the kernel, if it was
-     * written by this same VM; if it was not, or there is none, the
-     * kernel is compiled as before. The bytes are only read, and only
-     * during skep_image_new.
+     * An image starts from it if it was written by this same VM. The bytes
+     * are only read, and only during skep_image_new.
      */
     const void *boot;
     size_t boot_len;
     /*
      * The kernel, compiled before: what tools/kernel.skep wrote. Without a
-     * boot image the built-in objects are made from it, and nothing is
-     * compiled here; without either the VM's compiler compiles the
-     * kernel's text.
+     * boot image the built-in objects are made from it, which takes some
+     * twenty times longer. One of the two there has to be: the VM has no
+     * compiler, it is part of the kernel. It too is read only during
+     * skep_image_new.
      */
     const char *kernel;
     size_t kernel_len;

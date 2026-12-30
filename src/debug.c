@@ -298,6 +298,11 @@ int opcode_length(int op)
     return op >= 0 && op <= OP_JUMP_IF_FALSE ? opcodes[op].length : 0;
 }
 
+const char *opcode_name(int op)
+{
+    return op >= 0 && op <= OP_JUMP_IF_FALSE ? opcodes[op].name : NULL;
+}
+
 int opcodes_prim(Vat *v, Value *res)
 {
     size_t n = sizeof opcodes / sizeof opcodes[0];

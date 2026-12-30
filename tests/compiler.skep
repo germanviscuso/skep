@@ -1,11 +1,10 @@
-"The compiler written in Skep (kernel/compiler.skep), measured against
- the VM's own. This file is run by the one in Skep, as every program is,
- and that makes `box`. The VM's compiler is then given the same slots,
- out of this file's own text, and makes `theirs`. Each method of the two
- must have equal parts: code, literals, names, stack, send sites, all of
- them; and each method of `theirs`, compiled again from its text by the
- one in Skep, must come out the same once more. There is a method here
- for each thing the language can say."
+"The compiler (kernel/compiler.skep). This file is run by it, as every
+ program is, and that makes `box`, where there is a method for each thing
+ the language can say. Each, compiled again from its text, must come out
+ the same: code, literals, names, stack, send sites, all of them. That the
+ parts are the right ones is what the number says that is made of them:
+ it was the same for the compiler in C, which this one was held to while
+ there were two, and it changes when what is made of any of them does."
 box := (|
     count := 0.
     plain = ( 42 ).
@@ -79,38 +78,28 @@ walk := (|
             ifTrue: [ same := same + 1 ]
             ifFalse: [ wrong := wrong + 1. name printLine. mine printLine. theirs printLine ] ).
 |).
-"The slots of `box` as they stand in this file: from after the `(|` that
- opens them to before the `|)` that closes them, which is where the
- first statement of the file ends."
-source := image text.
-from := 0.
-1 to: source size - 8 do: [ :i |
-    (from = 0 and: [ (source copyFrom: i to: i + 8) = 'box := (|' ]) ifTrue: [ from := i + 9 ] ].
-upto := ((traits compiler statement: source from: 0) at: 2) - 3.
-theirs := _ParseSlots: (source copyFrom: from to: upto).
-m := traits mirror on: theirs.
+m := traits mirror on: box.
 walk all: m.
 walk same printLine.
 walk wrong printLine.
-"And what ran this file made the same of them."
-alike := 0.
+"The primitives are named by number, which is not the compiler's doing:
+ the methods that name one are left out of this."
+sum := 0.
 m names do: [ :name | | kind |
     kind := m kindOf: name.
-    (kind == #method or: [ kind == #unwritten ]) ifTrue: [
-        (m partsOf: name) = ((traits mirror on: box) partsOf: name)
-            ifTrue: [ alike := alike + 1 ]
-            ifFalse: [ name printLine ] ] ].
-(alike = walk same) printLine.
-m := traits mirror on: box.
+    (kind == #method or: [ kind == #unwritten ]) ifTrue: [ | text |
+        text := m sourceOf: name.
+        ((text includesSubstring: ' _') or: [ text includesSubstring: '<- ' ]) ifFalse: [
+            sum := (sum * 31 + (m partsOf: name) printString _StrHash) % 1000000007 ] ] ].
+sum printLine.
 (box cascades: -7) printLine.
 { box listed: 3. box listed: 4 } printLine.
 
 "What it makes of a small method, to be read: n, then 2, then the send."
 (m listing: ((((traits compiler methods: 'half: n = ( n // 2 )') at: 6) at: 1) at: 2)) print.
 
-"From text to a method that runs, with no compiler of the VM's between:
- the compiler in Skep makes the parts, the VM checks them and makes the
- method."
+"From text to a method that runs: the compiler makes the parts, the VM
+ checks them and makes the method."
 made := traits compiler methods: 'triple: n = ( | t | t := 0. 3 timesRepeat: [ t := t + n ]. ^ t )'.
 m install: (m methodFrom: (((made at: 6) at: 1) at: 2)) as: #triple:.
 (box triple: 14) printLine.
@@ -132,14 +121,10 @@ made := traits compiler objectFrom: 'double: n = ? ''Twice n''
 ((traits mirror on: made) intentOf: #double:) printLine.
 ((traits mirror on: made) failingOf: #double:) printLine.
 
-"It says what the VM's compiler says of text that is wrong, in the same
- words. Each line is what it said, then whether the VM's said the same."
+"What it says of text that is wrong."
 judge := (|
     compiler = traits compiler.
-    of: source = ( | mine theirs |
-        mine := [ compiler methods: source. 'compiled' ] onError: [ :e | e message ].
-        theirs := _ParseMethods: source.
-        (mine , ' | ' , (theirs = mine) printString) printLine ).
+    of: source = ( ([ compiler methods: source. 'compiled' ] onError: [ :e | e message ]) printLine ).
 |).
 judge of: 'a = ( 1 '.
 judge of: 'a = ( _Clone )'.

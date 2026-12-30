@@ -232,24 +232,13 @@ Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
     v->gc_stress = img->cfg.gc_stress > 1;
     bootstrap(v);
 
-    size_t pos = 0;
     int ok = 1;
-    if (img->cfg.kernel) {
-        ok = kernel_load(v, img->cfg.kernel, img->cfg.kernel_len);
-        pos = skep_kernel_len;
+    if (!img->cfg.kernel) {
+        vat_error(v, "there is no kernel to start from: neither a boot "
+                     "image this VM can use nor a compiled kernel");
+        ok = 0;
     }
-    while (ok) {
-        int64_t fuel = INT64_MAX;
-        Value method;
-        v->err[0] = 0;
-        v->trace[0] = 0;
-        int r = skep_compile(v, skep_kernel, skep_kernel_len, &pos, &method,
-                             COMPILE_STATEMENT);
-        if (r == 0)
-            break;
-        ok = r > 0 && vat_start(v, method) >= 0 &&
-             vat_run(v, &fuel) != SKEP_ERROR;
-    }
+    ok = ok && kernel_load(v, img->cfg.kernel, img->cfg.kernel_len);
     v->gc_stress = img->cfg.gc_stress != 0;
     /* Every message a vat is sent starts in this method. */
     Lookup lk;

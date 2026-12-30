@@ -2,16 +2,15 @@
  * parts.c - a method as parts that Skep code can read, and parts put
  * together into a method.
  *
- * This is what a compiler written in Skep stands on. It reads what the
- * VM's compiler made, to be measured against it, and it makes methods of
- * its own. The parts of a method are an array:
+ * This is what the compiler stands on, which is written in Skep: it answers
+ * parts, and the methods are made of them here. The parts of a method are an array:
  *
  *    1 name          a symbol
  *    2 arguments     how many
  *    3 temporaries   how many
  *    4 flags         1 for a block's code, 2 for a method that is declared
- *                    and not written (4, set by the VM's compiler for a
- *                    method that protects, cannot be given)
+ *                    and not written (4, for a
+ *                    method that protects, only trusted parts have)
  *    5 code          an array of the bytes; one not written may have nil
  *    6 literals      an array, or nil. A number, a string or a symbol
  *                    stands for itself. { #method. parts } is a method
@@ -37,26 +36,6 @@
 #include "vm.h"
 
 #include <string.h>
-
-enum {
-    D_NAME,
-    D_NARGS,
-    D_NTEMPS,
-    D_FLAGS,
-    D_CODE,
-    D_LITS,
-    D_NAMES,
-    D_SOURCE,
-    D_INTENT,
-    D_ORIGIN,
-    D_STATUS,
-    D_EXAMPLES,
-    D_GIVEN, /* how many the maker gives */
-    D_STACK = D_GIVEN,
-    D_PRIM,
-    D_SITES,
-    D_SIZE
-};
 
 #define MAX_INSIDE 40 /* methods inside methods */
 #define P_RECV (OBJ(v->ctx)->f[v->pbase])
@@ -255,9 +234,8 @@ static Value make_map(Vat *v, Value slots)
 enum { TRUSTED_KERNEL = 2 };
 
 /* The method these parts describe, not yet checked, or 0 with the vat's
- * error set. `trusted` parts may say what only the VM's own compiler
- * says otherwise: that the method protects, and which primitive it does
- * nothing but call. */
+ * error set. `trusted` parts may say what no others may: that the
+ * method protects, and which primitive it does nothing but call. */
 static Value make_method(Vat *v, Value parts, int inside, int trusted)
 {
     if (inside > MAX_INSIDE)
@@ -282,8 +260,7 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
                                "sites are counts");
     int unwritten = (INT_VAL(d->f[D_FLAGS]) & METHOD_UNWRITTEN) != 0;
     /* A method that is not written has no code that is ever run. The
-     * VM's compiler gives it an instruction all the same, and so may
-     * whoever else makes one. */
+     * compiler gives it an instruction all the same. */
     if (d->f[D_CODE] == V_NIL ? !unwritten
                               : !is_array(d->f[D_CODE], unwritten ? 0 : 1) ||
                                     obj_size(OBJ(d->f[D_CODE])) > 65535)
@@ -348,7 +325,7 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
         M->f[M_CODE] = VAL(code);
         /* A method that is one constant is run as the primitive for it,
          * whoever made it: the first four, in the order of what pushes
-         * them (compile.c, wrapped_primitive). */
+         * them (`wrapped:` in kernel/compiler.skep). */
         if (!full && n == 2 && b[0] <= OP_PUSH_FALSE && b[1] == OP_RETURN &&
             D->f[D_NARGS] == MK_INT(0) && D->f[D_NTEMPS] == MK_INT(0) &&
             D->f[D_FLAGS] == MK_INT(0))

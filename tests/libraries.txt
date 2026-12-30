@@ -38,3 +38,4 @@ task_vats
 memory
 models
 crew
+slow_texts

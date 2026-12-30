@@ -1,0 +1,487 @@
+ifNotNil: aBlock = ( aBlock value: self )
+----
+ifNotNil: aBlock ifNil: nilBlock = ( self ifNil: nilBlock ifNotNil: aBlock )
+----
+abs = ( self < 0 ifTrue: [ self negated ] ifFalse: [ self ] )
+----
+timesRepeat: aBlock = ( | i |
+        i := 0.
+        [ i < self ] whileTrue: [ aBlock value. i := i + 1 ].
+        ^ self )
+----
+includesSubstring: part = ( (self indexOf: part from: 1) > 0 )
+----
+>= other = ( (self compare: other) >= 0 )
+----
+, other = ( | out n |
+        n := self size.
+        out := self new: n + other size.
+        1 to: n do: [ :i | out at: i put: (self at: i) ].
+        1 to: other size do: [ :i | out at: n + i put: (other at: i) ].
+        ^ out )
+----
+detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] )
+----
+printString = ( 'an error: ' , message )
+----
+save: fileName = ( (port ask: 'save ' , fileName) = 'resumed' )
+----
+passesOnAsIs: name = ( | shape |
+        shape := self passOn: (self method: name).
+        ^ shape notNil and: [ shape at: 2 ] )
+----
+objectFrom: text = ( | scratch parts |
+        "What is wrong with the text is the caller's error, raised here:
+         where in the compiler it was found is no use to them."
+        parts := [ self methods: text ] onError: [ :e | ^ e pass ].
+        scratch := (| |).
+        (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
+        ^ scratch make )
+----
+classAt: offset = ( classes at: (self peek: offset) + 1 )
+----
+readHash = ( | from |
+        (self peek: 1) = 40 ifTrue: [
+            pos := pos + 2.
+            tokType := #litarray.
+            tokLen := 2.
+            turn := 1.
+            ^ self ].
+        pos := pos + 1.
+        from := pos.
+        (self classAt: 0) = 4
+            ifTrue: [ [ (self classAt: 0) >= 3 or: [ (self peek: 0) = 58 ] ] whileTrue: [ pos := pos + 1 ] ]
+            ifFalse: [ pos := (src past: inOperator from: pos + 1) - 1 ].
+        pos = from ifTrue: [ ^ self fail: 'expected a name after ''#''' ].
+        tokType := #symbol.
+        tokValue := (src copyFrom: from + 1 to: pos) asSymbol.
+        tokLen := pos - tokStart )
+----
+pushLit: value kind: kind = ( | k |
+        k := self addLit: value kind: kind.
+        fn emit: 4 with: k.
+        self adjust: 1 )
+----
+closes: type = (
+        ^ type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ] )
+----
+parseDefine = ( | shape |
+        self next.
+        (tokType == #ident or: [ tokType == #keyword or: [
+            tokType == #binop and: [ (tokValue == #<-) not ] ] ]) ifFalse: [
+            ^ self fail: 'expected a slot after ''addSlot:'', as in ''target addSlot: name = ( ... )''' ].
+        shape := self newList.
+        self parseSlot: shape.
+        self makeObject: shape.
+        self emitSend: #addSlots: args: 1 )
+----
+patchJump: after = ( | offset |
+        offset := fn ncode - after.
+        offset > 65535 ifTrue: [ ^ self fail: 'block is too long to inline' ].
+        fn code at: after - 1 put: offset // 256.
+        fn code at: after put: offset % 256 )
+----
+statement: parts = (
+        ok := true.
+        "(`method` holds the statement's method inside an array, and
+         `held` what the statement answered: a method that is itself in
+         a slot is run when the slot is read.)"
+        method := [ { maker methodFrom: parts } ] onError: [ :e |
+            self fail: 'error: ' , e message , '\n'.
+            reader <- ran: false.
+            ^ nil ].
+        done := false.
+        waited := false.
+        held := nil.
+        seen := vats current halted.
+        "Where the turn does not come to its end as the statement, how
+         it did end comes back here: as another turn (`came`), or in an
+         error that nothing could catch and that was not kept."
+        (self <- run) whenResolved: [ :x | self came ] whenBroken: [ :e | self broke: e ].
+        self <- ran.
+        ^ nil )
+----
+report: e = ( | lines out |
+        out := 'error: ' , e message , '\n'.
+        lines := e wholeTrace lines.
+        1 to: lines size - 1 do: [ :i |
+            (((lines at: i) = '  in <top>') and: [ (lines at: i + 1) = '  in a block in run' ]) ifTrue: [
+                1 to: i do: [ :k | out := out , (lines at: k) , '\n' ].
+                ^ out ] ].
+        lines do: [ :line | out := out , line , '\n' ].
+        ^ out )
+----
+begin: aLobby = (
+        self give: #clock port: #clockPort slot: (| clock := nil |) to: aLobby.
+        self give: #image port: #imagePort slot: (| image := nil |) to: aLobby.
+        self give: #processes port: #processPort slot: (| processes := nil |) to: aLobby.
+        self give: #console port: #consolePort slot: (| console := nil |) to: aLobby.
+        self give: #files port: #filePort slot: (| files := nil |) to: aLobby.
+        self give: #sockets port: #socketPort slot: (| sockets := nil |) to: aLobby.
+        ^ nil )
+----
+withAll: things = ( | l |
+        l := self new.
+        l addAll: things.
+        ^ l )
+----
+removeLast = (
+        count = 0 ifTrue: [ ^ self error: 'the list is empty' kind: #missing ].
+        ^ self removeAt: count )
+----
+do: aBlock separatedBy: betweenBlock = (
+        1 to: count do: [ :i |
+            i > 1 ifTrue: [ betweenBlock value ].
+            aBlock value: (items at: i) ].
+        ^ self )
+----
+asArray = ( | out |
+        out := {} new: count.
+        1 to: count do: [ :i | out at: i put: (items at: i) ].
+        ^ out )
+----
+sorted: inOrder = ( proto withAll: (self asArray sorted: inOrder) )
+----
+removeKey: key = (
+        ^ self removeKey: key ifAbsent: [ self error: 'the dictionary has no ' , key printString kind: #missing ] )
+----
+includes: thing = ( self anySatisfy: [ :each | each = thing ] )
+----
+allSatisfy: aBlock = (
+        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
+        ^ true )
+----
+rewrite: selector because: reason ensuring: aCheck = (
+        ^ self rewrite: selector because: reason asking: nil ensuring: aCheck )
+----
+on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3. mends := true |) )
+----
+quote: source as: label = ( | text |
+        text := label , '\n  '.
+        1 to: source size do: [ :i | | letter |
+            letter := source at: i.
+            text := text , letter.
+            letter = '\n' ifTrue: [ text := text , '  ' ] ].
+        ^ text , '\n' )
+----
+add: thing = (
+        self room: 1.
+        count := count + 1.
+        items at: count put: thing.
+        ^ thing )
+----
+remove: thing ifAbsent: aBlock = ( | i |
+        i := self indexOf: thing.
+        i = 0 ifTrue: [ ^ aBlock value ].
+        ^ self removeAt: i )
+----
+select: aBlock = ( | out |
+        out := proto new.
+        self do: [ :each | (aBlock value: each) ifTrue: [ out add: each ] ].
+        ^ out )
+----
+addDays: count = ( self fromDays: days + count )
+----
+addMicros: count = ( self micros: micros + count offset: offset )
+----
+stop = ( port ask: 'stop ' , id printString. ^ self )
+----
+folder = ( | path last |
+        path := self program.
+        last := 0.
+        1 to: path size do: [ :i | (path codeAt: i) = 47 ifTrue: [ last := i ] ].
+        last = 0 ifTrue: [ ^ '.' ].
+        last = 1 ifTrue: [ ^ '/' ].
+        ^ path copyFrom: 1 to: last - 1 )
+----
+keysAsked: how = ( | reply |
+        reply := port ask: how.
+        (reply codeAt: 1) = 48 ifTrue: [ ^ nil ].
+        ^ reply copyFrom: 2 to: reply size )
+----
+append: aText to: aPath = ( self put: 'append' text: aText at: aPath )
+----
+makeDirectory: aPath = ( self ask: 'mkdir ' , (self path: aPath) about: aPath. ^ nil )
+----
+on: aConsole = ( | e |
+        e := (| parent* = proto. console = aConsole.
+                lines := nil. count := 0.
+                paste := ''. pasteAt := 0.
+                ahead := ''. aheadAt := 0.
+                prompt := ''. buf := ''. pos := 0. at := 0. draft := nil |).
+        e lines: ({} new: 64).
+        ^ e )
+----
+insert: aString = (
+        buf := (buf copyFrom: 1 to: pos) , aString , (buf copyFrom: pos + 1 to: buf size).
+        pos := pos + aString size )
+----
+startArray = ( held := {} new: 16. count := 0. text := false )
+----
+quote: s = ( | out from c esc |
+        out := nil.
+        from := 1.
+        1 to: s size do: [ :i |
+            c := s codeAt: i.
+            esc := nil.
+            c = 34 ifTrue: [ esc := '\\"' ].
+            c = 92 ifTrue: [ esc := '\\\\' ].
+            c = 10 ifTrue: [ esc := '\\n' ].
+            c = 13 ifTrue: [ esc := '\\r' ].
+            c = 9 ifTrue: [ esc := '\\t' ].
+            (esc isNil and: [ c < 32 ]) ifTrue: [
+                esc := '\\u00' , (self hex: c // 16) , (self hex: c % 16) ].
+            esc notNil ifTrue: [
+                out isNil ifTrue: [ out := streams new. out nextPutAll: '"' ].
+                out nextPutAll: (s copyFrom: from to: i - 1); nextPutAll: esc.
+                from := i + 1 ] ].
+        out isNil ifTrue: [ ^ '"' , s , '"' ].
+        out nextPutAll: (s copyFrom: from to: s size); nextPutAll: '"'.
+        ^ out contents )
+----
+indexOf: name = (
+        1 to: count do: [ :i | (names at: i) = name ifTrue: [ ^ i ] ].
+        ^ 0 )
+----
+printString = ( 'a JSON object of ' , count printString )
+----
+number = ( | from float s v |
+        from := at.
+        float := false.
+        self code = 45 ifTrue: [ at := at + 1 ].
+        [ self digit ] whileTrue: [ at := at + 1 ].
+        self code = 46 ifTrue: [
+            float := true.
+            at := at + 1.
+            [ self digit ] whileTrue: [ at := at + 1 ] ].
+        ((self code = 101) or: [ self code = 69 ]) ifTrue: [
+            float := true.
+            at := at + 1.
+            ((self code = 43) or: [ self code = 45 ]) ifTrue: [ at := at + 1 ].
+            [ self digit ] whileTrue: [ at := at + 1 ] ].
+        s := text copyFrom: from to: at - 1.
+        v := float ifTrue: [ s asFloat ] ifFalse: [ s asInteger ].
+        v isNil ifTrue: [ v := s asFloat ].
+        v isNil ifTrue: [ ^ self bad: 'a number' ].
+        ^ v )
+----
+isAllowed: code = (
+        ^ (self isLetter: code) or: [ (code between: 48 and: 57) or: [ code = 95 or: [ code = 45 ] ] ] )
+----
+unseen = ( | one | one := self. ^ (| parent* = one. isUnseen = true |) )
+----
+request: name with: text = ( | r |
+        r := resolvers new.
+        waiting add: { name. text. r }.
+        (isOut or: [ waiting size > 1 ]) ifFalse: [ self <- put ].
+        ^ r promise )
+----
+schema: aSchema = (
+        (|
+            parent* = proto.
+            schema = aSchema.
+            accept: value = ( | kind |
+                kind := schema at: 'type'.
+                kind isString ifFalse: [ ^ { true. value } ].
+                "JSON has one sort of number, and some write 3 as 3.0."
+                (kind = 'integer' and: [ value isNumber and: [ value isInteger not
+                    and: [ value truncated = value ] ] ]) ifTrue: [ ^ { true. value truncated } ].
+                (makers is: value a: kind) ifTrue: [ ^ { true. value } ].
+                ^ { false. 'it is to be of type ' , kind , ', and is ' , (json write: value) } ).
+        |) )
+----
+read: aText = ( | value got |
+        value := json parse: aText ifBad: [ :e | nil ].
+        value isNil ifFalse: [
+            got := self accept: value.
+            (got at: 1) ifTrue: [ ^ got ] ].
+        ^ self accept: aText trimmed )
+----
+isUnseen: aName = ( (self entry: aName) at: 3 )
+----
+named: words for: entry = ( | names |
+        names := entry at: 4.
+        names isEmpty ifTrue: [ ^ words copyFrom: 2 to: words size ].
+        ^ { names at: 1 } , (words copyFrom: 2 to: words size) )
+----
+notUnderstood: selector with: given = ( | got |
+        got := (ask at: 1) value: group value: selector asString value: given.
+        "The answer in an array, or nil for a message that is no tool."
+        ^ got isNil ifTrue: [ self refuse: selector with: given ] ifFalse: [ got at: 1 ] )
+----
+ask: request = ( | first |
+        name isNil ifTrue: [ ^ port ask: request ].
+        first := request indexOf: '\n'.
+        ^ port ask: (request copyFrom: 1 to: first) , 'model: ' , name , '\n' ,
+                    (request copyFrom: first + 1 to: request size) )
+----
+assistant: aString calls: some by: aModel tokens: aNumber = (
+        ^ (|
+            parent* = proto.
+            role = 'assistant'.
+            text = aString.
+            calls = some.
+            model = aModel.
+            tokens = aNumber.
+        |) )
+----
+user: aString = ( self add: (kinds by: 'user' saying: aString) )
+----
+shorten: aModel = ( | first said text |
+        first := self keptFrom.
+        first = 1 ifTrue: [ ^ false ].
+        said := proto new.
+        said system: digest.
+        said user: (self transcriptTo: first - 1).
+        text := (aModel answer: said with: {}) text.
+        text isNil ifTrue: [ ^ self error: 'the model wrote nothing down of the conversation' ].
+        gist := text.
+        messages := self from: first.
+        ^ true )
+----
+openingWith: notes tools: some = ( | about text |
+        about := (agent understands: #intent) ifTrue: [ agent intent ] ifFalse: [ nil ].
+        text := some isEmpty
+            ifTrue: [ ending isNil ifTrue: [ 'Answer in plain text.' ] ifFalse: [ self giving ] ]
+            ifFalse: [ manners , ' When the work is done, ' ,
+                (ending isNil ifTrue: [ 'answer in plain text and call no tool.' ]
+                              ifFalse: [ 'give the answer by calling the tool ' , ending name , ', by itself.' ]) ].
+        about isString ifTrue: [ text := 'What you are for: ' , about , '\n\n' , text ].
+        notes isString ifTrue: [ text := text , '\n\n' , notes ].
+        (talk notNil and: [ talk gist notNil ]) ifTrue: [
+            text := text , '\n\nWhat was said in this conversation before what follows, in short:\n' , talk gist ].
+        ^ text )
+----
+call: aCall = (
+        ^ self outcomeOf: aCall then: [ :outcome :tool :hidden | self show: outcome of: tool unseen: hidden ] )
+----
+find: wordText = ? 'The notes that have a word, or part of one, in their subject or their text'
+        ( | wanted found |
+            wanted := self key: wordText.
+            found := ''.
+            self do: [ :subject :text |
+                ((self key: subject , ' ' , text) includesSubstring: wanted) ifTrue: [
+                    found := found , (self line: subject with: text) ] ].
+            ^ found isEmpty ifTrue: [ 'no note has ' , wordText printString ] ifFalse: [ found trimmed ] )
+----
+printString = (
+        notes isNil ifTrue: [ ^ 'the memory maker' ].
+        ^ 'a memory of ' , notes size printString )
+----
+add: anObject as: aName = ( | member turns bytes |
+        (members includesKey: aName) ifTrue: [
+            ^ self error: 'the crew has a ' , aName asString , ' already' ].
+        turns := turnLimit.
+        bytes := memoryLimit.
+        member := (|
+            name = aName.
+            origin = anObject.
+            turnLimit = turns.
+            memoryLimit = bytes.
+            vat := nil.
+            again := 0.
+        |).
+        self start: member.
+        members at: aName put: member.
+        ^ member vat root )
+----
+who: aVat = ( ^ members detect: [ :each | each vat = aVat ] ifNone: [ nil ] )
+----
+listenOn: aNumber host: aHost = ( | reply i |
+        reply := port ask: 'listen tcp ' , aHost , ' ' , aNumber printString.
+        i := 1.
+        [ (reply codeAt: i) ~= 32 ] whileTrue: [ i := i + 1 ].
+        ^ listeners on: port
+            id: (reply copyFrom: 1 to: i - 1) asInteger
+            number: (reply copyFrom: i + 1 to: reply size) asInteger )
+----
+end = ( port ask: 'end ' , id printString. ^ self )
+----
+runKept = (
+        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        held := { lobby doIt }.
+        self heard: (held at: 1).
+        done := true )
+----
+echo = ( | value shown |
+        held isNil ifTrue: [ ^ nil ].
+        value := held at: 1.
+        held := nil.
+        shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
+        shown isString ifTrue: [ (shown , '\n') print ] )
+----
+stop = (
+        door close.
+        image leave.
+        ^ nil )
+----
+history = ( ^ terminal root <- history )
+----
+next = ( | pending line |
+        pending := ''.
+        [ true ] whileTrue: [
+            console attend.
+            line := self readLine: (pending size > 0 ifTrue: [ '  ... ' ] ifFalse: [ self promptText ]).
+            line isNil ifTrue: [ ^ self leave ].
+            line == #cancel
+                ifTrue: [
+                    editor pasteClear.
+                    pending := '' ]
+                ifFalse: [
+                    (pending size = 0 and: [ self isPasting not and: [ self isExit: line ] ])
+                        ifTrue: [ ^ self leave ].
+                    pending := pending , line , '\n'.
+                    ((self isComplete: pending) and: [ self isPasting not ]) ifTrue: [
+                        editing ifTrue: [ self remember: pending ].
+                        ^ self run: pending ] ] ] )
+----
+isExit: aLine = ( | from to code word |
+        to := aLine size.
+        [ to > 0 and: [
+            code := aLine codeAt: to.
+            (code = 10) or: [ (code = 13) or: [ (code = 32) or: [ (code = 9) or: [ code = 46 ] ] ] ] ] ]
+                whileTrue: [ to := to - 1 ].
+        from := 1.
+        [ from <= to and: [
+            code := aLine codeAt: from.
+            (code = 32) or: [ code = 9 ] ] ] whileTrue: [ from := from + 1 ].
+        word := aLine copyFrom: from to: to.
+        ^ (word = 'exit') or: [ word = 'quit' ] )
+----
+empty = ( tools := json object. schemas := json object )
+----
+is: aVersion among: some = (
+        1 to: some size do: [ :i | (some at: i) = aVersion ifTrue: [ ^ true ] ].
+        ^ false )
+----
+on: aStarter run: aCommand = (
+        (|
+            parent* = proto.
+            starter = aStarter.
+            command = aCommand.
+            passed := {}.
+            link := nil. home := nil. era := nil. version := nil.
+            instructions := nil. chosen := nil. asked := 0.
+            patience := 60000. probing := 5000.
+            connect = ( starter start: self commandLine ).
+            called = ( command ).
+        |) )
+----
+textOf: result = ( | parts text |
+        parts := result at: 'content'.
+        parts isArray ifFalse: [ parts := {} ].
+        text := nil.
+        parts do: [ :each | | one |
+            one := (json isObject: each) ifTrue: [ self textOfPart: each ] ifFalse: [ json write: each ].
+            text := text isNil ifTrue: [ one ] ifFalse: [ text , '\n' , one ] ].
+        text isNil ifFalse: [ ^ text ].
+        (result includesKey: 'structuredContent')
+            ifTrue: [ ^ json write: (result at: 'structuredContent') ].
+        ^ '' )
+----
+isModern: reply = ( | e |
+        e := reply at: 'error'.
+        (json isObject: e) ifTrue: [ ^ #(-32020 -32021 -32022) includes: (e at: 'code') ].
+        ^ (json isObject: (reply at: 'result'))
+            and: [ ((reply at: 'result') at: 'supportedVersions') isArray ] )
+----

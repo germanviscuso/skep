@@ -858,6 +858,26 @@ int method_verify(Vat *v, Value method, char *why, size_t whylen);
 int method_finish(Vat *v, Value method, int trusted, char *why,
                   size_t whylen);
 /* parts.c */
+/* The parts of a method, an array (SPEC.md, A method as parts). */
+enum {
+    D_NAME,
+    D_NARGS,
+    D_NTEMPS,
+    D_FLAGS,
+    D_CODE,
+    D_LITS,
+    D_NAMES,
+    D_SOURCE,
+    D_INTENT,
+    D_ORIGIN,
+    D_STATUS,
+    D_EXAMPLES,
+    D_GIVEN, /* how many the maker gives */
+    D_STACK = D_GIVEN,
+    D_PRIM,
+    D_SITES,
+    D_SIZE
+};
 int method_parts_prim(Vat *v, Value *res);
 int method_from_prim(Vat *v, Value *res);
 int method_from_trusted_prim(Vat *v, Value *res);
@@ -865,6 +885,7 @@ Value method_of_kernel(Vat *v, Value parts);
 /* load.c: the kernel, compiled before, put into a vat. */
 int kernel_load(Vat *v, const char *text, size_t len);
 int opcode_length(int op);
+const char *opcode_name(int op);
 int primitives_prim(Vat *v, Value *res);
 /* snap.c: the image as bytes, and a number for the state they hold. */
 size_t snap_write(Image *img, uint64_t tag, void **bytes);
@@ -942,24 +963,14 @@ int64_t vat_export(Vat *v);
 /* Expects ST(0) = method and ST(1) = self; returns NULL with an error set. */
 Obj *vat_new_context(Vat *v);
 
-/* compile.c */
-enum {
-    COMPILE_STATEMENT, /* one top-level statement; self is the lobby */
-    COMPILE_METHODS    /* slot definitions that are all methods, compiled
-                          at run time: no primitives, nothing evaluated */
-};
-int skep_compile(Vat *v, const char *src, size_t len, size_t *pos, Value *out,
-                 int mode);
-
 /* kernel_data.c (generated) */
 extern const char skep_kernel[];
 extern const size_t skep_kernel_len;
 
 /* M_SOURCE is a string, nil, or, for a method of the embedded kernel, an
- * integer saying where in that text it is written. method_source answers
- * the text either way, making the string when it has to. */
-#define SOURCE_REF_LIMIT ((size_t)1 << 24)
-#define SOURCE_REF(off, len) MK_INT(((int64_t)(off) << 24) | (int64_t)(len))
+ * integer saying where in that text it is written: the place times 2 to
+ * the 24th, and the length. method_source answers the text either way,
+ * making the string when it has to. */
 Value method_source(Vat *v, Value method);
 
 #endif

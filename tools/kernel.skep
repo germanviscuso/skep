@@ -1,31 +1,43 @@
-"Compile the kernel's text with the compiler in Skep.
+"Compile the kernel with the compiler in Skep.
 
-     build/skep tools/kernel.skep TEXT OUT
+     build/skep tools/kernel.skep OUT FILE...
+     build/skep tools/kernel.skep --seed OUT FILE...
 
- TEXT is the kernel and the libraries, one after another, as the Makefile
- puts them together and as they are inside the program. OUT is given every
- statement of it as the parts of a method, in the form src/load.c reads: a
- VM started with `--kernel OUT` makes the built-in objects from that and
- compiles nothing. Which program runs this does not matter as long as its
- compiler knows the language TEXT is written in, and what is written is the
- same whoever wrote it."
+ The files are the kernel's and the libraries', in the order they are to
+ be read. OUT is given every statement of them as the parts of a method, in
+ the form src/load.c reads: a VM started with `--kernel OUT` makes the
+ built-in objects from that and compiles nothing. Which program runs this
+ does not matter as long as its compiler knows the language the files are
+ written in, and what is written is the same whoever wrote it.
+
+ A method of the kernel says for its source where that is in the text of
+ all the files together, which the program has inside. With --seed it says
+ nothing: that is for a file that is kept (boot/seed.kernel), to start a
+ build with, whose text has changed by the time it is used."
 told := console arguments.
-told size = 2 ifFalse: [
-    'usage: skep tools/kernel.skep TEXT OUT' printLine.
+seed := told size > 0 and: [ told first = '--seed' ].
+seed ifTrue: [ told := told copyFrom: 2 to: told size ].
+told size < 2 ifTrue: [
+    'usage: skep tools/kernel.skep [--seed] OUT FILE...' printLine.
     image leave: 2 ].
-text := files read: (told at: 1).
+names := told copyFrom: 2 to: told size.
+texts := names collect: [ :each | files read: each ].
+text := traits writeStream new.
+texts do: [ :each | text nextPutAll: each ].
+text := text contents.
 
 writer := (|
     out = traits writeStream new.
+    isSeed = seed.
     digits = { '0'. '1'. '2'. '3'. '4'. '5'. '6'. '7'. '8'. '9'. 'a'. 'b'. 'c'. 'd'. 'e'. 'f' }.
     "The parts of a method: the fifth are its code, bytes; the sixth its
-     literals, among them { #method. parts }; the twelfth its examples,
-     each the parts of a method."
+     literals, among them { #method. parts }; the eighth its source; the
+     twelfth its examples, each the parts of a method."
     method: parts = (
         out nextPutAll: '\na'; nextPutAll: parts size printString.
         1 to: parts size do: [ :i | | part |
             part := parts at: i.
-            part isNil
+            (part isNil or: [ i = 8 and: [ isSeed ] ])
                 ifTrue: [ out nextPutAll: ' n' ]
                 ifFalse: [
                     i = 5 ifTrue: [ self code: part ].
@@ -55,13 +67,32 @@ writer := (|
         out nextPutAll: tag; nextPutAll: s size printString; nextPutAll: ':'; nextPutAll: s ).
 |).
 
+"Code names primitives and instructions by number: here are the names."
+writer value: (_Primitives collect: [ :each | (each at: 1) asString ]).
+writer value: (_Opcodes collect: [ :each | (each at: 1) asString ]).
+
+"What is wrong with the text is said of the file it is in. The compiler
+ begins what it says with `line N: `, N being counted through all of them."
+complain := [ :e | | n rest at |
+    at := e message indexOf: ':'.
+    n := (e message copyFrom: 6 to: at - 1) asInteger.
+    rest := e message copyFrom: at to: e message size.
+    at := 1.
+    [ (at < texts size) and: [ n > (texts at: at) lines size ] ] whileTrue: [
+        n := n - (texts at: at) lines size.
+        at := at + 1 ].
+    console complain: (names at: at) , ':' , n printString , rest , '\n'.
+    image leave: 1.
+    nil ].
 compiler := traits compiler clone.
 compiler placed: true.
 at := 0.
+wrong := false.
 [ | made |
-    made := compiler statementIn: text from: at.
+    made := [ compiler statementIn: text from: at ] onError: [ :e | wrong := true. complain value: e ].
     made isNil ifTrue: [ false ] ifFalse: [
         writer method: (made at: 1).
         at := made at: 2.
         true ] ] whileTrue: [ ].
-files write: 'skep kernel 1' , writer out contents , '\n' to: (told at: 2).
+wrong ifFalse: [
+    files write: 'skep kernel 2\n' , writer out contents , '\n' to: told first ].

@@ -1,6 +1,6 @@
 35
 0
-true
+552307454
 7
 {{}. {'not'. #x}}
 0 pushLocal 0
@@ -15,34 +15,34 @@ line 1: '_Clone': primitives cannot be used in code compiled at run time
 42
 Twice n
 {'(self double: 0) = 1'}
-line 1: expected '.' between statements or ')' to close the method | true
-line 1: '_Clone': primitives cannot be used in code compiled at run time | true
-line 1: '_NoSuch:': primitives cannot be used in code compiled at run time | true
-line 1: 'a': code compiled at run time can only define methods | true
-line 1: code compiled at run time must define its methods in full | true
-line 1: code compiled at run time must define its methods in full | true
-line 1: expected '.' between statements or ')' to close the method | true
-line 1: after a description comes example: with an expression, or the body in parentheses, not 'examples:' | true
-line 1: example: comes before the body of a method, after its description: name = ? 'why' example: expression ( body ) | true
-line 1: expected a description in quotes after '?' | true
-line 1: a method must start with its name and parameters, as in 'name: x = ( ... )' | true
-line 1: unexpected text after the method | true
-line 1: expected an expression | true
-line 1: unterminated string | true
-line 1: unterminated comment | true
-line 1: 't' is declared twice | true
-line 1: slot 'a' is defined twice | true
-line 1: ';' must come after a message: 'a foo; bar' sends both to a | true
-line 1: expected a message after '<-' | true
-line 1: '_Clone': a primitive cannot be sent with '<-' | true
-line 1: cannot assign to 'self' | true
-line 1: only numbers, strings, symbols, true, false, nil and nested arrays can appear in '#( )' | true
-line 1: integer literal is too large | true
-line 3: expected '.' between statements or ')' to close the method | true
-line 1: unexpected character '$' | true
-line 1: expected an argument name after the keyword | true
-line 1: expected an argument name after '+' | true
-line 1: expected '|' after the block parameters | true
-line 1: expected an expression | true
-line 1: expected a slot after 'addSlot:', as in 'target addSlot: name = ( ... )' | true
-line 1: a method body must come straight after a slot's name and '=', as in 'name = ( ... )' or 'name: x = ( ... )' | true
+line 1: expected '.' between statements or ')' to close the method
+line 1: '_Clone': primitives cannot be used in code compiled at run time
+line 1: '_NoSuch:': primitives cannot be used in code compiled at run time
+line 1: 'a': code compiled at run time can only define methods
+line 1: code compiled at run time must define its methods in full
+line 1: code compiled at run time must define its methods in full
+line 1: expected '.' between statements or ')' to close the method
+line 1: after a description comes example: with an expression, or the body in parentheses, not 'examples:'
+line 1: example: comes before the body of a method, after its description: name = ? 'why' example: expression ( body )
+line 1: expected a description in quotes after '?'
+line 1: a method must start with its name and parameters, as in 'name: x = ( ... )'
+line 1: unexpected text after the method
+line 1: expected an expression
+line 1: unterminated string
+line 1: unterminated comment
+line 1: 't' is declared twice
+line 1: slot 'a' is defined twice
+line 1: ';' must come after a message: 'a foo; bar' sends both to a
+line 1: expected a message after '<-'
+line 1: '_Clone': a primitive cannot be sent with '<-'
+line 1: cannot assign to 'self'
+line 1: only numbers, strings, symbols, true, false, nil and nested arrays can appear in '#( )'
+line 1: integer literal is too large
+line 3: expected '.' between statements or ')' to close the method
+line 1: unexpected character '$'
+line 1: expected an argument name after the keyword
+line 1: expected an argument name after '+'
+line 1: expected '|' after the block parameters
+line 1: expected an expression
+line 1: expected a slot after 'addSlot:', as in 'target addSlot: name = ( ... )'
+line 1: a method body must come straight after a slot's name and '=', as in 'name = ( ... )' or 'name: x = ( ... )'

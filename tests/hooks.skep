@@ -86,20 +86,20 @@ m describe print.
 (traits mirror on: 42) kind printLine.
 
 "Code compiled at run time: methods only, no primitives, no lobby."
-made := _ParseMethods: 'twice: n = ( n * 2 ). thrice: n = ( n * 3 )'.
+compile := [ :text | traits compiler parse: text ].
+made := compile value: 'twice: n = ( n * 2 ). thrice: n = ( n * 3 )'.
 made slotNames printLine.
 (made twice: 4) printLine.
-(_ParseMethods: 'x = 3') printLine.
-(_ParseMethods: 'x := 3') printLine.
-(_ParseMethods: 'p* = ( 1 )') printLine.
-(_ParseMethods: 'x = ( _GC )') printLine.
-(_ParseMethods: 'x = ? ''later''') printLine.
-(_ParseMethods: 'x = ( 1 ) |) foo') printLine.
-(_ParseMethods: '( | t | t := 1. t )') printLine.
-(_ParseMethods: 'x = ( 1. | t | t := 2. t )') printLine.
-(_ParseMethods: 'x = ') printLine.
-_ParseMethods: 42.
-spy := _ParseMethods: 'peek = ( traits )'.
+(compile value: 'x = 3') printLine.
+(compile value: 'x := 3') printLine.
+(compile value: 'p* = ( 1 )') printLine.
+(compile value: 'x = ( _GC )') printLine.
+(compile value: 'x = ? ''later''') printLine.
+(compile value: 'x = ( 1 ) |) foo') printLine.
+(compile value: '( | t | t := 1. t )') printLine.
+(compile value: 'x = ( 1. | t | t := 2. t )') printLine.
+(compile value: 'x = ') printLine.
+spy := compile value: 'peek = ( traits )'.
 spy peek.
 
 "Slots can be replaced and taken out."

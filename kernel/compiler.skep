@@ -6,20 +6,23 @@
 
      traits compiler slots: 'double: n = ( n * 2 )'
 
- What it answers for a text is what the VM's own compiler makes of the
- same text, byte for byte: it is that compiler, statement for statement,
- so that each can be measured against the other (tests/slow_compiler.skep
- does that for every method in the image). It makes parts and not
- methods. Whether parts may become a method is the VM's to say, in
- methodFrom:, and parts that name a primitive may not.
+ It is the only compiler there is: files, the prompt, what a model writes
+ and the kernel, itself included, go through it. (The kernel that is in
+ the program was compiled by the one before; the Makefile says how a build
+ begins.) It makes parts and not methods. Whether parts may become a
+ method is the VM's to say, in methodFrom:, and parts that name a
+ primitive may not.
+
+ There was one in C first, which this was written after, statement for
+ statement, so that each could be measured against the other; SPEC.md
+ tells of it. Hence its shape: it builds no tree.
 
  One pass, recursive descent, writing code as it reads. Places in the
- text are counted from 0, as the VM's compiler counts them.
+ text are counted from 0.
 
  The text itself is read once. Every token is kept as it is read, and
  with each opening bracket where it is closed, so that looking ahead and
- going back are a matter of numbers. (The VM's compiler reads again; it
- has little to compile.)"
+ going back are a matter of numbers."
 
 traits _AddSlots: (| compiler = (| |) |).
 
@@ -173,8 +176,7 @@ traits compiler _AddSlots: (|
     methods: text = ( self clone object: text runtime: true ).
 
     "An object that holds the methods written in `text`: read here, and
-     made into methods by the VM once it has checked them. Nothing of the
-     VM's own compiler is used."
+     made into methods by the VM once it has checked them."
     objectFrom: text = ( | scratch parts |
         "What is wrong with the text is the caller's error, raised here:
          where in the compiler it was found is no use to them."

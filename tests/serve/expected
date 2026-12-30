@@ -12,7 +12,7 @@ status 1
 #mended
 0
 error: line 1: expected an expression
-error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM's own compiler may
+error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 2
 {2. 4}
 Skep 0.3 (M2). Type exit or press Ctrl-D to leave.

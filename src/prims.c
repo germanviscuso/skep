@@ -144,7 +144,8 @@ static int prim_num_eq(Vat *v, Value *res) { return num_compare(v, res, '='); }
 
 /* What a method answers that is one constant and nothing else, like
  * `isNil = ( false )`: it is taken for a method that only passes itself to
- * one of these, and is run without a context (wrapped_primitive). */
+ * one of these, and is run without a context (`wrapped:` in
+ * kernel/compiler.skep, and parts.c). */
 static int prim_self(Vat *v, Value *res) { *res = P_RECV; return PRIM_OK; }
 static int prim_nil(Vat *v, Value *res) { (void)v; *res = V_NIL; return PRIM_OK; }
 static int prim_true(Vat *v, Value *res) { (void)v; *res = V_TRUE; return PRIM_OK; }
@@ -919,65 +920,6 @@ static int prim_method_run_on(Vat *v, Value *res)
     return PRIM_ACTIVATED;
 }
 
-/*
- * `_ParseMethods: source` compiles slot definitions that must all be
- * methods and answers an object holding them, ready for _AddSlots:. If the
- * source does not compile it answers the compiler's message as a string
- * instead. Code compiled this way cannot name a primitive and is given no
- * object to start from: what it can do depends entirely on the object its
- * methods are later added to.
- *
- * `_ParseSlots: source` is the same for slots of any kind, primitives and
- * all, as the kernel's are compiled. Nothing in the image is made this
- * way: what runs code that arrives is the compiler in Skep
- * (kernel/compiler.skep). The two are how that compiler is measured
- * against this one (tests/compiler.skep, tests/slow_compiler.skep), and
- * go when this one does.
- */
-static int parse(Vat *v, Value *res, int mode)
-{
-    if (!is_type(P_ARG(0), T_STRING))
-        return fail(v, "source code must be a string");
-    size_t n = bytes_len(OBJ(P_ARG(0)));
-    char *buf = malloc(n + 5);
-    if (!buf)
-        vat_fatal("out of memory");
-    memcpy(buf, "(|", 2);
-    memcpy(buf + 2, bytes_ptr(OBJ(P_ARG(0))), n);
-    memcpy(buf + 2 + n, "|)", 3);
-    size_t pos = 0;
-    Value method = V_NIL;
-    int r = skep_compile(v, buf, n + 4, &pos, &method, mode);
-    free(buf);
-    if (r <= 0) {
-        char msg[sizeof v->err];
-        memcpy(msg, v->err, sizeof msg);
-        v->err[0] = 0;
-        *res = str_new(v, msg, strlen(msg));
-        return PRIM_OK;
-    }
-    /* Run the compiled literal, which only builds the object. */
-    PUSH(V_NIL);
-    PUSH(method);
-    Obj *c = vat_new_context(v);
-    POPN(2);
-    if (!c)
-        return PRIM_FAIL;
-    OBJ(v->ctx)->f[C_SP] = MK_INT(v->pbase);
-    v->ctx = VAL(c);
-    return PRIM_ACTIVATED;
-}
-
-static int prim_parse_methods(Vat *v, Value *res)
-{
-    return parse(v, res, COMPILE_METHODS);
-}
-
-static int prim_parse_slots(Vat *v, Value *res)
-{
-    return parse(v, res, COMPILE_STATEMENT);
-}
-
 /* ------------------------------------------------------------------ ports */
 
 /*
@@ -1214,8 +1156,6 @@ const PrimDef skep_prims[] = {
     {"_MethodFrom:", 1, method_from_prim},
     {"_MethodFromTrusted:", 1, method_from_trusted_prim},
     {"_RunOn:", 1, prim_method_run_on},
-    {"_ParseMethods:", 1, prim_parse_methods},
-    {"_ParseSlots:", 1, prim_parse_slots},
     {"_EventualSend:With:", 2, vat_eventual_send},
     {"_EventualTell:With:", 2, vat_eventual_tell},
     {"_PromiseWhen:Broken:", 2, vat_promise_when},

@@ -1,0 +1,41 @@
+"The compiler was first written in C, and this one after it; the one in C
+ is gone (it is in the history, up to 31 December 2026). What it said is
+ kept here. tests/compiler/texts are eighty methods of the kernel and the
+ libraries as they were then. Each is compiled as it stands, and then with
+ one character taken out, and with one swapped for the next, at every
+ fifth place. At every place, of these and of every other method there
+ was, the two compilers made the same parts or refused the text in the
+ same words. The number at the end is made of all those parts and words:
+ if it changes, what the compiler makes of some text has changed, which
+ may be meant."
+judge := (|
+    compiler := nil.
+    made := 0.
+    refused := 0.
+    sum := 0.
+    note: text = ( sum := (sum * 31 + text _StrHash) % 1000000007 ).
+    try: text = ( | mine |
+        mine := [ compiler methods: text ] onError: [ :e | e message ].
+        mine isString
+            ifTrue: [ refused := refused + 1. self note: mine ]
+            ifFalse: [ made := made + 1. self note: mine printString ] ).
+|).
+"Code names the two primitives of an eventual send by their numbers, which
+ are not the compiler's doing: they are given numbers that stay."
+judge compiler: traits compiler clone.
+judge compiler sendNumber: 1000.
+judge compiler tellNumber: 1001.
+all := files read: console folder , '/compiler/texts'.
+from := 1.
+count := 0.
+[ at := all indexOf: '\n----\n' from: from. at > 0 ] whileTrue: [ | text |
+    text := all copyFrom: from to: at - 1.
+    judge try: text.
+    count := count + 1.
+    1 to: text size - 1 do: [ :p |
+        (p + count) % 5 = 0 ifTrue: [
+            judge try: (text copyFrom: 1 to: p - 1) , (text copyFrom: p + 1 to: text size).
+            judge try: (text copyFrom: 1 to: p - 1) , (text at: p + 1) , (text at: p)
+                , (text copyFrom: p + 2 to: text size) ] ].
+    from := at + 6 ].
+{ count. judge made. judge refused. judge sum } printLine.

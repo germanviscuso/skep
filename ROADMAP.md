@@ -22,14 +22,13 @@ pieces that are each committed and measured.
    grows with every message on several threads, and still cannot be cut
    where a saved image has made it unnecessary; a host without threads
    cannot rerun one that was kept on several.
-3. **The fixed point.** Large. The kernel compiled by the compiler in
-   Skep, writing the same boot image byte for byte; after it `compile.c`
-   (2,164 lines, the largest reduction of C there is left) can go or
-   stop growing. Three parts: a bootstrap program in Skep that reads the
-   kernel and writes an image; the comparison of the two images; and the
-   decision whether a build may start from an image made earlier.
-   Better after item 4, since the kernel would then be compiled at the
-   Skep compiler's speed. Items under "Out of C".
+3. **The fixed point.** Done (31 December 2026), and with it the C
+   compiler is gone: 2,176 lines, the largest reduction of C there was.
+   The kernel is compiled by the compiler in Skep, writes the same boot
+   image the C compiler's did, and compiles itself to the same bytes. A
+   build begins with a kernel compiled before and kept as text
+   (`boot/seed.kernel`); what that costs, and what answers it, is in
+   `SPEC.md` ("No compiler in C").
 4. **The compiler in Skep made faster.** Done (31 December 2026). It
    reads the text once: 0.41 microseconds a character of the kernel's
    text, 0.9 of dense code, where it was 1.2. Left, if a slow board needs
@@ -45,8 +44,8 @@ pieces that are each committed and measured.
    stay in C.
 7. **Small things in the language**, each its own commit:
    - `super`, or resending a message to a parent from a method that
-     overrides it. Small to medium: a new instruction or primitive, both
-     compilers, the verifier, the debugger's table, the editor's grammar
+     overrides it. Small to medium: a new instruction or primitive, the
+     compiler, the verifier, the debugger's table, the editor's grammar
    - the fuel a turn has used, readable from Skep. Small; an agent's
      budget and a rewrite kept only if it is cheaper both want it, so it
      may come with either
@@ -324,9 +323,7 @@ the `-e` and file runner (done); code compiled at run time through the
 Skep compiler (done); promises out of `image.c` (built, measured, and
 left in C: below); the text of traces and of the journal's listing, and
 primitives that are only conveniences.
-- [x] Starting is loading an image. The C compiler is still what makes
-      that image, when the program is built. It compiles nothing else
-      that runs.
+- [x] Starting is loading an image, which the build makes.
 - [x] A file and `-e` are run by the image (`kernel/runner.skep`), with
       the compiler in Skep, which is now part of the kernel
       (`kernel/compiler.skep`). The host's statement loop, its printing
@@ -339,8 +336,8 @@ primitives that are only conveniences.
   - The C did not get smaller: 15,777 lines before, 15,792 after. What
     left (some 110 lines) is about what came in: the trusted way of
     making a method, five things the image port is asked, and
-    `_ParseSlots:` for the tests. The compiler in C is what is large,
-    and it stays for as long as it compiles the kernel
+    `_ParseSlots:` for the tests. The compiler in C is what was large,
+    and it went two days later
   - What it did: one compiler runs every program, the prompt and what
     a model writes, where there were two and the one in Skep ran
     little. Running the suite through it found two mistakes at once
@@ -378,9 +375,8 @@ primitives that are only conveniences.
         the vat that is spoken to; it should hand that to the terminal's
         vat as the runner hands it to the reader, and the two should be
         one
-  - [ ] `_ParseMethods:` has no user left in the image. It and
-        `_ParseSlots:` are how the tests measure the compiler in Skep
-        against the one in C, and go when that one does
+  - [x] `_ParseMethods:` and `_ParseSlots:` are gone with the compiler
+        in C, which they were the door to
 - [x] The prompt: the line editor, the loop, what is said of a
       statement that fails, and the asker's end of a served image. In C
       it was some 650 lines of `main.c`; what the host does for it now
@@ -403,8 +399,8 @@ primitives that are only conveniences.
   - [ ] a kernel-only build has no prompt and says so. It has the
         compiler now; what the prompt still needs of the libraries is
         streams, the console and the line editor
-- [ ] The compiler (`compile.c`, the largest file). It is a bootstrap
-      compiler by intent. A compiler in Skep needed the image to be saved
+- [x] The compiler (`compile.c`, the largest file, gone since 31 December
+      2026). It was a bootstrap compiler by intent. A compiler in Skep needed the image to be saved
       and loaded first, which it now is, so that the system starts from
       an image and not from source. The steps, after "Bootstrapping a
       Smalltalk" (Casaccio and others, 2011; see `SPEC.md`, Defining Skep
@@ -449,17 +445,20 @@ primitives that are only conveniences.
         compiler makes of it: the kernel's own statements, by the boot
         image they give
   - [x] It keeps the tokens it has read, and where each bracket closes
-  - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the
-        VM. Nothing in the image uses them since 29 December 2026; the
-        tests do, to hold the two compilers to each other
+  - [x] `_ParseMethods:` and the C compiler's run-time mode leave the
+        VM, with the rest of it
   - [x] The fixed point: the kernel compiled by the Skep compiler
         (`tools/kernel.skep`) gives the same boot image byte for byte,
         and compiles itself to the same again (`make test`)
   - [x] The bootstrap in Skep: that program writes the parts of every
         statement, and `src/load.c` makes the built-in objects of them
-  - [ ] Decide whether the C compiler goes altogether. Without it a build
-        starts from an image somebody made earlier, which is what the
-        paper warns against; with it there are two compilers to keep
+  - [x] Whether the C compiler goes altogether: it went. A build starts
+        from a compiled kernel somebody made earlier, which is what the
+        paper warns against. It is text, the suite checks that what comes
+        of it makes itself again, and the last system with the C compiler
+        writes the same seed byte for byte
+  - [ ] The seed is 214 KB and changes wholly when it is made anew. If
+        that comes to be often, the repository will feel it
 - [ ] The prompt: line editing, history, pastes, the multi-line rule
       (half of `main.c`). Needs a port for keys and a port for output.
 - [x] Promises: decided 30 December 2026 that they stay in C. They were

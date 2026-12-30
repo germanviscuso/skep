@@ -6,6 +6,7 @@
 #   make live       run the model-written tests against a real endpoint
 #   make bench      time the benchmarks, against Python, Lua and Node
 #   make bench-against REF=commit   the same on two builds, run in turn
+#   make seed       compile the kernel a build starts from anew
 #   make clean
 #
 # Each of these but the last says how long it took when it is over,
@@ -22,7 +23,7 @@ WARN     = -std=c99 -pedantic -Wall -Wextra -Wshadow -Wstrict-prototypes
 LDLIBS   = -lm -pthread
 
 BUILD   ?= build
-SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
+SRC      = src/heap.c src/object.c src/interp.c src/prims.c \
            src/vat.c src/wire.c src/image.c src/debug.c src/snap.c \
            src/journal.c src/verify.c src/parts.c src/load.c \
            src/main.c
@@ -77,82 +78,114 @@ $(BUILTIN): $(KERNEL) $(LIBS) $(BUILD)/embed Makefile
 	cat $(KERNEL) $(LIBS) > $(BUILD)/kernel.skep
 	$(BUILD)/embed $(BUILD)/kernel.skep $@ skep_kernel
 
-# The program is built twice. The first has no boot image in it and makes
-# its built-in objects by compiling the kernel; it is run once, here, to
-# write them out. The second has that image inside and starts from it.
+# The kernel is compiled by the compiler in Skep, which is part of the
+# kernel. So a build starts from a kernel that was compiled before and is
+# kept, boot/seed.kernel, and goes:
+#
+#   skep-first      the VM with that seed inside. What it is for is to run
+#                   tools/kernel.skep once, and to write the boot image
+#   kernel.parts    the kernel and the libraries as they are now, compiled
+#   boot.image      the built-in objects made from that, written out
+#   skep            the VM with the boot image inside, which starts from it
+#
+# The seed's own compiler has to understand the kernel's text and nothing
+# more, so it is made anew (`make seed`) when the language the kernel is
+# written in has changed, and not when the kernel has.
+#
 # For a build that cannot run what it builds, set HOSTCC to a compiler for
-# this machine: an image written here is good for any 64-bit target of
-# the same byte order, and a target it is not good for compiles the
-# kernel at each start instead.
+# this machine: an image written here is good for any 64-bit target of the
+# same byte order.
 HOSTCC  ?= $(CC)
 BOOT     = $(BUILD)/boot_data.c
-
-$(BUILD)/no_boot.c: Makefile
-	@mkdir -p $(BUILD)
-	printf '#include <stddef.h>\nconst char skep_boot[] = {0};\nconst size_t skep_boot_len = 0;\n' > $@
-
-$(BUILD)/skep-first: $(SRC) $(HDR) $(BUILTIN) $(BUILD)/no_boot.c Makefile
-	$(HOSTCC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(BUILTIN) $(BUILD)/no_boot.c $(LDLIBS)
-
-$(BOOT): $(BUILD)/skep-first $(BUILD)/embed
-	$(BUILD)/skep-first --write-boot $(BUILD)/boot.image
-	$(BUILD)/embed $(BUILD)/boot.image $@ skep_boot
+OBJ      = $(BUILD)/obj
+OBJS     = $(SRC:src/%.c=$(OBJ)/%.o)
+ifeq ($(HOSTCC),$(CC))
+HOSTOBJ  = $(OBJ)
+else
+HOSTOBJ  = $(BUILD)/hostobj
+$(HOSTOBJ)/%.o: src/%.c $(HDR) Makefile
+	@mkdir -p $(HOSTOBJ)
+	$(HOSTCC) $(WARN) $(CFLAGS) -Isrc -c -o $@ $<
+endif
+HOSTOBJS = $(SRC:src/%.c=$(HOSTOBJ)/%.o)
+SEED     = boot/seed.kernel
+# What tools/kernel.skep itself needs of the libraries.
+SEEDLIBS = lib/collections.skep lib/smalltalk.skep lib/os.skep lib/stream.skep
 
 # The Makefile is listed so that a change of options rebuilds.
-$(BUILD)/skep: $(SRC) $(HDR) $(BUILTIN) $(BOOT) Makefile
-	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(BUILTIN) $(BOOT) $(LDLIBS)
+$(OBJ)/%.o: src/%.c $(HDR) Makefile
+	@mkdir -p $(OBJ)
+	$(CC) $(WARN) $(CFLAGS) -Isrc -c -o $@ $<
+
+# A stage has one of the two inside, and none of the other.
+$(BUILD)/none.c: Makefile
+	@mkdir -p $(BUILD)
+	printf '#include <stddef.h>\nconst char skep_boot[] = {0};\nconst size_t skep_boot_len = 0;\n' > $@
+$(BUILD)/no_seed.c: Makefile
+	@mkdir -p $(BUILD)
+	printf '#include <stddef.h>\nconst char skep_seed[] = {0};\nconst size_t skep_seed_len = 0;\n' > $@
+
+$(BUILD)/seed_data.c: $(SEED) $(BUILD)/embed
+	$(BUILD)/embed $(SEED) $@ skep_seed
+
+$(BUILD)/skep-first: $(HOSTOBJS) $(BUILTIN) $(BUILD)/none.c $(BUILD)/seed_data.c
+	$(HOSTCC) $(CFLAGS) -o $@ $(HOSTOBJS) $(BUILTIN) $(BUILD)/none.c $(BUILD)/seed_data.c $(LDLIBS)
+
+$(BUILD)/kernel.parts: $(BUILD)/skep-first tools/kernel.skep
+	$(BUILD)/skep-first tools/kernel.skep $@ $(KERNEL) $(LIBS)
+
+$(BOOT): $(BUILD)/kernel.parts
+	$(BUILD)/skep-first --kernel $(BUILD)/kernel.parts --write-boot $(BUILD)/boot.image
+	$(BUILD)/embed $(BUILD)/boot.image $@ skep_boot
+
+$(BUILD)/skep: $(OBJS) $(BUILTIN) $(BOOT) $(BUILD)/no_seed.c
+	$(CC) $(CFLAGS) -o $@ $(OBJS) $(BUILTIN) $(BOOT) $(BUILD)/no_seed.c $(LDLIBS)
 
 ifneq ($(MAKELEVEL),0)
 # The suite runs on the program as built, which starts from its boot
-# image, and again on the first-stage program, which compiles the kernel.
-# The image must come out the same when written a second time, and the
-# program must really have started from it. Last, a program is built with
-# the kernel and no library, and runs every test that is not about a
-# library (tests/libraries.txt lists those): the kernel may not come to
-# need what is built on it.
+# image, and it must really have started from it. Then the fixed point: the
+# kernel that the seed's compiler made has a compiler of its own, which
+# must make the same of the kernel's text, and the built-in objects made
+# from that are the same bytes. Last, a program is built with the kernel
+# and no library, and runs every test that is not about a library
+# (tests/libraries.txt lists those): the kernel may not come to need what
+# is built on it.
 test: $(BUILD)/skep
 	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep
-ifndef ONE_STAGE
-	@echo "and compiling the kernel at each start:"
-	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep-first
-endif
-	@$(BUILD)/skep --write-boot $(BUILD)/boot.again
-	@cmp -s $(BUILD)/boot.again $(BUILD)/boot.image || \
-	    { echo "FAIL the boot image differs when written again"; exit 1; }
 	@$(BUILD)/skep --stats -e 1 2>&1 | grep -q 'from the boot image' || \
 	    { echo "FAIL the program did not start from its boot image"; exit 1; }
 	@echo "ok: the boot image"
-	@$(BUILD)/skep tools/kernel.skep $(BUILD)/kernel.skep $(BUILD)/kernel.parts
-	@$(BUILD)/skep --verify --kernel $(BUILD)/kernel.parts --write-boot $(BUILD)/boot.skep
-	@cmp -s $(BUILD)/boot.skep $(BUILD)/boot.image || \
-	    { echo "FAIL the kernel compiled in Skep gives another boot image"; exit 1; }
-	@$(BUILD)/skep --kernel $(BUILD)/kernel.parts tools/kernel.skep \
-	    $(BUILD)/kernel.skep $(BUILD)/kernel.again
+	@$(BUILD)/skep tools/kernel.skep $(BUILD)/kernel.again $(KERNEL) $(LIBS)
 	@cmp -s $(BUILD)/kernel.again $(BUILD)/kernel.parts || \
-	    { echo "FAIL that kernel compiles itself to something else"; exit 1; }
-	@echo "ok: the kernel compiled in Skep, by itself, is the same kernel"
-	@rm -f $(BUILD)/skep-test.image
-	@cd $(BUILD) && ./skep-first --save skep-test.image \
-	    $(CURDIR)/tests/image/exit.skep > /dev/null && \
-	    ./skep --load skep-test.image $(CURDIR)/tests/image/exit.next | \
-	    cmp -s - $(CURDIR)/tests/image/exit.next.expected || \
-	    { echo "FAIL an image saved by the first stage, loaded by the second"; exit 1; }
-	@echo "ok: an image saved by one stage and loaded by the other"
-	@$(MAKE) --no-print-directory BUILD=$(BUILD)/alone LIBS= \
-	    $(BUILD)/alone/skep-first > /dev/null
+	    { echo "FAIL the kernel compiles itself to something else than the seed does"; exit 1; }
+	@$(BUILD)/skep --verify --kernel $(BUILD)/kernel.again --write-boot $(BUILD)/boot.again
+	@cmp -s $(BUILD)/boot.again $(BUILD)/boot.image || \
+	    { echo "FAIL that kernel gives another boot image"; exit 1; }
+	@echo "ok: the kernel, compiled by itself, is the same kernel"
+	@$(MAKE) --no-print-directory BUILD=$(BUILD)/alone OBJ=$(OBJ) LIBS= \
+	    $(BUILD)/alone/skep > /dev/null
 	@echo "and the kernel alone, with no library built in:"
-	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/alone/skep-first --kernel
+	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/alone/skep --kernel
 	@echo "and on several threads:"
 	@$(BUILD)/skep tests/run_threads.skep $(BUILD)/skep $(THREAD_RUNS)
 	@$(BUILD)/skep tests/run_serve.skep $(BUILD)/skep
 
+# Make the seed anew, from the kernel as it is now. It is kept in the
+# repository, so this is done only when the seed there can no longer
+# compile the kernel's text, or before it comes to that: a new piece of
+# syntax is first put into the compiler, then into the seed, and only then
+# used in the kernel.
+seed: $(BUILD)/skep
+	$(BUILD)/skep tools/kernel.skep --seed $(BUILD)/seed.kernel $(KERNEL) $(SEEDLIBS)
+	$(BUILD)/skep --kernel $(BUILD)/seed.kernel tools/kernel.skep $(BUILD)/kernel.again $(KERNEL) $(LIBS)
+	cmp $(BUILD)/kernel.again $(BUILD)/kernel.parts
+	cp $(BUILD)/seed.kernel $(SEED)
+
 # How often each threaded test is run in each of its ways.
 THREAD_RUNS ?= 5
 
-# The suite is run on the program as built, and not once more on the first
-# stage: that is the same C, which has compiled the kernel to get here.
 san:
-	@$(MAKE) --no-print-directory BUILD=build-san ONE_STAGE=1 \
+	@$(MAKE) --no-print-directory BUILD=build-san \
 	    CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" test
 
 # The threaded tests under the thread sanitizer, which reports memory two
@@ -196,4 +229,4 @@ endif
 clean:
 	rm -rf build build-san build-tsan
 
-.PHONY: all test san tsan live bench bench-against clean
+.PHONY: all test san tsan live bench bench-against seed clean

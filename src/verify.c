@@ -253,8 +253,8 @@ static int check_code(Check *c, Obj *m, const char *name)
              * they are handed themselves. */
             if (c->made == 1 && skep_prims[a1].fn != vat_eventual_send &&
                 skep_prims[a1].fn != vat_eventual_tell)
-                FAIL(pc, "it names a primitive, which only the VM's own "
-                         "compiler may", 0, 0);
+                FAIL(pc, "it names a primitive, which only trusted "
+                         "code may", 0, 0);
             if (skep_prims[a1].argc != a2)
                 FAIL(pc, "primitive %ld given %ld arguments", a1, a2);
             NEED(a2 + 1);
@@ -399,8 +399,8 @@ static int check_method(Check *c, Value method, int as_block)
         return fail(c, name, -1, "a stack of no size the VM would give", 0, 0);
     if (c->made == 1 && ((m->f[M_PRIM] != V_NIL && !is_constant(m)) ||
                     (INT_VAL(m->f[M_FLAGS]) & METHOD_PROTECTS)))
-        return fail(c, name, -1, "it claims what only the VM's own compiler "
-                                 "may give a method", 0, 0);
+        return fail(c, name, -1, "it claims what only trusted code may "
+                                 "give a method", 0, 0);
     if (m->f[M_PRIM] != V_NIL &&
         (!small(m->f[M_PRIM], 0, skep_nprims - 1) ||
          skep_prims[INT_VAL(m->f[M_PRIM])].argc != INT_VAL(m->f[M_NARGS])))

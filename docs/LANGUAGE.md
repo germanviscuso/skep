@@ -574,8 +574,8 @@ written in Skep is built on.
 There is one, and it is an object in the image: `traits compiler`
 (`kernel/compiler.skep`). It is the compiler that runs what you write:
 the statements of a file, what is entered at the prompt, and the methods
-a model writes. The VM's own compiler, in C, compiles the kernel when the
-program is built, this compiler included, and nothing after that. It
+a model writes. It is also what compiles the kernel when the program is
+built, this compiler included: the VM, which is in C, has none. It
 reads text and answers parts. Give it the
 methods of an object, written as they would be between `(|` and `|)`:
 
@@ -592,8 +592,7 @@ skep> ((traits mirror on: made) listingOf: #half:) print
 8 return
 ```
 
-Nothing of the VM's own compiler ran there. The text was read and turned
-into code by Skep code, and the VM's part was to check the code before
+The text was read and turned into code by Skep code, and the VM's part was to check the code before
 making methods of it, as it does for parts from anyone.
 
 `objectFrom:` is three steps you can take one at a time. `methods:`
@@ -628,17 +627,31 @@ may become a method is not the compiler's to say:
 
 ```
 skep> traits mirror methodFrom: (traits compiler slots: 'copy = ( _Clone )')
-error: this would not be a method the VM can run: in copy at 1: it names a primitive, which only the VM's own compiler may
+error: this would not be a method the VM can run: in copy at 1: it names a primitive, which only trusted code may
   in methodFrom:
   in <top>
 ```
 
-This compiler makes, of any text, exactly what the VM's own makes of it:
-the same bytes, literals, names and counts, and for a text that is wrong
-the same complaint. The tests hold the two to each other over every
-method in the image, this compiler's own among them. It is some fifty
-times slower than the one in C, and nothing uses it yet but you: the
-prompt and the kernel are still compiled by the VM's.
+(Trusted is what comes with the program, and the file you start it with.)
+
+`tools/kernel.skep` is the program that has the compiler compile the
+kernel. It writes a file that `build/skep --kernel FILE` starts from. So
+the language can be changed without touching C or building anything: with
+`traits number _AddSlots: (| twice = ( self + self ) |).` added at the end
+of `kernel/number.skep`,
+
+```
+$ build/skep tools/kernel.skep --seed /tmp/mine kernel/object.skep ... lib/mcpclient.skep
+$ build/skep --kernel /tmp/mine -e "21 twice"
+42
+```
+
+The files are those of `KERNEL` and `LIBS` in the Makefile, in that order.
+(`--seed` leaves out where in the text each method is written, which would
+be looked up in the text this program was built with.) A change to
+`kernel/compiler.skep` works the same way, and what it does to the
+compiler's own text shows when the file is made once more by a system that
+was started from it.
 
 ## 9. What a method can see
 
@@ -2730,7 +2743,7 @@ an outcome: status 0
 skep> r status
 0
 skep> r lines
-{'compile.c'. 'debug.c'. 'heap.c'}
+{'debug.c'. 'heap.c'. 'image.c'}
 skep> r micros > 0
 true
 ```

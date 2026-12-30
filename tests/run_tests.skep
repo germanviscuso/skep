@@ -193,7 +193,8 @@ spared := { '1'. padding , '1' } collect: [ :text | | line |
  compiler runs: collected at every allocation it takes some twenty times
  as long as the rest of a start. It is done so once, here."
 count := count + 1.
-shown := run value: skep , ' --no-boot --gc-stress-boot -e "(3 + 4) printString , traits vat current isSpared printString" 2>&1'.
+built := (processes run: 'dirname ' , skep) output trimmed.
+shown := run value: skep , ' --kernel ' , (quoted value: built , '/kernel.parts') , ' --gc-stress-boot -e "(3 + 4) printString , traits vat current isSpared printString" 2>&1'.
 shown = '''7false''' ifFalse: [
     fail value: 'the built-in objects made while collecting at every allocation'.
     shown printLine ].
@@ -463,7 +464,7 @@ files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole siz
         ifFalse: [ fail value: 'image refused (' , (bad at: 1) , '): ' , out ] ].
 
 files write: 'hello' to: tmp , '/skep-test.kernel.text'.
-files write: 'skep kernel 1\na15 y5:<top> i0 i0 i0 x81:000b' to: tmp , '/skep-test.kernel.cut'.
+files write: 'skep kernel 2\na0 a0 a15 y5:<top> i0 i0 i0 x81:000b' to: tmp , '/skep-test.kernel.cut'.
 "What the host may have run is trusted, and it is trusted in a turn the
  host began. Anyone may hold `traits host`; asked from a statement, or in
  a message, it refuses."

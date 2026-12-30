@@ -14,7 +14,6 @@ src/heap.c      allocation and the copying collector
 src/object.c    strings, symbols, slot objects, message lookup
 src/interp.c    the bytecode interpreter
 src/prims.c     primitives
-src/compile.c   the bootstrap compiler
 src/vat.c       vat creation, bootstrap, public API
 src/wire.c      values as bytes, for crossing between vats
 src/image.c     many vats: mailboxes, promises, the scheduler
@@ -33,9 +32,8 @@ src/main.c      command-line host: the ports, and the loop that keeps an
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
                 (Called the prelude before. "Kernel" never means the VM.)
-                kernel/compiler.skep is the compiler, in Skep:
-                src/compile.c again, statement for statement, answering
-                parts. It compiles everything but the kernel itself.
+                kernel/compiler.skep is the compiler, the only one there
+                is. It answers parts; the VM makes methods of them.
                 kernel/runner.skep runs a file or `-e`: a runner in the
                 vat that is spoken to, a reader with the text in vat 1.
                 kernel/host.skep is what the host says to an image
@@ -77,9 +75,12 @@ lib/mcpclient.skep  MCP, the side that uses the tools other programs
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
+boot/seed.kernel  the kernel compiled before, as text: what a build begins
+                with. Made by `make seed`, never by hand
 tools/embed.c   build tool that puts the kernel inside the binary
 tools/kernel.skep  compiles the kernel and the libraries with the compiler
-                in Skep, into what `--kernel FILE` starts from
+                in Skep, into what `--kernel FILE` starts from; the build
+                runs it
 tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
                 program that has curl carry the request
 tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
@@ -123,14 +124,16 @@ tests/live/     programs run against a real model by `make live`; each has
 ## Commands
 
 ```
-make            build build/skep, in two stages: build/skep-first compiles
-                the kernel and writes build/boot.image, which goes into
-                build/skep
-make test       run every test three ways, on both stages, and those not
+make            build build/skep: build/skep-first starts from
+                boot/seed.kernel, compiles the kernel as it is now
+                (build/kernel.parts) and writes build/boot.image, which
+                goes into build/skep
+make test       run every test three ways, check that the kernel compiles
+                itself to the same bytes, and run the tests that are not
                 about a library on a program with the kernel alone
+make seed       compile boot/seed.kernel anew
 make LIBS=      build with the kernel and no library
-make san        the same under ASan and UBSan, on the program as built
-                and not once more on the first stage. Both run as many
+make san        the same under ASan and UBSan. Both run as many
                 tests at a time as there are cores (SKEP_JOBS=N for
                 another number)
 make tsan       tests/threads under the thread sanitizer
@@ -267,17 +270,17 @@ A change to how the language behaves, or to what the built-in objects
 understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
 show real output: run each one you add or touch.
 
-A change to what `src/compile.c` makes of any text, or to what it says
-of a text that is wrong, is the same change to `kernel/compiler.skep`,
-and the other way round. `src/compile.c` compiles the kernel and nothing
-else that runs; the one in Skep compiles every program, so a mistake in
-it is a mistake in every program. `tests/slow_compiler.skep` compares
-the two over every method in the image and fails on the first byte of
-difference; a new piece of syntax also gets a method in
-`tests/compiler.skep`, whose `box` is compiled by both (`_ParseSlots:`
-is the test's door to the one in C, as `_ParseMethods:` is for text
-that is wrong). Keep the two shaped alike, function for function, so
-that a difference can be found.
+`kernel/compiler.skep` compiles every program and the kernel, so a
+mistake in it is a mistake in everything, and in the next compiler. The
+fixed point (`make test`), the sums in `tests/slow_texts.skep` and
+`tests/compiler.skep`, and the verifier hold it. A change that should make
+the same code leaves the sums as they are; if they change, say in the
+commit message why they should. A new piece of syntax gets a method in
+`tests/compiler.skep`, and is used in `kernel/` only once
+`boot/seed.kernel` knows it: put it into the compiler, `make seed`, then
+use it. A change to the instructions has to let the old seed run once, or
+goes in two steps for the same reason. The seed is made anew only when it
+has to be, in a commit that says so.
 
 A statement of a file runs with the runner beneath it
 (`kernel/runner.skep`). What a program can see of that is listed in

@@ -20,7 +20,7 @@ this would not be a method the VM can run: in twice: at 0: variable 1 of 1
 this would not be a method the VM can run: in twice: at 0: literal 3 of 1
 this would not be a method the VM can run: in twice: at 0: a jump to 4, where no instruction starts
 this would not be a method the VM can run: in twice: at 6: reached with 0 on the stack and with 1
-this would not be a method the VM can run: in twice: at 1: it names a primitive, which only the VM's own compiler may
+this would not be a method the VM can run: in twice: at 1: it names a primitive, which only trusted code may
 this would not be a method the VM can run: in twice: at 4: literal 0 is not a selector
 this would not be a method the VM can run: in twice: at 0: a variable 1 methods out, of 0
 this would not be a method the VM can run: in twice: at 5: send site 0, which another send has

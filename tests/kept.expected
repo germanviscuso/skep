@@ -26,7 +26,7 @@ halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; g
 {false. '1
 error: line 1: expected an expression
 '. 0}
-{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only the VM''s own compiler may
+{false. 'error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 '. 0}
 0
 vat 0 halted: 'gone' is not understood by an object
