@@ -1,0 +1,9 @@
+The green ones.
+It is saved.
+user: What does Ada like?
+assistant: The green ones.
+user: Save it all, and say how that went.
+assistant:
+  calls save {}
+tool save: saved
+assistant: It is saved.

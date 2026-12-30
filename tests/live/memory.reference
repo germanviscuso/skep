@@ -1,0 +1,33 @@
+reply
+{"text":"I heard you."}
+.
+reply
+{"text":"42"}
+.
+reply
+{"text":"The user's lucky number is 41; the dog is called Bruno."}
+.
+reply
+{"text":"Bruno."}
+.
+reply
+{"calls":[{"id":"1","name":"memory_keep_about","arguments":{"noteText":"Ada is allergic to walnuts","subjectText":"Ada"}}]}
+.
+reply
+{"text":"Noted."}
+.
+reply
+{"text":"Walnuts."}
+.
+reply
+{"calls":[{"id":"1","name":"memory_about","arguments":{"subjectText":"Ada"}}]}
+.
+reply
+{"text":"Walnuts."}
+.
+reply
+{"calls":[{"id":"1","name":"memory_forget","arguments":{"subjectText":"Ada"}}]}
+.
+reply
+{"text":"Removed."}
+.

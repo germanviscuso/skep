@@ -1,0 +1,5 @@
+result printLine.
+talk transcript show.
+(keeper ask: 'And what did you tell me before?') printLine.
+notes keep: 'Saved once' about: 'Image'.
+notes overview printLine.

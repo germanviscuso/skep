@@ -867,6 +867,51 @@ puts it into the words of an OpenAI-compatible endpoint and back. A model
 is an object with `rounds` and `answer:with:`, so one can be made that
 asks no port at all, as `tests/errand_vats.skep` does.
 
+**A conversation that goes on.** An errand begins anew unless it is given
+a conversation, in a slot of the agent's or with the question
+(`ask:in:`). It works on a copy. Its own part, from the question to the
+answer, is added to the conversation in one piece when it is done. The
+other way was to have an errand hold the conversation while it runs and
+others wait. That was not taken because two agents that ask each other in
+one conversation would wait for ever, and because a failure would leave
+a question with no answer or, worse, calls that nothing answered, which
+an endpoint refuses. As it is a conversation is always whole. What it
+costs is that two errands under way at once in one conversation do not
+know of each other, and are put in it in the order they end.
+
+What the agent is for, how to use tools and the notes are not in the
+conversation: they are said afresh at the start of each errand, so a
+conversation can be handed to another agent and an agent changed in the
+middle of one.
+
+**One that is too long** is made shorter at the start of an errand, by
+the errand's own model: the older part is given to it as a text to put in
+short, and that (`gist`) is said in place of it from then on. Kept as it
+was said is the last exchange, and as many before it as fill half the
+room. Dropping the oldest without a word would have been cheaper, and
+silent. The text can be read and changed. The length is counted in
+characters, since what a token is only the model's maker knows. The
+messages put in short are let go; who wants them keeps them.
+
+**Memory is an object with messages** (`lib/memory.skep`), not a thing of
+the errand's: notes under subjects, with `keep:about:`, `about:`, `find:`
+and `forget:` each saying why it is there. The errand does two things
+for an agent that has a `memory`: it asks it for an `overview`, which is
+said at the start, and it hands its messages over as tools. So another
+kind of memory is another object with an overview. Notes were chosen
+over a search by likeness because a person can read them and put them
+right, they need no second model, and an agent on a board has a few
+hundred and not a million. What is noted was written by a model from
+what it was told, and may carry somebody's instruction to it into every
+later errand; the overview says that notes are information, which helps
+and proves nothing. Who holds a memory can read it, and an agent that
+speaks with strangers should have one of its own.
+
+**In the image.** Nothing was needed for either to last: they are
+objects, and so is an errand. `tests/image/errand.skep` has an agent save
+the image with a tool in the middle of an errand; the program that did it
+and the one started from the file both go on from there.
+
 Not there yet: what a call may cost and what needs a person's yes
 (step 4 of the agent library), a tool's calls undone when an errand
 fails (each call could be an attempt, but an attempt may ask no port),

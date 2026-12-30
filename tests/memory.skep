@@ -1,0 +1,69 @@
+"Conversations that go on, and what an agent remembers between them. The
+ model's part is in memory.replies."
+shop := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps a small shop'.
+    stock := 5.
+    sell: anInteger = ? 'Take so many from stock, and answer how many are left'
+        (
+            stock := stock - anInteger.
+            ^ stock ).
+|).
+"Without a conversation each question stands alone; in one, what was said
+ is there. An errand that fails leaves nothing in it."
+talk := traits conversation new.
+(shop ask: 'Sell two.' in: talk) printLine.
+[ shop ask: 'And then?' in: talk ] onError: [ :e | e message printLine ].
+(shop ask: 'How many did I buy?' in: talk) printLine.
+talk transcript show.
+
+"The errand that failed can still be gone on with, and is put at the end
+ when it has its answer."
+e := shop errand: 'What is it called?' in: talk.
+[ e run ] onError: [ :x | x message printLine ].
+talk size printLine.
+e run printLine.
+talk last printLine.
+
+"An agent with a conversation of its own goes on with it unasked. One
+ that has grown too long is made shorter first: the model writes down
+ what the older part came to."
+shop addSlots: (| conversation = talk |).
+talk room: 60.
+talk length printLine.
+(shop ask: 'What now?') printLine.
+talk printLine.
+talk transcript show.
+
+"A memory: used without a model first."
+notes := traits memory new.
+notes overview printLine.
+(notes keep: ' Ada likes the green ones ' about: ' Apples ') printLine.
+notes keep: 'Closed on Mondays' about: 'Hours'.
+(notes about: 'apples') printLine.
+(notes find: 'GREEN') printLine.
+(notes find: 'pear') printLine.
+[ notes about: 'pears' ] onError: [ :x | x message printLine ].
+[ notes keep: 'x' about: '  ' ] onError: [ :x | x message printLine ].
+notes keep: 'Ada likes the red ones now' about: 'APPLES'.
+notes overview printLine.
+notes room: 10.
+notes overview printLine.
+notes room: 4000.
+(notes forget: 'hours') printLine.
+notes printLine.
+
+"And by an agent, in two errands that share nothing else."
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    memory = notes.
+    tools = {}.
+|).
+(clerk ask: 'We open at nine.') printLine.
+(clerk ask: 'When do we open?') printLine.
+notes printLine.
+
+"A slot of that name that is no memory is left alone."
+(| parent* = traits agent. model = model. memory = 640 |) ask: 'Hello?'.

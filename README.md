@@ -282,6 +282,8 @@ keeper ask: 'Sell two, and say what is left.'
 ```
 
 Any other object can be handed to it as well, in this vat or another, and
-so can another agent.
+so can another agent. A conversation (`ask:in:`) goes on from what was
+said, and a memory is what an agent notes for later ones; both are
+objects in the image and are saved with it.
 
-`make live` runs five programs that need a model and checks the results; `tests/run_live.skep` says how to point it at an endpoint.
+`make live` runs six programs that need a model and checks the results; `tests/run_live.skep` says how to point it at an endpoint.

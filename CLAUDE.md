@@ -53,6 +53,8 @@ lib/tool.skep   tools: an object's messages, or a block, as what a model
                 can be told of and call
 lib/errand.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
+lib/memory.skep what an agent notes and is shown again: an object it holds
+                in a slot named `memory`
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/stream.skep streams to write to and to read from

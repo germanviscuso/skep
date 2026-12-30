@@ -1,0 +1,9 @@
+reply
+{"text":"The green ones."}
+.
+reply
+{"calls":[{"id":"a","name":"save"}]}
+.
+reply
+{"text":"It is saved."}
+.

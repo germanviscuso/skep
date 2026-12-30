@@ -1,0 +1,36 @@
+reply
+{"calls":[{"id":"a","name":"sell","arguments":{"anInteger":2}}]}
+.
+reply
+{"text":"Sold. Three are left."}
+.
+error
+the model could not be reached: HTTP 500
+.
+reply
+{"text":"Two."}
+.
+error
+the model could not be reached: HTTP 500
+.
+reply
+{"text":"The shop."}
+.
+reply
+{"text":"Two were sold and three are left."}
+.
+reply
+{"text":"Nothing."}
+.
+reply
+{"calls":[{"id":"b","name":"memory_keep_about","arguments":{"noteText":"From nine","subjectText":"Hours"}}]}
+.
+reply
+{"text":"Noted."}
+.
+reply
+{"text":"At nine."}
+.
+reply
+{"text":"Hello."}
+.

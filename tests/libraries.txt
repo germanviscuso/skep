@@ -27,3 +27,4 @@ collections
 tools
 errand
 errand_vats
+memory

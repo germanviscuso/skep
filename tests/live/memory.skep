@@ -1,0 +1,38 @@
+"Conversations that go on, one that has to be made shorter, and notes
+ that outlast them. What is printed is whether the answer has in it what
+ it could only have from before."
+has := [ :text :part | text asLowercase includesSubstring: part ].
+
+"What was said a moment ago."
+teller := (| parent* = traits agent. model = model. tools = {} |).
+talk := traits conversation new.
+teller ask: 'My lucky number is 41 and my dog is called Bruno. Just say that you heard me.' in: talk.
+said := teller ask: 'What is my lucky number plus one? Answer with the digits alone.' in: talk.
+(has value: said value: '42') printLine.
+
+"The same after the older part has been put in short."
+talk room: 100.
+said := teller ask: 'What is my dog called?' in: talk.
+(has value: said value: 'bruno') printLine.
+talk gist isString printLine.
+talk size printLine.
+
+"Nothing is shared by these two but the notes."
+notes := traits memory new.
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Remembers things about the customers of a shop'.
+    memory = notes.
+|).
+keeper ask: 'Ada is allergic to walnuts. Keep a note of it.'.
+(notes size > 0) printLine.
+said := keeper ask: 'Which nuts must I not sell to Ada?'.
+(has value: said value: 'walnut') printLine.
+
+"More notes than are shown: it has to look."
+notes room: 0.
+said := keeper ask: 'What is Ada allergic to? Answer in one word.'.
+(has value: said value: 'walnut') printLine.
+keeper ask: 'That about Ada turned out to be wrong. Remove the note.'.
+notes size printLine.

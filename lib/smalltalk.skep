@@ -91,6 +91,19 @@ traits string _AddSlots: (|
     notEmpty = ( self isEmpty not ).
     first = ( self at: 1 ).
     last = ( self at: self size ).
+    "The letters of ASCII. What is beyond them stays as it is."
+    asLowercase = ( self moving: 65 to: 90 by: 32 ).
+    asUppercase = ( self moving: 97 to: 122 by: -32 ).
+    moving: from to: to by: n = ( | out done c |
+        out := ''.
+        done := 0.
+        1 to: self size do: [ :i |
+            c := self codeAt: i.
+            (c >= from and: [ c <= to ]) ifTrue: [
+                out := out , (self copyFrom: done + 1 to: i - 1) , (c + n) asCharacter.
+                done := i ] ].
+        done = 0 ifTrue: [ ^ self ].
+        ^ out , (self copyFrom: done + 1 to: self size) ).
 |).
 
 traits symbol _AddSlots: (|

@@ -99,3 +99,29 @@ e run whenResolved: [ :x |
     x printLine.
     (e conversation messages at: 4) printLine.
     ((e tools at: 'helper_ask') description) printLine ].
+
+"One memory in a vat of its own, and two agents that hold it: what one
+ keeps the other is shown."
+notes := traits vat spawn: (traits memory new).
+seen := [ :mind | (|
+    rounds = 9.
+    under = mind.
+    answer: aConversation with: tools = (
+        ((aConversation messages at: 1) text lines last) printLine.
+        ^ under answer: aConversation with: tools ).
+|) ].
+first := (|
+    parent* = traits agent.
+    model = seen value: (told value: {
+        { nil. { call value: '1' value: 'memory_keep_about' value: '{"noteText":"At nine","subjectText":"Opening"}' } }.
+        { 'Kept.'. {} } }).
+    memory = notes.
+|).
+second := (|
+    parent* = traits agent.
+    model = seen value: (told value: { { 'At nine.'. {} } }).
+    memory = notes.
+|).
+(first ask: 'We open at nine.') whenResolved: [ :x |
+    x printLine.
+    (second ask: 'When do we open?') whenResolved: [ :y | y printLine ] ].

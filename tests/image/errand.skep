@@ -1,0 +1,22 @@
+"An agent saves the image it lives in, with a tool, in the middle of an
+ errand. The program that did so goes on, and so does the one that is
+ started from the file: from the same place, with the same conversation,
+ the same notes, and what the model says next from its own recording."
+notes := traits memory new.
+notes keep: 'Ada likes the green ones' about: 'Apples'.
+talk := traits conversation new.
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    memory = notes.
+    conversation = talk.
+    whole = image.
+    tools = ( { self } ).
+    save = ? 'Save everything there is, as it stands'
+        ( (whole save: 'skep-test.image') ifTrue: [ 'going on from the file' ] ifFalse: [ 'saved' ] ).
+|).
+(keeper ask: 'What does Ada like?') printLine.
+result := nil.
+result := keeper ask: 'Save it all, and say how that went.'.
+result printLine.
+talk transcript show.
