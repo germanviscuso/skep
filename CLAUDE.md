@@ -55,6 +55,8 @@ lib/task.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
 lib/memory.skep what an agent notes and is shown again: an object it holds
                 in a slot named `memory`
+lib/crew.skep   agents side by side in vats of their own under one
+                supervisor, and budgets for what they ask of models
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/stream.skep streams to write to and to read from

@@ -447,6 +447,7 @@ It offers the port `model` only when asked to:
 
 ```
 --driver CMD      run CMD and send it each request
+--drivers N       run up to N of it, for vats that ask at once (4)
 --replay FILE     answer from a recording instead
 --record FILE     write each reply received to FILE
 --show-requests   print each request
@@ -936,11 +937,51 @@ is asked, by what it costs) can be made the same way. A method that a
 model wrote says which was asked for it, in `recordOf:`, if it was asked
 by a name.
 
-Not there yet: what a call may cost and what needs a person's yes
-(step 4 of the agent library), a tool's calls undone when a task
-fails (each call could be an attempt, but an attempt may ask no port),
-answers with more than text, an answer that is shown as it comes, and a
-far tool offered over MCP, whose server does not wait for promises.
+**Asking several at once.** A model takes seconds, so the vat that asks is
+left waiting and the image goes on, as with a socket (section 8,
+Sockets). A driver answers one request at a time; the host starts more
+from the same command when all that run are at work and another vat asks,
+up to `--drivers` of them (four), and gives the request that was made
+first to the first that is free. Four agents that each ask a model that
+takes a second had their answers in 4.0 s before and in 1.0 s now. The
+order in which answers come is then the world's and not the image's. The
+journal has it, since it places each answer by fuel. A recording made
+with `--record` has only the replies, in the order they were asked for,
+so with it there is one driver and it is waited for, as before. A vat
+waiting for a model is not at rest: a statement of a file is over when
+what it asked of models is answered, where it is over while a vat waits
+at a socket. An answer for a vat that has ended is read and dropped.
+
+**What it may cost.** Fuel and memory are limits of a vat, which the VM
+keeps. How often a model is asked is not the VM's to know (invariant 8),
+so a budget is an object, and a model within it one more object that
+asks the budget first. Kept in a vat of its own it is shared by agents in
+others; `answer:with:` of a model then answers a promise, which a task
+waits for as it does for a tool. A call is counted before it is made and
+its tokens after, so what is asked at the same moment can go over by what
+those calls take. Costs in money are not counted: what a token costs is
+known to who runs the endpoint.
+
+**What needs a yes.** A tool that asks first (`asking:`) is a tool with
+another in it. It is put round a tool by whoever hands it over, so the
+agent cannot take it off: it holds only the outer one. The arguments are
+given as text, since that is what a person is shown, and since an object
+would arrive in another vat as a far reference and could be something
+else by the time it is looked at; what is then done is the call that was
+asked about.
+
+**A crew** (`lib/crew.skep`) is a supervisor and a table of names. It
+starts an agent again from the object that was added and not from a copy
+of the vat that failed, because what went over its limit would do so
+again. That loses what the agent knew. State that must outlast it belongs
+in a vat of its own, which is a choice the program makes and can see. A
+turn that uses up its fuel ends that turn alone, and the vat goes on.
+
+Not there yet: a tool's calls undone when a task fails (each call could
+be an attempt, but an attempt may ask no port), answers with more than
+text, an answer that is shown as it comes, a task that can be stopped
+from outside, and a far tool offered over MCP, whose server does not wait
+for promises.
 
 ### Not asking twice
 

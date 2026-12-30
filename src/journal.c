@@ -158,8 +158,10 @@ static const char *run_to(Image *img, const SkepJournalEntry *e)
          * else that is not the place we are going to is another run. */
         if (st == SKEP_DONE || (st == SKEP_WAIT && skep_image_idle(img)))
             return "the image came to rest somewhere else";
+        /* It tells of each vat that waits once, and of all of them once
+         * more when nothing else can run. */
         still = spent ? 0 : still + 1;
-        if (still > 2)
+        if (still > img->nvats + 2)
             return "the image needs more fuel than it used";
     }
 }

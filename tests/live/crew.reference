@@ -1,0 +1,12 @@
+reply
+{"calls":[{"id":"1","name":"pay","arguments":{"anInteger":70}}],"tokens":50}
+.
+reply
+{"calls":[{"id":"2","name":"pay","arguments":{"anInteger":30}}],"tokens":60}
+.
+reply
+{"text":"I paid 30 euros.","tokens":70}
+.
+reply
+{"text":"42","tokens":20}
+.

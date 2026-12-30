@@ -1,0 +1,31 @@
+"Vats that ask a model go on by themselves: each waits for its own answer,
+ other vats run meanwhile, and a second driver answers while the first is
+ still at it (tests/driver/pair.skep)."
+asker := (|
+    port = model.
+    ask: text = ( ^ port ask: text ).
+    count: n = ( ^ n = 0 ifTrue: [ 'counted' ] ifFalse: [ self <- count: n - 1 ] ).
+|).
+vats := {} new: 6.
+1 to: 6 do: [ :i | vats at: i put: (traits vat start: asker) ].
+show := [ :p | p whenResolved: [ :x | x printLine ] whenBroken: [ :e | e message printLine ] ].
+[
+    show value: ((vats at: 1) root <- ask: 'first').
+    show value: ((vats at: 2) root <- count: 50).
+    show value: ((vats at: 3) root <- ask: 'second').
+] value.
+"A statement is over when what it asked has been answered."
+'next' printLine.
+
+"Five wait at once, for four drivers. One of them ends before its answer
+ is there; the answer is for nobody, and nobody else is given it."
+answers := {} new: 5.
+[
+    2 to: 6 do: [ :i | (vats at: i) root <- ask: (i = 4 ifTrue: [ 'slow' ] ifFalse: [ i printString ]) ].
+    1 to: 5 do: [ :i |
+        ((vats at: i + 1) root <- ask: 'again ' , i printString)
+            whenResolved: [ :x | answers at: i put: x ]
+            whenBroken: [ :e | answers at: i put: e message ] ].
+    ((vats at: 1) root <- count: 3) whenResolved: [ :x | (vats at: 4) end ] ] value.
+answers do: [ :each | each printLine ].
+(model ask: 'and here') printLine.

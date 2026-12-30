@@ -1,0 +1,150 @@
+"What agents may use up, what they must ask first, and agents that work
+ side by side. The models are objects that say what they were told to, a
+ hundred tokens a time."
+json := traits json.
+told := [ :lines |
+    (|
+        parent* = traits model.
+        said = lines.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = ( | each |
+            at := at + 1.
+            each := said at: at.
+            ^ words assistant: (each at: 1) calls: (each at: 2) by: nil tokens: 100 ).
+    |) ].
+call := [ :id :name :arguments |
+    json object: { 'id'. id. 'name'. name. 'arguments'. json parse: arguments } ].
+heard := [ :p | p whenResolved: [ :x | x printLine ] whenBroken: [ :e | e message printLine ] ].
+
+"A budget by itself."
+pot := traits budget calls: 2.
+pot take.
+pot spend: 40.
+pot spend: nil.
+pot printLine.
+pot take.
+[ pot take ] onError: [ :e | e message printLine ].
+pot isSpent printLine.
+
+"A task held to one by its tokens. Given more, it goes on where it was."
+look := traits tool named: 'look' why: 'Look' takes: {} do: [ 'nothing yet' ].
+pot := traits budget tokens: 150.
+busy := (|
+    parent* = traits agent.
+    model := (told value: {
+        { nil. { call value: '1' value: 'look' value: '{}' } }.
+        { nil. { call value: '2' value: 'look' value: '{}' } }.
+        { 'Nothing.'. {} } }) within: pot.
+    tools = { look }.
+|).
+t := busy task: 'Look.'.
+[ t run ] onError: [ :e | e message printLine ].
+pot printLine.
+pot tokens: nil.
+t run printLine.
+t tokens printLine.
+
+"One budget in a vat of its own, for agents in two others: three calls
+ between them."
+pot := traits vat spawn: (traits budget calls: 3).
+worker := [ :mark | | mind |
+    mind := (told value: { { mark , ' one'. {} }. { mark , ' two'. {} } }) within: pot.
+    traits vat spawn: (|
+        parent* = traits agent.
+        model = mind.
+        tools = {}.
+    |) ].
+a := worker value: 'a'.
+b := worker value: 'b'.
+heard value: (a <- ask: '?').
+heard value: (b <- ask: '?').
+heard value: (a <- ask: '?').
+heard value: (b <- ask: '?').
+heard value: (pot <- printString).
+
+"Tools that ask first: no, no with a reason, yes, and a yes that takes a
+ turn to come. What is refused is not done."
+till := (|
+    held := 10.
+    pay: anInteger = ? 'Pay so much out, and answer what is left' ( held := held - anInteger. ^ held ).
+|).
+pay := (traits tool from: till) at: 1.
+five := json object: { 'anInteger'. 5 }.
+((pay asking: [ :name :arguments | false ]) call: five) printLine.
+((pay asking: [ :name :arguments | name , ' of ' , arguments , ' is too much' ]) call: five) printLine.
+till held printLine.
+((pay asking: [ :name :arguments | true ]) call: five) printLine.
+desk := traits vat spawn: (| allow: name with: text = ( ^ text = '{"anInteger":3}' ) |).
+asked := pay asking: [ :name :arguments | desk <- allow: name with: arguments ].
+heard value: (asked call: five).
+heard value: (asked call: (json object: { 'anInteger'. 3 })).
+asked name printLine.
+"An agent in a vat of its own asks the block where it was written."
+payer := traits vat spawn: (|
+    parent* = traits agent.
+    model = told value: { { nil. { call value: '1' value: 'pay' value: '{"anInteger":2}' } }. { 'Paid.'. {} } }.
+    tools = { pay asking: [ :name :arguments | arguments printLine. true ] }.
+|).
+heard value: (payer <- ask: 'Pay two.').
+(asked schema = pay schema) printLine.
+
+"A crew. Each is asked at once; one fails, and says so."
+crew := traits crew new.
+speaker := [ :text |
+    (| parent* = traits agent. model = told value: { { text. {} }. { text , ' again'. {} } }. tools = {} |) ].
+crew add: (speaker value: 'left') as: #left.
+crew add: (speaker value: 'right') as: #right.
+crew add: (| ask: text = ( ^ self error: 'not today' ) |) as: #idle.
+heard value: (crew ask: 'Which side?').
+heard value: (crew ask: 'And now?' of: #left).
+crew printLine.
+[ crew add: 3 as: #left ] onError: [ :e | e message printLine ].
+[ crew at: #nobody ] onError: [ :e | e message printLine ].
+crew log size printLine.
+
+"One that holds more than it may is started again as it was added, and
+ whoever was waiting is told. A turn that goes on too long is stopped, and
+ its vat goes on."
+crew := traits crew new.
+crew memoryLimit: 300000.
+crew turnLimit: 10000.
+crew restarts: 1.
+hoard := (|
+    kept := nil.
+    n := 0.
+    ask: text = ( n := n + 1. ^ n ).
+    keep = ( kept := {} new: 100000. ^ 'kept' ).
+    spin = ( [ true ] whileTrue: [ n := n + 1 ] ).
+|).
+crew add: hoard as: #hoard.
+heard value: (crew ask: '1' of: #hoard).
+heard value: ((crew at: #hoard) <- spin).
+heard value: (crew ask: '2' of: #hoard).
+[
+    heard value: ((crew at: #hoard) <- keep).
+    heard value: (crew ask: '3' of: #hoard) ] value.
+crew log do: [ :each | (each at: 2) lines first size > 60
+    ifTrue: [ ((each at: 2) copyFrom: 1 to: 13) printLine ]
+    ifFalse: [ (each at: 2) printLine ] ].
+heard value: (crew ask: '4' of: #hoard).
+(crew at: #hoard) <- keep.
+crew log do: [ :each | (each at: 2) lines first size > 60
+    ifTrue: [ ((each at: 2) copyFrom: 1 to: 13) printLine ]
+    ifFalse: [ (each at: 2) printLine ] ].
+crew printLine.
+
+"Let go: nothing is started again."
+crew := traits crew new.
+crew add: hoard as: #one.
+crew add: hoard as: #two.
+crew dismiss: #one.
+crew names printLine.
+crew end.
+crew printLine.
+crew log size printLine.
+
+"Several promises as one."
+((traits promise all: { 1. 'two' }) = { 1. 'two' }) printLine.
+heard value: (traits promise all: { 1. a <- yourself. b <- printString }).
+heard value: (traits promise all: { 1. a <- zork }).

@@ -905,10 +905,20 @@ on when the value arrives:
 
 ```
 skep> r := (counter <- add: 1) <- + 100.
-a promise for 107
+a promise for 106
 ```
 
 `<-` binds loosest of all: everything to its left is the receiver.
+
+`traits promise all:` waits for several, and answers a promise for an
+array of what they come to, in their order:
+
+```
+skep> s := traits promise all: { counter <- add: 1. counter <- add: 1 }.
+a promise for {7. 8}
+```
+
+If one is broken, so is the promise for all.
 
 ### Asking and telling
 
@@ -2184,6 +2194,106 @@ the file, and a server is never sent another's. `settings` go into the
 request as they are, and null leaves out what would otherwise be sent.
 With such a file no other name can be asked for, so it is also the list
 of what an image may use.
+
+### Agents side by side
+
+A crew is agents that each have a vat of their own. While one waits for
+a model the others go on, and several can be waiting for models at once:
+
+```
+notes := traits vat spawn: (traits memory new).
+pot := traits vat spawn: (traits budget calls: 20).
+mind := (traits model on: model) within: pot.
+crew := traits crew new.
+crew turnLimit: 1000000.
+crew memoryLimit: 20000000.
+crew add: (|
+    parent* = traits agent.
+    model = mind.
+    memory = notes.
+    intent = 'Writes one line about what it is given'.
+|) as: #writer.
+crew add: (|
+    parent* = traits agent.
+    model = mind.
+    tools = {}.
+    intent = 'Says what is wrong with a line'.
+|) as: #critic.
+(crew ask: 'Bees.' of: #writer) whenResolved: [ :line |
+    line printLine.
+    (crew ask: line of: #critic) whenResolved: [ :said | said printLine ] ].
+(pot <- printString) whenResolved: [ :text | text printLine ].
+crew printLine.
+```
+
+```
+Bees turn a field into honey.
+It is the flowers, not the field.
+a budget: 2 of 20 calls, 210 tokens
+a crew of 2
+```
+
+`add:as:` copies the agent into a vat started for it. What the two share
+here, the notes and the budget, is in vats of its own, and each has a far
+reference to it. `crew ask: 'text'` asks them all and answers a promise
+for an array of each name with its answer. `crew at: #writer` is a far
+reference to send other messages to.
+
+The crew is the supervisor of those vats (section 12), and holds them to
+its limits: `turnLimit` for what one turn may compute, `memoryLimit` for
+what a vat may hold. One that has gone over its memory, or has ended, is
+started again from the agent as it was added, three times (`restarts:`)
+before it is given up. Whoever was waiting for it is told, and `crew log`
+has what happened. What it had learned is gone with it, unless it is in a
+memory like `notes`. `crew describe` is a line about each, `dismiss:` lets
+one go, and `end` all of them.
+
+With a driver, up to four models are asked at a time; `--drivers N` says
+another number. With `--record` they are asked one after another, so that
+a replay finds the answers in order.
+
+**A budget** says how often a model may be asked, how many tokens may
+pass, or both (`traits budget calls: 20`, `tokens: 100000`; each can be
+changed while it is in use, and nil is no limit). `aModel within: aBudget`
+is a model to give an agent, and when the budget is used up asking it is
+an error, which stops the task and not the agent. Give it more and `run`
+the task again, and it goes on. `aTask tokens` is what one task took, if
+the endpoint says.
+
+**Asking first.** A tool can be made to ask before each call. The block
+is given the tool's name and its arguments as JSON text, and answers true
+to have it done; anything else is no, and a text says why to the model:
+
+```
+shop := (|
+    till := 10.
+    pay: anInteger = ? 'Pay so much out, and answer what is left'
+        (
+            till := till - anInteger.
+            ^ till ).
+|).
+careful := (traits tool from: shop) collect: [ :each |
+    each asking: [ :name :arguments |
+        (name , ' ' , arguments) printLine.
+        'ask me tomorrow' ] ].
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    tools = careful.
+|).
+(clerk ask: 'Pay Ada three.') printLine.
+shop till printLine.
+```
+
+```
+pay {"anInteger":3}
+I may not pay Ada before tomorrow.
+10
+```
+
+The block may answer a promise, so it can ask a person and take as long
+as that takes. It stays where it was written: an agent in a crew asks it
+from its own vat, and waits.
 
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
@@ -3528,7 +3638,8 @@ Sets (`traits set`): `new` `withAll:` `add:` `addAll:` `includes:`
 Blocks: `value` `value:` and so on up to four arguments, `whileTrue:`
 `whileFalse:` `whileTrue` `loop` `onError:`.
 
-Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:` `state`
+Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:`
+(`traits promise all: {a. b}` for what several come to) `state`
 `isPending` `isResolved` `isBroken`.
 
 Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,

@@ -1,0 +1,47 @@
+a budget: 1 of 2 calls, 40 tokens
+the budget is used up: 2 of 2 calls
+true
+the budget is used up: 200 of 150 tokens
+a budget: 2 calls, 200 of 150 tokens
+Nothing.
+300
+a one
+b one
+a two
+the budget is used up: 3 of 3 calls
+a budget: 3 of 3 calls, 300 tokens
+{false. 'error: this was not allowed'}
+{false. 'error: this was not allowed: pay of {"anInteger":5} is too much'}
+10
+{true. '5'}
+{false. 'error: this was not allowed'}
+{true. '2'}
+pay
+{"anInteger":2}
+Paid.
+true
+{#left -> 'left'. #right -> 'right'. #idle -> an error: not today}
+left again
+a crew of 3
+the crew has a left already
+the crew has no nobody
+0
+1
+the turn used all the fuel a turn may use in this vat (10000)
+3335
+kept
+the vat that was asked has ended
+the vat holds
+started again
+1
+the vat holds
+started again
+the vat holds
+given up after 1 new starts
+a crew of 0
+{#two}
+a crew of 0
+0
+true
+{1. a far reference. '(| parent*. model. tools |)'}
+'zork' is not understood by an object

@@ -260,8 +260,8 @@ squeeze := [ :text | | out gap c |
 unreachable := 'the model could not be reached: '.
 
 "Give the endpoint a body to answer. Answers { 'message'. what the model
- said, as the endpoint puts it. the name of the model that said it } or
- { 'error'. why }."
+ said, as the endpoint puts it. the name of the model that said it. how
+ many tokens it took, or nil } or { 'error'. why }."
 carried := [ :place :payload | | sent all status said |
     sent := processes run: place command input: (json write: payload).
     all := sent lines.
@@ -283,7 +283,8 @@ carried := [ :place :payload | | sent all status said |
                       (choice at: 'finish_reason') = 'length'
                           ifTrue: [ { 'error'. 'the model''s answer was cut off at its limit' } ]
                           ifFalse: [ { 'message'. choice at: 'message'.
-                              (answer at: 'model') isString ifTrue: [ answer at: 'model' ] ifFalse: [ place name ] } ] ]
+                              (answer at: 'model') isString ifTrue: [ answer at: 'model' ] ifFalse: [ place name ].
+                              (answer at: 'usage') isJsonObject ifTrue: [ (answer at: 'usage') at: 'total_tokens' ] ifFalse: [ nil ] } ] ]
                         onError: [ :e | { 'error'. unreachable , e message } ] ] ] ].
 
 "A body for the endpoint, with its messages still to come."
@@ -331,11 +332,12 @@ outward := [ :m | | o calls |
 
 "What the model said, in the image's words. Arguments that are not a JSON
  object go on as the text they are, for the image to tell the model."
-inward := [ :message :by | | calls |
+inward := [ :message :by :tokens | | calls |
     calls := message at: 'tool_calls'.
     json object: {
         'text'. message at: 'content'.
         'model'. by.
+        'tokens'. tokens.
         'calls'. (calls isNil ifTrue: [ {} ] ifFalse: [ calls ]) collect: [ :each | | asked arguments read |
             asked := each at: 'function'.
             arguments := asked at: 'arguments'.
@@ -366,7 +368,7 @@ converse := [ :place :request | | asked tools payload got |
     (got at: 1) = 'error'
         ifTrue: [ got ]
         ifFalse: [
-            [ { 'reply'. json write: (inward value: (got at: 2) value: (got at: 3)) } ]
+            [ { 'reply'. json write: (inward value: (got at: 2) value: (got at: 3) value: (got at: 4)) } ]
                 onError: [ :e | { 'error'. unreachable , 'its answer makes no sense: ' , e message } ] ] ].
 opening := 'skep converse 1\n'.
 

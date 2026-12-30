@@ -22,6 +22,10 @@ traits object _AddSlots: (| isJsonObject = ( false ) |).
 traits jsonObject _AddSlots: (|
     proto = traits jsonObject.
     isJsonObject = ( true ).
+    writer = traits json.
+    "As the text that spells it, which is also how to send one to another
+     vat: an object goes there as a far reference, and a text as a copy."
+    asText = ( writer write: self ).
     names = {}.
     things = {}.
     count = 0.

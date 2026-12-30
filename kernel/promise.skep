@@ -16,6 +16,18 @@ traits promise _AddSlots: (|
     whenResolved: aBlock = ( _PromiseWhen: aBlock Broken: nil ).
     whenBroken: aBlock = ( _PromiseWhen: nil Broken: aBlock ).
     whenResolved: aBlock whenBroken: other = ( _PromiseWhen: aBlock Broken: other ).
+    "What several things come to, once all have: an array of them in
+     their order. Those that are no promise are taken as they are, and if
+     none is one this answers the array and not a promise. If one is
+     broken so is what this answers."
+    all: things = ( ^ self fill: (things collect: [ :each | each ]) from: 1 ).
+    fill: found from: first = (
+        first to: found size do: [ :i |
+            (found at: i) _Kind == #promise ifTrue: [
+                ^ (found at: i) whenResolved: [ :value |
+                    found at: i put: value.
+                    self fill: found from: i + 1 ] ] ].
+        ^ found ).
     state = ( _PromiseState ).
     isPending = ( _PromiseState == #pending ).
     isResolved = ( _PromiseState == #resolved ).

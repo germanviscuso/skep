@@ -1,0 +1,22 @@
+"A driver for testing that several are at work at once. Asked `first`, it
+ answers only when another of its kind has been asked `second`, which
+ leaves a file in the directory SKEP_TEST_PLACE to say so; it gives up
+ after ten seconds. `slow` takes a moment. Anything else is answered at
+ once, with what was asked."
+place := (processes run: 'printf %s "$SKEP_TEST_PLACE"') output.
+[ | line said tries |
+    [ line := console readLine. line notNil ] whileTrue: [
+        line = 'ask' ifTrue: [
+            said := console readLine.
+            [ line := console readLine. line isNil or: [ line = '.' ] ] whileFalse: [ ].
+            said = 'second' ifTrue: [ files write: '' to: place , '/second' ].
+            said = 'slow' ifTrue: [ processes run: 'sleep 0.3' ].
+            said = 'first' ifTrue: [
+                tries := 0.
+                [ (files exists: place , '/second') or: [ tries = 200 ] ] whileFalse: [
+                    tries := tries + 1.
+                    processes run: 'sleep 0.05' ].
+                said := tries = 200 ifTrue: [ 'nobody else was asked' ] ifFalse: [ 'first, after the second' ] ].
+            'reply' printLine.
+            said printLine.
+            '.' printLine ] ] ] value.

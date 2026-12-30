@@ -1,0 +1,178 @@
+"Agents that work side by side, each in a vat of its own, and what they
+ may use up between them.
+
+     crew := traits crew new.
+     crew turnLimit: 1000000.
+     crew memoryLimit: 20000000.
+     crew add: writer as: #writer.
+     crew add: checker as: #checker.
+     (crew ask: 'Write a line about bees.' of: #writer)
+         whenResolved: [ :text | text printLine ].
+
+ An agent added to a crew is copied into a vat that is started for it,
+ under the crew's limits, with the crew as its supervisor. While one waits
+ for a model the others go on. When one can no longer go on (its vat held
+ more than its limit, or has ended) the crew says so in its `log`, ends
+ what is left of it and starts it again from the agent as it was added.
+ What it had come to know since is gone with it, unless it kept that
+ somewhere else: in a memory in a vat of its own (lib/memory.skep)."
+traits _AddSlots: (| budget = (| |). crew = (| |) |).
+
+"How much may be asked of models. A model within a budget
+ (`small within: aBudget`) is asked for as long as there is some left, and
+ then it is an error to ask it. Models, agents and whole crews can share
+ one; those in other vats hold a far reference to it.
+
+     pot := traits budget calls: 50.
+     pot tokens: 200000.
+
+ Either may be nil, for as many as are wanted. A call is counted when it
+ is made and its tokens when it has been answered, so the last call may
+ go over by its own tokens; those of several vats that ask at once, each
+ by its own."
+traits budget _AddSlots: (|
+    proto = traits budget.
+    calls = nil.
+    tokens = nil.
+    called = 0.
+    used = 0.
+    new = ( (| parent* = proto. calls := nil. tokens := nil. called := 0. used := 0 |) ).
+    calls: most = ( | b |
+        "Of the maker, a new budget; a budget has a slot of its own."
+        b := self new.
+        b calls: most.
+        ^ b ).
+    tokens: most = ( | b |
+        b := self new.
+        b tokens: most.
+        ^ b ).
+    "Before a call: count it, or say why not."
+    take = (
+        (calls notNil and: [ called >= calls ]) ifTrue: [
+            ^ self error: 'the budget is used up: ' , called printString , ' of ' , calls printString , ' calls' ].
+        (tokens notNil and: [ used >= tokens ]) ifTrue: [
+            ^ self error: 'the budget is used up: ' , used printString , ' of ' , tokens printString , ' tokens' ].
+        called := called + 1.
+        ^ self ).
+    "After it: how many tokens it took, a number, or nil if nobody knows."
+    spend: count = ( count isNumber ifTrue: [ used := used + count ]. ^ self ).
+    isSpent = (
+        ^ (calls notNil and: [ called >= calls ])
+            or: [ tokens notNil and: [ used >= tokens ] ] ).
+    printString = (
+        ^ 'a budget: ' , called printString , (calls isNil ifTrue: [ '' ] ifFalse: [ ' of ' , calls printString ]) ,
+          ' calls, ' , used printString , (tokens isNil ifTrue: [ '' ] ifFalse: [ ' of ' , tokens printString ]) , ' tokens' ).
+|).
+
+traits crew _AddSlots: (|
+    proto = traits crew.
+    vats = traits vat.
+    promises = traits promise.
+    dictionaries = traits dictionary.
+    lists = traits list.
+    members = nil.
+    log = nil.
+    new = ( | none empty |
+        none := dictionaries new.
+        empty := lists new.
+        ^ (|
+            parent* = proto.
+            members = none.
+            "What went wrong with whom: { a name. what }, oldest first."
+            log = empty.
+            "For the vats of those added from now on; nil for none."
+            turnLimit := nil.
+            memoryLimit := nil.
+            "How often each is started again before it is given up."
+            restarts := 3.
+        |) ).
+
+    "Start an agent, or any object. Answers a far reference to it."
+    add: anObject as: aName = ( | member turns bytes |
+        (members includesKey: aName) ifTrue: [
+            ^ self error: 'the crew has a ' , aName asString , ' already' ].
+        turns := turnLimit.
+        bytes := memoryLimit.
+        member := (|
+            name = aName.
+            origin = anObject.
+            turnLimit = turns.
+            memoryLimit = bytes.
+            vat := nil.
+            again := 0.
+        |).
+        self start: member.
+        members at: aName put: member.
+        ^ member vat root ).
+    start: member = ( | v |
+        v := vats start: member origin supervisor: self.
+        v turnLimit: member turnLimit.
+        v memoryLimit: member memoryLimit.
+        member vat: v.
+        ^ self ).
+    member: aName = (
+        ^ members at: aName ifAbsent: [ self error: 'the crew has no ' , aName asString ] ).
+    "Who has a name now. One that was started again is another object, so
+     ask for it by name and do not keep what this answers."
+    at: aName = ( ^ (self member: aName) vat root ).
+    names = ( members keys ).
+
+    "Promises for what one says, or all: for them all, an array of each
+     name with its answer, once the last has answered. One that failed is
+     there with the error it failed with."
+    ask: aString of: aName = ( ^ (self at: aName) <- ask: aString ).
+    ask: aString = (
+        ^ promises all: (members keys collect: [ :name |
+              (self ask: aString of: name)
+                  whenResolved: [ :text | name -> text ]
+                  whenBroken: [ :e | name -> e ] ]) ).
+
+    "What a supervisor is told (`traits vat`)."
+    failed: anError in: aVat = ( | member |
+        member := self who: aVat.
+        member isNil ifTrue: [ ^ self ].
+        log add: { member name. anError message }.
+        aVat state == #stopped ifTrue: [ self replace: member ].
+        ^ self ).
+    ended: aVat = ( | member |
+        member := self who: aVat.
+        member isNil ifTrue: [ ^ self ].
+        log add: { member name. 'its vat has ended' }.
+        self replace: member.
+        ^ self ).
+    who: aVat = ( ^ members detect: [ :each | each vat = aVat ] ifNone: [ nil ] ).
+    replace: member = ( | old |
+        old := member vat.
+        member again = restarts
+            ifTrue: [
+                members removeKey: member name.
+                log add: { member name. 'given up after ' , restarts printString , ' new starts' } ]
+            ifFalse: [
+                member again: member again + 1.
+                self start: member.
+                log add: { member name. 'started again' } ].
+        "Whoever waits for an answer of the old one is told."
+        old isEnded ifFalse: [ old end ].
+        ^ self ).
+
+    "Let one go, or all."
+    dismiss: aName = ( | member |
+        member := self member: aName.
+        members removeKey: aName.
+        member vat end.
+        ^ self ).
+    end = ( members keys do: [ :each | self dismiss: each ]. ^ self ).
+
+    "A line for each: its name, what its vat is doing, how many turns it
+     has taken, the memory it holds, how often it was started again."
+    describe = ( | text |
+        text := ''.
+        members do: [ :each |
+            text := text , each name asString , ': ' , each vat state asString , ', ' ,
+                each vat turns printString , ' turns, ' , (each vat heapUsed // 1024) printString , ' KB' ,
+                (each again = 0 ifTrue: [ '' ] ifFalse: [ ', started again ' , each again printString , ' times' ]) , '\n' ].
+        ^ text ).
+    printString = (
+        members isNil ifTrue: [ ^ 'the crew maker' ].
+        ^ 'a crew of ' , members size printString ).
+|).

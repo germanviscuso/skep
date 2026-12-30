@@ -718,8 +718,7 @@ take one from somebody else.
     - [ ] a tool's answer that is more than text (a picture)
     - [ ] an example of the method (`example:`) shown to the model with
           the tool
-    - [ ] waiting for several promises at once is the task's own
-          method (`when:do:`); others will want it in the kernel
+    - [x] waiting for several promises at once: `traits promise all:`
   - [x] 2. Conversations and memory as objects in the image, there again
         when a saved image is loaded (`ask:in:`, a slot `conversation`,
         `lib/memory.skep`; `SPEC.md`, "A task"). Left:
@@ -739,12 +738,18 @@ take one from somebody else.
           port can ask for any name it has
     - [ ] a live test with two models at once (`make live` runs each
           program with one)
-  - [ ] 4. Agents in their own vats under a supervisor, with budgets
-        (fuel, memory, how much is asked of a model). To be done first
-        for it: while a model is asked, the whole image stands still,
-        since the host waits for the driver's answer (`serve` in
-        `main.c`). Agents in vats of their own then work one after
-        another, however many there are
+  - [x] 4. Agents in their own vats under a supervisor, with budgets
+        (fuel, memory, how much is asked of a model): `lib/crew.skep`,
+        `within:` of a model, `asking:` of a tool. For it the host no
+        longer stands still while a model is asked, and asks up to four
+        at once (`--drivers`). Left:
+    - [ ] a task that can be stopped from outside, and one that is shown
+          while it goes on
+    - [ ] what a driver does is not seen from the image: how many run,
+          which vat waits for which, for how long
+    - [ ] a budget in money
+    - [ ] a budget that is far away cannot hold a synthesiser, whose
+          request cannot wait for a promise
   - [ ] 5. MCP as a client: an agent uses tools other programs offer
         (the side that offers tools is `lib/mcp.skep`)
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn

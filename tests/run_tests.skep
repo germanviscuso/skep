@@ -364,6 +364,23 @@ places := 'export SKEP_MODEL_URL=http://first/v1 SKEP_MODEL_KEY=first-key SKEP_T
             (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
             (quoted value: dir , '/driver/models.skep'))
         value: dir , '/driver/' , (how at: 3) , '.expected' ].
+"Several drivers at once: a vat that asks a model does not hold the others
+ up, and another can be answered before it. In ordinary slices, in short
+ ones and on several threads; and with a journal, which is then rerun."
+{ ''. '--fuel 7'. '--threads 3'. '--journal skep-test.journal --save skep-test.one' } do: [ :flags |
+    (files exists: tmp , '/second') ifTrue: [ files remove: tmp , '/second' ].
+    check value: 'drivers apart (' , flags , ')'
+        value: (run value: 'cd ' , (quoted value: tmp) , ' && SKEP_TEST_PLACE=. ' , (quoted value: abin) ,
+            ' --keep-going ' , flags , ' --driver ' ,
+            (quoted value: (quoted value: abin) , ' ' , (quoted value: adir , '/driver/pair.skep')) , ' ' ,
+            (quoted value: adir , '/driver/apart.skep'))
+        value: dir , '/driver/apart.expected' ].
+count := count + 1.
+run value: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) ,
+    ' --fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
+(same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
+    ifFalse: [ fail value: 'drivers apart: the rerun saved another file' ].
+clean value.
 
 "A saved image: tests/image/NAME.skep saves one, a second process goes on
  from it with NAME.next, and a third with NAME.last from the image that

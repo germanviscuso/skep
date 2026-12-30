@@ -210,6 +210,38 @@ traits tool _AddSlots: (|
         kind = 'object' ifTrue: [ ^ json isObject: value ].
         ^ true ).
 
+    "A tool like another that asks first, each time it is called. The
+     block is given the tool's name and the arguments, as the JSON text
+     they are, and answers true to have it done. Anything else is no, and
+     a text says why; the model is told. A promise for either will do, so
+     a person can be asked, in another vat, and take as long as it takes.
+
+         (traits tool from: shop) collect: [ :each |
+             each asking: [ :name :arguments | desk <- approve: name with: arguments ] ]
+
+     The block stays where it was written. An agent that is started in a
+     vat of its own with such a tool asks it from there, and waits."
+    asking: aBlock = ( self guard: self asking: aBlock ).
+    guard: aTool asking: aBlock = ( | one |
+        one := aTool.
+        ^ (|
+            parent* = one.
+            under = one.
+            ask = { aBlock }.
+            call: arguments = ( | asked said |
+                asked := ask at: 1.
+                said := asked _Kind == #far
+                    ifTrue: [ asked <- value: self name value: arguments asText ]
+                    ifFalse: [ asked value: self name value: arguments asText ].
+                said _Kind == #promise ifTrue: [
+                    ^ said whenResolved: [ :it | self call: arguments if: it ] ].
+                ^ self call: arguments if: said ).
+            call: arguments if: said = (
+                said == true ifTrue: [ ^ under call: arguments ].
+                ^ { false. 'error: this was not allowed' ,
+                           (said isString ifTrue: [ ': ' , said ] ifFalse: [ '' ]) } ).
+        |) ).
+
     "What a tool answered, as { whether it went well. a text }."
     outcome: value = (
         (value isArray and: [ value size = 2

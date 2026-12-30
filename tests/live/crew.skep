@@ -1,0 +1,32 @@
+"Agents side by side, held to one budget, one of them asking before it
+ does what it was given a tool for. What is printed is what came of it."
+pot := traits vat spawn: (traits budget calls: 12).
+mind := (traits model on: model) within: pot.
+ledger := traits vat spawn: (|
+    left := 100.
+    pay: anInteger = ? 'Pay out so many euros, and answer how many are left' ( left := left - anInteger. ^ left ).
+|).
+desk := traits vat spawn: (|
+    asked := 0.
+    allow: name with: text = (
+        asked := asked + 1.
+        ^ (text includesSubstring: '30') ifTrue: [ true ] ifFalse: [ 'no more than 30 euros may be paid at once' ] ).
+|).
+crew := traits crew new.
+crew turnLimit: 10000000.
+(traits tool from: ledger) whenResolved: [ :made |
+    crew add: (|
+        parent* = traits agent.
+        model = mind.
+        intent = 'Pays what it is asked to pay'.
+        tools = made collect: [ :each |
+            each asking: [ :name :arguments | desk <- allow: name with: arguments ] ].
+    |) as: #cashier ].
+crew add: (| parent* = traits agent. model = mind. tools = {} |) as: #counter.
+(crew ask: 'Pay 70 euros. If that is not allowed, pay as much of it as is, once, and stop.' of: #cashier)
+    whenResolved: [ :x | (ledger <- left) whenResolved: [ :n | n printLine ] ].
+(crew ask: 'What is 6 times 7? Answer with the digits alone.' of: #counter)
+    whenResolved: [ :x | (x includesSubstring: '42') printLine ].
+(desk <- asked) whenResolved: [ :n | (n > 1) printLine ].
+(pot <- called) whenResolved: [ :n | (n > 3) printLine ].
+crew log size printLine.

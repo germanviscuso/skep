@@ -45,7 +45,8 @@ traits _AddSlots: (| model = (| |). message = (| |). conversation = (| |). task 
  and so is the answer: `text`, a string or null, and `calls`, an array of
  { id, name, arguments }, where the arguments are a JSON object, or a
  string if what the model wrote as arguments was not one. Either may be
- left out. In what words a model is asked over a network is the affair
+ left out. It may also have `model`, which one answered, and `tokens`, how
+ many it read and wrote for it. In what words a model is asked over a network is the affair
  of whoever is at the other end of the port (tools/driver.skep).
 
  Many models can be behind one port. Each is asked for by a name, which
@@ -131,8 +132,44 @@ traits model _AddSlots: (|
             ((said at: 'text') isNil and: [ calls isEmpty not ]) ifFalse: [
                 ^ self unusable: 'it has neither a text nor a call' ] ].
         ^ messages assistant: (said at: 'text') calls: calls
-                   by: ((said at: 'model') isString ifTrue: [ said at: 'model' ] ifFalse: [ name ]) ).
+                   by: ((said at: 'model') isString ifTrue: [ said at: 'model' ] ifFalse: [ name ])
+                   tokens: ((said at: 'tokens') isNumber ifTrue: [ said at: 'tokens' ] ifFalse: [ nil ]) ).
     unusable: why = ( ^ self error: 'the model''s answer cannot be used: ' , why ).
+    "This model for as long as a budget lasts (lib/crew.skep). The budget
+     may be in another vat; `answer:with:` then answers a promise. A
+     method for an agent cannot be waited for, so a synthesiser's budget
+     has to be near."
+    within: aBudget = ( | one |
+        one := self.
+        ^ (|
+            parent* = proto.
+            under = one.
+            budget = aBudget.
+            rounds := one rounds.
+            port = one port.
+            name = ( under name ).
+            names = ( under names ).
+            called = ( under called ).
+            printString = ( under printString , ' within a budget' ).
+            ask: request = (
+                budget _Kind == #far ifTrue: [
+                    ^ self error: 'a budget in another vat cannot be asked for a method' ].
+                budget take.
+                ^ under ask: request ).
+            answer: aConversation with: tools = (
+                budget _Kind == #far ifTrue: [
+                    ^ (budget <- take) whenResolved: [ :x |
+                        self count: (under answer: aConversation with: tools) ] ].
+                budget take.
+                ^ self count: (under answer: aConversation with: tools) ).
+            count: said = (
+                said _Kind == #promise ifTrue: [
+                    ^ said whenResolved: [ :it | self count: it ] ].
+                budget _Kind == #far
+                    ifTrue: [ budget <- spend: said tokens ]
+                    ifFalse: [ budget spend: said tokens ].
+                ^ said ).
+        |) ).
     called = ( name isNil ifTrue: [ 'whichever is there' ] ifFalse: [ name ] ).
     printString = ( name isNil ifTrue: [ 'a model' ] ifFalse: [ 'the model ' , name ] ).
 |).
@@ -149,10 +186,20 @@ traits message _AddSlots: (|
     ok = true.
     "Which model said it, if that is known."
     model = nil.
+    "How many tokens it took to say, what was read counted in, or nil."
+    tokens = nil.
     by: aRole saying: aString = ( (| parent* = proto. role = aRole. text = aString |) ).
     assistant: aString calls: some = ( self assistant: aString calls: some by: nil ).
-    assistant: aString calls: some by: aModel = (
-        (| parent* = proto. role = 'assistant'. text = aString. calls = some. model = aModel |) ).
+    assistant: aString calls: some by: aModel = ( self assistant: aString calls: some by: aModel tokens: nil ).
+    assistant: aString calls: some by: aModel tokens: aNumber = (
+        ^ (|
+            parent* = proto.
+            role = 'assistant'.
+            text = aString.
+            calls = some.
+            model = aModel.
+            tokens = aNumber.
+        |) ).
     "What came of a call: { whether it went well. a text }."
     call: aCall outcome: outcome = ( | which called well said |
         which := aCall at: 'id'.
@@ -395,27 +442,44 @@ traits task _AddSlots: (|
         ^ text ).
 
     "Ask the model until it answers without calling a tool."
-    go = ( | mind said outcomes |
+    go = ( | mind said next |
         mind := self model.
         state := #working.
         self excuse.
         [ rounds < mind rounds ] whileTrue: [
             rounds := rounds + 1.
             said := mind answer: conversation with: tools values.
-            conversation add: said.
-            said calls isEmpty ifTrue: [
-                talk isNil ifFalse: [ talk addAll: (conversation from: begun) ].
-                state := #done.
-                answer := said text.
-                ^ answer ].
-            outcomes := said calls collect: [ :each | self call: each ].
-            (self waits: outcomes) ifTrue: [
+            said _Kind == #promise ifTrue: [
                 state := #waiting.
-                ^ self when: outcomes do: [
-                    self told: outcomes for: said calls.
-                    self go ] ].
-            self told: outcomes for: said calls ].
+                ^ said
+                    whenResolved: [ :it | self goAfter: (self hear: it) ]
+                    whenBroken: [ :e | state := #working. self error: e message ] ].
+            next := self hear: said.
+            next == self ifFalse: [ ^ next ] ].
         ^ self error: 'no answer after asking the model ' , rounds printString , ' times' ).
+    goAfter: next = ( ^ next == self ifTrue: [ self go ] ifFalse: [ next ] ).
+    "Take in what the model said. Answers what the task comes to, or a
+     promise for it, or the task itself if the model is to be asked again."
+    hear: said = ( | outcomes |
+        state := #working.
+        conversation add: said.
+        said calls isEmpty ifTrue: [
+            talk isNil ifFalse: [ talk addAll: (conversation from: begun) ].
+            state := #done.
+            answer := said text.
+            ^ answer ].
+        outcomes := said calls collect: [ :each | self call: each ].
+        (self waits: outcomes) ifTrue: [
+            state := #waiting.
+            ^ self when: outcomes do: [
+                self told: outcomes for: said calls.
+                self go ] ].
+        self told: outcomes for: said calls.
+        ^ self ).
+    "How many tokens the task has taken, as far as that was said."
+    tokens = (
+        ^ conversation messages inject: 0 into: [ :sum :each |
+            each tokens isNil ifTrue: [ sum ] ifFalse: [ sum + each tokens ] ] ).
     "A task that was stopped while its tools ran is taken up again
      with calls that nothing was said of. They are not made a second
      time, since the first may have done its work."

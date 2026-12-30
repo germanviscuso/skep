@@ -17,6 +17,7 @@
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -219,11 +220,39 @@ static void host_halted(void *ud, int vat, const char *message,
  * The last newline of a body is not part of it. The host writes `ask`
  * frames to the driver's standard input and reads `reply` or `error` frames
  * from its standard output. A recording is a file of the frames read.
+ *
+ * A model takes seconds to answer, and other vats have other things to do,
+ * or have asked a model too. So a vat that asks is left waiting and the
+ * rest go on, as with a socket. A driver answers one request at a time;
+ * when all that are running are at work and another vat asks, one more is
+ * started from the same command, up to --drivers of them. With --record
+ * there is one driver and it is waited for: a recording has the replies
+ * in the order they were asked for, which is how --replay gives them.
  */
+enum { DRIVERS_MOST = 64 };
+typedef struct {
+    FILE *to, *from; /* NULL while it is not running */
+    pid_t pid;
+    int busy;
+} Driver;
+
+/* A request some vat waits on: who asked, which driver has it (or -1),
+ * and when it was asked, in the order of asking. */
+typedef struct {
+    int vat, driver, seen;
+    unsigned long turn;
+} Asked;
+
 static struct {
     int port;      /* the model port's number, or 0 if there is none */
-    FILE *to, *from;
-    pid_t pid;
+    const char *command;
+    Driver driver[DRIVERS_MOST];
+    int drivers;   /* how many there may be */
+    Asked *asked;
+    int count, room;
+    unsigned long turn;
+    int out;       /* vats left waiting for a model, in this pass */
+    int none;      /* no driver runs, and none could be started */
     FILE *replay, *record;
     int show;      /* print each request before it is answered */
 } model;
@@ -295,44 +324,76 @@ static char *read_frame(FILE *f, int *is_error, size_t *len)
     return body;
 }
 
-static int start_driver(const char *command)
+static int start_driver(Driver *d)
 {
     int in[2], out[2];
-    if (pipe(in) != 0 || pipe(out) != 0)
+    if (pipe(in) != 0)
         return -1;
-    model.pid = fork();
-    if (model.pid < 0)
+    if (pipe(out) != 0) {
+        close(in[0]);
+        close(in[1]);
         return -1;
-    if (model.pid == 0) {
+    }
+    /* A driver started later must not hold the ends of an earlier one's
+     * pipes, or that one would never see its input end. */
+    fcntl(in[1], F_SETFD, FD_CLOEXEC);
+    fcntl(out[0], F_SETFD, FD_CLOEXEC);
+    fflush(stdout);
+    d->pid = fork();
+    if (d->pid == 0) {
         dup2(in[0], 0);
         dup2(out[1], 1);
         close(in[0]);
         close(in[1]);
         close(out[0]);
         close(out[1]);
-        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        execl("/bin/sh", "sh", "-c", model.command, (char *)NULL);
         _exit(127);
     }
     close(in[0]);
     close(out[1]);
-    model.to = fdopen(in[1], "w");
-    model.from = fdopen(out[0], "r");
+    if (d->pid < 0) {
+        close(in[1]);
+        close(out[0]);
+        d->pid = 0;
+        return -1;
+    }
+    d->to = fdopen(in[1], "w");
+    d->from = fdopen(out[0], "r");
+    d->busy = 0;
     signal(SIGPIPE, SIG_IGN); /* a dead driver is reported as an error */
-    return model.to && model.from ? 0 : -1;
+    return d->to && d->from ? 0 : -1;
 }
 
-static void stop_driver(void)
+static void stop_driver(Driver *d)
 {
-    if (model.to)
-        fclose(model.to);
-    if (model.from)
-        fclose(model.from);
-    if (model.pid > 0)
-        waitpid(model.pid, NULL, 0);
+    if (d->to)
+        fclose(d->to);
+    if (d->from)
+        fclose(d->from);
+    if (d->pid > 0)
+        waitpid(d->pid, NULL, 0);
+    memset(d, 0, sizeof *d);
+}
+
+static void stop_drivers(void)
+{
+    /* All are told before any is waited for. One still at work is at it
+     * for a vat that has ended, and is not waited for. */
+    for (int i = 0; i < DRIVERS_MOST; i++)
+        if (model.driver[i].to) {
+            if (model.driver[i].busy)
+                kill(model.driver[i].pid, SIGTERM);
+            fclose(model.driver[i].to);
+            model.driver[i].to = NULL;
+        }
+    for (int i = 0; i < DRIVERS_MOST; i++)
+        stop_driver(&model.driver[i]);
     if (model.replay)
         fclose(model.replay);
     if (model.record)
         fclose(model.record);
+    free(model.asked);
 }
 
 /* The boot image the build put into the program, or nothing (see the
@@ -1595,6 +1656,171 @@ static int is_terminal(const char *text, size_t len)
     return len > 6 && memcmp(text, "error ", 6) == 0;
 }
 
+static SkepImage *image;
+
+static void show_request(const char *text, size_t len)
+{
+    fputs("--- request\n", stdout);
+    fwrite(text, 1, len, stdout);
+    if (len && text[len - 1] != '\n')
+        fputc('\n', stdout);
+    fputs("---\n", stdout);
+}
+
+/* Are vats that ask the model left waiting for it? Not when what it says
+ * comes from a recording, nor when it goes into one. */
+static int model_apart(void)
+{
+    return model.port && !model.replay && !model.record;
+}
+
+static int readable(FILE *f)
+{
+    struct pollfd p = {fileno(f), POLLIN, 0};
+    return poll(&p, 1, 0) > 0;
+}
+
+static void asked_drop(int i)
+{
+    model.asked[i] = model.asked[--model.count];
+}
+
+/*
+ * Look over what is asked of the model, before the vats that wait are
+ * looked at one by one: note who asks anew, let go of what a vat asked
+ * that has ended since, and give the requests nobody works on to drivers
+ * that are free, the one that was asked first to the first.
+ */
+static void model_attend(void)
+{
+    SkepVat *v = NULL;
+    model.out = model.none = 0;
+    if (!model_apart())
+        return;
+    for (int i = 0; i < model.count; i++)
+        model.asked[i].seen = 0;
+    while ((v = skep_image_waiting_after(image, v)) != NULL) {
+        int port, i = 0;
+        const char *text;
+        size_t len;
+        if (!skep_request(v, &port, &text, &len) || port != model.port)
+            continue;
+        while (i < model.count && model.asked[i].vat != skep_vat_id(v))
+            i++;
+        if (i == model.count) {
+            if (model.count == model.room) {
+                int room = model.room ? model.room * 2 : 16;
+                Asked *more = realloc(model.asked, (size_t)room * sizeof *more);
+                if (!more)
+                    continue; /* it is noted at a later look */
+                model.asked = more;
+                model.room = room;
+            }
+            model.asked[model.count++] =
+                (Asked){skep_vat_id(v), -1, 1, model.turn++};
+            if (model.show)
+                show_request(text, len);
+        }
+        model.asked[i].seen = 1;
+    }
+    for (int i = model.count - 1; i >= 0; i--) {
+        Asked *a = &model.asked[i];
+        if (a->seen)
+            continue;
+        if (a->driver >= 0) {
+            /* Its answer is still to come, and is for nobody. */
+            Driver *d = &model.driver[a->driver];
+            int is_error;
+            size_t n;
+            if (!readable(d->from))
+                continue;
+            char *body = read_frame(d->from, &is_error, &n);
+            if (!body)
+                stop_driver(d);
+            free(body);
+            d->busy = 0;
+        }
+        asked_drop(i);
+    }
+    for (;;) {
+        int first = -1, d = 0;
+        for (int i = 0; i < model.count; i++)
+            if (model.asked[i].driver < 0 && model.asked[i].seen &&
+                (first < 0 || model.asked[i].turn < model.asked[first].turn))
+                first = i;
+        /* One that runs and is free, or else a place for one more. */
+        while (d < model.drivers &&
+               !(model.driver[d].from && !model.driver[d].busy))
+            d++;
+        if (d == model.drivers)
+            for (d = 0; d < model.drivers && model.driver[d].from;)
+                d++;
+        if (first < 0 || d == model.drivers)
+            return;
+        if (!model.driver[d].from && start_driver(&model.driver[d]) != 0) {
+            stop_driver(&model.driver[d]);
+            model.none = 1;
+            for (d = 0; d < model.drivers; d++)
+                if (model.driver[d].from)
+                    model.none = 0;
+            return;
+        }
+        while ((v = skep_image_waiting_after(image, v)) != NULL)
+            if (skep_vat_id(v) == model.asked[first].vat) {
+                int port;
+                const char *text;
+                size_t len;
+                skep_request(v, &port, &text, &len);
+                write_frame(model.driver[d].to, "ask", text, len);
+                break;
+            }
+        model.driver[d].busy = 1;
+        model.asked[first].driver = d;
+        v = NULL;
+    }
+}
+
+/* Answer a vat that asked the model, if its driver has: 1 if so, and 0 if
+ * the vat is left waiting. */
+static int model_answer(SkepVat *vat)
+{
+    int i = 0, is_error = 0;
+    size_t n = 0;
+    while (i < model.count && model.asked[i].vat != skep_vat_id(vat))
+        i++;
+    if (i < model.count && model.asked[i].driver < 0 && model.none) {
+        asked_drop(i);
+        skep_reply_error(vat, "the driver cannot be started");
+        return 1;
+    }
+    if (i == model.count || model.asked[i].driver < 0) {
+        model.out++; /* until a driver is free */
+        return 0;
+    }
+    Driver *d = &model.driver[model.asked[i].driver];
+    if (!readable(d->from)) {
+        model.out++;
+        if (parked_count < PARKED_MOST) {
+            parked[parked_count].fd = fileno(d->from);
+            parked[parked_count++].events = POLLIN;
+        }
+        return 0;
+    }
+    char *body = read_frame(d->from, &is_error, &n);
+    asked_drop(i);
+    d->busy = 0;
+    if (!body) {
+        stop_driver(d);
+        skep_reply_error(vat, "the driver stopped answering");
+    } else if (is_error) {
+        skep_reply_error(vat, body);
+    } else {
+        skep_reply(vat, body, n);
+    }
+    free(body);
+    return 1;
+}
+
 static int serve(SkepVat *vat)
 {
     int port, is_error = 0, later = 0;
@@ -1626,13 +1852,10 @@ static int serve(SkepVat *vat)
         free(body);
         return 1;
     }
-    if (model.show) {
-        fputs("--- request\n", stdout);
-        fwrite(text, 1, len, stdout);
-        if (len && text[len - 1] != '\n')
-            fputc('\n', stdout);
-        fputs("---\n", stdout);
-    }
+    if (port == model.port && model_apart())
+        return model_answer(vat);
+    if (model.show)
+        show_request(text, len);
     if (port == image_port) {
         serve_image(vat, text, len);
         return 1;
@@ -1660,10 +1883,17 @@ static int serve(SkepVat *vat)
     } else if (port != model.port) {
         problem = "nothing is attached to this port";
     } else {
-        write_frame(model.to, "ask", text, len);
-        body = read_frame(model.from, &is_error, &blen);
-        if (!body)
-            problem = "the driver stopped answering";
+        Driver *d = &model.driver[0];
+        if (!d->from && start_driver(d) != 0) {
+            problem = "the driver cannot be started";
+        } else {
+            write_frame(d->to, "ask", text, len);
+            body = read_frame(d->from, &is_error, &blen);
+            if (!body) {
+                stop_driver(d);
+                problem = "the driver stopped answering";
+            }
+        }
     }
     if (problem) {
         skep_reply_error(vat, problem);
@@ -1678,8 +1908,6 @@ static int serve(SkepVat *vat)
     free(body);
     return 1;
 }
-
-static SkepImage *image;
 
 /*
  * Run the image until nothing is left to do: the turn just prepared in the
@@ -1715,6 +1943,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
             int answered = 0, main_waits = 0;
             parked_count = 0;
             settlers = 0;
+            model_attend();
             while ((asking = skep_image_waiting_after(image, asking)) != NULL) {
                 if (serve(asking))
                     answered++;
@@ -1722,6 +1951,13 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                     main_waits = 1;
             }
             if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
+                if (model.out) {
+                    /* A model answers in the end, so what waits for one
+                     * is not at rest: a statement is over when it has,
+                     * unlike one that left a vat at a socket. */
+                    poll(parked, (nfds_t)parked_count, -1);
+                    continue;
+                }
                 if (settlers) {
                     /* Nothing can go on but what waits: that is what
                      * these were waiting to hear. */
@@ -1987,6 +2223,7 @@ static void usage(void)
             "  --gc-stress-boot  and while the built-in objects are made\n"
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
+            "  --drivers N    have up to N of it answer at once (default 4)\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
 "  --serve PATH   keep the image up and answer at PATH, a socket of this\n"
 "                 machine's, until asked to stop (after a file or -e, if\n"
@@ -2022,6 +2259,7 @@ int main(int argc, char **argv)
     int stats = 0, failed = 0, keep_going = 0;
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
+    model.drivers = 4;
     const char *write_boot = NULL, *save = NULL, *load = NULL;
     const char *journal = NULL, *rerun = NULL;
     const char *serve_path = NULL, *ask_path = NULL;
@@ -2054,6 +2292,13 @@ int main(int argc, char **argv)
             keep_going = 1;
         } else if (!strcmp(argv[i], "--driver") && i + 1 < argc) {
             driver = argv[++i];
+        } else if (!strcmp(argv[i], "--drivers") && i + 1 < argc) {
+            model.drivers = atoi(argv[++i]);
+            if (model.drivers < 1 || model.drivers > DRIVERS_MOST) {
+                fprintf(stderr, "skep: --drivers takes a number from 1 to %d\n",
+                        DRIVERS_MOST);
+                return 2;
+            }
         } else if (!strcmp(argv[i], "--write-boot") && i + 1 < argc) {
             write_boot = argv[++i];
         } else if (!strcmp(argv[i], "--no-boot")) {
@@ -2228,7 +2473,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "skep: cannot write %s\n", record);
         return 1;
     }
-    if (driver && !replay && start_driver(driver) != 0) {
+    model.command = driver;
+    if (record)
+        model.drivers = 1;
+    if (driver && !replay && start_driver(&model.driver[0]) != 0) {
         fprintf(stderr, "skep: cannot start the driver\n");
         return 1;
     }
@@ -2406,7 +2654,7 @@ int main(int argc, char **argv)
     skep_image_free(image);
     if (journal_out)
         fclose(journal_out);
-    stop_driver();
+    stop_drivers();
     if (!failed && run_failed)
         failed = 1;
     return failed ? failed : leave_status;
