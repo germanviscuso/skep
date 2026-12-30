@@ -55,8 +55,14 @@ error: a vat is started from an object
   in spawn:
   in <top>
 error: a promise is handled by a block that takes its value, or nothing
+  in error:
+  in unhandy
+  in when:broken:
   in whenResolved:
   in <top>
 error: a promise is handled by a block that takes its value, or nothing
+  in error:
+  in unhandy
+  in when:broken:
   in whenResolved:
   in <top>

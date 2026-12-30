@@ -356,9 +356,11 @@ static Value promise_new(Vat *v)
     return VAL(p);
 }
 
-/* Add an entry to the end of the vat's queue.
+/* Add an entry to the vat's queue: to its end, or with `first` to its
+ * front, for what has to happen before anything that is waiting there.
  * ST(3) a, ST(2) b, ST(1) c, ST(0) promise. */
-static void queue_push(Vat *v, int kind, int reply_vat, int64_t reply_id)
+static void queue_put(Vat *v, int kind, int reply_vat, int64_t reply_id,
+                      int first)
 {
     Obj *n = vat_alloc_values(v, T_ARRAY, Q_SIZE);
     n->f[Q_KIND] = MK_INT(kind);
@@ -368,12 +370,21 @@ static void queue_push(Vat *v, int kind, int reply_vat, int64_t reply_id)
     n->f[Q_PROMISE] = ST(0);
     n->f[Q_REPLY_VAT] = MK_INT(reply_vat);
     n->f[Q_REPLY_ID] = MK_INT(reply_id);
-    if (v->q_tail == V_NIL)
+    if (v->q_tail == V_NIL) {
+        v->q_head = v->q_tail = VAL(n);
+    } else if (first) {
+        n->f[Q_NEXT] = v->q_head;
         v->q_head = VAL(n);
-    else
+    } else {
         OBJ(v->q_tail)->f[Q_NEXT] = VAL(n);
-    v->q_tail = VAL(n);
+        v->q_tail = VAL(n);
+    }
     POPN(4);
+}
+
+static void queue_push(Vat *v, int kind, int reply_vat, int64_t reply_id)
+{
+    queue_put(v, kind, reply_vat, reply_id, 0);
 }
 
 /* Add a waiter to a pending promise.
@@ -643,94 +654,13 @@ static int dispatch(Vat *v, int raise)
 }
 
 /*
- * Give a promise its outcome and deal with everyone waiting on it.
- * ST(1) is the promise and ST(0) the value, or the error; both are popped.
- * A promise resolved with another promise of this vat takes that one's
- * outcome, now if it has one and otherwise when it gets one.
+ * A promise is given its outcome, and everyone waiting on it is dealt
+ * with, by Skep code: `settle:with:` of traits promise
+ * (kernel/promise.skep). The VM runs it, for an entry of the queue that
+ * says a promise is to be settled (Q_SETTLE), in a turn of its own that
+ * owes nobody its outcome and is not counted as a turn. What is here is
+ * what that code is made of: the primitives below.
  */
-static void settle(Vat *v, int state)
-{
-    if (!is_type(ST(1), T_PROMISE) ||
-        INT_VAL(OBJ(ST(1))->f[PR_STATE]) != PROMISE_PENDING) {
-        POPN(2);
-        return;
-    }
-    Obj *p = OBJ(ST(1));
-    if (state == PROMISE_RESOLVED && is_type(ST(0), T_PROMISE)) {
-        Obj *q = OBJ(ST(0));
-        if (q == p) {
-            ST(0) = error_object(v, "a promise was resolved with itself", "",
-                                 "a promise was resolved with itself");
-            state = PROMISE_BROKEN;
-        } else if (INT_VAL(q->f[PR_STATE]) == PROMISE_PENDING) {
-            Value follower = ST(1), leader = ST(0);
-            POPN(2);
-            PUSH(leader);
-            PUSH(follower);
-            PUSH(V_NIL);
-            PUSH(V_NIL);
-            waiter_add(v, W_FOLLOW);
-            return;
-        } else {
-            state = (int)INT_VAL(q->f[PR_STATE]);
-            ST(0) = q->f[PR_VALUE];
-        }
-    }
-    p = OBJ(ST(1));
-    p->f[PR_STATE] = MK_INT(state);
-    p->f[PR_VALUE] = ST(0);
-    if (state == PROMISE_BROKEN && p->f[PR_FIRST] == V_NIL) {
-        /* Broken, and nobody has asked to hear about it. */
-        ErrText text;
-        err_text_of(ST(0), &text);
-        unhandled(v, &text,
-                  v->id == 0 && (ST(1) == v->result || ST(1) == v->held), 0);
-    }
-    PUSH(p->f[PR_FIRST]); /* ST(0) waiter, ST(1) value, ST(2) the promise */
-    p->f[PR_FIRST] = p->f[PR_LAST] = V_NIL;
-
-    while (ST(0) != V_NIL) {
-        Obj *w = OBJ(ST(0));
-        Value a = w->f[W_A], b = w->f[W_B], c = w->f[W_C], value = ST(1);
-        int resolved = state == PROMISE_RESOLVED;
-        switch ((int)INT_VAL(w->f[W_KIND])) {
-        case W_REACT: {
-            Value block = resolved ? a : b;
-            if (block == V_NIL) {
-                /* No one here handles this outcome: it passes through. */
-                queue_settle(v, c, state, value);
-            } else {
-                PUSH(block);
-                PUSH(value);
-                PUSH(V_NIL);
-                PUSH(c);
-                queue_push(v, Q_REACT, -1, -1);
-            }
-            break;
-        }
-        case W_MESSAGE:
-            if (resolved) {
-                PUSH(value);
-                PUSH(a);
-                PUSH(b);
-                PUSH(c);
-                dispatch(v, 0);
-            } else if (c != V_NIL) {
-                queue_settle(v, c, state, value);
-            }
-            break;
-        case W_FORWARD:
-            PUSH(value);
-            post_outcome(v, state, (int)INT_VAL(a), INT_VAL(b));
-            break;
-        default: /* W_FOLLOW */
-            queue_settle(v, a, state, value);
-            break;
-        }
-        ST(0) = OBJ(ST(0))->f[W_NEXT];
-    }
-    POPN(3);
-}
 
 /* ------------------------------------------------------------------ turns */
 
@@ -953,28 +883,35 @@ static int start_turn(Vat *v)
         if (v->q_head == V_NIL)
             v->q_tail = V_NIL;
         int kind = (int)INT_VAL(n->f[Q_KIND]);
-        if (kind == Q_SETTLE) {
-            int state = (int)INT_VAL(n->f[Q_B]);
-            PUSH(n->f[Q_A]);
-            PUSH(n->f[Q_C]);
-            settle(v, state);
-            continue;
-        }
-
         v->held = v->result;
         v->turn_used = 0;
         v->turn_queued = 1;
         v->turn_promise = n->f[Q_PROMISE];
         v->turn_reply_vat = (int)INT_VAL(n->f[Q_REPLY_VAT]);
         v->turn_reply_id = INT_VAL(n->f[Q_REPLY_ID]);
-        v->turn_what = kind == Q_SEND ? n->f[Q_B] : V_TRUE;
-        v->turn_count++;
+        /* (What the turn is doing is a selector, true for a block, or the
+         * promise it is settling: that is also what lets the turn settle
+         * it and nothing else do so, promise_settle_prim.) */
+        v->turn_what = kind == Q_SEND     ? n->f[Q_B]
+                       : kind == Q_SETTLE ? n->f[Q_A]
+                                          : V_TRUE;
+        if (kind != Q_SETTLE)
+            v->turn_count++;
         v->err[0] = 0;
         v->trace[0] = 0;
         v->ctx = V_NIL;
         PUSH(node);
         Obj *c;
-        if (kind == Q_SEND) {
+        if (kind == Q_SETTLE) {
+            PUSH(n->f[Q_A]);
+            PUSH(v->wk[WK_SETTLE]);
+            c = vat_new_context(v);
+            POPN(2);
+            n = OBJ(ST(0));
+            c->f[C_FIXED] =
+                MK_BOOL(INT_VAL(n->f[Q_B]) == PROMISE_BROKEN);
+            c->f[C_FIXED + 1] = n->f[Q_C];
+        } else if (kind == Q_SEND) {
             PUSH(v->wk[WK_VAT]);
             PUSH(v->wk[WK_TURN]);
             c = vat_new_context(v);
@@ -1013,8 +950,10 @@ static void deliver(Vat *v, int state, Value promise, int to, int64_t id)
         Value value = ST(0);
         POPN(1);
         PUSH(promise);
+        PUSH(MK_INT(state));
         PUSH(value);
-        settle(v, state);
+        PUSH(V_NIL);
+        queue_put(v, Q_SETTLE, -1, -1, 1);
     } else if (id < 0) {
         if (state == PROMISE_BROKEN && to != OWED_HOST) {
             /* Nobody was waiting for this turn's answer. An error in a
@@ -2186,57 +2125,204 @@ static int handler_ok(Value x)
 }
 
 /*
- * `aPromise _PromiseWhen: ifResolved Broken: ifBroken` arranges for one of
- * the two blocks to run, in a turn of its own, once the promise is settled.
- * Either may be nil. It answers a promise for what the block answers; an
- * outcome with no block to handle it becomes that promise's outcome.
+ * What `settle:with:` and `when:broken:` of traits promise are made of
+ * (kernel/promise.skep). Only kernel code names them. Those that change
+ * what a promise is are for the turn the VM started to settle that
+ * promise: someone who only holds a promise cannot settle it.
  */
-int vat_promise_when(Vat *v, Value *res)
+
+static int not_promise(Vat *v)
 {
-    if (!is_type(P_RECV, T_PROMISE)) {
-        vat_error(v, "not a promise");
-        return PRIM_FAIL;
-    }
-    if (!handler_ok(P_ARG(0)) || !handler_ok(P_ARG(1))) {
-        vat_error(v, "a promise is handled by a block that takes its value, "
-                     "or nothing");
-        return PRIM_FAIL;
-    }
-    PUSH(promise_new(v));
-    int state = (int)INT_VAL(OBJ(P_RECV)->f[PR_STATE]);
-    if (state == PROMISE_PENDING) {
-        PUSH(P_RECV);
-        PUSH(P_ARG(0));
-        PUSH(P_ARG(1));
-        PUSH(ST(3));
-        waiter_add(v, W_REACT);
-    } else {
-        Value block = state == PROMISE_RESOLVED ? P_ARG(0) : P_ARG(1);
-        Value value = OBJ(P_RECV)->f[PR_VALUE];
-        if (block == V_NIL) {
-            queue_settle(v, ST(0), state, value);
-        } else {
-            Value answer = ST(0);
-            PUSH(block);
-            PUSH(value);
-            PUSH(V_NIL);
-            PUSH(answer);
-            queue_push(v, Q_REACT, -1, -1);
-        }
-    }
-    *res = ST(0);
-    POPN(1);
+    vat_error(v, "not a promise");
+    return PRIM_FAIL;
+}
+
+/* `aPromise _PromiseCode`: 0 pending, 1 resolved, 2 broken. */
+int promise_code_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PROMISE))
+        return not_promise(v);
+    *res = OBJ(P_RECV)->f[PR_STATE];
     return PRIM_OK;
 }
 
-/* ------------------------------------------------------- vats as objects */
+/* `_PromiseNew`: a pending promise. */
+int promise_new_prim(Vat *v, Value *res)
+{
+    *res = promise_new(v);
+    return PRIM_OK;
+}
+
+/* `anything _HandlerOk`: whether it can be given to whenResolved:. */
+int promise_handler_prim(Vat *v, Value *res)
+{
+    *res = MK_BOOL(handler_ok(P_RECV));
+    return PRIM_OK;
+}
+
+static int settling(Vat *v)
+{
+    if (is_type(P_RECV, T_PROMISE) && v->turn_what == P_RECV)
+        return 1;
+    vat_error(v, "a promise is settled by its vat, when its outcome is known");
+    return 0;
+}
+
+/* `aPromise _PromiseClaim`: fails unless this turn is the one that
+ * settles it. Answers whether it is still to be settled. */
+int promise_claim_prim(Vat *v, Value *res)
+{
+    if (!settling(v))
+        return PRIM_FAIL;
+    *res = MK_BOOL(INT_VAL(OBJ(P_RECV)->f[PR_STATE]) == PROMISE_PENDING);
+    return PRIM_OK;
+}
+
+/* `anything _IsPromise`. */
+int promise_is_prim(Vat *v, Value *res)
+{
+    *res = MK_BOOL(is_type(P_RECV, T_PROMISE));
+    return PRIM_OK;
+}
 
 /*
- * The primitives below let Skep code see and control a vat it holds as an
- * object. They read the other vat's record and queue directly. That is
- * sound while one thread runs every vat, since the other vat is then
- * between turns or waiting; with several threads these become requests.
+ * `aPromise _PromiseSettle: broken With: value`: it has that outcome from
+ * now on. Answers the first of those who were waiting, each an array of
+ * next, kind, a, b and c (W_*), and nobody waits any more. A promise that
+ * is broken with nobody waiting is an error no one has heard of, and is
+ * said to whoever hears of those.
  */
+int promise_settle_prim(Vat *v, Value *res)
+{
+    if (!settling(v))
+        return PRIM_FAIL;
+    Obj *p = OBJ(P_RECV);
+    if (INT_VAL(p->f[PR_STATE]) != PROMISE_PENDING) {
+        vat_error(v, "the promise is settled already");
+        return PRIM_FAIL;
+    }
+    int broken = P_ARG(0) == V_TRUE;
+    v->turn_what = V_TRUE;
+    p->f[PR_STATE] = MK_INT(broken ? PROMISE_BROKEN : PROMISE_RESOLVED);
+    p->f[PR_VALUE] = P_ARG(1);
+    Value first = p->f[PR_FIRST];
+    p->f[PR_FIRST] = p->f[PR_LAST] = V_NIL;
+    if (broken && first == V_NIL) {
+        ErrText text;
+        err_text_of(P_ARG(1), &text);
+        unhandled(v, &text,
+                  v->id == 0 && (P_RECV == v->result || P_RECV == v->held), 0);
+    }
+    *res = first;
+    return PRIM_OK;
+}
+
+/*
+ * `aPromise _PromiseWait: kind With: a With: b With: c`: one more waits
+ * on a pending promise (W_REACT 0, W_MESSAGE 1, W_FORWARD 2, W_FOLLOW 3).
+ * Two blocks to react with are added by anyone who holds the promise;
+ * the other kinds say what the vat does for someone, and are for the
+ * turn that settles the promise that is to follow.
+ */
+int promise_wait_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PROMISE) || !IS_INT(P_ARG(0)) ||
+        INT_VAL(OBJ(P_RECV)->f[PR_STATE]) != PROMISE_PENDING)
+        return not_promise(v);
+    int kind = (int)INT_VAL(P_ARG(0));
+    if (kind == W_REACT) {
+        if (!handler_ok(P_ARG(1)) || !handler_ok(P_ARG(2)) ||
+            !is_type(P_ARG(3), T_PROMISE)) {
+            vat_error(v, "a promise is handled by a block that takes its "
+                         "value, or nothing");
+            return PRIM_FAIL;
+        }
+    } else if (kind != W_FOLLOW || !is_type(P_ARG(1), T_PROMISE) ||
+               v->turn_what != P_ARG(1)) {
+        vat_error(v, "only a promise that is being settled follows another");
+        return PRIM_FAIL;
+    } else {
+        v->turn_what = V_TRUE; /* and that is what settling it comes to */
+    }
+    PUSH(P_RECV);
+    PUSH(P_ARG(1));
+    PUSH(P_ARG(2));
+    PUSH(P_ARG(3));
+    waiter_add(v, kind);
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/* `aBlock _QueueReact: value Answer: aPromise`: a turn that gives the
+ * block the value, and whose outcome is the promise's. */
+int promise_react_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_BLOCK) || !handler_ok(P_RECV) ||
+        !is_type(P_ARG(1), T_PROMISE))
+        return not_promise(v);
+    PUSH(P_RECV);
+    PUSH(P_ARG(0));
+    PUSH(V_NIL);
+    PUSH(P_ARG(1));
+    queue_push(v, Q_REACT, -1, -1);
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `aPromise _QueueSettle: broken With: value`: it is to be settled so,
+ * when the queue comes to it. For a promise nobody else can settle: one
+ * the vat made for an answer. */
+int promise_queue_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_PROMISE) || OBJ(P_RECV)->f[PR_KEY] != V_NIL)
+        return not_promise(v);
+    queue_settle(v, P_RECV, P_ARG(0) == V_TRUE ? PROMISE_BROKEN : PROMISE_RESOLVED,
+                 P_ARG(1));
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `target _Dispatch: selector With: arguments Answer: aPromiseOrNil`: an
+ * eventual send whose answer goes to a promise there is already. */
+int promise_dispatch_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_ARG(0), T_SYMBOL) || !is_type(P_ARG(1), T_ARRAY) ||
+        (P_ARG(2) != V_NIL && !is_type(P_ARG(2), T_PROMISE))) {
+        vat_error(v, "an eventual send needs a symbol and an array");
+        return PRIM_FAIL;
+    }
+    PUSH(P_RECV);
+    PUSH(P_ARG(0));
+    PUSH(P_ARG(1));
+    PUSH(P_ARG(2));
+    dispatch(v, 0);
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `value _PostOutcome: broken To: aVatNumber Id: anId`: tell the vat that
+ * waits under that id how what it waits for came out. */
+int promise_post_prim(Vat *v, Value *res)
+{
+    if (!IS_INT(P_ARG(1)) || !IS_INT(P_ARG(2)))
+        return not_promise(v);
+    PUSH(P_RECV);
+    post_outcome(v, P_ARG(0) == V_TRUE ? PROMISE_BROKEN : PROMISE_RESOLVED,
+                 (int)INT_VAL(P_ARG(1)), INT_VAL(P_ARG(2)));
+    *res = V_NIL;
+    return PRIM_OK;
+}
+
+/* `aString _AsError`: an error that says so, as the VM makes them. */
+int promise_error_prim(Vat *v, Value *res)
+{
+    char why[512];
+    if (!is_type(P_RECV, T_STRING))
+        return not_promise(v);
+    copy_text(why, sizeof why, P_RECV, "");
+    *res = error_object(v, why, "", why);
+    return PRIM_OK;
+}
 
 /*
  * Promises that Skep code settles. `aResolver _ResolverPromise` answers a
@@ -2737,7 +2823,9 @@ int vat_info_prim(Vat *v, Value *res)
     } else if (IS("doing")) {
         *res = t->turn_what == V_NIL    ? V_NIL
                : t->turn_what == V_TRUE ? sym_intern(v, "value:", 6)
-                                        : intern_copy(v, t->turn_what);
+               : is_type(t->turn_what, T_PROMISE)
+                   ? sym_intern(v, "settle:with:", 12)
+                   : intern_copy(v, t->turn_what);
     } else if (IS("waitingOn")) {
         *res = t->waiting && t->wait_name != V_NIL ? intern_copy(v, t->wait_name)
                                                    : V_NIL;

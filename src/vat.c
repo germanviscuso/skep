@@ -125,7 +125,7 @@ static Vat *vat_register(Image *img, Vat *v, int held)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 3
+#define BOOT_FORMAT 4
 
 uint64_t boot_stamp(void)
 {
@@ -254,6 +254,15 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     }
     if (ok)
         v->wk[WK_TURN] = lk.value;
+    /* A promise is settled by this one. */
+    if (ok && (!vat_lookup(v, v->wk[WK_PROMISE],
+                           sym_intern(v, "settle:with:", 12), &lk) ||
+               !is_type(lk.value, T_METHOD))) {
+        vat_error(v, "traits promise does not define settle:with:");
+        ok = 0;
+    }
+    if (ok)
+        v->wk[WK_SETTLE] = lk.value;
     /* What a halted turn goes on from when a context is to answer a
      * value: a method that answers its argument (debug.c). */
     if (ok && (!vat_lookup(v, v->wk[WK_HALT], sym_intern(v, "answer:", 7),

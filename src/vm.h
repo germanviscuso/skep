@@ -334,7 +334,18 @@ int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
 int vat_refuse(Vat *v, Value *res);  /* the _Refuse:With: primitive */
 int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
-int vat_promise_when(Vat *v, Value *res);
+int promise_code_prim(Vat *v, Value *res);
+int promise_new_prim(Vat *v, Value *res);
+int promise_handler_prim(Vat *v, Value *res);
+int promise_claim_prim(Vat *v, Value *res);
+int promise_is_prim(Vat *v, Value *res);
+int promise_settle_prim(Vat *v, Value *res);
+int promise_wait_prim(Vat *v, Value *res);
+int promise_react_prim(Vat *v, Value *res);
+int promise_queue_prim(Vat *v, Value *res);
+int promise_dispatch_prim(Vat *v, Value *res);
+int promise_post_prim(Vat *v, Value *res);
+int promise_error_prim(Vat *v, Value *res);
 /* An open attempt: what `Vat.attempt` leads to. */
 enum {
     AT_OUTER, /* the attempt this one is inside, or nil */
@@ -432,6 +443,7 @@ enum {
     WK_SYM_FAILED,         /* failed:in:          */
     WK_SYM_ENDED,          /* ended:              */
     WK_TURN, /* the kernel method every delivered message starts in */
+    WK_SETTLE, /* and the one that settles a promise (kernel/promise.skep) */
     WK_ANSWER, /* the kernel method that answers its argument (debug.c) */
     WK_OUTPUT, /* where this vat's printing goes: an object that is sent
                   nextPutAll:, or nil for the host. Each vat's own, and

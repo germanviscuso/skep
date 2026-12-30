@@ -13,9 +13,84 @@ traits far _AddSlots: (|
  Both answer a new promise, for what the block answers. A message sent to
  a promise with <- is sent on to the answer when there is one."
 traits promise _AddSlots: (|
-    whenResolved: aBlock = ( _PromiseWhen: aBlock Broken: nil ).
-    whenBroken: aBlock = ( _PromiseWhen: nil Broken: aBlock ).
-    whenResolved: aBlock whenBroken: other = ( _PromiseWhen: aBlock Broken: other ).
+    whenResolved: aBlock = ( self when: aBlock broken: nil ).
+    whenBroken: aBlock = ( self when: nil broken: aBlock ).
+    whenResolved: aBlock whenBroken: other = ( self when: aBlock broken: other ).
+    "Arrange for one of two blocks to run, in a turn of its own, once
+     this promise is settled. Either may be nil. Answers a promise for
+     what the block answers; an outcome with no block to handle it
+     becomes that promise's outcome."
+    when: resolved broken: broken = ( | answer code block |
+        answer := _PromiseNew.
+        code := _PromiseCode.
+        (code _Eq: 0) ifTrue: [
+            _PromiseWait: 0 With: resolved With: broken With: answer.
+            ^ answer ].
+        resolved _HandlerOk ifFalse: [ ^ self unhandy ].
+        broken _HandlerOk ifFalse: [ ^ self unhandy ].
+        block := (code _Eq: 1) ifTrue: [ resolved ] ifFalse: [ broken ].
+        (block _Eq: nil)
+            ifTrue: [ answer _QueueSettle: (code _Eq: 2) With: _PromiseValue ]
+            ifFalse: [ block _QueueReact: _PromiseValue Answer: answer ].
+        ^ answer ).
+    unhandy = ( self error: 'a promise is handled by a block that takes its value, or nothing' ).
+
+    "Give this promise its outcome, and deal with everyone waiting on
+     it. The VM runs this, in a turn of its own, when the queue comes
+     to a promise that is to be settled; nobody else can (the first
+     thing it does fails in any other turn). A promise resolved with
+     another promise of this vat takes that one's outcome: now if it
+     has one, and when it gets one otherwise.
+
+     Those who wait are a chain of arrays: next, kind, and three things
+     the kind gives a meaning to. The primitive that hands the chain
+     over is one that only the settling turn may use."
+    settle: isBroken with: aValue = ( | broken value w kind block |
+        _PromiseClaim ifFalse: [ ^ nil ].
+        broken := isBroken.
+        value := aValue.
+        broken ifFalse: [
+            value _IsPromise ifTrue: [
+                (value _Eq: self)
+                    ifTrue: [
+                        broken := true.
+                        value := 'a promise was resolved with itself' _AsError ]
+                    ifFalse: [
+                        (value _PromiseCode _Eq: 0) ifTrue: [
+                            value _PromiseWait: 3 With: self With: nil With: nil.
+                            ^ nil ].
+                        broken := (value _PromiseCode _Eq: 2).
+                        value := value _PromiseValue ] ] ].
+        w := _PromiseSettle: broken With: value.
+        [ (w _Eq: nil) ] whileFalse: [
+            kind := w _ArrayAt: 2.
+            (kind _Eq: 0) ifTrue: [
+                "Blocks to react with: for when it is resolved, for
+                 when it is broken, and the promise for what the block
+                 answers. With no block for this outcome, it passes
+                 through."
+                block := broken ifTrue: [ w _ArrayAt: 4 ] ifFalse: [ w _ArrayAt: 3 ].
+                (block _Eq: nil)
+                    ifTrue: [ (w _ArrayAt: 5) _QueueSettle: broken With: value ]
+                    ifFalse: [ block _QueueReact: value Answer: (w _ArrayAt: 5) ] ].
+            (kind _Eq: 1) ifTrue: [
+                "A message that was sent to the promise: a selector,
+                 arguments, and the promise for its answer."
+                broken
+                    ifTrue: [
+                        ((w _ArrayAt: 5) _Eq: nil)
+                            ifFalse: [ (w _ArrayAt: 5) _QueueSettle: true With: value ] ]
+                    ifFalse: [
+                        value _Dispatch: (w _ArrayAt: 3) With: (w _ArrayAt: 4) Answer: (w _ArrayAt: 5) ] ].
+            (kind _Eq: 2) ifTrue: [
+                "A vat that waits for this outcome, and the id it waits
+                 under."
+                value _PostOutcome: broken To: (w _ArrayAt: 3) Id: (w _ArrayAt: 4) ].
+            (kind _Eq: 3) ifTrue: [
+                "A promise that follows this one."
+                (w _ArrayAt: 3) _QueueSettle: broken With: value ].
+            w := w _ArrayAt: 1 ].
+        ^ nil ).
     state = ( _PromiseState ).
     isPending = ( _PromiseState == #pending ).
     isResolved = ( _PromiseState == #resolved ).
