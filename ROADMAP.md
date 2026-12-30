@@ -56,23 +56,24 @@ pieces that are each committed and measured.
    - `deliver:to:with:`, through which every message enters a vat, has
      never been measured against doing the same in C. Small, to measure
 
-## Ideas from other languages (looked at 30 December 2026, not decided)
+## Ideas from other languages (looked at 30 December 2026)
 
 Goose, Zero, Jacquard, Jac, Unison, Quasar, tacit (capabilities tracked in
 Scala 3) and the catalogue at agentlanguages.dev were read for what would
-make sense here. Proposed, in this order, after step 5 of the agent
-library:
+make sense here. Six are taken. Decided the same day: the first three are
+next, in this order, after step 5 of the agent library; the other three
+are wanted and have no date.
 
-- [ ] **An answer that is a value.** `ask:` answers a text. A program that
+- [ ] 1. **An answer that is a value.** `ask:` answers a text. A program that
       asks for a number, a yes or one of several things should get that,
       checked, or have the model told what was wrong. From Jac's typed
       model operations and choices. Small.
-- [ ] **Answers kept as objects.** What a tool answers goes to the model
+- [ ] 2. **Answers kept as objects.** What a tool answers goes to the model
       whole. Instead it can stay in the image, with the model given a name
       for it that other tools take as an argument: for what is too long to
       read, and for what the model should not see. From tacit's classified
       values. Medium. It settles the item on long answers under step 2.
-- [ ] **Code as what a model does.** One piece of Skep code over the
+- [ ] 3. **Code as what a model does.** One piece of Skep code over the
       objects handed to it, in place of a call at a time. Most of it is
       here: code compiled at run time sees what it is handed, and no
       primitive. Tried by hand, one thing is missing: such code can send
@@ -80,13 +81,16 @@ library:
       a tool offers only the messages with a reason. It needs an object
       that stands before another and passes on what is offered. From
       Quasar and tacit. Medium.
-- [ ] **Asking a person once.** What waits for a yes at one moment is put
+- [ ] 4. **Asking a person once.** What waits for a yes at one moment is put
       in one question. From Quasar. Small.
-- [ ] **An error has a kind**, a symbol beside its text, for programs that
+- [ ] 5. **An error has a kind**, a symbol beside its text, for programs that
       catch one sort and not another. From Zero's stable codes. Small.
-- [ ] **A method known by a hash of its parts**, for the package format and
+- [ ] 6. **A method known by a hash of its parts**, for the package format and
       for images that send each other code. From Unison and Jacquard. With
       L3 and packages, not before.
+
+And one to keep in mind:
+
 - [ ] For L3: bytes from another image are checked before they become
       objects, as Goose's `from_bytes` does: every length, tag and link.
 
