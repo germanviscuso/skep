@@ -301,13 +301,11 @@ traits lineEditor _AddSlots: (|
 
     "Remember a line, to be brought back with the up arrow: not an
      empty one, and not the one before it again."
-    remember: aLine = ( | bigger |
+    remember: aLine = (
         aLine size = 0 ifTrue: [ ^ self ].
         (count > 0 and: [ (lines at: count) = aLine ]) ifTrue: [ ^ self ].
         count = lines size ifTrue: [
-            bigger := {} new: count * 2.
-            1 to: count do: [ :i | bigger at: i put: (lines at: i) ].
-            lines := bigger ].
+            lines := lines sized: count * 2 ].
         count := count + 1.
         lines at: count put: aLine ).
     "The lines remembered, oldest first."

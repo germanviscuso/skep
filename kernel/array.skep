@@ -5,10 +5,13 @@ traits array _AddSlots: (|
     at: index = ( _ArrayAt: index ).
     at: index put: value = ( _ArrayAt: index Put: value ).
     "The elements from one place to another, both counted."
-    copyFrom: from to: to = ( | out |
-        out := self new: ((to - from + 1) max: 0).
-        1 to: out size do: [ :i | out at: i put: (self at: from + i - 1) ].
-        ^ out ).
+    copyFrom: from to: to = (
+        to < from ifTrue: [ ^ self new: 0 ].
+        self at: from.
+        self at: to.
+        ^ _ArrayFrom: from Size: to - from + 1 ).
+    "The first n elements, and nil for as many more as it has not."
+    sized: n = ( _ArrayFrom: 1 Size: n ).
     first = ( self at: 1 ).
     last = ( self at: self size ).
     do: aBlock = (
@@ -18,14 +21,12 @@ traits array _AddSlots: (|
         result := _ArrayNew: self size.
         1 to: self size do: [ :i | result at: i put: (aBlock value: (self at: i)) ].
         ^ result ).
-    select: aBlock = ( | kept count result |
+    select: aBlock = ( | kept count |
         kept := _ArrayNew: self size.
         count := 0.
         self do: [ :each |
             (aBlock value: each) ifTrue: [ count := count + 1. kept at: count put: each ] ].
-        result := _ArrayNew: count.
-        1 to: count do: [ :i | result at: i put: (kept at: i) ].
-        ^ result ).
+        ^ kept sized: count ).
     "Two arrays are equal when they hold equal elements in the same order."
     = other = ( | n |
         other _Kind == #array ifFalse: [ ^ false ].

@@ -113,7 +113,11 @@ static int num_compare(Vat *v, Value *res, int op)
     Value a = P_RECV, b = P_ARG(0);
     if (IS_INT(a) && IS_INT(b)) {
         int64_t x = INT_VAL(a), y = INT_VAL(b);
-        *res = MK_BOOL(op == '<' ? x < y : op == 'l' ? x <= y : x == y);
+        *res = MK_BOOL(op == '<'   ? x < y
+                       : op == '>' ? x > y
+                       : op == 'l' ? x <= y
+                       : op == 'g' ? x >= y
+                                   : x == y);
         return PRIM_OK;
     }
     double x, y;
@@ -124,13 +128,27 @@ static int num_compare(Vat *v, Value *res, int op)
         }
         return fail(v, "comparison needs two numbers");
     }
-    *res = MK_BOOL(op == '<' ? x < y : op == 'l' ? x <= y : x == y);
+    *res = MK_BOOL(op == '<'   ? x < y
+                   : op == '>' ? x > y
+                   : op == 'l' ? x <= y
+                   : op == 'g' ? x >= y
+                               : x == y);
     return PRIM_OK;
 }
 
 static int prim_num_lt(Vat *v, Value *res) { return num_compare(v, res, '<'); }
 static int prim_num_le(Vat *v, Value *res) { return num_compare(v, res, 'l'); }
+static int prim_num_gt(Vat *v, Value *res) { return num_compare(v, res, '>'); }
+static int prim_num_ge(Vat *v, Value *res) { return num_compare(v, res, 'g'); }
 static int prim_num_eq(Vat *v, Value *res) { return num_compare(v, res, '='); }
+
+/* What a method answers that is one constant and nothing else, like
+ * `isNil = ( false )`: it is taken for a method that only passes itself to
+ * one of these, and is run without a context (wrapped_primitive). */
+static int prim_self(Vat *v, Value *res) { *res = P_RECV; return PRIM_OK; }
+static int prim_nil(Vat *v, Value *res) { (void)v; *res = V_NIL; return PRIM_OK; }
+static int prim_true(Vat *v, Value *res) { (void)v; *res = V_TRUE; return PRIM_OK; }
+static int prim_false(Vat *v, Value *res) { (void)v; *res = V_FALSE; return PRIM_OK; }
 
 /* Integer division and remainder, rounding toward negative infinity. */
 static int int_divmod(Vat *v, Value *res, int want_mod)
@@ -305,6 +323,29 @@ static int prim_str_at(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* `aString _StrPast: table From: start`: the first place from start on
+ * whose byte is not one for which the table, an array of 256, holds true;
+ * one more than the size if there is none. */
+static int prim_str_past(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_STRING))
+        return fail(v, "not a string");
+    if (!is_type(P_ARG(0), T_ARRAY) || obj_size(OBJ(P_ARG(0))) != 256)
+        return fail(v, "a table of characters has 256 places");
+    Obj *s = OBJ(P_RECV);
+    const unsigned char *b = (const unsigned char *)bytes_ptr(s);
+    const Value *in = OBJ(P_ARG(0))->f;
+    int64_t n = (int64_t)bytes_len(s);
+    if (!IS_INT(P_ARG(1)) || INT_VAL(P_ARG(1)) < 1 ||
+        INT_VAL(P_ARG(1)) > n + 1)
+        return fail(v, KIND("bounds") "a place in a string is from 1 to one past its end");
+    int64_t i = INT_VAL(P_ARG(1)) - 1;
+    while (i < n && in[b[i]] == V_TRUE)
+        i++;
+    *res = MK_INT(i + 1);
+    return PRIM_OK;
+}
+
 static int prim_str_code_at(Vat *v, Value *res)
 {
     int64_t i;
@@ -465,13 +506,20 @@ static int prim_output_set(Vat *v, Value *res)
 
 /* ----------------------------------------------------------------- arrays */
 
+/* May an array of n elements be made? */
+static int array_room(Vat *v, Value n)
+{
+    if (!IS_INT(n) || INT_VAL(n) < 0 || INT_VAL(n) > 100000000)
+        return fail(v, "array size must be a non-negative integer");
+    if (v->memory_limit && (uint64_t)INT_VAL(n) * 4 > v->memory_limit)
+        return fail(v, KIND("limit") "an array of that size is more than this vat may hold");
+    return PRIM_OK;
+}
+
 static int prim_array_new(Vat *v, Value *res)
 {
-    if (!IS_INT(P_ARG(0)) || INT_VAL(P_ARG(0)) < 0 ||
-        INT_VAL(P_ARG(0)) > 100000000)
-        return fail(v, "array size must be a non-negative integer");
-    if (v->memory_limit && (uint64_t)INT_VAL(P_ARG(0)) * 4 > v->memory_limit)
-        return fail(v, KIND("limit") "an array of that size is more than this vat may hold");
+    if (array_room(v, P_ARG(0)) != PRIM_OK)
+        return PRIM_FAIL;
     *res = VAL(vat_alloc_values(v, T_ARRAY, (size_t)INT_VAL(P_ARG(0))));
     return PRIM_OK;
 }
@@ -501,6 +549,28 @@ static int prim_array_at(Vat *v, Value *res)
     if (array_index(v, &i) != PRIM_OK)
         return PRIM_FAIL;
     *res = OBJ(P_RECV)->f[i];
+    return PRIM_OK;
+}
+
+/* `anArray _ArrayFrom: start Size: n`: n of its elements from start on,
+ * with nil for those that are past its end: a part of it, or it with room
+ * for more. */
+static int prim_array_from_size(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_ARRAY))
+        return fail(v, "not an array");
+    if (!IS_INT(P_ARG(0)) || INT_VAL(P_ARG(0)) < 1)
+        return fail(v, KIND("bounds") "a part of an array starts at 1 or after");
+    if (array_room(v, P_ARG(1)) != PRIM_OK)
+        return PRIM_FAIL;
+    size_t from = (size_t)INT_VAL(P_ARG(0)) - 1, n = (size_t)INT_VAL(P_ARG(1));
+    Obj *part = vat_alloc_values(v, T_ARRAY, n);
+    Obj *a = OBJ(P_RECV);
+    size_t has = obj_size(a);
+    if (from < has)
+        memcpy(part->f, a->f + from,
+               (n < has - from ? n : has - from) * sizeof(Value));
+    *res = VAL(part);
     return PRIM_OK;
 }
 
@@ -1055,12 +1125,20 @@ OUTSIDE(halt_end_prim, "a halted turn is not given up")
 OUTSIDE(halt_arm_prim, "a turn is not stepped")
 
 const PrimDef skep_prims[] = {
+    /* The first four are in the order of the instructions that push the
+     * same thing, OP_PUSH_SELF to OP_PUSH_FALSE. */
+    {"_Self", 0, prim_self},
+    {"_Nil", 0, prim_nil},
+    {"_True", 0, prim_true},
+    {"_False", 0, prim_false},
     {"_NumAdd:", 1, prim_num_add},
     {"_NumSub:", 1, prim_num_sub},
     {"_NumMul:", 1, prim_num_mul},
     {"_NumDiv:", 1, prim_num_div},
     {"_NumLT:", 1, prim_num_lt},
     {"_NumLE:", 1, prim_num_le},
+    {"_NumGT:", 1, prim_num_gt},
+    {"_NumGE:", 1, prim_num_ge},
     {"_NumEQ:", 1, prim_num_eq},
     {"_IntDiv:", 1, prim_int_div},
     {"_IntMod:", 1, prim_int_mod},
@@ -1077,6 +1155,7 @@ const PrimDef skep_prims[] = {
     {"_StrAt:", 1, prim_str_at},
     {"_StrCodeAt:", 1, prim_str_code_at},
     {"_StrFrom:To:", 2, prim_str_from_to},
+    {"_StrPast:From:", 2, prim_str_past},
     {"_StrAsSymbol", 0, prim_str_as_symbol},
     {"_StrAsFloat", 0, prim_str_as_float},
     {"_StrPrintString", 0, prim_str_print_string},
@@ -1085,6 +1164,7 @@ const PrimDef skep_prims[] = {
     {"_Output:", 1, prim_output_set},
     {"_SymAsString", 0, prim_sym_as_string},
     {"_ArrayNew:", 1, prim_array_new},
+    {"_ArrayFrom:Size:", 2, prim_array_from_size},
     {"_ArraySize", 0, prim_array_size},
     {"_ArrayAt:", 1, prim_array_at},
     {"_ArrayAt:Put:", 2, prim_array_at_put},

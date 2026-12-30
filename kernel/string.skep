@@ -7,6 +7,21 @@ traits string _AddSlots: (|
     at: index = ( _StrAt: index ).
     codeAt: index = ( _StrCodeAt: index ).
     copyFrom: start to: end = ( _StrFrom: start To: end ).
+    "Reading a text: `text past: spaces from: 1` answers where the first
+     character is that is not in the set `spaces`, one past the end if
+     there is none. A set is made once, from the characters in it, and
+     used many times: `spaces := traits string setOf: ' \t\n'`."
+    past: aSet from: start = ( _StrPast: aSet From: start ).
+    setOf: characters = ( | set |
+        set := {} new: 256.
+        1 to: characters size do: [ :i | set at: (characters codeAt: i) + 1 put: true ].
+        ^ set ).
+    "All but these."
+    setWithout: characters = ( | set |
+        set := {} new: 256.
+        1 to: 256 do: [ :i | set at: i put: true ].
+        1 to: characters size do: [ :i | set at: (characters codeAt: i) + 1 put: nil ].
+        ^ set ).
     asString = ( self ).
     "Write the text itself to where this vat's printing goes: the host's
      output, unless the vat has been given something else to print to

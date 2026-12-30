@@ -2,7 +2,7 @@
 keep := traits array new: 50.
 1 to: 50 do: [ :i | keep at: i put: 'item ' , i printString ].
 junk := nil.
-1 to: 1500 do: [ :i | junk := 'garbage ' , i printString , ' ' , i printString ].
+1 to: 6000 do: [ :i | junk := 'garbage ' , i printString , ' ' , i printString ].
 (keep at: 1) printLine.
 (keep at: 50) printLine.
 junk printLine.

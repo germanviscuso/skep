@@ -176,11 +176,11 @@ count := count + 1.
  vat does is run the compiler, and a test of its own does that in this
  mode. So a text that takes the reader longer to read, and the
  first vat no longer to run, adds sends and no collections to speak of.
- (Here the text is longer by a comment of 2,048 characters.)"
+ (Here the text is longer by 512 comments.)"
 count := count + 1.
-padding := 'x'.
-11 timesRepeat: [ padding := padding , padding ].
-spared := { '1'. '"' , padding , '" 1' } collect: [ :text | | line |
+padding := '"x" '.
+9 timesRepeat: [ padding := padding , padding ].
+spared := { '1'. padding , '1' } collect: [ :text | | line |
     line := stats value: '--gc-stress -e ' , (quoted value: text).
     { numberAfter value: 'collections ' value: line.
       numberAfter value: 'sends ' value: line } ].

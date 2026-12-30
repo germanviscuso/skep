@@ -341,6 +341,13 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
         for (size_t i = 0; i < n; i++)
             b[i] = (uint8_t)INT_VAL(OBJ(D->f[D_CODE])->f[i]);
         M->f[M_CODE] = VAL(code);
+        /* A method that is one constant is run as the primitive for it,
+         * whoever made it: the first four, in the order of what pushes
+         * them (compile.c, wrapped_primitive). */
+        if (!full && n == 2 && b[0] <= OP_PUSH_FALSE && b[1] == OP_RETURN &&
+            D->f[D_NARGS] == MK_INT(0) && D->f[D_NTEMPS] == MK_INT(0) &&
+            D->f[D_FLAGS] == MK_INT(0))
+            M->f[M_PRIM] = MK_INT(b[0]);
     }
     if (D->f[D_NAMES] != V_NIL) {
         size_t n = obj_size(OBJ(D->f[D_NAMES]));

@@ -14,7 +14,12 @@
  methodFrom:, and parts that name a primitive may not.
 
  One pass, recursive descent, writing code as it reads. Places in the
- text are counted from 0, as the VM's compiler counts them."
+ text are counted from 0, as the VM's compiler counts them.
+
+ The text itself is read once. Every token is kept as it is read, and
+ with each opening bracket where it is closed, so that looking ahead and
+ going back are a matter of numbers. (The VM's compiler reads again; it
+ has little to compile.)"
 
 traits _AddSlots: (| compiler = (| |) |).
 
@@ -28,6 +33,20 @@ traits compiler _AddSlots: (|
     classes = traits array new: 256.
     "The token a byte is by itself: ( ) [ ] { } . ^ ; |"
     marks = traits array new: 256.
+    "1 for a byte that opens a bracket, 2 for one that closes one."
+    turns = traits array new: 256.
+    "What to read past, in one step: spaces, a comment's characters, a
+     name's, digits, an operator's, a string's."
+    spaces = traits array new: 256.
+    inName = traits array new: 256.
+    digits = traits array new: 256.
+    inOperator = traits array new: 256.
+    inComment = traits string setWithout: '"'.
+    inString = traits string setWithout: '\'\\'.
+    "Where to find a primitive by its name: the number of the first entry
+     of prims whose name has this hash, by hash, and the next with it."
+    primFirst = traits array new: 256.
+    primNext = traits array new: 512.
     least = -4611686018427387904.
 
     "A list that grows."
@@ -36,17 +55,11 @@ traits compiler _AddSlots: (|
             count = items size ifTrue: [ self grow ].
             count := count + 1.
             items at: count put: item ).
-        grow = ( | bigger |
-            bigger := items new: items size * 2.
-            1 to: count do: [ :i | bigger at: i put: (items at: i) ].
-            items := bigger ).
+        grow = ( items := items sized: items size * 2 ).
         at: index = ( items at: index ).
         size = ( count ).
         cutTo: n = ( count := n ).
-        asArray = ( | all |
-            all := items new: count.
-            1 to: count do: [ :i | all at: i put: (items at: i) ].
-            ^ all ).
+        asArray = ( items sized: count ).
     |).
     newList = ( (| parent* = lists. items := arrays new: 8. count := 0 |) ).
 
@@ -56,10 +69,19 @@ traits compiler _AddSlots: (|
             ncode = code size ifTrue: [ self grow ].
             ncode := ncode + 1.
             code at: ncode put: byte ).
-        grow = ( | bigger |
-            bigger := code new: code size * 2.
-            1 to: ncode do: [ :i | bigger at: i put: (code at: i) ].
-            code := bigger ).
+        "An instruction with what belongs to it: two bytes, or three."
+        emit: opcode with: a = (
+            ncode + 2 > code size ifTrue: [ self grow ].
+            code at: ncode + 1 put: opcode.
+            code at: ncode + 2 put: a.
+            ncode := ncode + 2 ).
+        emit: opcode with: a with: b = (
+            ncode + 3 > code size ifTrue: [ self grow ].
+            code at: ncode + 1 put: opcode.
+            code at: ncode + 2 put: a.
+            code at: ncode + 3 put: b.
+            ncode := ncode + 3 ).
+        grow = ( code := code sized: code size * 2 ).
         "The first name a place was given is kept, for a debugger."
         see: name at: place = (
             (seen at: place) isNil ifTrue: [
@@ -103,6 +125,19 @@ traits compiler _AddSlots: (|
     tokStart := 0.
     tokLen := 0.
     tokValue.
+    "Every token read so far, by number: what tokType and the others were
+     for it. ends has for an opening bracket the number of the token that
+     closes it. tokAt is the number of the one the parser is at, tokCount
+     how many there are, and open the brackets not closed yet."
+    types.
+    starts.
+    lens.
+    values.
+    ends.
+    turn.
+    tokAt := 0.
+    tokCount := 0.
+    open.
 
     fn.
     nesting := 0.
@@ -164,6 +199,7 @@ traits compiler _AddSlots: (|
         pos := start.
         runtime := false.
         viol := arrays new: 25.
+        self noTokens.
         self next.
         tokType == #eof ifTrue: [ ^ nil ].
         top := self newFunction: nil block: false.
@@ -173,7 +209,7 @@ traits compiler _AddSlots: (|
         tokType == #caret ifTrue: [ self next ].
         self parseExpr.
         self op: 17 delta: 0.
-        tokType == #dot ifTrue: [ ^ { self partsOf: top. pos } ].
+        tokType == #dot ifTrue: [ ^ { self partsOf: top. tokStart + 1 } ].
         tokType == #eof ifTrue: [ ^ { self partsOf: top. len } ].
         ^ self fail: 'expected ''.'' or the end of input after the statement' ).
 
@@ -191,6 +227,7 @@ traits compiler _AddSlots: (|
         pos := 0.
         runtime := flag.
         viol := arrays new: 25.
+        self noTokens.
         self next.
         top := self newFunction: nil block: false.
         top name: '<compiled>' asSymbol.
@@ -213,50 +250,66 @@ traits compiler _AddSlots: (|
         ^ at < len ifTrue: [ src codeAt: at + 1 ] ifFalse: [ 0 ] ).
     classAt: offset = ( classes at: (self peek: offset) + 1 ).
 
-    mark = ( { pos. tokType. tokStart. tokLen. tokValue } ).
-    reset: saved = (
-        pos := saved at: 1.
-        tokType := saved at: 2.
-        tokStart := saved at: 3.
-        tokLen := saved at: 4.
-        tokValue := saved at: 5 ).
-    peekType = ( | saved type |
-        saved := self mark.
-        self next.
-        type := tokType.
-        self reset: saved.
-        ^ type ).
-    "Is the next token := ? Asked of every statement that starts with a
-     name, so it looks without reading a token."
-    peekIsAssign = ( | p q ch |
-        p := pos.
-        [ p < len ] whileTrue: [
-            ch := src codeAt: p + 1.
-            (classes at: ch + 1) = 1
-                ifTrue: [ p := p + 1 ]
-                ifFalse: [
-                    ch = 34 ifFalse: [
-                        ^ ch = 58 and: [ (p + 1) < len and: [ (src codeAt: p + 2) = 61 ] ] ].
-                    q := p + 1.
-                    [ q < len and: [ ((src codeAt: q + 1) = 34) not ] ] whileTrue: [ q := q + 1 ].
-                    q >= len ifTrue: [ ^ self peekType == #assign ].
-                    p := q + 1 ] ].
-        ^ false ).
+    noTokens = (
+        types := arrays new: 64.
+        starts := arrays new: 64.
+        lens := arrays new: 64.
+        values := arrays new: 64.
+        ends := arrays new: 64.
+        open := self newList.
+        tokAt := 0.
+        tokCount := 0 ).
+    growTokens = ( | n |
+        n := types size * 2.
+        types := types sized: n.
+        starts := starts sized: n.
+        lens := lens sized: n.
+        values := values sized: n.
+        ends := ends sized: n ).
 
-    skipSpace = ( | p ch |
-        p := pos.
-        [ p < len ] whileTrue: [
-            ch := src codeAt: p + 1.
-            (classes at: ch + 1) = 1
-                ifTrue: [ p := p + 1 ]
+    "The next token becomes the one the parser is at."
+    next = (
+        tokAt := tokAt + 1.
+        tokAt > tokCount ifTrue: [ self read ] ifFalse: [ self load ] ).
+    load = (
+        tokType := types at: tokAt.
+        tokStart := starts at: tokAt.
+        tokLen := lens at: tokAt.
+        tokValue := values at: tokAt ).
+    goTo: number = ( tokAt := number. self load ).
+    "Read one more token from the text, and keep it."
+    read = ( | n |
+        self readToken.
+        tokCount = types size ifTrue: [ self growTokens ].
+        n := tokCount + 1.
+        types at: n put: tokType.
+        starts at: n put: tokStart.
+        lens at: n put: tokLen.
+        values at: n put: tokValue.
+        turn isNil ifFalse: [
+            turn = 1
+                ifTrue: [ open add: n ]
                 ifFalse: [
-                    ch = 34 ifFalse: [ pos := p. ^ self ].
-                    tokStart := p.
-                    p := p + 1.
-                    [ p < len and: [ ((src codeAt: p + 1) = 34) not ] ] whileTrue: [ p := p + 1 ].
-                    p >= len ifTrue: [ pos := p. ^ self fail: 'unterminated comment' ].
-                    p := p + 1 ] ].
-        pos := p ).
+                    open count = 0 ifFalse: [
+                        ends at: (open items at: open count) put: n.
+                        open count: open count - 1 ] ] ].
+        tokCount := n ).
+    "The type of the token with this number, which may not be read yet."
+    typeAt: number = (
+        number > tokCount ifTrue: [
+            [ number > tokCount ] whileTrue: [ self read ].
+            self load ].
+        ^ types at: number ).
+    "The number of the token that closes the bracket with this number, or
+     nil when the text ends first."
+    endOf: number = (
+        (ends at: number) isNil ifFalse: [ ^ ends at: number ].
+        tokType := types at: tokCount.
+        [ (ends at: number) isNil and: [ (tokType == #eof) not ] ] whileTrue: [ self read ].
+        self load.
+        ^ ends at: number ).
+    peekType = ( ^ self typeAt: tokAt + 1 ).
+    peekIsAssign = ( ^ (self typeAt: tokAt + 1) == #assign ).
 
     "After one of these a minus sign is an operator, not part of a number."
     isOperand: type = (
@@ -264,14 +317,22 @@ traits compiler _AddSlots: (|
         type == #string or: [ type == #symbol or: [ type == #rparen or: [
         type == #rbrack or: [ type == #rbrace ] ] ] ] ] ] ] ).
 
-    next = ( | prev ch class |
-        prev := tokType.
-        self skipSpace.
+    readToken = ( | prev p ch class |
+        prev := tokCount = 0 ifTrue: [ #eof ] ifFalse: [ types at: tokCount ].
+        turn := nil.
         tokValue := nil.
+        "p counts from 1, as Skep does; the places kept count from 0."
+        p := src past: spaces from: pos + 1.
+        [ p <= len and: [ (src codeAt: p) = 34 ] ] whileTrue: [
+            tokStart := p - 1.
+            p := src past: inComment from: p + 1.
+            len < p ifTrue: [ pos := len. ^ self fail: 'unterminated comment' ].
+            p := src past: spaces from: p + 1 ].
+        pos := p - 1.
         tokStart := pos.
         tokLen := 0.
-        pos >= len ifTrue: [ tokType := #eof. ^ self ].
-        ch := src codeAt: pos + 1.
+        len < p ifTrue: [ tokType := #eof. ^ self ].
+        ch := src codeAt: p.
         class := classes at: ch + 1.
         class = 4 ifTrue: [ ^ self readWord ].
         class = 3 ifTrue: [ ^ self readNumber ].
@@ -279,34 +340,35 @@ traits compiler _AddSlots: (|
             ifTrue: [ ^ self readNumber ].
         ch = 39 ifTrue: [ ^ self readString ].
         ch = 35 ifTrue: [ ^ self readHash ].
-        pos := pos + 1.
+        pos := p.
         tokLen := 1.
         tokType := marks at: ch + 1.
-        tokType notNil ifTrue: [ ^ self ].
+        tokType isNil ifFalse: [ turn := turns at: ch + 1. ^ self ].
         ch = 58 ifTrue: [
             (self peek: 0) = 61
                 ifTrue: [ pos := pos + 1. tokLen := 2. tokType := #assign ]
                 ifFalse: [ tokType := #colon ].
             ^ self ].
         class = 2 ifTrue: [
-            [ (self classAt: 0) = 2 ] whileTrue: [ pos := pos + 1 ].
+            pos := (src past: inOperator from: p) - 1.
             tokType := #binop.
             tokLen := pos - tokStart.
-            tokValue := (src copyFrom: tokStart + 1 to: pos) asSymbol.
+            tokValue := (src copyFrom: p to: pos) asSymbol.
             ^ self ].
         ^ self fail: 'unexpected character ''' , (src copyFrom: pos to: pos) , '''' ).
 
-    readWord = ( | p |
-        p := pos.
-        [ p < len and: [ (classes at: (src codeAt: p + 1) + 1) >= 3 ] ] whileTrue: [ p := p + 1 ].
-        pos := p.
-        ((self peek: 0) = 58 and: [ ((self peek: 1) = 61) not ])
-            ifTrue: [ pos := pos + 1. tokType := #keyword ]
-            ifFalse: [ tokType := #ident ].
-        tokLen := pos - tokStart.
-        tokValue := (src copyFrom: tokStart + 1 to: pos) asSymbol ).
+    readWord = ( | from p |
+        from := pos + 1.
+        p := src past: inName from: from.
+        tokType := #ident.
+        (p <= len and: [ (src codeAt: p) = 58 and: [
+            (p < len and: [ (src codeAt: p + 1) = 61 ]) not ] ])
+            ifTrue: [ p := p + 1. tokType := #keyword ].
+        pos := p - 1.
+        tokLen := p - from.
+        tokValue := (src copyFrom: from to: pos) asSymbol ).
 
-    skipDigits = ( [ (self classAt: 0) = 3 ] whileTrue: [ pos := pos + 1 ] ).
+    skipDigits = ( pos := (src past: digits from: pos + 1) - 1 ).
 
     readNumber = ( | isFloat e e1 text |
         isFloat := false.
@@ -346,48 +408,65 @@ traits compiler _AddSlots: (|
         n = least ifTrue: [ ^ self fail: 'integer literal is too large' ].
         ^ 0 - n ).
 
-    readString = ( | text from ch e |
-        text := ''.
-        pos := pos + 1.
-        from := pos.
+    readString = ( | text from p e |
+        text := nil.
+        from := pos + 2.
+        p := from.
         [ true ] whileTrue: [
-            pos >= len ifTrue: [ ^ self fail: 'unterminated string' ].
-            ch := src codeAt: pos + 1.
-            pos := pos + 1.
-            ch = 39 ifTrue: [
-                (self peek: 0) = 39 ifFalse: [
-                    tokType := #string.
-                    tokValue := text , (src copyFrom: from + 1 to: pos - 1).
-                    tokLen := pos - tokStart.
-                    ^ self ].
-                "Two quotes are one: keep the first and pass the second."
-                text := text , (src copyFrom: from + 1 to: pos).
-                pos := pos + 1.
-                from := pos ].
-            (ch = 92 and: [ pos < len ]) ifTrue: [
-                text := text , (src copyFrom: from + 1 to: pos - 1).
-                e := src codeAt: pos + 1.
-                pos := pos + 1.
-                text := text , (e = 110 ifTrue: [ '\n' ] ifFalse: [
-                    e = 116 ifTrue: [ '\t' ] ifFalse: [
-                    e = 114 ifTrue: [ '\r' ] ifFalse: [ src copyFrom: pos to: pos ] ] ]).
-                from := pos ] ] ).
+            p := src past: inString from: p.
+            len < p ifTrue: [ pos := len. ^ self fail: 'unterminated string' ].
+            e := src copyFrom: from to: p - 1.
+            text := text isNil ifTrue: [ e ] ifFalse: [ text , e ].
+            (src codeAt: p) = 39
+                ifTrue: [
+                    (p < len and: [ (src codeAt: p + 1) = 39 ]) ifFalse: [
+                        tokType := #string.
+                        tokValue := text.
+                        pos := p.
+                        tokLen := pos - tokStart.
+                        ^ self ].
+                    "Two quotes are one: keep the second."
+                    from := p + 1.
+                    p := p + 2 ]
+                ifFalse: [
+                    p = len ifTrue: [ pos := len. ^ self fail: 'unterminated string' ].
+                    e := src codeAt: p + 1.
+                    p := p + 2.
+                    from := p.
+                    text := text , (e = 110 ifTrue: [ '\n' ] ifFalse: [
+                        e = 116 ifTrue: [ '\t' ] ifFalse: [
+                        e = 114 ifTrue: [ '\r' ] ifFalse: [ src copyFrom: p - 1 to: p - 1 ] ] ]) ] ] ).
 
     readHash = ( | from |
         (self peek: 1) = 40 ifTrue: [
             pos := pos + 2.
             tokType := #litarray.
             tokLen := 2.
+            turn := 1.
             ^ self ].
         pos := pos + 1.
         from := pos.
         (self classAt: 0) = 4
             ifTrue: [ [ (self classAt: 0) >= 3 or: [ (self peek: 0) = 58 ] ] whileTrue: [ pos := pos + 1 ] ]
-            ifFalse: [ [ (self classAt: 0) = 2 ] whileTrue: [ pos := pos + 1 ] ].
+            ifFalse: [ pos := (src past: inOperator from: pos + 1) - 1 ].
         pos = from ifTrue: [ ^ self fail: 'expected a name after ''#''' ].
         tokType := #symbol.
         tokValue := (src copyFrom: from + 1 to: pos) asSymbol.
         tokLen := pos - tokStart ).
+
+    "At a minus sign with a number right after it that belong together:
+     read again as one, which is kept in the place of the number."
+    readNegative = ( | reached |
+        self typeAt: tokAt + 1.
+        reached := pos.
+        pos := tokStart.
+        self readNumber.
+        pos := reached.
+        tokAt := tokAt + 1.
+        types at: tokAt put: tokType.
+        starts at: tokAt put: tokStart.
+        lens at: tokAt put: tokLen.
+        values at: tokAt put: tokValue ).
 
     isBinop: name = ( tokType == #binop and: [ tokValue == name ] ).
     isKeyword: name = ( tokType == #keyword and: [ tokValue == name ] ).
@@ -397,44 +476,51 @@ traits compiler _AddSlots: (|
 
     "------------------------------------------------------------ writer"
 
-    emit: byte = ( fn emit: byte ).
     adjust: delta = ( | f d |
         f := fn.
         d := f depth + delta.
         f depth: d.
-        d > f maxdepth ifTrue: [ f maxdepth: d ].
-        d > 240 ifTrue: [ ^ self fail: 'expression is nested too deeply' ] ).
-    op: opcode delta: delta = ( fn emit: opcode. self adjust: delta ).
+        f maxdepth < d ifTrue: [ f maxdepth: d ].
+        240 < d ifTrue: [ ^ self fail: 'expression is nested too deeply' ] ).
+    op: opcode delta: delta = ( | f d |
+        f := fn.
+        f emit: opcode.
+        delta = 0 ifTrue: [ ^ self ].
+        d := f depth + delta.
+        f depth: d.
+        f maxdepth < d ifTrue: [
+            f maxdepth: d.
+            240 < d ifTrue: [ ^ self fail: 'expression is nested too deeply' ] ] ).
 
     "Kinds of literal: 0 integer, 1 float, 2 string, 3 symbol, 4 a method
      or a block, 5 the shape of an object. An integer or a symbol that the
      function has already is used again."
-    addLit: value kind: kind = ( | f lits kinds n |
-        f := fn.
-        lits := f lits.
-        kinds := f kinds.
-        n := lits size.
+    addLit: value kind: kind = ( | lits kinds n |
+        lits := fn lits items.
+        n := fn lits count.
         kind = 3 ifTrue: [
             1 to: n do: [ :i |
-                ((lits at: i) == value and: [ (kinds at: i) = 3 ]) ifTrue: [ ^ i - 1 ] ] ].
+                (lits at: i) == value ifTrue: [ ^ i - 1 ] ] ].
         kind = 0 ifTrue: [
+            kinds := fn kinds items.
             1 to: n do: [ :i |
                 ((kinds at: i) = 0 and: [ (lits at: i) = value ]) ifTrue: [ ^ i - 1 ] ] ].
         n = 255 ifTrue: [ ^ self fail: 'too many literals in one method (the limit is 255)' ].
-        lits add: value.
-        kinds add: kind.
+        fn lits add: value.
+        fn kinds add: kind.
         ^ n ).
     symLit: name = ( self addLit: name kind: 3 ).
     pushLit: value kind: kind = ( | k |
         k := self addLit: value kind: kind.
-        fn emit: 4.
-        fn emit: k.
+        fn emit: 4 with: k.
         self adjust: 1 ).
 
-    primitive: name args: argc = ( | entry |
-        1 to: prims size do: [ :i |
+    primitive: name args: argc = ( | entry i |
+        i := primFirst at: name _StrHash % 256 + 1.
+        [ i isNil ] whileFalse: [
             entry := prims at: i.
-            ((entry at: 1) == name and: [ (entry at: 2) = argc ]) ifTrue: [ ^ i - 1 ] ].
+            ((entry at: 1) == name and: [ (entry at: 2) = argc ]) ifTrue: [ ^ i - 1 ].
+            i := primNext at: i ].
         ^ nil ).
     sendPrim = (
         sendNumber isNil ifTrue: [ sendNumber := self primitive: #_EventualSend:With: args: 2 ].
@@ -454,8 +540,7 @@ traits compiler _AddSlots: (|
             ^ self fail: '''' , name asString , ''': primitives cannot be used in code compiled at run time' ].
         p := self primitive: name args: argc.
         p isNil ifTrue: [ ^ self fail: 'unknown primitive ''' , name asString , '''' ].
-        fn emit: 12.
-        fn emit: p.
+        fn emit: 12 with: p.
         sendAt := -1.
         name == #_Protect ifTrue: [ fn protects: true ].
         fn emit: argc.
@@ -465,12 +550,10 @@ traits compiler _AddSlots: (|
         sendFn := f.
         sendAt := f ncode.
         sendRecvAt := f ncode.
-        f emit: 11.
-        f emit: (self symLit: name).
-        f emit: argc.
+        f emit: 11 with: (self symLit: name).
         site := f nsites.
         site < 255 ifTrue: [ f nsites: site + 1 ] ifFalse: [ site := 255 ].
-        f emit: site.
+        f emit: argc with: site.
         self adjust: 0 - argc ).
 
     addLocal: name arg: isArg = ( | f count names |
@@ -554,8 +637,7 @@ traits compiler _AddSlots: (|
         self next.
         fn := enclosing.
         k := self addLit: b kind: 4.
-        fn emit: 16.
-        fn emit: k.
+        fn emit: 16 with: k.
         self adjust: 1 ).
 
     "The brackets, for looking past them. #( is one token, and its end is
@@ -568,28 +650,15 @@ traits compiler _AddSlots: (|
     "The token is ( and the next is |. Is this a method with temporaries,
      ( | t | code ), or an object, (| slots |)? The closing bar says: a
      method has something after it."
-    parenBarIsMethod = ( | saved depth type result |
-        saved := self mark.
-        depth := 0.
-        self next.
-        self next.
-        [ type := tokType. type == #eof ] whileFalse: [
-            (self opens: type)
-                ifTrue: [ depth := depth + 1 ]
-                ifFalse: [
-                    (self closes: type)
-                        ifTrue: [
-                            depth = 0 ifTrue: [ self reset: saved. ^ false ].
-                            depth := depth - 1 ]
-                        ifFalse: [
-                            (type == #bar and: [ depth = 0 ]) ifTrue: [
-                                self next.
-                                result := (tokType == #rparen) not.
-                                self reset: saved.
-                                ^ result ] ] ].
-            self next ].
-        self reset: saved.
-        ^ false ).
+    parenBarIsMethod = ( | k type |
+        k := tokAt + 2.
+        [ type := self typeAt: k. type == #bar or: [ type == #eof ] ] whileFalse: [
+            (self closes: type) ifTrue: [ ^ false ].
+            (self opens: type) ifTrue: [
+                k := self endOf: k.
+                k isNil ifTrue: [ ^ false ] ].
+            k := k + 1 ].
+        ^ type == #bar and: [ ((self typeAt: k + 1) == #rparen) not ] ).
 
     parseMethod: name args: args from: slotStart = ( | enclosing m end |
         enclosing := fn.
@@ -657,9 +726,10 @@ traits compiler _AddSlots: (|
 
     "The shape of an object being written is a list of { name. flags }:
      1 for a parent slot, 2 for one that can be assigned."
-    noteSlot: name flags: flags in: shape = (
-        1 to: shape size do: [ :i |
-            ((shape at: i) at: 1) == name ifTrue: [
+    noteSlot: name flags: flags in: shape = ( | slots |
+        slots := shape items.
+        1 to: shape count do: [ :i |
+            ((slots at: i) at: 1) == name ifTrue: [
                 ^ self fail: 'slot ''' , name asString , ''' is defined twice' ] ].
         shape add: { name. flags } ).
 
@@ -746,8 +816,7 @@ traits compiler _AddSlots: (|
     "The slot values are on the stack: make the object that holds them."
     makeObject: shape = ( | k |
         k := self addLit: shape kind: 5.
-        fn emit: 14.
-        fn emit: k.
+        fn emit: 14 with: k.
         self adjust: 1 - shape size ).
 
     parseObject = ( | shape going |
@@ -791,8 +860,7 @@ traits compiler _AddSlots: (|
             self literalElement.
             n := n + 1 ].
         self next.
-        fn emit: 15.
-        fn emit: n.
+        fn emit: 15 with: n.
         self adjust: 1 - n ).
     literalElement = ( | type start length value end |
         type := tokType.
@@ -822,10 +890,8 @@ traits compiler _AddSlots: (|
             "A minus sign right before a number makes it negative here,
              where there is no subtraction it could mean instead."
             (length = 1 and: [ (src codeAt: start + 1) = 45 and: [
-                (self classAt: 0) = 3 and: [ pos = (start + 1) ] ] ]) ifTrue: [
-                pos := start.
-                tokType := #eof.
-                self next.
+                (start + 1) < len and: [ (classes at: (src codeAt: start + 2) + 1) = 3 ] ] ]) ifTrue: [
+                self readNegative.
                 ^ self parsePrimary ].
             self next.
             ^ self pushLit: value kind: 3 ].
@@ -848,17 +914,15 @@ traits compiler _AddSlots: (|
                 ^ self send: value args: 0 from: start ].
             d := r // 64.
             d = 0
-                ifTrue: [ fn emit: 6 ]
-                ifFalse: [ fn emit: 8. fn emit: d ].
-            fn emit: r % 64.
+                ifTrue: [ fn emit: 6 with: r ]
+                ifFalse: [ fn emit: 8 with: d with: r % 64 ].
             self adjust: 1.
             sendAt := -1.
             ^ self ].
         type == #int ifTrue: [
             self next.
             (value >= -128 and: [ value <= 127 ]) ifFalse: [ ^ self pushLit: value kind: 0 ].
-            fn emit: 5.
-            fn emit: (value < 0 ifTrue: [ value + 256 ] ifFalse: [ value ]).
+            fn emit: 5 with: (value < 0 ifTrue: [ value + 256 ] ifFalse: [ value ]).
             ^ self adjust: 1 ].
         type == #float ifTrue: [ self next. ^ self pushLit: value kind: 1 ].
         type == #string ifTrue: [ self next. ^ self pushLit: value kind: 2 ].
@@ -883,8 +947,7 @@ traits compiler _AddSlots: (|
                 n := n + 1.
                 tokType == #dot ifTrue: [ self next ] ifFalse: [ going := false ] ].
             self expect: #rbrace or: '''.'' between elements or ''}'' to close the array'.
-            fn emit: 15.
-            fn emit: n.
+            fn emit: 15 with: n.
             ^ self adjust: 1 - n ].
         "| a b | after a statement: temporaries written too late."
         type == #bar ifTrue: [
@@ -926,7 +989,7 @@ traits compiler _AddSlots: (|
         f := fn.
         inlineDepth := inlineDepth + 1.
         viol at: inlineDepth put: false.
-        ^ { self mark. f ncode. f lits size. f nsites. f depth. f ntemps. nesting. f seenLog size } ).
+        ^ { tokAt. f ncode. f lits size. f nsites. f depth. f ntemps. nesting. f seenLog size } ).
 
     "True if the inlined code stands, false if it was undone."
     inlineEnd: cp = ( | f undone |
@@ -938,7 +1001,7 @@ traits compiler _AddSlots: (|
         "The code the last eventual send was in is being taken back."
         tellFn := nil.
         f forgetSeenAfter: (cp at: 8).
-        self reset: (cp at: 1).
+        self goTo: (cp at: 1).
         f ncode: (cp at: 2).
         f lits cutTo: (cp at: 3).
         f kinds cutTo: (cp at: 3).
@@ -948,9 +1011,7 @@ traits compiler _AddSlots: (|
         ^ false ).
 
     emitJump: opcode = (
-        fn emit: opcode.
-        fn emit: 0.
-        fn emit: 0.
+        fn emit: opcode with: 0 with: 0.
         ^ fn ncode ).
     patchJump: after = ( | offset |
         offset := fn ncode - after.
@@ -960,34 +1021,28 @@ traits compiler _AddSlots: (|
     emitJumpBack: target = ( | offset |
         offset := fn ncode + 3 - target.
         offset > 65535 ifTrue: [ ^ self fail: 'loop body is too long' ].
-        fn emit: 21.
-        fn emit: offset // 256.
-        fn emit: offset % 256 ).
-    pushLocal: place = ( fn emit: 6. fn emit: place. self adjust: 1 ).
-    storeLocal: place = ( fn emit: 7. fn emit: place ).
+        fn emit: 21 with: (offset // 256) with: (offset % 256) ).
+    pushLocal: place = ( fn emit: 6 with: place. self adjust: 1 ).
+    storeLocal: place = ( fn emit: 7 with: place ).
 
-    "With [ as the token, move past the matching ]."
-    skipBlock = ( | depth type |
-        depth := 0.
-        [ true ] whileTrue: [
-            type := tokType.
-            type == #eof ifTrue: [ ^ false ].
-            (self opens: type)
-                ifTrue: [ depth := depth + 1 ]
-                ifFalse: [
-                    (self closes: type) ifTrue: [
-                        depth := depth - 1.
-                        depth = 0 ifTrue: [ self next. ^ true ] ] ].
-            self next ] ).
-    "Is the token a block written out that is the whole argument?"
-    skipBlockArg = (
-        (tokType == #lbrack and: [ self skipBlock ]) ifFalse: [ ^ false ].
-        ^ (tokType == #ident or: [ tokType == #binop ]) not ).
+    "Is the token with this number a block written out that is the whole
+     argument? The number of the token after it, or nil."
+    afterBlockArg: number = ( | end type |
+        (self typeAt: number) == #lbrack ifFalse: [ ^ nil ].
+        end := self endOf: number.
+        end isNil ifTrue: [ ^ nil ].
+        type := self typeAt: end + 1.
+        (type == #ident or: [ type == #binop ]) ifTrue: [ ^ nil ].
+        ^ end + 1 ).
+    "The same, when no other keyword may follow."
+    isLastBlockArg: number = ( | after |
+        after := self afterBlockArg: number.
+        ^ after notNil and: [ ((types at: after) == #keyword) not ] ).
 
     "The token is a keyword: does a message that can be inlined start
      here? 1 ifTrue:, 2 ifFalse:, 3 and:, 4 or:, 5 timesRepeat:,
      6 ifTrue:ifFalse:, 7 ifFalse:ifTrue:, 0 for none."
-    inlinePattern = ( | name first pattern saved |
+    inlinePattern = ( | name first after |
         name := tokValue.
         first := 0.
         name == #ifTrue: ifTrue: [ first := 1 ].
@@ -996,41 +1051,26 @@ traits compiler _AddSlots: (|
         name == #or: ifTrue: [ first := 4 ].
         name == #timesRepeat: ifTrue: [ first := 5 ].
         first = 0 ifTrue: [ ^ 0 ].
-        saved := self mark.
-        pattern := 0.
-        self next.
-        self skipBlockArg ifTrue: [
-            tokType == #keyword
-                ifFalse: [ pattern := first ]
-                ifTrue: [
-                    (first <= 2 and: [ tokValue == (first = 1 ifTrue: [ #ifFalse: ] ifFalse: [ #ifTrue: ]) ]) ifTrue: [
-                        self next.
-                        (self skipBlockArg and: [ (tokType == #keyword) not ]) ifTrue: [
-                            pattern := first + 5 ] ] ] ].
-        self reset: saved.
-        ^ pattern ).
+        after := self afterBlockArg: tokAt + 1.
+        after isNil ifTrue: [ ^ 0 ].
+        (types at: after) == #keyword ifFalse: [ ^ first ].
+        (first <= 2 and: [
+            (values at: after) == (first = 1 ifTrue: [ #ifFalse: ] ifFalse: [ #ifTrue: ]) and: [
+                self isLastBlockArg: after + 1 ] ]) ifTrue: [ ^ first + 5 ].
+        ^ 0 ).
 
     "[ is the token: 1 for [..] whileTrue: [..], 2 for whileFalse:, else 0."
-    whilePattern = ( | saved which pattern |
-        saved := self mark.
-        pattern := 0.
-        self skipBlock ifTrue: [
-            which := 0.
-            (self isKeyword: #whileTrue:) ifTrue: [ which := 1 ].
-            (self isKeyword: #whileFalse:) ifTrue: [ which := 2 ].
-            which > 0 ifTrue: [
-                self next.
-                (self skipBlockArg and: [ (tokType == #keyword) not ]) ifTrue: [ pattern := which ] ] ].
-        self reset: saved.
-        ^ pattern ).
+    whilePattern = ( | end name |
+        end := self endOf: tokAt.
+        end isNil ifTrue: [ ^ 0 ].
+        (self typeAt: end + 1) == #keyword ifFalse: [ ^ 0 ].
+        name := values at: end + 1.
+        (name == #whileTrue: or: [ name == #whileFalse: ]) ifFalse: [ ^ 0 ].
+        (self isLastBlockArg: end + 2) ifFalse: [ ^ 0 ].
+        ^ name == #whileTrue: ifTrue: [ 1 ] ifFalse: [ 2 ] ).
 
     "do: is the token, after to: limit. Is its argument a block written out?"
-    doPattern = ( | saved found |
-        saved := self mark.
-        self next.
-        found := self skipBlockArg and: [ (tokType == #keyword) not ].
-        self reset: saved.
-        ^ found ).
+    doPattern = ( ^ self isLastBlockArg: tokAt + 1 ).
 
     "Read [, the parameters and the temporaries of a block being inlined.
      Leaves in openFirst the place of its first variable, in openFirstTemp
@@ -1115,8 +1155,7 @@ traits compiler _AddSlots: (|
             count := self addInlineLocal: nil.
             "The receiver stays as the value."
             self storeLocal: limit.
-            fn emit: 5.
-            fn emit: 0.
+            fn emit: 5 with: 0.
             self adjust: 1.
             self storeLocal: count.
             self op: 10 delta: -1.
@@ -1129,8 +1168,7 @@ traits compiler _AddSlots: (|
             self inlineBlock.
             self discard.
             self pushLocal: count.
-            fn emit: 5.
-            fn emit: 1.
+            fn emit: 5 with: 1.
             self adjust: 1.
             self emitSend: #+ args: 1.
             self storeLocal: count.
@@ -1195,8 +1233,7 @@ traits compiler _AddSlots: (|
         self inlineBody: first temp: firstTemp count: ntemps.
         self discard.
         self pushLocal: count.
-        fn emit: 5.
-        fn emit: 1.
+        fn emit: 5 with: 1.
         self adjust: 1.
         self emitSend: #+ args: 1.
         self storeLocal: count.
@@ -1288,8 +1325,7 @@ traits compiler _AddSlots: (|
         [ tokType == #semi ] whileTrue: [
             self next.
             self op: 10 delta: -1.
-            fn emit: 6.
-            fn emit: slot.
+            fn emit: 6 with: slot.
             self adjust: 1.
             start := tokStart.
             (self isKeyword: #addSlot:) ifTrue: [ ^ self fail: 'addSlot: cannot be part of a cascade' ].
@@ -1317,12 +1353,9 @@ traits compiler _AddSlots: (|
         (src codeAt: start + 1) = 95 ifTrue: [
             ^ self fail: '''' , name asString , ''': a primitive cannot be sent with ''<-''' ].
         fn code at: at + 1 put: (self symLit: name).
-        fn emit: 15.
-        fn emit: argc.
+        fn emit: 15 with: argc.
         self adjust: 1 - argc.
-        fn emit: 12.
-        fn emit: self sendPrim.
-        fn emit: 2.
+        fn emit: 12 with: (self sendPrim) with: 2.
         self adjust: -2.
         tellFn := fn.
         tellEnd := fn ncode ).
@@ -1347,18 +1380,15 @@ traits compiler _AddSlots: (|
             r notNil ifTrue: [
                 d := r // 64.
                 d = 0
-                    ifTrue: [ fn emit: 7 ]
-                    ifFalse: [ fn emit: 9. fn emit: d ].
-                fn emit: r % 64.
+                    ifTrue: [ fn emit: 7 with: r ]
+                    ifFalse: [ fn emit: 9 with: d with: r % 64 ].
                 ^ self ].
             "Not a variable: assign to a slot reachable from self."
             name size >= 255 ifTrue: [ ^ self fail: 'name is too long' ].
             ks := self symLit: (name asString , ':') asSymbol.
             kn := self symLit: name.
-            fn emit: 13.
-            fn emit: ks.
-            fn emit: kn.
-            fn emit: (fn isToplevel ifTrue: [ 1 ] ifFalse: [ 0 ]).
+            fn emit: 13 with: ks.
+            fn emit: kn with: (fn isToplevel ifTrue: [ 1 ] ifFalse: [ 0 ]).
             "The instruction needs one word of headroom."
             self adjust: 1.
             self adjust: -1.
@@ -1410,13 +1440,18 @@ traits compiler _AddSlots: (|
     "------------------------------------------------------------ parts"
 
     "The primitive a method does nothing but pass self and its arguments
-     to, in order, or nil. The interpreter runs such a method without
-     making a context for it."
+     to, in order, or nil. A method that is self, nil, true or false calls
+     the one that answers that: the first four, in the order of the
+     instructions. The interpreter runs such a method without making a
+     context for it."
     wrapped: f = ( | code n at |
         (f isBlock or: [ f isUnwritten ]) ifTrue: [ ^ nil ].
         n := f nargs.
-        (f maxtemps = 0 and: [ f ncode = ((2 * n) + 5) ]) ifFalse: [ ^ nil ].
+        f maxtemps = 0 ifFalse: [ ^ nil ].
         code := f code.
+        (n = 0 and: [ f ncode = 2 and: [ (code at: 1) <= 3 and: [ (code at: 2) = 17 ] ] ])
+            ifTrue: [ ^ code at: 1 ].
+        f ncode = ((2 * n) + 5) ifFalse: [ ^ nil ].
         (code at: 1) = 0 ifFalse: [ ^ nil ].
         0 to: n - 1 do: [ :a |
             ((code at: (2 * a) + 2) = 6 and: [ (code at: (2 * a) + 3) = a ]) ifFalse: [ ^ nil ] ].
@@ -1426,7 +1461,7 @@ traits compiler _AddSlots: (|
         ((prims at: (code at: at + 1) + 1) at: 1) == #_Restart ifTrue: [ ^ nil ].
         ^ code at: at + 1 ).
 
-    partsOf: f = ( | parts lits code names count all |
+    partsOf: f = ( | parts lits count all |
         parts := arrays new: 15.
         parts at: 1 put: f name.
         parts at: 2 put: f nargs.
@@ -1434,19 +1469,14 @@ traits compiler _AddSlots: (|
         parts at: 4 put: (f isBlock ifTrue: [ 1 ] ifFalse: [ 0 ])
             + (f isUnwritten ifTrue: [ 2 ] ifFalse: [ 0 ])
             + (f protects ifTrue: [ 4 ] ifFalse: [ 0 ]).
-        code := arrays new: f ncode.
-        1 to: f ncode do: [ :i | code at: i put: (f code at: i) ].
-        parts at: 5 put: code.
+        parts at: 5 put: (f code sized: f ncode).
         count := f lits size.
         lits := arrays new: count.
         1 to: count do: [ :i |
             lits at: i put: (self literal: (f lits at: i) kind: (f kinds at: i)) ].
         parts at: 6 put: lits.
         count := f nargs + f maxtemps.
-        count > 0 ifTrue: [
-            names := arrays new: count.
-            1 to: count do: [ :i | names at: i put: (f seen at: i) ].
-            parts at: 7 put: names ].
+        count > 0 ifTrue: [ parts at: 7 put: (f seen sized: count) ].
         parts at: 8 put: f source.
         f intent notNil ifTrue: [
             parts at: 9 put: f intent.
@@ -1477,6 +1507,24 @@ traits compiler marks
     at: 41 put: #lparen; at: 42 put: #rparen; at: 92 put: #lbrack; at: 94 put: #rbrack;
     at: 124 put: #lbrace; at: 126 put: #rbrace; at: 47 put: #dot; at: 95 put: #caret;
     at: 60 put: #semi; at: 125 put: #bar.
+
+1 to: 256 do: [ :i | | c class |
+    c := traits compiler.
+    class := c classes at: i.
+    class = 1 ifTrue: [ c spaces at: i put: true ].
+    class = 2 ifTrue: [ c inOperator at: i put: true ].
+    class = 3 ifTrue: [ c digits at: i put: true ].
+    class >= 3 ifTrue: [ c inName at: i put: true ] ].
+#(40 91 123) do: [ :code | traits compiler turns at: code + 1 put: 1 ].
+#(41 93 125) do: [ :code | traits compiler turns at: code + 1 put: 2 ].
+"From the last to the first, so that of two with one hash the first is
+ found first."
+0 to: traits compiler prims size - 1 do: [ :k | | c i place |
+    c := traits compiler.
+    i := c prims size - k.
+    place := ((c prims at: i) at: 1) _StrHash % 256 + 1.
+    c primNext at: i put: (c primFirst at: place).
+    c primFirst at: place put: i ].
 
 "A mirror reads the text of examples with it (kernel/mirror.skep comes
  before this file)."

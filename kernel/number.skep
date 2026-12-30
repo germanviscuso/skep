@@ -5,8 +5,8 @@ traits number _AddSlots: (|
     / n = ( _NumDiv: n ).
     < n = ( _NumLT: n ).
     <= n = ( _NumLE: n ).
-    > n = ( n < self ).
-    >= n = ( n <= self ).
+    > n = ( _NumGT: n ).
+    >= n = ( _NumGE: n ).
     = n = ( _NumEQ: n ).
     negated = ( 0 - self ).
     abs = ( self < 0 ifTrue: [ self negated ] ifFalse: [ self ] ).

@@ -13,7 +13,7 @@ probe := (|
         ^ before printString , ' ' , vats current isSharing printString , ' ' , answer printString ).
     setter = ( ^ self report: [ target len: 5. target len ] ).
     perform = ( ^ self report: [ target perform: #len: with: { 6 }. target len ] ).
-    assign = ( ^ self report: [ target reset: { 7. #eof. 0. 0. nil }. target pos ] ).
+    assign = ( ^ self report: [ target noTokens. target types size ] ).
     element = ( ^ self report: [ target classes at: 1 put: 9. target classes at: 1 ] ).
 |).
 a := traits vat startOwning: probe.

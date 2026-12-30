@@ -1,0 +1,84 @@
+"What the VM does by a shorter way has to come to the same: characters
+ passed over in one step, arrays made longer and shorter, methods that are
+ one constant, and assignments to an object's own slots, whose places are
+ remembered."
+spaces := traits string setOf: ' \t'.
+word := traits string setWithout: ' '.
+text := '  two  words '.
+(text past: spaces from: 1) printLine.
+(text past: word from: 3) printLine.
+"At the end, and past it, there is one place more than characters."
+(text past: spaces from: 13) printLine.
+(text past: spaces from: 14) printLine.
+('' past: word from: 1) printLine.
+[ text past: spaces from: 15 ] onError: [ :e | e kind printLine ].
+[ text past: spaces from: 0 ] onError: [ :e | e kind printLine ].
+[ text past: #(true) from: 1 ] onError: [ :e | e message printLine ].
+
+(#(1 2 3) sized: 5) printLine.
+(#(1 2 3) sized: 2) printLine.
+(#() sized: 0) printLine.
+(#(1 2 3 4) copyFrom: 2 to: 3) printLine.
+(#(1 2 3 4) copyFrom: 3 to: 2) printLine.
+[ #(1 2 3 4) copyFrom: 3 to: 5 ] onError: [ :e | e kind printLine ].
+[ #(1 2 3 4) copyFrom: 0 to: 2 ] onError: [ :e | e kind printLine ].
+[ #(1) sized: -1 ] onError: [ :e | e kind printLine ].
+
+{ 3 > 2. 3 > 3. 3 >= 3. 2.5 > 3. 3 >= 2.5 } printLine.
+[ 3 > 'a' ] onError: [ :e | e message printLine ].
+
+"One constant: written here, compiled while the program runs, and made
+ from parts."
+odd := (| yes = ( true ). no = ( false ). none = ( nil ). me = ( self ). |).
+{ odd yes. odd no. odd none. odd me == odd } printLine.
+(3 perform: #isNil with: {}) printLine.
+made := traits compiler objectFrom: 'yes = ( true ). me = ( self )'.
+{ made yes. made me == made } printLine.
+mirrors := traits mirror.
+parts := (mirrors on: made) partsOf: #yes.
+((mirrors methodFrom: parts) isNil) printLine.
+(mirrors on: made) install: (mirrors methodFrom: parts) as: #again.
+made again printLine.
+"An override of one is found like any other method."
+quiet := (| parent* = odd. yes = ( 'not quite' ) |).
+quiet yes printLine.
+
+"The place of a slot is remembered for a shape. Another shape has it
+ elsewhere, and a slot taken away and put back moves."
+counter := (| n := 0. bump = ( n := n + 1. ^ n ). |).
+counter bump. counter bump.
+wider := (| before := 'b'. n := 10. bump = ( n := n + 1. ^ n ). after := 'a' |).
+wider bump. counter bump. wider bump.
+{ counter n. wider n. wider before. wider after } printLine.
+counter addSlot: extra := 'x'.
+counter bump.
+counter _RemoveSlot: #n.
+counter addSlot: n := 100.
+counter bump.
+{ counter n. counter extra } printLine.
+"A clone has its own."
+twin := counter clone.
+twin bump. twin bump.
+{ counter n. twin n } printLine.
+"One slot inherited, then one's own of the same name."
+child := (| parent* = counter. set: x = ( n := x ) |).
+child set: 7.
+{ counter n. child n } printLine.
+child addSlot: n := 1.
+child set: 8.
+{ counter n. child n } printLine.
+"A parent that is assigned: what is looked up afterwards goes to the new
+ one."
+a := (| name = 'a' |).
+b := (| name = 'b' |).
+turncoat := (| parent* := a. to: x = ( parent := x ). |).
+turncoat name printLine.
+turncoat to: b.
+turncoat name printLine.
+turncoat to: a.
+turncoat name printLine.
+"An attempt that is undone puts the shape back too."
+(counter attempt: [ counter addSlot: more := 1. counter bump. counter bump ]
+    ensuring: [ false ] otherwise: [ :why | why ]) printLine.
+counter bump.
+counter n printLine.

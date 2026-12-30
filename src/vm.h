@@ -552,6 +552,8 @@ struct SkepImage {
     } ready[2];
 };
 
+#define ASSIGNS 64 /* a power of two */
+
 struct SkepVat {
     /*
      * What every send, primitive call and allocation touches. These come
@@ -734,7 +736,24 @@ struct SkepVat {
     int fail_dirty;    /* the failed send's operands were rearranged */
     int fail_set;      /* the four below are already right: leave them */
     int64_t fail_retry_pc, fail_retry_sp, fail_base, fail_next;
+
+    /*
+     * Assignments to a slot of the object's own, `n := n + 1`: which slot
+     * it is follows from the object's map and the name, and is kept here,
+     * since the instruction has no inline cache. Good while no shape has
+     * changed (`epoch`) and no object has moved: whatever moves them
+     * empties it (assigns_forget).
+     */
+    struct {
+        Value map, setter;
+        int64_t epoch, index;
+    } assigns[ASSIGNS];
 };
+
+static inline void assigns_forget(Vat *v)
+{
+    memset(v->assigns, 0, sizeof v->assigns);
+}
 
 /* Values held by C code across an allocation must live on this stack. */
 void vat_push(Vat *v, Value x);

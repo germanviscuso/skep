@@ -1059,9 +1059,24 @@ run:
             Value name = lits[code[pc++]];
             int define = code[pc++];
             Value self = f[C_SELF];
+            Value map = is_type(self, T_SLOTS) ? OBJ(self)->f[0] : 0;
+            size_t at = (size_t)((map >> 3 ^ map >> 9 ^ setter >> 3) &
+                                 (ASSIGNS - 1));
+            if (map && v->assigns[at].map == map &&
+                v->assigns[at].setter == setter &&
+                v->assigns[at].epoch == v->epoch && !is_shared(v, self)) {
+                OBJ(self)->f[1 + v->assigns[at].index] = f[sp - 1];
+                break;
+            }
             Lookup lk;
             vat_lookup(v, self, setter, &lk);
             if (lk.kind == LK_WRITE) {
+                if (lk.holder == self && !(lk.flags & SLOT_PARENT)) {
+                    v->assigns[at].map = map;
+                    v->assigns[at].setter = setter;
+                    v->assigns[at].epoch = v->epoch;
+                    v->assigns[at].index = lk.index;
+                }
                 if (is_shared(v, lk.holder)) {
                     SAVE();
                     vat_frozen(v);

@@ -1,0 +1,34 @@
+3
+6
+14
+14
+1
+bounds
+bounds
+a table of characters has 256 places
+{1. 2. 3. nil. nil}
+{1. 2}
+{}
+{2. 3}
+{}
+bounds
+bounds
+argument
+{true. false. true. false. true}
+comparison needs two numbers
+{true. false. nil. true}
+false
+{true. true}
+false
+true
+not quite
+{3. 12. 'b'. 'a'}
+{101. 'x'}
+{101. 103}
+{7. 7}
+{7. 8}
+a
+b
+a
+what was to hold does not
+8

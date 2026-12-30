@@ -154,13 +154,11 @@ traits list _AddSlots: (|
     first = ( self at: 1 ).
     last = ( self at: count ).
     "Room for so many more."
-    room: more = ( | bigger size |
+    room: more = ( | size |
         count + more <= items size ifTrue: [ ^ self ].
         size := items size * 2.
         [ size < (count + more) ] whileTrue: [ size := size * 2 ].
-        bigger := {} new: size.
-        1 to: count do: [ :i | bigger at: i put: (items at: i) ].
-        items := bigger.
+        items := items sized: size.
         ^ self ).
     "Each of these answers the thing that was added, as in Smalltalk."
     add: thing = (

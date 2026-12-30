@@ -4049,6 +4049,8 @@ An error: `message` `trace` `wholeTrace` `summary` (section 10). A mirror, besid
 `slots:` (section 8).
 
 Strings: `,` `size` `isEmpty` `at:` `copyFrom:to:` `codeAt:` `=` `show`
+`past:from:` (the first place, from a place on, whose character is not in a
+set; the set is made with `traits string setOf: ' \t'` or `setWithout:`)
 `startsWith:` `endsWith:` `indexOf:` and `indexOf:from:` (where another
 string first is, or 0) `includesSubstring:` `copyReplaceAll:with:`
 `lines` (without their ends) `trimmed` (without
@@ -4059,7 +4061,9 @@ of the one byte with that code, which `codeAt:` undoes. A symbol understands
 `'at: index put: value'`.
 
 Arrays: `size` `isEmpty` `at:` `at:put:` `first` `last` `do:` `collect:`
-`select:` `inject:into:` `=`. `traits array new: n` makes one of `n` nils.
+`select:` `inject:into:` `copyFrom:to:` `=`. `traits array new: n` makes one
+of `n` nils, and `anArray sized: n` one of its first `n` elements, with nil
+for as many as it does not have.
 Arrays cannot grow; with the collections library they also understand
 `,` `indexOf:` `reversed` `sorted` `sorted:` `asList` `hash`, and strings
 and symbols `<` `<=` `>` `>=` `compare:` `hash`.

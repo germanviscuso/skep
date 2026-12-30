@@ -121,6 +121,7 @@ static void collect(Vat *v, size_t newsize)
     fars_sweep(v);
     free(v->space);
     v->space = to;
+    assigns_forget(v);
     v->top = v->to_top;
     v->limit = to + newsize;
     v->space_size = newsize;

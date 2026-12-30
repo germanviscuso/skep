@@ -2963,8 +2963,9 @@ the rest of the other program's text is not run.
 the image from outside. A rerun compiles them again, in the image.
 
 **What it costs.** Measured on 29 December 2026 against the commit
-before (`bench/results-2026-12-29.txt`). The compiler in Skep takes
-about 1.2 microseconds a character, the one in C 0.14. For the
+before (`bench/results-2026-12-29.txt`). The compiler in Skep took
+about 1.2 microseconds a character then (0.4 to 0.9 since; see The
+compiler in Skep), the one in C 0.14. For the
 benchmarks, which are a few hundred characters each, that is under a
 millisecond, and none of them moved by more than the machine's noise. A
 program starts 0.1 to 0.2 ms later. A text of 100,000 characters takes
@@ -3261,14 +3262,50 @@ nearest double takes more than 64 bits of arithmetic, and the C library
 has it. Everything else was there: strings by the byte, arrays, symbols.
 A list that grows is a few lines in the library.
 
-It is slow, and nothing yet depends on its speed. The 485 methods take
-0.24 s, 7.2 million sends; the C compiler compiles and runs the kernel
-and the libraries, 2610 lines, in 5 ms, so the factor is about fifty.
-Reading one token costs 112 sends, and the text is read about three
-times over, because looking ahead (is this `(|` an object? is this block
-written out, so that `ifTrue:` can be a jump?) reads tokens again, as it
-does in C where reading costs nothing. Keeping the tokens once read
-would halve it. The built-in image grew from 143 KB to 230, and starting
+As first written it was slow: 112 sends to read a token, and the text read
+about three times over, because looking ahead (is this `(|` an object? is
+this block written out, so that `ifTrue:` can be a jump?) read tokens
+again, as it does in C where reading costs nothing.
+
+**It reads the text once** (31 December 2026). Every token is kept as it is
+read, and with each opening bracket the number of the token that closes
+it, so looking past a block is one step and going back is setting a
+number. This is where the two compilers are no longer shaped alike: the
+one in C still reads again. What they make is the same, and the
+comparison on damaged text was made again for it, over every place of
+every method and not a sample: of 553,820 texts both made the same
+methods of 358,344 and refused 195,476 in the same words, and they
+differed on none.
+
+What made the rest of the difference is not about compiling, and is there
+for every program:
+
+- *`past:from:` on a string*: the first place whose character is not in a
+  set, by a primitive (`_StrPast:From:`). A set is an array of 256, made
+  once with `setOf:` or `setWithout:`. Spaces, comments, names, digits and
+  strings are each one send where they were six or eight for a character.
+- *`sized:` on an array* (`_ArrayFrom:Size:`): its first n elements with
+  room for more or without the rest. Lists, streams and `copyFrom:to:` of
+  an array use it.
+- *A method that is one constant*, `isNil = ( false )`, runs without a
+  context, as one that only calls a primitive does. It is recognised by
+  its two bytes, by both compilers and where parts become a method, and
+  given the primitive for that constant; anyone's method may be one,
+  since it gains nothing by it but time, and the verifier checks that the
+  claim is true.
+- *`>` and `>=`* are primitives, as `<` and `<=` were. They were methods
+  that asked the other number for `<`.
+- *Assigning to a slot of one's own* (`n := n + 1` in a method) looked the
+  slot up each time, a quarter of the compiler's time. A vat has a table
+  of 64 entries now, by the object's map and the name, good until a shape
+  changes or an object moves.
+
+Together the kernel's text takes 0.41 microseconds a character where it
+took 1.2 (with its comments), and dense code without comments 0.9 where
+it took 1.2. About 180 sends a token are left, most of them reads of the
+compiler's own slots; the C compiler is three to six times faster still.
+
+The built-in image grew from 143 KB to 230, and starting
 from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
 the process). A vat that shares the built-in objects pays nothing, and
 since the commit after this one every vat shares them until it changes

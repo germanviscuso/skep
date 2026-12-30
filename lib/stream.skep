@@ -44,10 +44,7 @@ traits writeStream _AddSlots: (|
         count = held size ifTrue: [ self grow ].
         count := count + 1.
         held at: count put: thing ).
-    grow = ( | bigger |
-        bigger := {} new: held size * 2.
-        1 to: count do: [ :i | bigger at: i put: (held at: i) ].
-        held := bigger ).
+    grow = ( held := held sized: held size * 2 ).
     "One more: a character for text, anything for an array."
     nextPut: thing = ( self add: thing. ^ thing ).
     "Every character of a string, or every element of an array."

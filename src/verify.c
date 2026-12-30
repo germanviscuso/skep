@@ -359,6 +359,18 @@ done:
     return ok;
 }
 
+/* Is it a method that is one constant, and does it name the primitive for
+ * that one? Such a claim gives a method nothing, so any may make it. */
+static int is_constant(const Obj *m)
+{
+    if (!is_type(m->f[M_CODE], T_BYTES) || bytes_len(OBJ(m->f[M_CODE])) != 2 ||
+        m->f[M_NARGS] != MK_INT(0))
+        return 0;
+    const uint8_t *code = (const uint8_t *)bytes_ptr(OBJ(m->f[M_CODE]));
+    return code[0] <= OP_PUSH_FALSE && code[1] == OP_RETURN &&
+           m->f[M_PRIM] == MK_INT(code[0]);
+}
+
 static int check_method(Check *c, Value method, int as_block)
 {
     if (!is_type(method, T_METHOD) || obj_size(OBJ(method)) != M_SIZE)
@@ -385,7 +397,7 @@ static int check_method(Check *c, Value method, int as_block)
                     0, 0);
     if (!c->made && !small(m->f[M_MAXSTACK], STACK_SLACK, 4096))
         return fail(c, name, -1, "a stack of no size the VM would give", 0, 0);
-    if (c->made == 1 && (m->f[M_PRIM] != V_NIL ||
+    if (c->made == 1 && ((m->f[M_PRIM] != V_NIL && !is_constant(m)) ||
                     (INT_VAL(m->f[M_FLAGS]) & METHOD_PROTECTS)))
         return fail(c, name, -1, "it claims what only the VM's own compiler "
                                  "may give a method", 0, 0);

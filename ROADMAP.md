@@ -30,13 +30,11 @@ pieces that are each committed and measured.
    decision whether a build may start from an image made earlier.
    Better after item 4, since the kernel would then be compiled at the
    Skep compiler's speed. Items under "Out of C".
-4. **The compiler in Skep made faster.** Medium. 1.2 microseconds a
-   character against 0.14 in C. Two fifths is reading tokens, and the
-   text is read about three times; keeping the tokens that were read is
-   the first thing to try, then the eight or so sends spent on each
-   character of a comment. Timed by `bench/compile.skep`. If that is not
-   enough for slow boards, a primitive for the tokens is the one piece
-   that might go back to C.
+4. **The compiler in Skep made faster.** Done (31 December 2026). It
+   reads the text once: 0.41 microseconds a character of the kernel's
+   text, 0.9 of dense code, where it was 1.2. Left, if a slow board needs
+   it: about 180 sends a token, most of them reads of its own slots. The
+   JSON reader could read strings with `past:from:` as the compiler does.
 5. **Images that talk to each other.** Large: "L3". A wire format with a
    version, far references that name an image, references that cannot be
    guessed, and what a lost connection does to the promises that waited
@@ -391,13 +389,9 @@ primitives that are only conveniences.
       `tests/prompt/`, which were recorded from the C prompt. Left
       over, and noted so that it is not taken for done:
   - [x] `-e` and a file are run by the image too (above)
-  - [ ] the Skep compiler takes about 1.2 microseconds a character at a
-        steady rate, nine times the C one (a first statement costs more:
-        its caches are cold). At a prompt that is nothing; a file of
-        100,000 characters takes 0.12 s to compile where it took 0.014.
-        Two fifths of it is reading tokens, and the text is read about
-        three times because looking ahead reads again. Making it fast
-        is its own piece of work, and `bench/compile.skep` times it
+  - [x] the Skep compiler took about 1.2 microseconds a character, nine
+        times the C one; it takes 0.4 to 0.9 now, and
+        `bench/compile.skep` times it
   - [ ] `--serve` still looks in C whether the path is taken already
         (`ask_open`), because it is C that unlinks the path afterwards
   - [ ] what other vats print while a line is being edited is printed
@@ -456,8 +450,7 @@ primitives that are only conveniences.
         Every test is now a statement it compiled, which is how a
         mistake in cascades was found; that is not the same as a
         comparison
-  - [ ] It keeps the tokens it has read: looking ahead reads the text
-        again, about three times in all
+  - [x] It keeps the tokens it has read, and where each bracket closes
   - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the
         VM. Nothing in the image uses them since 29 December 2026; the
         tests do, to hold the two compilers to each other

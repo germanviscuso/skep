@@ -2013,13 +2013,18 @@ static Value lit_value(Vat *v, Lit *l)
 
 /*
  * If the method does nothing but pass self and its arguments, in order, to
- * one primitive, return that primitive's number; otherwise -1. The
- * interpreter runs such a method without creating a context for it.
+ * one primitive, return that primitive's number; otherwise -1. A method
+ * that is one constant (self, nil, true or false) does nothing but call the
+ * primitive that answers it. The interpreter runs such a method without
+ * creating a context for it.
  */
 static int wrapped_primitive(Proto *p)
 {
     const uint8_t *code = p->code;
     int n = p->nargs, i = 0;
+    if (!p->is_block && n == 0 && p->maxtemps == 0 && p->ncode == 2 &&
+        code[0] <= OP_PUSH_FALSE && code[1] == OP_RETURN)
+        return code[0]; /* the primitive for that constant */
     if (p->is_block || p->maxtemps != 0 || p->ncode != 2 * n + 5)
         return -1;
     if (code[i++] != OP_PUSH_SELF)

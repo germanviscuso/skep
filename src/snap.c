@@ -396,6 +396,7 @@ int snap_restore(Vat *v, const char *bytes, size_t n)
     free(v->space);
     free(v->symtab);
     v->space = was.space;
+    assigns_forget(v);
     v->top = was.top;
     v->limit = was.limit;
     v->space_size = was.space_size;
