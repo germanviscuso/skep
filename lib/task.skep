@@ -490,7 +490,7 @@ traits task _AddSlots: (|
         self excuse.
         [ rounds < mind rounds ] whileTrue: [
             rounds := rounds + 1.
-            said := mind answer: conversation with: tools values.
+            said := mind answer: conversation with: self toldTools.
             said _Kind == #promise ifTrue: [
                 state := #waiting.
                 ^ said
@@ -584,6 +584,16 @@ traits task _AddSlots: (|
                 whenBroken: [ :e | done value: (self failure: e) ] ].
         ^ done value: (makers outcome: result) ).
     failure: anError = ( { false. 'error: ' , anError message } ).
+    "The tools as the model is told of them: when there is something to
+     give by name, their schemas say that a name will do. An answer is
+     given by name only where the model could not have read it."
+    toldTools = (
+        kept size = 0 ifTrue: [ ^ tools values ].
+        ^ tools values collect: [ :each | | one |
+            one := each.
+            ((self is: one said: #takesNames) or: [ one == ending and: [ kept hasUnseen not ] ])
+                ifTrue: [ one ]
+                ifFalse: [ (| parent* = one. schema = kept schemaWithNames: one schema |) ] ] ).
     is: aTool said: what = ( ^ (aTool understands: what) and: [ (aTool _Perform: what With: {}) == true ] ).
 
     "What the model is told of an outcome: all of it, or what it needs to

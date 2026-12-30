@@ -112,6 +112,24 @@ traits shelf _AddSlots: (|
         value isArray ifTrue: [ ^ 'a list' ].
         value isNil ifTrue: [ ^ 'nothing' ].
         ^ 'an object' ).
+    hasUnseen = ( ^ things anySatisfy: [ :each | each at: 3 ] ).
+    "A tool's schema in which a name of something kept will do for each
+     argument that is to be of a kind, and not a text. There are models
+     that are held to the schema and cannot say anything else, whatever
+     they were told."
+    schemaWithNames: aText = ( | shape all |
+        shape := json parse: aText.
+        all := shape at: 'properties'.
+        all isJsonObject ifFalse: [ ^ aText ].
+        all keys do: [ :each | | one kind |
+            one := all at: each.
+            kind := one isJsonObject ifTrue: [ one at: 'type' ] ifFalse: [ nil ].
+            (kind isNil or: [ kind = 'string' ]) ifFalse: [
+                all at: each put: (json object: { 'anyOf'. {
+                    one. json object: {
+                        'type'. 'string'.
+                        'description'. 'The name of something kept, as kept:1' } } }) ] ].
+        ^ json write: shape ).
     "A model takes the kinds of a tool's arguments at their word."
     hint = ': give a tool that name in place of the thing, whatever kind it asks for'.
 

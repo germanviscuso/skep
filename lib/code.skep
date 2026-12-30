@@ -51,6 +51,7 @@ traits coder _AddSlots: (|
     lists = traits list.
     makers = traits tool.
     runner = traits codeRunner.
+    tallies = traits dictionary.
     fuel = 20000000.
     memory = 64000000.
     "How many calls one piece of code may make."
@@ -105,14 +106,25 @@ traits coder _AddSlots: (|
     call: arguments = ( | text run desk v |
         text := arguments at: 'code'.
         text isString ifFalse: [ ^ { false. 'error: there is no `code` in this' } ].
-        run := (| unseen := false. count := 0 |).
+        run := (| unseen := false. count := 0. went := nil |).
+        run went: tallies new.
         desk := [ :called :given | self serve: called with: given in: run ].
         v := vats start: runner.
         v turnLimit: fuel.
         v memoryLimit: memory.
         ^ (v root <- run: text tools: table door: desk)
             whenResolved: [ :said | v end. self outcomeOf: said in: run ]
-            whenBroken: [ :e | v end. { false. 'error: ' , e message. nil. run unseen } ] ).
+            whenBroken: [ :e | v end.
+                { false. (self tallyOf: run) , 'error: ' , e message. nil. run unseen } ] ).
+    "Which calls went well, and how often. What code does with its tools
+     need not show in what it comes to (a `do:` answers the list it went
+     through), and a model that cannot tell runs it again."
+    tallyOf: run = ( | said |
+        run went isEmpty ifTrue: [ ^ '' ].
+        said := ''.
+        run went keysAndValuesDo: [ :called :times |
+            said := said , (said isEmpty ifTrue: [ '' ] ifFalse: [ ', ' ]) , called , ' ' , times printString ].
+        ^ '(Calls that went well: ' , said , '.)\n' ).
     "What the code asks for: a tool, by its own name, or a thing that was
      kept, by `kept`. The arguments are JSON text, and so is what came of
      it, { whether it went well. a text. JSON }."
@@ -130,7 +142,9 @@ traits coder _AddSlots: (|
                    hidden ifTrue: [ run unseen: true ].
                    (outcome at: 1)
                        ifFalse: [ { false. self plainly: (outcome at: 2) } ]
-                       ifTrue: [ { true. ''. json write: (self express:
+                       ifTrue: [
+                           run went at: called put: (run went at: called ifAbsent: [ 0 ]) + 1.
+                           { true. ''. json write: (self express:
                            (outcome size > 2 ifTrue: [ outcome at: 3 ] ifFalse: [ outcome at: 2 ]) in: run) } ] ] ).
     plainly: text = ( (text startsWith: 'error: ') ifTrue: [ text copyFrom: 8 to: text size ] ifFalse: [ text ] ).
     "A value as JSON says it, with a word for each thing that stays here."
@@ -153,7 +167,7 @@ traits coder _AddSlots: (|
             value := task kept fetch: (json parse: (said at: 3)) asText: false noting: found.
             (found at: 1) ifTrue: [ run unseen: true ].
             text := makers textOf: value ].
-        ^ { said at: 1. self join: (said at: 2) and: text.
+        ^ { said at: 1. (self tallyOf: run) , (self join: (said at: 2) and: text).
             value isNil ifTrue: [ text ] ifFalse: [ value ]. run unseen } ).
     "What was printed, and what it came to if that does not say it."
     join: printed and: text = (
@@ -162,7 +176,7 @@ traits coder _AddSlots: (|
         ^ printed trimmed , '\n' , text ).
     printString = ( 'the tool ' , name ).
 
-    primer = 'Run Skep code that uses your other tools, in place of calling them one at a time: to do something with each of many things, to go from what one tool answers to the next, or to calculate. You are told what was printed and what the last statement came to.
+    primer = 'Run Skep code that uses your other tools, in place of calling them one at a time: to do something with each of many things, to go from what one tool answers to the next, or to calculate. You are told which calls went well, what was printed and what the last statement came to.
 
 A statement ends with a full stop. `x := 3 + 4.` names a value; no declaration is needed. There are three sorts of message: `x size`, `x + y` and `x at: 1`, and they bind in that order. Binary messages run from left to right with no other precedence, so write `3 + (4 * 2)`. A keyword message inside another needs parentheses: `x at: (y at: 1)`.
 Values: 42, 3.5, ''text'' (two quotes for one in it), true, false, nil, a list { 1. 2. 3 }, a block [ :x | x + 1 ]. Positions start at 1. `,` joins texts, or lists; `=` compares; `n printString` is a number as text.

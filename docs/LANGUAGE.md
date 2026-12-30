@@ -2243,7 +2243,9 @@ books paid printLine.
 false
 ```
 
-The model had the list added up and the sum paid, and has read neither:
+The model had the list added up and the sum paid, and has read neither.
+(`pay:` takes a number, and `kept:2` is none. Once there is something to
+give by name, the schemas the model is told say that a name will do.)
 
 ```
 tool salaries: done. It came to a list. That is not shown to you; it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for
@@ -2287,7 +2289,8 @@ t run whenResolved: [ :it | t conversation transcript show ].
 ```
 assistant:
   calls run_code {"code":"total := 0.\nstore crates do: [ :each | total := total + (store weightOf: each) ].\ntotal"}
-tool run_code: 1307
+tool run_code: (Calls that went well: store_crates 1, store_weightOf 30.)
+1307
 assistant:
   calls answer {"answer":1307}
 tool answer: taken
@@ -2301,8 +2304,11 @@ A tool that is a message of an object is that message, sent to the name
 the object was handed over under, or to nobody if it had none. Any other
 tool is its name with its first argument and the rest by their names:
 `files read_text_file: '/tmp/a' head: 10`. The model is given the list,
-and as much of the language as it needs. It is told what the last
-statement came to and what was printed.
+and as much of the language as it needs. It is told which calls went well
+and how often, what was printed and what the last statement came to. The
+first of these matters where the code does something and answers nothing
+of it: a `do:` answers the list it went through, and a model that cannot
+tell whether its crates were sold sells them again.
 
 What such code can do is what the model could do by calling the tools,
 and no more:

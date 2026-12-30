@@ -78,3 +78,11 @@ tool oldest: error: 'age' is not understood by the integer 1
 tool everybody: {the person Ada. the person Bo}
 (kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for)
 tool note: note was given {"what":["the person Ada","the person Bo"]}
+what is said of an argument once there is something to give by name:
+pay_to {"type":"object","properties":{"aNumber":{"type":"number"},"aString":{"type":"string"}},"required":["aNumber","aString"]}
+answer {"type":"object","properties":{"answer":{"type":"integer"},"problem":{"type":"string","description":"In place of the answer, only if there can be none: why"}}}
+pay_to {"type":"object","properties":{"aNumber":{"anyOf":[{"type":"number"},{"type":"string","description":"The name of something kept, as kept:1"}]},"aString":{"type":"string"}},"required":["aNumber","aString"]}
+answer {"type":"object","properties":{"answer":{"anyOf":[{"type":"integer"},{"type":"string","description":"The name of something kept, as kept:1"}]},"problem":{"type":"string","description":"In place of the answer, only if there can be none: why"}}}
+2177
+2177
+false

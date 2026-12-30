@@ -83,6 +83,11 @@ total'.
     'shop fruits collect: [ :each | json := each , '': '' , (shop left: each) printString. json ]'.
     'shop move: 2 from: ''apples'' to: ''pears''' }.
 shop stock printLine.
+"What was done does not show in what this comes to, and a call that went
+ wrong is not counted."
+try value: {
+    'shop fruits do: [ :each | shop left: each ]'.
+    'shop fruits size printLine. [ shop left: ''figs'' ] onError: [ :e | 0 ]' }.
 try value: {
     'add: 3 b: 4'.
     'files now'.

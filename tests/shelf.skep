@@ -153,3 +153,33 @@ t := (|
 |) task: 'Write it down.'.
 t run printLine.
 show value: t.
+
+'what is said of an argument once there is something to give by name:' printLine.
+bank := (|
+    paid := nil.
+    owed = ? 'What is owed' ( 2177 ).
+    pay: aNumber to: aString = ? 'Pay so much' ( paid := aNumber. ^ 'paid' ).
+|).
+some := (traits tool from: bank) collect: [ :each |
+    each name = 'owed' ifTrue: [ each unseen ] ifFalse: [ each ] ].
+t := (|
+    parent* = traits agent.
+    tools = some.
+    model = (|
+        said = {
+            call value: 'owed' value: '{}'.
+            call value: 'pay_to' value: '{"aNumber":"kept:1","aString":"Bo"}'.
+            call value: 'answer' value: '{"answer":"kept:1"}' }.
+        rounds = 20.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = (
+            at := at + 1.
+            at < 3 ifTrue: [ tools do: [ :each |
+                each name = 'owed' ifFalse: [ (each name , ' ' , each schema) printLine ] ] ].
+            ^ words assistant: ((said at: at) at: 1) calls: ((said at: at) at: 2) ).
+    |).
+|) task: 'Pay Bo what is owed, and say how much that was.'.
+(t as: #integer) run printLine.
+bank paid printLine.
+(t conversation transcript includesSubstring: '2177') printLine.
