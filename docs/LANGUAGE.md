@@ -1953,14 +1953,14 @@ endings that count are `Integer`, `Number`, `Float`, `String`, `Text`,
 method that is declared and has no body yet is a tool like the others: it
 is written, by the agent's synthesiser, when the model first calls it.
 
-What goes on in between is an object, an errand. `ask:` is `errand:` and
+What goes on in between is an object, a task. `ask:` is `task:` and
 then `run`, and with the two apart there is something to look at:
 
 ```
-e := keeper errand: 'Sell nine, or as many as there are.'.
-e run printLine.
-1 to: e conversation size do: [ :i |
-    i > 1 ifTrue: [ (e conversation messages at: i) printLine ] ].
+t := keeper task: 'Sell nine, or as many as there are.'.
+t run printLine.
+1 to: t conversation size do: [ :i |
+    i > 1 ifTrue: [ (t conversation messages at: i) printLine ] ].
 ```
 
 ```
@@ -1976,12 +1976,12 @@ assistant: There were only three, so I sold those.
 ```
 
 The first message, left out here, is what the agent is for (its
-`intent`) and how to go about using tools. `e conversation transcript` is
+`intent`) and how to go about using tools. `t conversation transcript` is
 all of it as a text. A tool that fails is not an error of the program's:
 the model is told, as above, and so it is of a tool that does not exist
-or arguments that will not do. What stops an errand is a model that
+or arguments that will not do. What stops a task is a model that
 cannot be reached, an answer that is none, or being asked `rounds` times
-(20) without an end. The errand is then as it stood, and `run` goes on
+(20) without an end. The task is then as it stood, and `run` goes on
 with it.
 
 **Other things to use.** An agent with a slot or a method named `tools`
@@ -2014,7 +2014,7 @@ the clerk can put a question to it in words, and the keeper asks a model
 of its own. That is all there is to one agent working with another.
 
 **In other vats.** A far reference is handed over like any other object.
-It is asked what it offers when the errand begins, and the errand waits
+It is asked what it offers when the task begins, and the task waits
 for it, and for each tool that is far away, while the vat goes on with
 other things; several called at once work at the same time. `ask:` then
 answers a promise for the text. (An agent in a vat of its own is asked
@@ -2062,20 +2062,20 @@ One agent can have many conversations, one for each person it speaks to.
 An agent with a slot named `conversation` goes on with that one whenever
 it is asked with `ask:`.
 
-A conversation is given an errand whole, question to answer, when the
-answer is there. An errand that fails leaves nothing in it (the errand
+A conversation is given a task whole, question to answer, when the
+answer is there. A task that fails leaves nothing in it (the task
 itself still has what was said, and can be `run` again), and two that are
 under way at once do not see each other.
 
 A model reads all of a conversation each time it is asked. When one is
 longer than its `room` (60000 characters, unless you say `talk room: n`),
-the next errand in it first has the model write down what the older part
+the next task in it first has the model write down what the older part
 came to. `talk gist` is that text, shown to the model from then on in
 place of the messages, which are gone; `talk gist: 'text'` puts it right.
 
 **Notes that outlast a conversation** are a memory's. An agent that holds
 one in a slot named `memory` is shown what is in it at the start of each
-errand, and can keep, look up, search and forget notes:
+task, and can keep, look up, search and forget notes:
 
 ```
 notes := traits memory new.
@@ -2118,9 +2118,9 @@ Several agents may hold one memory, or a far reference to one in a vat of
 its own; anything that understands `overview` can stand in for it, and
 what else it offers with a reason is a tool.
 
-Conversations, notes and errands are objects in the image, so they are
+Conversations, notes and tasks are objects in the image, so they are
 there again when a saved image is loaded (section 15). Nothing has to be
-written out for it, and an errand that was under way goes on.
+written out for it, and a task that was under way goes on.
 
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`

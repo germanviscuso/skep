@@ -11,16 +11,16 @@ shop := (|
             ^ stock ).
 |).
 "Without a conversation each question stands alone; in one, what was said
- is there. An errand that fails leaves nothing in it."
+ is there. A task that fails leaves nothing in it."
 talk := traits conversation new.
 (shop ask: 'Sell two.' in: talk) printLine.
 [ shop ask: 'And then?' in: talk ] onError: [ :e | e message printLine ].
 (shop ask: 'How many did I buy?' in: talk) printLine.
 talk transcript show.
 
-"The errand that failed can still be gone on with, and is put at the end
+"The task that failed can still be gone on with, and is put at the end
  when it has its answer."
-e := shop errand: 'What is it called?' in: talk.
+e := shop task: 'What is it called?' in: talk.
 [ e run ] onError: [ :x | x message printLine ].
 talk size printLine.
 e run printLine.
@@ -54,7 +54,7 @@ notes room: 4000.
 (notes forget: 'hours') printLine.
 notes printLine.
 
-"And by an agent, in two errands that share nothing else."
+"And by an agent, in two tasks that share nothing else."
 clerk := (|
     parent* = traits agent.
     model = model.

@@ -1,6 +1,6 @@
 "An agent asked for something: it is asked again with what its tools
  answered until it answers in words. The model's part is in
- errand.replies, and every request is in what is expected."
+ task.replies, and every request is in what is expected."
 keeper := (|
     parent* = traits agent.
     model = model.
@@ -17,7 +17,7 @@ keeper := (|
 (keeper ask: 'Sell two, and say what is left.') printLine.
 
 "What a model gets wrong is told to it, and is an error to nobody else."
-e := keeper errand: 'Sell nine.'.
+e := keeper task: 'Sell nine.'.
 e printLine.
 e run.
 e printLine.
@@ -45,7 +45,7 @@ adder := (|
 (adder ask: 'Twice 21?') printLine.
 ((traits mirror on: adder) originOf: #double:) printLine.
 
-"What stops an errand, and going on with one."
+"What stops a task, and going on with one."
 [ (| parent* = traits agent |) ask: 'Anything?' ] onError: [ :x | x message printLine ].
 [ (| parent* = traits agent. model = model. tools = { keeper. keeper } |) ask: 'Anything?' ]
     onError: [ :x | x message printLine ].
@@ -56,7 +56,7 @@ busy := (|
     model = brief.
     tools = { traits tool named: 'look' why: 'Look' takes: {} do: [ 'nothing yet' ] }.
 |).
-e := busy errand: 'Look until there is something.'.
+e := busy task: 'Look until there is something.'.
 [ e run ] onError: [ :x | x message printLine ].
 e conversation size printLine.
 brief rounds: 3.

@@ -11,8 +11,8 @@
 
  A memory is an object like any other: notes, each under a subject. Its
  messages that a model may send say why they are there, so an agent that
- holds one in a slot named `memory` has them as tools (lib/errand.skep),
- and is shown at the start of each errand what is in it. It is in the
+ holds one in a slot named `memory` has them as tools (lib/task.skep),
+ and is shown at the start of each task what is in it. It is in the
  image, so it is saved with it; and it can be read and put right by
  whoever holds it. Two agents may hold the same one, or a far reference to
  one in a vat of its own.

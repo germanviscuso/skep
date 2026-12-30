@@ -51,7 +51,7 @@ lib/prompt.skep the prompt (`skep` with nothing to run) and `--ask`: a
 lib/json.skep   JSON text to values and back
 lib/tool.skep   tools: an object's messages, or a block, as what a model
                 can be told of and call
-lib/errand.skep an agent asked to get something done (`ask:`): the
+lib/task.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
 lib/memory.skep what an agent notes and is shown again: an object it holds
                 in a slot named `memory`

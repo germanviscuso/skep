@@ -40,7 +40,7 @@ porter := (|
     model = mind.
     tools = { #one -> one. #two -> two. traits tool named: 'here' why: 'Near' takes: {} do: [ 'near' ] }.
 |).
-e := porter errand: 'Take three from one and nine from two.'.
+e := porter task: 'Take three from one and nine from two.'.
 p := e run.
 p printLine.
 e printLine.
@@ -53,14 +53,14 @@ porter := (|
     model = told value: { { 'Nothing to do.'. {} } }.
     tools = { one }.
 |).
-e := porter errand: 'Wait.'.
+e := porter task: 'Wait.'.
 [
     e run whenResolved: [ :x | x printLine ].
     e printLine.
     [ e run ] onError: [ :x | x message printLine ] ] value.
 
 "A vat that ends while it is waited for: its tool failed. One that ended
- before has nothing to offer, and the errand can be run again."
+ before has nothing to offer, and the task can be run again."
 gone := traits vat start: shelf.
 mind := (|
     rounds = 9.
@@ -74,9 +74,9 @@ mind := (|
 |).
 porter := (| parent* = traits agent. model = mind. tools := nil |).
 porter tools: { gone root }.
-e := porter errand: 'Take one.'.
+e := porter task: 'Take one.'.
 e run whenResolved: [ :x | x printLine. (e conversation messages at: 4) printLine ].
-e := porter errand: 'Take another.'.
+e := porter task: 'Take another.'.
 e run whenBroken: [ :x | x message printLine ].
 e printLine.
 porter tools: { one }.
@@ -94,7 +94,7 @@ mind := told value: {
     { nil. { call value: '1' value: 'helper_ask' value: '{"aString":"What of shelves?"}' } }.
     { 'Flat, I am told.'. {} } }.
 asker := (| parent* = traits agent. model = mind. tools = { #helper -> helper } |).
-e := asker errand: 'What are shelves like?'.
+e := asker task: 'What are shelves like?'.
 e run whenResolved: [ :x |
     x printLine.
     (e conversation messages at: 4) printLine.

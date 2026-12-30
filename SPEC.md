@@ -798,13 +798,13 @@ written. Both compilers read it. Code compiled at run time may say why
 in this way, since such a method is defined in full; what it still may
 not do is declare one and leave it unwritten.
 
-### An errand: an agent that uses tools
+### A task: an agent that uses tools
 
 Everything above has a model write code. The other thing an agent is
 asked for is to get something done: `anAgent ask: 'text'` puts the text
 to a model with the agent's tools, has the tools called that the model
 asks for, tells it what came of them, and asks again until it answers in
-words. All of it is Skep code (`lib/tool.skep`, `lib/errand.skep`) over
+words. All of it is Skep code (`lib/tool.skep`, `lib/task.skep`) over
 `offers`, promises and the same port; the VM has nothing new.
 
 **A tool is an object, and an object is a set of tools.** The protocol is
@@ -838,7 +838,7 @@ the one for writing methods: a written request never carries what slots
 hold, and here what a tool answers is the point. An agent's tools should
 be chosen as what may be told to its model.
 
-**The loop is an object.** An errand has the question, the conversation,
+**The loop is an object.** A task has the question, the conversation,
 the tools as they were when it began, how often the model was asked, and
 a state. It can be looked at from outside, is saved with the image, and
 after a failure goes on from where it stood when `run` is sent again. If
@@ -847,7 +847,7 @@ that were under way are told to the model as cut short and are not made
 again: the first may have done its work.
 
 **Waiting.** The port suspends the vat, as always. A tool that is far
-away answers a promise, and the errand then goes on in a later turn, when
+away answers a promise, and the task then goes on in a later turn, when
 all that were called together have answered. So `ask:` answers a text if
 nothing had to be waited for and a promise for one otherwise. That is
 one answer in two forms, and was chosen over always answering a promise
@@ -865,27 +865,27 @@ JSON object with a `text`, or `calls` (each an `id`, a `name`,
 `arguments`), or both. It names no vendor's format; `tools/driver.skep`
 puts it into the words of an OpenAI-compatible endpoint and back. A model
 is an object with `rounds` and `answer:with:`, so one can be made that
-asks no port at all, as `tests/errand_vats.skep` does.
+asks no port at all, as `tests/task_vats.skep` does.
 
-**A conversation that goes on.** An errand begins anew unless it is given
+**A conversation that goes on.** A task begins anew unless it is given
 a conversation, in a slot of the agent's or with the question
 (`ask:in:`). It works on a copy. Its own part, from the question to the
 answer, is added to the conversation in one piece when it is done. The
-other way was to have an errand hold the conversation while it runs and
+other way was to have a task hold the conversation while it runs and
 others wait. That was not taken because two agents that ask each other in
 one conversation would wait for ever, and because a failure would leave
 a question with no answer or, worse, calls that nothing answered, which
 an endpoint refuses. As it is a conversation is always whole. What it
-costs is that two errands under way at once in one conversation do not
+costs is that two tasks under way at once in one conversation do not
 know of each other, and are put in it in the order they end.
 
 What the agent is for, how to use tools and the notes are not in the
-conversation: they are said afresh at the start of each errand, so a
+conversation: they are said afresh at the start of each task, so a
 conversation can be handed to another agent and an agent changed in the
 middle of one.
 
-**One that is too long** is made shorter at the start of an errand, by
-the errand's own model: the older part is given to it as a text to put in
+**One that is too long** is made shorter at the start of a task, by
+the task's own model: the older part is given to it as a text to put in
 short, and that (`gist`) is said in place of it from then on. Kept as it
 was said is the last exchange, and as many before it as fill half the
 room. Dropping the oldest without a word would have been cheaper, and
@@ -894,8 +894,8 @@ characters, since what a token is only the model's maker knows. The
 messages put in short are let go; who wants them keeps them.
 
 **Memory is an object with messages** (`lib/memory.skep`), not a thing of
-the errand's: notes under subjects, with `keep:about:`, `about:`, `find:`
-and `forget:` each saying why it is there. The errand does two things
+the task's: notes under subjects, with `keep:about:`, `about:`, `find:`
+and `forget:` each saying why it is there. The task does two things
 for an agent that has a `memory`: it asks it for an `overview`, which is
 said at the start, and it hands its messages over as tools. So another
 kind of memory is another object with an overview. Notes were chosen
@@ -903,17 +903,17 @@ over a search by likeness because a person can read them and put them
 right, they need no second model, and an agent on a board has a few
 hundred and not a million. What is noted was written by a model from
 what it was told, and may carry somebody's instruction to it into every
-later errand; the overview says that notes are information, which helps
+later task; the overview says that notes are information, which helps
 and proves nothing. Who holds a memory can read it, and an agent that
 speaks with strangers should have one of its own.
 
 **In the image.** Nothing was needed for either to last: they are
-objects, and so is an errand. `tests/image/errand.skep` has an agent save
-the image with a tool in the middle of an errand; the program that did it
+objects, and so is a task. `tests/image/task.skep` has an agent save
+the image with a tool in the middle of a task; the program that did it
 and the one started from the file both go on from there.
 
 Not there yet: what a call may cost and what needs a person's yes
-(step 4 of the agent library), a tool's calls undone when an errand
+(step 4 of the agent library), a tool's calls undone when a task
 fails (each call could be an attempt, but an attempt may ask no port),
 answers with more than text, an answer that is shown as it comes, and a
 far tool offered over MCP, whose server does not wait for promises.

@@ -1,5 +1,5 @@
 "An agent saves the image it lives in, with a tool, in the middle of an
- errand. The program that did so goes on, and so does the one that is
+ task. The program that did so goes on, and so does the one that is
  started from the file: from the same place, with the same conversation,
  the same notes, and what the model says next from its own recording."
 notes := traits memory new.

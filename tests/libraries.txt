@@ -25,6 +25,6 @@ collaborators
 mending
 collections
 tools
-errand
-errand_vats
+task
+task_vats
 memory

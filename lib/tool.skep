@@ -9,7 +9,7 @@
 
  `call:` answers a text, or `{ ok. text }` where `ok` is true or false:
  whether it went well. An MCP server offers such objects to others
- (lib/mcp.skep), and an agent uses them itself (lib/errand.skep).
+ (lib/mcp.skep), and an agent uses them itself (lib/task.skep).
 
  Most tools need not be written. An object is already asked for things by
  messages, and a message that says why it is there says what a model has

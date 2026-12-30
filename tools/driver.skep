@@ -10,7 +10,7 @@
  The VM knows nothing about models. What an image asks is one of two
  things. A request for a method (see lib/agent.skep, `traits
  synthesiser`) is turned into a prompt here, and the method is sent
- back. A conversation with tools to use (lib/errand.skep, `traits
+ back. A conversation with tools to use (lib/task.skep, `traits
  model`) is put into the endpoint's words and what the model says next
  is put back into the image's. Frames on standard input and output are
  described in src/main.c.

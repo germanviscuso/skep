@@ -1,5 +1,5 @@
 a promise for 'Four on one, seven on two.'
-an errand (done)
+a task (done)
 system: MANNERS
 user: Take three from one and nine from two.
 assistant:
@@ -13,13 +13,13 @@ assistant: Four on one, seven on two.
 one_take - Take so many off the shelf, and answer how many are left on it
 two_take - Take so many off the shelf, and answer how many are left on it
 here - Near
-an errand (waiting)
-the errand is waiting for its tools
+a task (waiting)
+the task is waiting for its tools
 Nothing to do.
 It has gone.
 tool take: error: the vat that was asked has ended
 what a tool offers cannot be learned: the vat that was asked has ended
-an errand (new)
+a task (new)
 It has gone.
 Flat, I am told.
 tool helper_ask: Shelves are flat.

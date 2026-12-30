@@ -706,7 +706,7 @@ take one from somebody else.
       program in `tests/live/` where a model takes part:
   - [x] 1. Tools as objects an agent is handed, and an agent that uses
         them in a loop until it has an answer (`lib/tool.skep`,
-        `lib/errand.skep`; `SPEC.md`, "An errand"). An object's messages
+        `lib/task.skep`; `SPEC.md`, "A task"). An object's messages
         with a reason are its tools; objects in other vats and other
         agents are handed over the same way; no change to the VM. Left:
     - [ ] a far tool offered over MCP: the server answers a line at
@@ -716,19 +716,19 @@ take one from somebody else.
     - [ ] a tool's answer that is more than text (a picture)
     - [ ] an example of the method (`example:`) shown to the model with
           the tool
-    - [ ] waiting for several promises at once is the errand's own
+    - [ ] waiting for several promises at once is the task's own
           method (`when:do:`); others will want it in the kernel
   - [x] 2. Conversations and memory as objects in the image, there again
         when a saved image is loaded (`ask:in:`, a slot `conversation`,
-        `lib/memory.skep`; `SPEC.md`, "An errand"). Left:
+        `lib/memory.skep`; `SPEC.md`, "A task"). Left:
     - [ ] one answer of a tool can be as long as it likes, and longer
           than a model reads: it should be cut with a word to say so, or
           kept as an object the model reads in parts
     - [ ] a note does not say when it was made or by whom (it would need
           a clock handed to the memory)
     - [ ] finding notes by likeness and not by a word
-    - [ ] what is said at the start of every errand (notes, a gist)
-          changes between errands, and an endpoint that charges less for
+    - [ ] what is said at the start of every task (notes, a gist)
+          changes between tasks, and an endpoint that charges less for
           a beginning it has seen before then does not
   - [ ] 3. Several models behind one port, chosen for each agent
   - [ ] 4. Agents in their own vats under a supervisor, with budgets
