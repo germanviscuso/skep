@@ -3,6 +3,59 @@
 State file. Update it when a milestone item is finished or the plan changes.
 The design behind each item is in `SPEC.md`.
 
+## What is next, and how large it is
+
+Decided 30 December 2026: the agent library first, in the five steps under
+"L4: libraries". What was set aside for it is listed here so that it is
+come back to, in the order suggested then. The sizes are guesses made
+before the work: *small* is one commit; *medium* a few, with one thing to
+decide; *large* a design to be written in `SPEC.md` first, then several
+pieces that are each committed and measured.
+
+1. **The agent library.** Large. Under way: "L4: libraries".
+2. **A journal on several threads.** Large, nearly all of it in C
+   (`image.c`, `journal.c`). What it gives: a served image that can be
+   replayed and uses every core, where today one or the other must be
+   given up. The plan is written (`SPEC.md`, Threads, "A journal on
+   several threads"): the order of slices and the fuel of each as
+   entries, what a look at another vat answered, and a rerun that follows
+   them on one thread. The risk is in the last: every place where one vat
+   sees another has to be found. Needs `make tsan` and a test that reruns
+   threaded programs and compares the saved files. Item under "M2".
+3. **The fixed point.** Large. The kernel compiled by the compiler in
+   Skep, writing the same boot image byte for byte; after it `compile.c`
+   (2,164 lines, the largest reduction of C there is left) can go or
+   stop growing. Three parts: a bootstrap program in Skep that reads the
+   kernel and writes an image; the comparison of the two images; and the
+   decision whether a build may start from an image made earlier.
+   Better after item 4, since the kernel would then be compiled at the
+   Skep compiler's speed. Items under "Out of C".
+4. **The compiler in Skep made faster.** Medium. 1.2 microseconds a
+   character against 0.14 in C. Two fifths is reading tokens, and the
+   text is read about three times; keeping the tokens that were read is
+   the first thing to try, then the eight or so sends spent on each
+   character of a comment. Timed by `bench/compile.skep`. If that is not
+   enough for slow boards, a primitive for the tokens is the one piece
+   that might go back to C.
+5. **Images that talk to each other.** Large: "L3". A wire format with a
+   version, far references that name an image, references that cannot be
+   guessed, and what a lost connection does to the promises that waited
+   on it. Sockets and the wire between vats are there to build on.
+6. **The last of the four pieces out of C.** Small. The text of traces
+   and of the journal's listing, and primitives that are only
+   conveniences. The other three are settled: two done, and promises
+   stay in C.
+7. **Small things in the language**, each its own commit:
+   - `super`, or resending a message to a parent from a method that
+     overrides it. Small to medium: a new instruction or primitive, both
+     compilers, the verifier, the debugger's table, the editor's grammar
+   - the fuel a turn has used, readable from Skep. Small; an agent's
+     budget and a rewrite kept only if it is cheaper both want it, so it
+     may come with step 4 of the agent library
+   - one evaluator for the prompt and the runner. Medium
+   - `deliver:to:with:`, through which every message enters a vat, has
+     never been measured against doing the same in C. Small, to measure
+
 ## M0: one vat, a REPL — done
 
 - [x] Tagged 64-bit values, heap objects, maps
@@ -648,11 +701,18 @@ A library is Skep code that can name no primitive, so it can do only
 what the objects it is handed let it do. That is what makes it safe to
 take one from somebody else.
 
-- [ ] Agents first, on what `lib/agent.skep` has: tools as objects an
-      agent is handed, conversations and memory as objects in the
-      image, several models behind one port, agents in their own vats
-      under supervisors, budgets from fuel and memory limits, MCP as a
-      client (the side that offers tools is `lib/mcp.skep`)
+- [ ] Agents first, on what `lib/agent.skep` has. Five steps, in this
+      order (decided 30 December 2026), each with its tests, and a
+      program in `tests/live/` where a model takes part:
+  - [ ] 1. Tools as objects an agent is handed, and an agent that uses
+        them in a loop until it has an answer
+  - [ ] 2. Conversations and memory as objects in the image, there again
+        when a saved image is loaded
+  - [ ] 3. Several models behind one port, chosen for each agent
+  - [ ] 4. Agents in their own vats under a supervisor, with budgets
+        (fuel, memory, how much is asked of a model)
+  - [ ] 5. MCP as a client: an agent uses tools other programs offer
+        (the side that offers tools is `lib/mcp.skep`)
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
       `lines`, `trimmed`, `startsWith:`, `endsWith:`
 - [x] Collections that grow (`lib/collections.skep`): lists,
