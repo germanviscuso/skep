@@ -558,6 +558,13 @@ traits compiler _AddSlots: (|
         fn emit: k.
         self adjust: 1 ).
 
+    "The brackets, for looking past them. #( is one token, and its end is
+     a ) like any other."
+    opens: type = (
+        ^ type == #lparen or: [ type == #lbrack or: [ type == #lbrace or: [ type == #litarray ] ] ] ).
+    closes: type = (
+        ^ type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ] ).
+
     "The token is ( and the next is |. Is this a method with temporaries,
      ( | t | code ), or an object, (| slots |)? The closing bar says: a
      method has something after it."
@@ -567,10 +574,10 @@ traits compiler _AddSlots: (|
         self next.
         self next.
         [ type := tokType. type == #eof ] whileFalse: [
-            (type == #lparen or: [ type == #lbrack or: [ type == #lbrace ] ])
+            (self opens: type)
                 ifTrue: [ depth := depth + 1 ]
                 ifFalse: [
-                    (type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ])
+                    (self closes: type)
                         ifTrue: [
                             depth = 0 ifTrue: [ self reset: saved. ^ false ].
                             depth := depth - 1 ]
@@ -965,10 +972,10 @@ traits compiler _AddSlots: (|
         [ true ] whileTrue: [
             type := tokType.
             type == #eof ifTrue: [ ^ false ].
-            (type == #lparen or: [ type == #lbrack or: [ type == #lbrace ] ])
+            (self opens: type)
                 ifTrue: [ depth := depth + 1 ]
                 ifFalse: [
-                    (type == #rparen or: [ type == #rbrack or: [ type == #rbrace ] ]) ifTrue: [
+                    (self closes: type) ifTrue: [
                         depth := depth - 1.
                         depth = 0 ifTrue: [ self next. ^ true ] ] ].
             self next ] ).

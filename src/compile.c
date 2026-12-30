@@ -698,6 +698,19 @@ static void parse_block(Comp *c)
     adjust(c, 1);
 }
 
+/* The brackets, for looking past them. "#(" is one token, and its end is a
+ * ")" like any other. */
+static int opens(int t)
+{
+    return t == TK_LPAREN || t == TK_LBRACK || t == TK_LBRACE ||
+           t == TK_LITARRAY;
+}
+
+static int closes(int t)
+{
+    return t == TK_RPAREN || t == TK_RBRACK || t == TK_RBRACE;
+}
+
 /*
  * The current token is "(" and the next is "|". Decide whether this is a
  * method with temporaries, "( | t | code )", or a data object, "(| slots |)",
@@ -714,9 +727,9 @@ static int paren_bar_is_method(Comp *c)
         int t = c->tok.type;
         if (t == TK_EOF)
             break;
-        if (t == TK_LPAREN || t == TK_LBRACK || t == TK_LBRACE) {
+        if (opens(t)) {
             depth++;
-        } else if (t == TK_RPAREN || t == TK_RBRACK || t == TK_RBRACE) {
+        } else if (closes(t)) {
             if (depth-- == 0)
                 break;
         } else if (t == TK_BAR && depth == 0) {
@@ -1360,10 +1373,9 @@ static int skip_block(Comp *c)
         int t = c->tok.type;
         if (t == TK_EOF)
             return 0;
-        if (t == TK_LPAREN || t == TK_LBRACK || t == TK_LBRACE)
+        if (opens(t))
             depth++;
-        else if ((t == TK_RPAREN || t == TK_RBRACK || t == TK_RBRACE) &&
-                 --depth == 0) {
+        else if (closes(t) && --depth == 0) {
             next(c);
             return 1;
         }

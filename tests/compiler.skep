@@ -33,6 +33,9 @@ box := (|
      parameters."
     captured: list = ( 1 to: 3 do: [ :i | list add: [ i ] ]. ^ list ).
     miscounted: x = ( 1 to: 3 do: [ 7 ]. x ifTrue: [ :a | a ]. ^ x timesRepeat: [ :b | b ] ).
+    "A literal array in a block that is inlined: its end is no end of the
+     block's."
+    listed: x = ( x > 0 ifTrue: [ (#(1 (2) 3) size = x) ifFalse: [ ^ #('not' x) ] ]. ^ #() ).
     cascade: s = ( s add: 1; add: 2; yourself. 1 to: 2 do: [ :i | s add: i; add: i ]. ^ s size + 1; printString; size ).
     "A cascade in an argument of a message of a cascade: each counts its
      own arguments."
@@ -100,6 +103,7 @@ m names do: [ :name | | kind |
 (alike = walk same) printLine.
 m := traits mirror on: box.
 (box cascades: -7) printLine.
+{ box listed: 3. box listed: 4 } printLine.
 
 "What it makes of a small method, to be read: n, then 2, then the send."
 (m listing: ((((traits compiler methods: 'half: n = ( n // 2 )') at: 6) at: 1) at: 2)) print.
