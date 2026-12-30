@@ -158,7 +158,7 @@ The top level holds `processes`, which runs the machine's commands
 taken), and `files`, which reads and writes its files; a program is told
 what follows its file on the command line (`console arguments`). So
 tools are Skep programs: `make bench` times the benchmarks against
-Python and Lua (`bench/run.skep`), `make bench-against REF=commit`
+Python, Lua and JavaScript (`bench/run.skep`), `make bench-against REF=commit`
 builds another commit and runs them on the two builds in turn
 (`bench/against.skep`), and `build/skep tests/run_threads.skep
 build/skep` is one of the test runners. Each `make` ends by saying how

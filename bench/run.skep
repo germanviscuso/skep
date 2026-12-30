@@ -2,8 +2,13 @@
 
      build/skep bench/run.skep [path/to/skep] [RUNS]
 
- Skep is always timed. Python and Lua are timed when an interpreter is
- found; set PYTHON or LUA to choose one (LUA may be `luatex --luaonly`).
+ Skep is always timed. Python, Lua and JavaScript are timed when an
+ interpreter is found; set PYTHON, LUA or NODE to choose one (LUA may be
+ `luatex --luaonly`). JavaScript is timed twice: `js` is Node as it is,
+ which compiles what runs often to machine code, and `js-nojit` the same
+ told not to (`--jitless`), which is an interpreter as the others are.
+ Each time is of the whole program, its start included; `(start)` is one
+ that does nothing. Starting is most of what Node needs for some of them.
 
  This is a Skep program: it finds the benchmarks beside it with `files`,
  and runs them with `processes`, which also says how long each took."
@@ -13,6 +18,7 @@ runs := told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 5 ].
 dir := console folder.
 python := (processes run: 'printf %s "${PYTHON:-$(command -v python3)}"') output trimmed.
 lua := (processes run: 'printf %s "${LUA:-$(command -v lua5.4 || command -v lua || (command -v luatex >/dev/null && echo "luatex --luaonly"))}"') output trimmed.
+node := (processes run: 'printf %s "${NODE:-$(command -v node)}"') output trimmed.
 
 "A word as the shell takes it whole, whatever is in it."
 quoted := [ :s | processes quote: s ].
@@ -34,21 +40,27 @@ best := [ :command | | least bad |
             r succeeded ifFalse: [ bad := true ].
             (least isNil or: [ r micros < least ]) ifTrue: [ least := r micros ] ] ].
     bad ifTrue: [ 'fail' ] ifFalse: [ seconds value: least ] ].
-row := [ :a :b :c :d |
-    ((left value: a value: 10) , ' ' , (right value: b value: 8) , ' ' ,
-        (right value: c value: 8) , ' ' , (right value: d value: 8)) printLine ].
-
-row value: 'benchmark' value: 'skep' value: 'python' value: 'lua'.
-(files list: dir) do: [ :each | | name s p l |
+row := [ :what :times | | line |
+    line := left value: what value: 10.
+    times do: [ :each | line := line , ' ' , (right value: each value: 8) ].
+    line printLine ].
+"The others, each with what runs it and the end of its files' names."
+others := { { python. '.py' }. { lua. '.lua' }. { node. '.js' }.
+            { node isEmpty ifTrue: [ '' ] ifFalse: [ node , ' --jitless' ]. '.js' } }.
+row value: 'benchmark' value: #('skep' 'python' 'lua' 'js' 'js-nojit').
+nothing := (processes run: 'mktemp "${TMPDIR:-/tmp}/skep-nothing.XXXXXX"') output trimmed.
+row value: '(start)' value: { best value: (quoted value: skep) , ' -e nil' } ,
+    (others collect: [ :each |
+        (each at: 1) isEmpty ifTrue: [ '-' ] ifFalse: [ best value: (each at: 1) , ' ' , nothing ] ]).
+files remove: nothing.
+(files list: dir) do: [ :each | | name |
     (each endsWith: '.skep') ifTrue: [
         name := each copyFrom: 1 to: each size - 5.
         "Three of the files here are tools, not benchmarks."
-        ((name = 'run') or: [ (name = 'threads') or: [ name = 'against' ] ]) ifFalse: [
-            s := best value: (quoted value: skep) , ' ' , (quoted value: dir , '/' , each).
-            p := '-'.
-            l := '-'.
-            (python isEmpty not and: [ files isFile: dir , '/' , name , '.py' ]) ifTrue: [
-                p := best value: python , ' ' , (quoted value: dir , '/' , name , '.py') ].
-            (lua isEmpty not and: [ files isFile: dir , '/' , name , '.lua' ]) ifTrue: [
-                l := best value: lua , ' ' , (quoted value: dir , '/' , name , '.lua') ].
-            row value: name value: s value: p value: l ] ] ].
+        (#('run' 'threads' 'against') includes: name) ifFalse: [
+            row value: name value: { best value: (quoted value: skep) , ' ' , (quoted value: dir , '/' , each) } ,
+                (others collect: [ :other | | file |
+                    file := dir , '/' , name , (other at: 2).
+                    ((other at: 1) isEmpty not and: [ files isFile: file ])
+                        ifTrue: [ best value: (other at: 1) , ' ' , (quoted value: file) ]
+                        ifFalse: [ '-' ] ]) ] ] ].

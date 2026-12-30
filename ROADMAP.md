@@ -76,7 +76,9 @@ pieces that are each committed and measured.
 - [x] Inline cache at every send site, checked by epoch, key and parent
 - [x] Methods that wrap one primitive run without a context
 - [x] Conditionals and loops with literal blocks compiled to jumps
-- [x] Benchmarks in `bench/`, with Python and Lua versions of each
+- [x] Benchmarks in `bench/`, with Python and Lua versions of each, and
+      since 30 December 2026 JavaScript ones, timed with Node's compiler
+      and without
 - [x] Survey of current VM research in `RESEARCH.md`
 
 ## M1: synthesised methods — done
