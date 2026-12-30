@@ -1521,7 +1521,7 @@ journal holds only the second, which is what the host does to the image:
 
 | Entry | Written by |
 |---|---|
-| `source` | `skep_compile_next`: the text of one statement and the vat it went into. Since a file is run by the image these are the host's own few statements, which start things; a program's text comes in once, as the `reply` to the reader's `text` |
+| `send` | `skep_send`: a message of the host's to `traits host` and the texts that went with it, which start things; a program's text comes in once, as the `reply` to the reader's `text` |
 | `reply`, `error` | `skep_reply`, `skep_reply_error`: the answer, the port, and a number for the request it answers |
 | `port` | `skep_port_add` |
 | `check` | `skep_journal_begin` and `skep_image_save`: a number for the whole state |
@@ -3328,11 +3328,42 @@ count being kept where the inner cascade overwrote it; and a method
 that is declared and not written could not be made from the parts the
 compilers give it, so a declaration entered at the prompt was refused.
 
-What is not done: there is no way to get at what the VM's compiler
-makes of a statement at the top level, to compare (it differs from a
-method by one flag). And the kernel is still compiled by C: the fixed
-point needs the kernel's source to be read by a Skep program that is
-handed the same right a file's runner is.
+**The fixed point** (31 December 2026). `tools/kernel.skep` compiles the
+kernel's text, and that of the libraries, with this compiler: it writes
+every statement as the parts of its method. A VM started with `--kernel`
+and that file makes its built-in objects from it (`src/load.c`: read a
+value, make the method, run it, 190 lines) and compiles nothing. The boot
+image it then writes is the one the C compiler's kernel gives, byte for
+byte, and it did at the first try but for two symbols of 4,000 that
+wanted the same place in the table of symbols, where the one made first
+had it; the table is laid out by what is in it now. Started from that
+kernel, the same tool writes the same file again. `make test` does all of
+this.
+
+The file is text, so it does not depend on the machine and what changed
+in it can be read. A method of the kernel does not carry its source, which
+is inside the program already; it says where in the text it is.
+
+This also closes what was left open: the statements at the top level are
+compared too, since they are what the file holds.
+
+**What the host says** (`kernel/host.skep`). The host used to have a dozen
+sentences compiled, by the C compiler, at each start: `clock := traits
+clock on: clockPort.` and what starts the runner, the prompt and a served
+image. It sends messages now (`skep_send`): a selector and some texts, to
+`traits host`, which gets the top level as its first argument. What there
+is to start is Skep code, and a library adds what it brings: the prompt
+and serving add theirs. So the C compiler is no longer needed by a
+program that runs, only to make the first boot image, and an object a
+program was not built with (`clock` without `lib/time.skep`) is left out
+and does not fail quietly.
+
+The text of a file is trusted as the kernel is: its runner is handed an
+object that makes methods with primitives. The host's statement could
+name the primitive for that. A message cannot carry such a right, and
+`traits host` is there for anyone to hold, so `run:how:` asks whether the
+turn it is in was begun by the host (`_HostTurn`) and refuses in any
+other.
 
 **Not taken.** The paper also describes images grown by running: a small
 image that fetches from a full one whatever it finds missing (Spoon). The

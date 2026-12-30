@@ -143,6 +143,9 @@ traits compiler _AddSlots: (|
     nesting := 0.
     "Compiling at run time: methods only, and no primitives."
     runtime := false.
+    "Compiling the kernel: what a method has for its source is where it is
+     in the text, and how long, in one number. The VM has the text."
+    placed := false.
     "Where the last eventual send was compiled and where its code ends;
      the send compiled last, for a cascade that may follow it."
     tellFn.
@@ -236,6 +239,10 @@ traits compiler _AddSlots: (|
         self op: 17 delta: 0.
         tokType == #eof ifFalse: [ ^ self fail: 'unexpected text after the method' ].
         ^ self partsOf: top ).
+
+    textFrom: start to: end = (
+        placed ifTrue: [ ^ (start * 16777216) + (end - start) ].
+        ^ src copyFrom: start + 1 to: end ).
 
     fail: message = ( | line |
         line := 1.
@@ -671,7 +678,7 @@ traits compiler _AddSlots: (|
         self parseBody: #rparen what: ''')'' to close the method'.
         end := tokStart + 1.
         self next.
-        m source: (src copyFrom: slotStart + 1 to: end).
+        m source: (self textFrom: slotStart to: end).
         fn := enclosing.
         self pushLit: m kind: 4 ).
 
@@ -703,7 +710,7 @@ traits compiler _AddSlots: (|
             self op: 17 delta: 0.
             end := tokStart.
             [ end > from and: [ (classes at: (src codeAt: end) + 1) = 1 ] ] whileTrue: [ end := end - 1 ].
-            ex source: (src copyFrom: from + 1 to: end).
+            ex source: (self textFrom: from to: end).
             m examples add: ex ].
         fn := m.
         tokType == #lparen
@@ -720,7 +727,7 @@ traits compiler _AddSlots: (|
                 runtime ifTrue: [ ^ self fail: 'code compiled at run time must define its methods in full' ].
                 m isUnwritten: true.
                 self op: 18 delta: 0 ].
-        m source: (src copyFrom: slotStart + 1 to: end).
+        m source: (self textFrom: slotStart to: end).
         fn := enclosing.
         self pushLit: m kind: 4 ).
 

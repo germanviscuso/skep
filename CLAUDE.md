@@ -25,6 +25,8 @@ src/journal.c   what entered the image from outside, written down and
 src/verify.c    whether the interpreter can run a method without harm
 src/parts.c     a method as parts Skep code can read, and parts made
                 into a method
+src/load.c      the kernel, compiled before by tools/kernel.skep, put
+                into a vat
 src/main.c      command-line host: the ports, and the loop that keeps an
                 image going. No prompt and no file runner: those are
                 lib/prompt.skep and kernel/runner.skep, which it starts
@@ -35,7 +37,8 @@ kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 src/compile.c again, statement for statement, answering
                 parts. It compiles everything but the kernel itself.
                 kernel/runner.skep runs a file or `-e`: a runner in the
-                vat that is spoken to, a reader with the text in vat 1
+                vat that is spoken to, a reader with the text in vat 1.
+                kernel/host.skep is what the host says to an image
 lib/collections.skep  collections that grow: lists, dictionaries, sets;
                 order and a hash for the values they hold
 lib/agent.skep  agents and the synthesiser: methods a model writes
@@ -75,6 +78,8 @@ docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
 tools/embed.c   build tool that puts the kernel inside the binary
+tools/kernel.skep  compiles the kernel and the libraries with the compiler
+                in Skep, into what `--kernel FILE` starts from
 tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
                 program that has curl carry the request
 tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A

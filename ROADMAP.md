@@ -417,8 +417,8 @@ primitives that are only conveniences.
   - [x] The kernel in several files, one for each kind of object
         (`kernel/`), and the order they need written down once, in the
         Makefile
-  - [ ] The host offers `clock` only where `lib/time.skep` is built in.
-        With the kernel alone its statement fails, quietly, at each start
+  - [x] The host offers `clock` only where `lib/time.skep` is built in
+        (`kernel/host.skep`)
   - [x] A verifier in C for methods the VM did not compile itself
         (`src/verify.c`), with a switch to turn it off. `--verify` holds
         the C compiler to it, and the suite runs so in one of its modes
@@ -445,21 +445,18 @@ primitives that are only conveniences.
         (`parse:`, in place of `_ParseMethods:`)
   - [x] It compiles a statement at the top level (`statement:from:`),
         which a served image now runs on
-  - [ ] A way to compare what it makes of a statement with what the C
-        compiler makes of it, byte for byte, as there is for methods.
-        Every test is now a statement it compiled, which is how a
-        mistake in cascades was found; that is not the same as a
-        comparison
+  - [x] A way to compare what it makes of a statement with what the C
+        compiler makes of it: the kernel's own statements, by the boot
+        image they give
   - [x] It keeps the tokens it has read, and where each bracket closes
   - [ ] `_ParseMethods:` and the C compiler's run-time mode leave the
         VM. Nothing in the image uses them since 29 December 2026; the
         tests do, to hold the two compilers to each other
-  - [ ] The fixed point: the image whose kernel the Skep compiler
-        compiled, compiling the kernel again, writes the same boot image
-        byte for byte. The C compiler then compiles the compiler and
-        nothing else, and stops growing
-  - [ ] The bootstrap in Skep: a program that reads the kernel's source
-        and writes an image as bytes, run by the stage before
+  - [x] The fixed point: the kernel compiled by the Skep compiler
+        (`tools/kernel.skep`) gives the same boot image byte for byte,
+        and compiles itself to the same again (`make test`)
+  - [x] The bootstrap in Skep: that program writes the parts of every
+        statement, and `src/load.c` makes the built-in objects of them
   - [ ] Decide whether the C compiler goes altogether. Without it a build
         starts from an image somebody made earlier, which is what the
         paper warns against; with it there are two compilers to keep

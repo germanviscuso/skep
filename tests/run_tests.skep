@@ -462,6 +462,24 @@ files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole siz
     out = ('skep: cannot load skep-test.' , (bad at: 1) , ': ' , (bad at: 2))
         ifFalse: [ fail value: 'image refused (' , (bad at: 1) , '): ' , out ] ].
 
+files write: 'hello' to: tmp , '/skep-test.kernel.text'.
+files write: 'skep kernel 1\na15 y5:<top> i0 i0 i0 x81:000b' to: tmp , '/skep-test.kernel.cut'.
+"What the host may have run is trusted, and it is trusted in a turn the
+ host began. Anyone may hold `traits host`; asked from a statement, or in
+ a message, it refuses."
+count := count + 1.
+refused := there value: '-e "[ traits host run: lobby how: ''e'' ] onError: [ :e | e kind ]. ((traits vat spawn: traits host) <- begin: nil) whenBroken: [ :e | e kind printLine ]"'.
+(refused lines at: 1) = '#refused' ifFalse: [ fail value: 'the host''s right to run a text: ' , refused ].
+
+"A compiled kernel that is damaged, or is none, is refused with a word
+ about it."
+{ { 'text'. 'this is not a kernel that was compiled for this VM' }.
+  { 'cut'. 'the compiled kernel is damaged at byte ' } } do: [ :bad | | out |
+    count := count + 1.
+    out := there value: '--kernel skep-test.kernel.' , (bad at: 1) , ' -e 1'.
+    (out includesSubstring: (bad at: 2))
+        ifFalse: [ fail value: 'kernel refused (' , (bad at: 1) , '): ' , out ] ].
+
 "A prompt is part of its image. Saved from inside, the image goes on at
  the prompt it had, in a program that prompts; in one that is given
  something to run, the prompt stays as it was and shows nothing."
@@ -558,10 +576,10 @@ stage value: 'journal asked, rerun' value: jdir , '/asked.expected'
     value: '--rerun skep-test.journal --save skep-test.end2 -e ""'.
 alike value: 'skep-test.end' value: 'skep-test.end2' value: 'journal asked, rerun: another file'.
 stage value: 'journal asked, until' value: jdir , '/asked.until.expected'
-    value: '--rerun skep-test.journal --until 20 -e "n"'.
+    value: '--rerun skep-test.journal --until 15 -e "n"'.
 count := count + 1.
-(there value: '--show-journal skep-test.journal') lines size = 23
-    ifFalse: [ fail value: 'journal asked: not 23 entries' ].
+(there value: '--show-journal skep-test.journal') lines size = 18
+    ifFalse: [ fail value: 'journal asked: not 18 entries' ].
 "One word of what the model was told is changed, in each line the first."
 changed := traits writeStream new.
 first := true.

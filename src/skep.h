@@ -104,8 +104,7 @@ typedef struct SkepConfig {
      * How many threads may run the image's vats at once, counting the
      * one that calls skep_image_run. 0 or 1: one, and then the order of
      * turns is the same on every run. More needs the host's threads
-     * (SkepHost.lock and the rest), and is not used while a journal is
-     * kept. `slice` is how much fuel a thread runs a vat for before it
+     * (SkepHost.lock and the rest). `slice` is how much fuel a thread runs a vat for before it
      * lets others have it; 0 selects the default.
      */
     int threads;
@@ -120,6 +119,14 @@ typedef struct SkepConfig {
      */
     const void *boot;
     size_t boot_len;
+    /*
+     * The kernel, compiled before: what tools/kernel.skep wrote. Without a
+     * boot image the built-in objects are made from it, and nothing is
+     * compiled here; without either the VM's compiler compiles the
+     * kernel's text.
+     */
+    const char *kernel;
+    size_t kernel_len;
 } SkepConfig;
 
 typedef enum {
@@ -222,21 +229,21 @@ typedef struct SkepJournalEntry {
     int kind;      /* see skep_journal_kind */
     int vat;       /* the vat it went into. order: how many threads the
                     * call was run on, at most; a rerun needs as many */
-    int64_t code;  /* a port's number, or how a compile ended, or, order:
+    int64_t code;  /* a port's number, or how many texts were sent, or, order:
                     * how the call did, a SkepStatus */
     int ran;       /* the image ran between the entry before and this one */
     int status;    /* how that run ended: a SkepStatus */
     uint64_t fuel; /* and the fuel it used */
     uint64_t sum;  /* check: the state's number. reply: the request's.
                     * order: how many times a thread took vats to run */
-    const char *text; /* a statement, an answer, a port's name */
+    const char *text; /* a message and its texts, an answer, a port's name */
     size_t len;
 } SkepJournalEntry;
 /* The entry at *pos, which is moved past it. 0 at the end of the whole
  * entries. `text` points into `bytes`. */
 int skep_journal_next(const void *bytes, size_t len, size_t *pos,
                       SkepJournalEntry *entry);
-/* "check", "source", "port", "reply", "error", "order". */
+/* "check", "send", "port", "reply", "error", "order". */
 const char *skep_journal_kind(int kind);
 
 /* The vat with this number, or NULL; and the number of a vat. */
@@ -247,11 +254,16 @@ int skep_port_find(SkepVat *vat, const char *name);
 void skep_image_free(SkepImage *image);
 SkepVat *skep_image_main(SkepImage *image);
 
-/* Compile the next top-level statement of src, starting at *pos, and prepare
- * it to run as a turn of the main vat. Returns 1 when a statement is ready,
- * 0 at end of input, -1 on a compile error. *pos is advanced past whatever
- * was consumed. */
-int skep_compile_next(SkepVat *vat, const char *src, size_t len, size_t *pos);
+/*
+ * Have the main vat's next turn send `selector` to `traits host`, with the
+ * top level and then the texts as its arguments: how a host has anything
+ * done in an image (kernel/host.skep says what there is). A selector takes
+ * one argument more than there are texts: "run:how:" and one text. Answers
+ * 0, with the reason in skep_error, if nothing there understands it. Then
+ * skep_image_run runs it.
+ */
+int skep_send(SkepVat *vat, const char *selector, const char *const *texts,
+              size_t n);
 
 /*
  * Run the image: the prepared turn, then every turn it leads to in any vat,

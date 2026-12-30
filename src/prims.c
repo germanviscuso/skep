@@ -1124,6 +1124,13 @@ OUTSIDE(halt_return_prim, "a halted turn is not taken up")
 OUTSIDE(halt_end_prim, "a halted turn is not given up")
 OUTSIDE(halt_arm_prim, "a turn is not stepped")
 
+/* Did the host begin the turn that is running, and not a message? */
+static int prim_host_turn(Vat *v, Value *res)
+{
+    *res = MK_BOOL(!v->turn_queued);
+    return PRIM_OK;
+}
+
 const PrimDef skep_prims[] = {
     /* The first four are in the order of the instructions that push the
      * same thing, OP_PUSH_SELF to OP_PUSH_FALSE. */
@@ -1217,6 +1224,7 @@ const PrimDef skep_prims[] = {
     {"_FarEq:", 1, prim_far_eq},
     {"_VatStart:Supervisor:Owning:", 3, outside_vat_start_prim},
     {"_VatCurrent", 0, vat_current_prim},
+    {"_HostTurn", 0, prim_host_turn},
     {"_ImageVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},

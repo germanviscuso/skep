@@ -778,6 +778,7 @@ void template_free(Template *t);
 /* object.c */
 Obj *bytes_alloc(Vat *v, int type, size_t len);
 Value str_new(Vat *v, const char *s, size_t len);
+void symtab_settle(Vat *v);
 Value sym_intern(Vat *v, const char *s, size_t len);
 Value float_new(Vat *v, double d);
 double float_val(Value x);
@@ -860,6 +861,9 @@ int method_finish(Vat *v, Value method, int trusted, char *why,
 int method_parts_prim(Vat *v, Value *res);
 int method_from_prim(Vat *v, Value *res);
 int method_from_trusted_prim(Vat *v, Value *res);
+Value method_of_kernel(Vat *v, Value parts);
+/* load.c: the kernel, compiled before, put into a vat. */
+int kernel_load(Vat *v, const char *text, size_t len);
 int opcode_length(int op);
 int primitives_prim(Vat *v, Value *res);
 /* snap.c: the image as bytes, and a number for the state they hold. */
@@ -874,7 +878,7 @@ const char *image_follow(Image *img, const char *order, size_t len, int width,
 /* journal.c: an entry for the host, unless none is kept. */
 enum {
     J_CHECK = 1, /* the state at this point: aux is its number */
-    J_SOURCE,    /* a statement compiled into a vat: code is the result */
+    J_SEND,      /* a message the host sent: code is how many texts */
     J_PORT,      /* a port added: the text is its name, code its number */
     J_REPLY,     /* an answer to a waiting vat: code is the port, aux a */
     J_REPLY_ERROR, /*   number for the request it answers */

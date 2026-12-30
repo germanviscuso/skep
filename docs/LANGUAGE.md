@@ -3405,31 +3405,30 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state 2ffeb7884970077a
+   1                       check           state bdc3aa6d86a094c9
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
-   4                       source   vat 0  clock := traits clock on: clockPort.
-   5  5 fuel, done         port     vat 0  imagePort is port 3
-   6                       source   vat 0  image := traits image on: imagePort.
-   7  5 fuel, done         port     vat 0  processPort is port 4
-   8                       source   vat 0  processes := traits processes on: processPort.
-   9  5 fuel, done         port     vat 0  consolePort is port 5
-  10                       source   vat 0  console := traits console on: consolePort.
-  11  5 fuel, done         port     vat 0  filePort is port 6
-  12                       source   vat 0  files := traits files on: filePort.
-  13  5 fuel, done         port     vat 0  socketPort is port 7
-  14                       source   vat 0  sockets := traits sockets on: socketPort.
-  15  5 fuel, done         source   vat 0  plan := model ask: 'What should I do first?'.
-  16  2 fuel, wait         reply    vat 0  water the plants
-  17  0 fuel, done         source   vat 0  plan printLine.
-  18  7 fuel, done         source   vat 0  started := clock today.
-  19  5 fuel, wait         reply    vat 0  1798326000000000 60
+   4                       port     vat 0  imagePort is port 3
+   5                       port     vat 0  processPort is port 4
+   6                       port     vat 0  consolePort is port 5
+   7                       port     vat 0  filePort is port 6
+   8                       port     vat 0  socketPort is port 7
+   9                       send     vat 0  begin: 
+  10  90 fuel, done        send     vat 0  run:how: 
+  11  45 fuel, wait        reply    vat 1  plan := model ask: 'What should I do first?'. plan printLine...
+  12  1303 fuel, wait      reply    vat 0  water the plants
+  13  16 fuel, wait        reply    vat 1  1
+  14  717 fuel, wait       reply    vat 1  1
+  15  1094 fuel, wait      reply    vat 0  1798668040931364 60
+  16  384 fuel, wait       reply    vat 1  1
 ```
 
-Entries 2 to 14 are the host setting up `clock`, `image`, `processes`,
-`console`, `files` and `sockets`. The second column says how far the
-image ran before the entry came in: at entry 16 it had run two steps and
-was waiting for the model.
+Entries 2 to 9 are the host setting up `clock`, `image`, `processes`,
+`console`, `files` and `sockets`, and entry 10 is it asking for the file to
+be run, whose text comes in as entry 11. The second column says how far the
+image ran before the entry came in: at entry 12 it had read the first
+statement, begun it and was waiting for the model. The replies of a single
+`1` say that a statement is over and the next may be read.
 
 `--rerun` puts a journal into an image without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
@@ -3438,13 +3437,13 @@ was then:
 ```
 $ build/skep --rerun day.journal -e "started"
 water the plants
-2026-12-27
-$ build/skep --rerun day.journal --until 16 -e "plan size"
+2026-12-30
+$ build/skep --rerun day.journal --until 12 -e "plan size"
 16
 ```
 
 The first prints what the run printed, and then the value asked for. The
-second stopped before entry 17, so nothing had been printed yet. Leave out
+second stopped before entry 13, so nothing had been printed yet. Leave out
 `-e` and you are at the prompt in that moment, with the debugger and
 everything else.
 

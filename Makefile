@@ -24,7 +24,7 @@ LDLIBS   = -lm -pthread
 BUILD   ?= build
 SRC      = src/heap.c src/object.c src/interp.c src/prims.c src/compile.c \
            src/vat.c src/wire.c src/image.c src/debug.c src/snap.c \
-           src/journal.c src/verify.c src/parts.c \
+           src/journal.c src/verify.c src/parts.c src/load.c \
            src/main.c
 HDR      = src/skep.h src/vm.h
 BUILTIN  = $(BUILD)/kernel_data.c
@@ -37,7 +37,7 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
            kernel/error.skep kernel/port.skep kernel/vat.skep \
            kernel/image.skep kernel/debug.skep kernel/promise.skep \
            kernel/mirror.skep kernel/resolver.skep kernel/compiler.skep \
-           kernel/runner.skep
+           kernel/runner.skep kernel/host.skep
 # The libraries built in on top of it: agents whose methods a model
 # writes, Smalltalk's names, dates and times. `make LIBS=` builds a
 # program with the kernel alone.
@@ -122,6 +122,15 @@ endif
 	@$(BUILD)/skep --stats -e 1 2>&1 | grep -q 'from the boot image' || \
 	    { echo "FAIL the program did not start from its boot image"; exit 1; }
 	@echo "ok: the boot image"
+	@$(BUILD)/skep tools/kernel.skep $(BUILD)/kernel.skep $(BUILD)/kernel.parts
+	@$(BUILD)/skep --verify --kernel $(BUILD)/kernel.parts --write-boot $(BUILD)/boot.skep
+	@cmp -s $(BUILD)/boot.skep $(BUILD)/boot.image || \
+	    { echo "FAIL the kernel compiled in Skep gives another boot image"; exit 1; }
+	@$(BUILD)/skep --kernel $(BUILD)/kernel.parts tools/kernel.skep \
+	    $(BUILD)/kernel.skep $(BUILD)/kernel.again
+	@cmp -s $(BUILD)/kernel.again $(BUILD)/kernel.parts || \
+	    { echo "FAIL that kernel compiles itself to something else"; exit 1; }
+	@echo "ok: the kernel compiled in Skep, by itself, is the same kernel"
 	@rm -f $(BUILD)/skep-test.image
 	@cd $(BUILD) && ./skep-first --save skep-test.image \
 	    $(CURDIR)/tests/image/exit.skep > /dev/null && \

@@ -16,6 +16,8 @@ place := (processes run: 'printf %s "$SKEP_TEST_PLACE"') output.
                 [ (files exists: place , '/second') or: [ tries = 200 ] ] whileFalse: [
                     tries := tries + 1.
                     processes run: 'sleep 0.05' ].
+                "The other leaves the file before it answers."
+                processes run: 'sleep 0.3'.
                 said := tries = 200 ifTrue: [ 'nobody else was asked' ] ifFalse: [ 'first, after the second' ] ].
             'reply' printLine.
             said printLine.

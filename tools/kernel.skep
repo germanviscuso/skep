@@ -1,0 +1,67 @@
+"Compile the kernel's text with the compiler in Skep.
+
+     build/skep tools/kernel.skep TEXT OUT
+
+ TEXT is the kernel and the libraries, one after another, as the Makefile
+ puts them together and as they are inside the program. OUT is given every
+ statement of it as the parts of a method, in the form src/load.c reads: a
+ VM started with `--kernel OUT` makes the built-in objects from that and
+ compiles nothing. Which program runs this does not matter as long as its
+ compiler knows the language TEXT is written in, and what is written is the
+ same whoever wrote it."
+told := console arguments.
+told size = 2 ifFalse: [
+    'usage: skep tools/kernel.skep TEXT OUT' printLine.
+    image leave: 2 ].
+text := files read: (told at: 1).
+
+writer := (|
+    out = traits writeStream new.
+    digits = { '0'. '1'. '2'. '3'. '4'. '5'. '6'. '7'. '8'. '9'. 'a'. 'b'. 'c'. 'd'. 'e'. 'f' }.
+    "The parts of a method: the fifth are its code, bytes; the sixth its
+     literals, among them { #method. parts }; the twelfth its examples,
+     each the parts of a method."
+    method: parts = (
+        out nextPutAll: '\na'; nextPutAll: parts size printString.
+        1 to: parts size do: [ :i | | part |
+            part := parts at: i.
+            part isNil
+                ifTrue: [ out nextPutAll: ' n' ]
+                ifFalse: [
+                    i = 5 ifTrue: [ self code: part ].
+                    i = 6 ifTrue: [ self each: part do: [ :x | self literal: x ] ].
+                    i = 12 ifTrue: [ self each: part do: [ :x | self method: x ] ].
+                    (i = 5 or: [ i = 6 or: [ i = 12 ] ]) ifFalse: [ self value: part ] ] ] ).
+    each: array do: aBlock = (
+        out nextPutAll: ' a'; nextPutAll: array size printString.
+        array do: aBlock ).
+    literal: x = (
+        (x isArray and: [ (x at: 1) == #method ]) ifFalse: [ ^ self value: x ].
+        out nextPutAll: ' a2'.
+        self value: #method.
+        self method: (x at: 2) ).
+    code: bytes = (
+        out nextPutAll: ' x'; nextPutAll: bytes size printString; nextPutAll: ':'.
+        bytes do: [ :each |
+            out nextPutAll: (digits at: each // 16 + 1); nextPutAll: (digits at: each % 16 + 1) ] ).
+    value: x = (
+        x isNil ifTrue: [ ^ out nextPutAll: ' n' ].
+        x isInteger ifTrue: [ ^ out nextPutAll: ' i'; nextPutAll: x printString ].
+        x isSymbol ifTrue: [ ^ self text: x asString as: ' y' ].
+        x isString ifTrue: [ ^ self text: x as: ' s' ].
+        x isFloat ifTrue: [ ^ out nextPutAll: ' d'; nextPutAll: x printString ].
+        self each: x do: [ :one | self value: one ] ).
+    text: s as: tag = (
+        out nextPutAll: tag; nextPutAll: s size printString; nextPutAll: ':'; nextPutAll: s ).
+|).
+
+compiler := traits compiler clone.
+compiler placed: true.
+at := 0.
+[ | made |
+    made := compiler statementIn: text from: at.
+    made isNil ifTrue: [ false ] ifFalse: [
+        writer method: (made at: 1).
+        at := made at: 2.
+        true ] ] whileTrue: [ ].
+files write: 'skep kernel 1' , writer out contents , '\n' to: (told at: 2).

@@ -234,12 +234,21 @@ Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
 
     size_t pos = 0;
     int ok = 1;
+    if (img->cfg.kernel) {
+        ok = kernel_load(v, img->cfg.kernel, img->cfg.kernel_len);
+        pos = skep_kernel_len;
+    }
     while (ok) {
         int64_t fuel = INT64_MAX;
-        int r = skep_compile_next(v, skep_kernel, skep_kernel_len, &pos);
+        Value method;
+        v->err[0] = 0;
+        v->trace[0] = 0;
+        int r = skep_compile(v, skep_kernel, skep_kernel_len, &pos, &method,
+                             COMPILE_STATEMENT);
         if (r == 0)
             break;
-        ok = r > 0 && vat_run(v, &fuel) != SKEP_ERROR;
+        ok = r > 0 && vat_start(v, method) >= 0 &&
+             vat_run(v, &fuel) != SKEP_ERROR;
     }
     v->gc_stress = img->cfg.gc_stress != 0;
     /* Every message a vat is sent starts in this method. */
@@ -308,21 +317,74 @@ void vat_destroy(Vat *v)
     free(v);
 }
 
-int skep_compile_next(SkepVat *v, const char *src, size_t len, size_t *pos)
+static int slot_of(Vat *v, Value of, const char *name, Lookup *lk)
 {
-    Value method;
+    PUSH(of);
+    Value sel = sym_intern(v, name, strlen(name));
+    int found = vat_lookup(v, ST(0), sel, lk);
+    POPN(1);
+    return found && lk->kind == LK_READ;
+}
+
+/* The message is delivered as one from another vat is, by `traits vat
+ * deliver:to:with:`, so it goes through the lookup and the hooks any send
+ * does. The turn is the host's own: it answers to nobody. */
+int skep_send(SkepVat *v, const char *selector, const char *const *texts,
+              size_t n)
+{
+    Lookup lk;
     v->err[0] = 0;
     v->trace[0] = 0;
-    size_t from = *pos;
-    int r = skep_compile(v, src, len, pos, &method, COMPILE_STATEMENT);
-    if (r > 0)
-        r = vat_start(v, method) < 0 ? -1 : 1;
-    /* The text that was read is what entered the vat, also when it did
-     * not compile: a failed compile has made symbols all the same. */
-    if (r != 0)
-        journal_note(v->image, J_SOURCE, v->id, r, 0, src + from,
-                     *pos - from);
-    return r;
+    if (!slot_of(v, v->lobby, "traits", &lk) ||
+        !slot_of(v, lk.value, "host", &lk)) {
+        vat_error(v, "the image has no `traits host` to speak to");
+        return 0;
+    }
+    PUSH(lk.value);
+    if (!slot_of(v, ST(0), selector, &lk)) {
+        POPN(1);
+        vat_error(v, "the image does not understand '%s'", selector);
+        return 0;
+    }
+    PUSH(VAL(vat_alloc_values(v, T_ARRAY, n + 1)));
+    OBJ(ST(0))->f[0] = v->lobby;
+    for (size_t i = 0; i < n; i++) {
+        Value s = str_new(v, texts[i], strlen(texts[i]));
+        OBJ(ST(0))->f[i + 1] = s;
+    }
+    PUSH(sym_intern(v, selector, strlen(selector)));
+    v->ctx = V_NIL;
+    v->turn_used = 0;
+    PUSH(v->wk[WK_VAT]);
+    PUSH(v->wk[WK_TURN]);
+    Obj *c = vat_new_context(v);
+    POPN(2);
+    if (!c) {
+        POPN(3);
+        return 0;
+    }
+    c->f[C_FIXED] = ST(0);
+    c->f[C_FIXED + 1] = ST(2);
+    c->f[C_FIXED + 2] = ST(1);
+    v->ctx = VAL(c);
+    POPN(3);
+    if (v->image->journaling && !v->image->replaying) {
+        /* What was said, each text with a byte 0 after it. */
+        size_t len = strlen(selector) + 1;
+        for (size_t i = 0; i < n; i++)
+            len += strlen(texts[i]) + 1;
+        char *said = malloc(len), *at = said;
+        if (!said)
+            vat_fatal("out of memory");
+        for (size_t i = 0; i <= n; i++) {
+            const char *t = i ? texts[i - 1] : selector;
+            memcpy(at, t, strlen(t) + 1);
+            at += strlen(t) + 1;
+        }
+        journal_note(v->image, J_SEND, v->id, (int64_t)n, 0, said, len);
+        free(said);
+    }
+    return 1;
 }
 
 /* ------------------------------------------------------------------ ports */

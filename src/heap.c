@@ -248,6 +248,7 @@ Template *vat_capture(Vat *v)
     Template *t = calloc(1, sizeof *t);
     if (!t)
         vat_fatal("out of memory");
+    symtab_settle(v);
     vat_gc(v, 0); /* so that the copy holds live objects and nothing else */
     template_room(t, (size_t)(v->top - v->space), v->symcap);
     memcpy(t->bytes, v->space, t->len);

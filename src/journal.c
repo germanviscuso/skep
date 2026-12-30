@@ -3,8 +3,8 @@
  *
  * An image changes for two reasons: its own code runs, and something
  * comes in from outside. The first follows from the image alone
- * (invariant 5). The second is all a journal has to hold: the statements
- * the host compiled into a vat, the answers it gave to ports, the ports it
+ * (invariant 5). The second is all a journal has to hold: the messages
+ * the host sent, the answers it gave to ports, the ports it
  * added. A saved image and the journal kept since are then the image as it
  * was after any of those entries, and a program that stopped without
  * warning has lost only what it had not yet been given.
@@ -102,7 +102,7 @@ int skep_journal_next(const void *bytes, size_t len, size_t *pos,
 const char *skep_journal_kind(int kind)
 {
     static const char *const names[J_KINDS] = {
-        "", "check", "source", "port", "reply", "error", "order",
+        "", "check", "send", "port", "reply", "error", "order",
     };
     return kind >= J_CHECK && kind < J_KINDS ? names[kind] : "";
 }
@@ -185,10 +185,19 @@ static const char *apply(Image *img, const SkepJournalEntry *e)
         return "it is for a vat that is not there";
     Vat *v = img->vats[e->vat];
     switch (e->kind) {
-    case J_SOURCE: {
-        size_t pos = 0;
-        if (skep_compile_next(v, e->text, e->len, &pos) != (int)e->code)
-            return "a statement did not compile as it did";
+    case J_SEND: {
+        /* The selector and the texts, each with a byte 0 after it. */
+        const char *texts[8], *at = e->text, *end = e->text + e->len;
+        size_t n = 0;
+        if (e->code < 0 || e->code > 7 || !e->len || end[-1])
+            return "a message was not written down whole";
+        while (at < end && n <= (size_t)e->code) {
+            texts[n++] = at;
+            at += strlen(at) + 1;
+        }
+        if (at != end || n != (size_t)e->code + 1 ||
+            !skep_send(v, texts[0], texts + 1, n - 1))
+            return "a message could not be sent as it was";
         return NULL;
     }
     case J_PORT: {

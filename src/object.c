@@ -72,6 +72,38 @@ static void symtab_grow(Vat *v)
     v->symcap = ncap;
 }
 
+static int sym_order(const void *x, const void *y)
+{
+    Obj *a = OBJ(*(const Value *)x), *b = OBJ(*(const Value *)y);
+    if (a->f[1] != b->f[1])
+        return (uint64_t)a->f[1] < (uint64_t)b->f[1] ? -1 : 1;
+    size_t m = bytes_len(a), n = bytes_len(b);
+    int r = memcmp(bytes_ptr(a), bytes_ptr(b), m < n ? m : n);
+    return r ? r : m < n ? -1 : m > n;
+}
+
+/* Lay the table out by what is in it and not by which symbol was made
+ * first: of two that want one place, the first takes it. */
+void symtab_settle(Vat *v)
+{
+    Value *all = malloc((v->symcount + 1) * sizeof *all);
+    if (!all)
+        vat_fatal("out of memory");
+    size_t n = 0;
+    for (size_t i = 0; i < v->symcap; i++)
+        if (v->symtab[i])
+            all[n++] = v->symtab[i];
+    qsort(all, n, sizeof *all, sym_order);
+    memset(v->symtab, 0, v->symcap * sizeof *v->symtab);
+    for (size_t i = 0; i < n; i++) {
+        size_t j = (size_t)OBJ(all[i])->f[1] & (v->symcap - 1);
+        while (v->symtab[j])
+            j = (j + 1) & (v->symcap - 1);
+        v->symtab[j] = all[i];
+    }
+    free(all);
+}
+
 /* `s` must not point into the heap. */
 Value sym_intern(Vat *v, const char *s, size_t len)
 {

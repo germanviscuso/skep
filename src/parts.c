@@ -252,6 +252,8 @@ static Value make_map(Vat *v, Value slots)
     return result;
 }
 
+enum { TRUSTED_KERNEL = 2 };
+
 /* The method these parts describe, not yet checked, or 0 with the vat's
  * error set. `trusted` parts may say what only the VM's own compiler
  * says otherwise: that the method protects, and which primitive it does
@@ -305,7 +307,10 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
                 !is_type(OBJ(d->f[D_NAMES])->f[i], T_SYMBOL))
                 return (Value)wrong(v, "the names are symbols");
     }
-    if ((d->f[D_SOURCE] != V_NIL && !is_type(d->f[D_SOURCE], T_STRING)) ||
+    /* A method of the kernel says where in the kernel's text it is. */
+    int placed = trusted == TRUSTED_KERNEL && IS_INT(d->f[D_SOURCE]);
+    if ((d->f[D_SOURCE] != V_NIL && !placed &&
+         !is_type(d->f[D_SOURCE], T_STRING)) ||
         (d->f[D_INTENT] != V_NIL && !is_type(d->f[D_INTENT], T_STRING)))
         return (Value)wrong(v, "source and intent are strings");
     if ((d->f[D_ORIGIN] != V_NIL && !is_type(d->f[D_ORIGIN], T_SYMBOL)) ||
@@ -417,6 +422,19 @@ static int method_from(Vat *v, Value *res, int trusted)
     }
     *res = m;
     return PRIM_OK;
+}
+
+/* A method of the kernel's own, compiled before (load.c), or 0. */
+Value method_of_kernel(Vat *v, Value parts)
+{
+    char why[240];
+    Value m = make_method(v, parts, 0, TRUSTED_KERNEL);
+    if (m && v->image->cfg.verify > 0 &&
+        !method_verify(v, m, why, sizeof why)) {
+        vat_error(v, "the kernel has a method the VM cannot run: %s", why);
+        return 0;
+    }
+    return m;
 }
 
 /* `_MethodFrom: parts`: the method, if the verifier lets it be one. */

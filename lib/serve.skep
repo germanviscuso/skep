@@ -400,3 +400,11 @@ traits asker _AddSlots: (|
         ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body } ).
     printString = ( 'an asker of the image at ' , path ).
 |).
+
+"What the host starts of this (kernel/host.skep)."
+traits host _AddSlots: (|
+    servers = traits server.
+    serve: aLobby at: aPath = (
+        (servers on: aLobby sockets: aLobby sockets image: aLobby image) serveAt: aPath.
+        ^ nil ).
+|).

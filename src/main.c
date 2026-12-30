@@ -2268,18 +2268,17 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 }
 
 /*
- * Run a statement of the host's own: one that starts something in the
- * image (its runner, its prompt, the other end of a served image).
- * Returns 0 if it came to its end. What the image is given to run, it
- * runs itself.
+ * Have the image do something of the host's asking: start its runner, its
+ * prompt, the other end of a served image (kernel/host.skep). Two texts at
+ * most go with the message; the first that is NULL ends them. Returns 0 if
+ * the turn came to its end. What the image is given to run, it runs
+ * itself.
  */
-static int run_source(SkepVat *vat, const char *src, size_t len, int64_t fuel)
+static int tell(SkepVat *vat, const char *selector, const char *a,
+                const char *b, int64_t fuel)
 {
-    size_t pos = 0;
-    int r = skep_compile_next(vat, src, len, &pos);
-    if (r == 0)
-        return 0;
-    if (r < 0) {
+    const char *texts[2] = {a, b};
+    if (!skep_send(vat, selector, texts, !a ? 0 : !b ? 1 : 2)) {
         report(vat);
         return 1;
     }
@@ -2314,67 +2313,26 @@ static int write_all(int fd, const char *p, size_t n)
 }
 
 /*
- * A statement for the image to run: `text` with each % replaced by the
- * next of the two strings, written as Skep writes a string. A quote is
- * written twice, and so is the mark that starts an escape. NULL if there
- * is no memory for it.
- */
-static char *statement(const char *text, const char *a, const char *b,
-                       size_t *len)
-{
-    size_t room = strlen(text) + 1;
-    room += a ? 2 * strlen(a) + 2 : 0;
-    room += b ? 2 * strlen(b) + 2 : 0;
-    char *said = malloc(room);
-    if (!said)
-        return NULL;
-    size_t n = 0;
-    const char *next = a;
-    for (const char *t = text; *t; t++) {
-        if (*t != '%' || !next) {
-            said[n++] = *t;
-            continue;
-        }
-        said[n++] = '\'';
-        for (const char *p = next; *p; p++) {
-            if (*p == '\'' || *p == '\\')
-                said[n++] = *p;
-            said[n++] = *p;
-        }
-        said[n++] = '\'';
-        next = next == a ? b : NULL;
-    }
-    *len = n;
-    return said;
-}
-
-/*
  * Run a text at the top level: a file's, or what followed -e. The image
- * does that itself (kernel/runner.skep). What is here is the statement
- * that starts it, which hands the runner an object that makes methods as
- * the kernel's own are made, primitives and all: a text the host was
- * told to run is trusted as the kernel is. The text is asked for through
- * the image port, and has to stay where it is for as long as the program
- * runs. Returns 0 if every statement came to its end.
+ * does that itself (kernel/runner.skep), and trusts the text as the kernel
+ * is trusted, because it was the host that was told to run it. The text is
+ * asked for through the image port, and has to stay where it is for as
+ * long as the program runs. Returns 0 if every statement came to its end.
  */
 static int run_text(SkepVat *vat, const char *text, size_t len, int64_t fuel,
                     int echo, int keep_going)
 {
-    char said[200];
     size_t i = 0;
     while (i < len && (text[i] == ' ' || text[i] == '\t' ||
                        text[i] == '\n' || text[i] == '\r'))
         i++;
     if (i == len)
         return 0; /* nothing to run, and nothing is started for it */
-    int n = sprintf(said,
-                    "traits runner runIn: lobby echo: %s keepGoing: %s maker: "
-                    "(| methodFrom: parts = ( _MethodFromTrusted: parts ) |).",
-                    echo ? "true" : "false", keep_going ? "true" : "false");
+    const char *how = echo && keep_going ? "ek" : echo ? "e" : keep_going ? "k" : "";
     running = 1;
     run_text_now = text;
     run_text_len = len;
-    int failed = run_source(vat, said, (size_t)n, fuel);
+    int failed = tell(vat, "run:how:", how, NULL, fuel);
     return failed || run_failed;
 }
 
@@ -2429,19 +2387,12 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
         fprintf(stderr, "skep: an image is already served at %s\n", path);
         return 1;
     }
-    size_t n;
-    char *said = statement("(traits server on: lobby sockets: sockets "
-                           "image: image) serveAt: %.",
-                           path, NULL, &n);
-    if (!said)
-        return 1;
     struct sigaction act;
     memset(&act, 0, sizeof act);
     act.sa_handler = on_serve_signal;
     sigaction(SIGINT, &act, NULL);
     sigaction(SIGTERM, &act, NULL);
-    int failed = run_source(vat, said, n, fuel);
-    free(said);
+    int failed = tell(vat, "serve:at:", path, NULL, fuel);
     while (!failed && !leaving && !serve_over && parked_count > 0) {
         if (wait_parked() < 0)
             continue; /* a signal: the loop looks at serve_over */
@@ -2528,7 +2479,7 @@ int main(int argc, char **argv)
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
     model.drivers = 4;
-    const char *write_boot = NULL, *save = NULL, *load = NULL;
+    const char *write_boot = NULL, *kernel = NULL, *save = NULL, *load = NULL;
     const char *journal = NULL, *rerun = NULL;
     const char *serve_path = NULL, *ask_path = NULL;
     int ask_stop = 0;
@@ -2569,6 +2520,8 @@ int main(int argc, char **argv)
             }
         } else if (!strcmp(argv[i], "--write-boot") && i + 1 < argc) {
             write_boot = argv[++i];
+        } else if (!strcmp(argv[i], "--kernel") && i + 1 < argc) {
+            kernel = argv[++i];
         } else if (!strcmp(argv[i], "--no-boot")) {
             no_boot = 1;
         } else if (!strcmp(argv[i], "--serve") && i + 1 < argc) {
@@ -2634,12 +2587,20 @@ int main(int argc, char **argv)
 
     /* The built-in objects come ready made inside the program, as the
      * boot image the build wrote. Writing one starts from the source. */
-    if (skep_boot_len && !no_boot && !write_boot) {
+    char *kernel_text = NULL; /* what was read is needed only to start */
+    if (kernel) {
+        cfg.kernel = kernel_text = read_file(kernel, &cfg.kernel_len);
+        if (!cfg.kernel) {
+            fprintf(stderr, "skep: cannot read %s\n", kernel);
+            return 1;
+        }
+    } else if (skep_boot_len && !no_boot && !write_boot) {
         cfg.boot = skep_boot;
         cfg.boot_len = skep_boot_len;
     }
     char err[1024];
     image = skep_image_new(&cfg, err, sizeof err);
+    free(kernel_text);
     if (!image) {
         fprintf(stderr, "skep: cannot start: %s\n", err);
         return 1;
@@ -2750,60 +2711,27 @@ int main(int argc, char **argv)
         if (!model.port)
             model.port = skep_port_add(vat, "model");
     }
-    clock_port = skep_port_find(vat, "clockPort");
-    image_port = skep_port_find(vat, "imagePort");
-    if (!clock_port) {
-        static const char wrap[] = "clock := traits clock on: clockPort.";
-        size_t pos = 0;
-        clock_port = skep_port_add(vat, "clockPort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
+    struct {
+        const char *name;
+        int *port;
+    } given[] = {
+        {"clockPort", &clock_port},     {"imagePort", &image_port},
+        {"processPort", &process_port}, {"consolePort", &console_port},
+        {"filePort", &file_port},       {"socketPort", &socket_port},
+    };
+    int added = 0;
+    for (size_t i = 0; i < sizeof given / sizeof given[0]; i++) {
+        *given[i].port = skep_port_find(vat, given[i].name);
+        if (!*given[i].port) {
+            *given[i].port = skep_port_add(vat, given[i].name);
+            added = 1;
+        }
     }
-    if (!image_port) {
-        static const char wrap[] = "image := traits image on: imagePort.";
-        size_t pos = 0;
-        image_port = skep_port_add(vat, "imagePort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
-    }
-    process_port = skep_port_find(vat, "processPort");
-    if (!process_port) {
-        static const char wrap[] =
-            "processes := traits processes on: processPort.";
-        size_t pos = 0;
-        process_port = skep_port_add(vat, "processPort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
-    }
-    console_port = skep_port_find(vat, "consolePort");
-    if (!console_port) {
-        static const char wrap[] =
-            "console := traits console on: consolePort.";
-        size_t pos = 0;
-        console_port = skep_port_add(vat, "consolePort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
-    }
-    file_port = skep_port_find(vat, "filePort");
-    if (!file_port) {
-        static const char wrap[] = "files := traits files on: filePort.";
-        size_t pos = 0;
-        file_port = skep_port_add(vat, "filePort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
-    }
+    if (added && tell(vat, "begin:", NULL, NULL, fuel))
+        failed = 1;
     /* Writing to a socket whose other end has gone is an error for the
      * Skep code that wrote, not the end of this program. */
     signal(SIGPIPE, SIG_IGN);
-    socket_port = skep_port_find(vat, "socketPort");
-    if (!socket_port) {
-        static const char wrap[] =
-            "sockets := traits sockets on: socketPort.";
-        size_t pos = 0;
-        socket_port = skep_port_add(vat, "socketPort");
-        if (skep_compile_next(vat, wrap, sizeof wrap - 1, &pos) > 0)
-            run_to_end(vat, fuel, 1);
-    }
     if (load && replayed < 0) {
         /* The turn that asked for the image to be saved is told that it
          * is now going on from the file. With a journal it is not: the
@@ -2826,18 +2754,10 @@ int main(int argc, char **argv)
         /* The other end of --serve. That is Skep code too, in an image
          * of this program's own: a text to have run there, a file of
          * it, the word to stop, or a prompt. */
-        size_t n;
-        char *said =
-            ask_stop ? statement("traits prompt stop: % in: lobby.",
-                                 ask_path, NULL, &n)
-            : code ? statement("traits prompt ask: % eval: % in: lobby.",
-                               ask_path, code, &n)
-            : file ? statement("traits prompt ask: % file: % in: lobby.",
-                               ask_path, file, &n)
-                   : statement("traits prompt ask: % in: lobby.", ask_path,
-                               NULL, &n);
-        failed = !said || run_source(vat, said, n, fuel);
-        free(said);
+        failed = ask_stop ? tell(vat, "stop:at:", ask_path, NULL, fuel)
+                 : code   ? tell(vat, "ask:at:eval:", ask_path, code, fuel)
+                 : file   ? tell(vat, "ask:at:file:", ask_path, file, fuel)
+                          : tell(vat, "ask:at:", ask_path, NULL, fuel);
     } else if (code) {
         failed = run_text(vat, code, strlen(code), fuel, 1, keep_going);
     } else if (file) {
@@ -2855,17 +2775,16 @@ int main(int argc, char **argv)
         /* The prompt is Skep code. It is started, and the image is kept
          * going for as long as its terminal waits for something to be
          * typed; it says when to leave. */
-        static const char have[] = "traits prompt";
-        static const char start[] = "traits prompt startIn: lobby.";
-        size_t pos = 0;
-        if (skep_compile_next(vat, have, sizeof have - 1, &pos) <= 0 ||
-            run_to_end(vat, fuel, 1) == SKEP_ERROR) {
+        if (leaving) {
+            /* One that came with the image has been and is over. */
+        } else if (!skep_send(vat, "prompt:", NULL, 0)) {
             fprintf(stderr, "skep: this program has the kernel alone, and "
                             "the prompt is a library: give it a file to "
                             "run, or -e\n");
             failed = 2;
-        } else if (!leaving) {
-            failed = run_source(vat, start, sizeof start - 1, fuel);
+        } else {
+            failed = run_to_end(vat, fuel, 0) == SKEP_ERROR ||
+                     skep_error(vat)[0] != 0;
         }
         while (!failed && !leaving && parked_count > 0) {
             if (wait_parked() < 0)

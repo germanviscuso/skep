@@ -290,3 +290,13 @@ traits promptTerminal _AddSlots: (|
     history = ( editor isNil ifTrue: [ {} ] ifFalse: [ editor history ] ).
     printString = ( 'the terminal of a prompt' ).
 |).
+
+"What the host starts of this (kernel/host.skep)."
+traits host _AddSlots: (|
+    prompts = traits prompt.
+    prompt: aLobby = ( prompts startIn: aLobby. ^ nil ).
+    ask: aLobby at: aPath = ( prompts ask: aPath in: aLobby. ^ nil ).
+    ask: aLobby at: aPath eval: aText = ( prompts ask: aPath eval: aText in: aLobby. ^ nil ).
+    ask: aLobby at: aPath file: aName = ( prompts ask: aPath file: aName in: aLobby. ^ nil ).
+    stop: aLobby at: aPath = ( prompts stop: aPath in: aLobby. ^ nil ).
+|).
