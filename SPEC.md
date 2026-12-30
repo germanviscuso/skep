@@ -2504,6 +2504,19 @@ of every test. The C is no smaller for this: about as much came in (the
 trusted way of making a method, what the image port is asked) as went
 out (the host's loop over statements, its printing of results).
 
+**What stays in C, having been tried in Skep.** Settling a promise:
+taking its outcome, following another promise, serving those who wait.
+It was written in Skep on 30 December 2026 and run by the VM in a turn
+of its own (branch `promises-in-skep`). It worked, every suite passed,
+and a round trip between two vats that waits on its answer took 65%
+longer, for a VM 120 lines larger: the logic is some 120 lines of C
+over structures that are in the heap already, and Skep code needs more
+primitives than that to reach the queue, the mailbox and the wire. The
+line this draws: what is policy and runs seldom (a prompt, a runner,
+a compiler, an agent) belongs in Skep and is worth some speed; what is
+mechanism on the path of every message stays in C, and is made
+visible instead.
+
 **The mode that collects at every allocation** is where that time went,
 and it was given back the next day. `--gc-stress` is a way of testing
 the VM: a C function that holds a value across an allocation is found

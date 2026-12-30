@@ -213,8 +213,9 @@ Moves into Skep. Decided 29 December 2026: the next four are done
 after the collections and before the agent library, in this order, each
 kept only if `make bench-against` shows it costs nothing that matters:
 the `-e` and file runner (done); code compiled at run time through the
-Skep compiler (done); promises out of `image.c`; the text of traces and
-of the journal's listing, and primitives that are only conveniences.
+Skep compiler (done); promises out of `image.c` (built, measured, and
+left in C: below); the text of traces and of the journal's listing, and
+primitives that are only conveniences.
 - [x] Starting is loading an image. The C compiler is still what makes
       that image, when the program is built. It compiles nothing else
       that runs.
@@ -361,8 +362,23 @@ of the journal's listing, and primitives that are only conveniences.
         paper warns against; with it there are two compilers to keep
 - [ ] The prompt: line editing, history, pastes, the multi-line rule
       (half of `main.c`). Needs a port for keys and a port for output.
-- [ ] Promises: waiters, pipelining, following (about half of `image.c`).
-      The VM keeps delivery between vats.
+- [x] Promises: decided 30 December 2026 that they stay in C. They were
+      built in Skep and measured first, and that build is kept as a
+      proof of concept on the branch `promises-in-skep` (09e539f):
+      `settle:with:` and `when:broken:` in `kernel/promise.skep`, run
+      by the VM in a turn of its own for each promise that is to be
+      settled, with the queue, the mailbox, the ids other vats wait
+      under and the wire left in C behind twelve primitives. It passes
+      `make test`, `make san` and `make tsan`. Against eea976e, fifteen
+      runs: `asks` 0.070 s to 0.116 s in the middle, +64.6%, and no
+      other benchmark outside the noise, none of them waiting on a
+      promise; 143 bytecodes and 656 bytes more to a round trip. The C
+      grew by 120 lines, since what left is smaller than what Skep code
+      needs in order to do the same. So it costs on the path agents
+      will use most and makes the VM larger: both of the reasons
+      against, and neither of the reasons for
+  - [ ] What is still wanted there is to see, not to move: who waits on
+        a promise, and for what (the reflection list)
 - [ ] Who is told of an error nobody took (the supervisor rule, in
       `image.c`)
 - [x] What happens to a message nobody answers: the default is Skep code
