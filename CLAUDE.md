@@ -139,6 +139,9 @@ make san        the same under ASan and UBSan. Both run as many
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/run_live.skep). Not part of `make test`.
+                MODELS="a b" names models, MODELS=list shows what the
+                endpoint has; with neither, the newest of each kind of
+                the LiteLLM endpoint's, several at once
                 Each of these says how long it took when it is over.
 make bench      time every benchmark against Python, Lua and Node, and the
                 programs of many vats on one thread and on several

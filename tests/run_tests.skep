@@ -369,6 +369,14 @@ places := 'export SKEP_MODEL_URL=http://first/v1 SKEP_MODEL_KEY=first-key SKEP_T
             (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
             (quoted value: dir , '/driver/models.skep'))
         value: dir , '/driver/' , (how at: 3) , '.expected' ].
+"Which models `make live` takes of those an endpoint says it has, and that
+ it takes none where that may cost money. Nothing is asked of a model."
+lives := 'export LITELLM_ENDPOINT=http://first/v1 LITELLM_MASTER_KEY=k SKEP_LIVE_MODELS= SKEP_ENV_FILE=/none SKEP_LIST_COMMAND=' ,
+    (quoted value: 'cat ' , (quoted value: dir , '/driver/listed.json')) , '; '.
+listing := skep , ' ' , (quoted value: dir , '/run_live.skep') , ' ' , skep.
+check value: 'the models make live takes'
+    value: (run value: lives , 'unset SKEP_MODEL_URL; ' , listing , ' list; SKEP_MODEL_URL=http://other/v1 ' , listing)
+    value: dir , '/driver/listed.expected'.
 "Several drivers at once: a vat that asks a model does not hold the others
  up, and another can be answered before it. In ordinary slices, in short
  ones and on several threads; and with a journal, which is then rerun."

@@ -9,8 +9,22 @@
  ignores. Nothing else in that file is used: to run against a paid endpoint
  you have to point SKEP_MODEL_URL and SKEP_MODEL_KEY at it yourself.
 
- Models are named on the command line, or in SKEP_LIVE_MODELS, or default
- to the one below. For each model and each program this
+ Which models:
+
+   MODELS='a b'  or named on the command line, or in SKEP_LIVE_MODELS: these
+   none named      the endpoint is asked what it has. Of the models one can
+                   talk to, the newest of each line is taken (gemini-pro is
+                   one line, gemini-flash another), and the usual one
+   list            what the endpoint has, a * before each that would be
+                   taken, and nothing is run
+   all             all that one can talk to
+
+ The last three are for the endpoint of LITELLM_ENDPOINT, which costs
+ nothing. At one you point SKEP_MODEL_URL to yourself, which may, nothing
+ is taken that you did not name (`list` works there too).
+
+ Up to four models are run side by side (SKEP_LIVE_JOBS), and each is told
+ of when it is done. For each model and each program this
 
    1. runs the program with the driver, recording the model's replies;
    2. runs it again from that recording alone, with no model;
@@ -32,8 +46,7 @@ dir := console folder , '/live'.
 root := console folder , '/..'.
 "What every command is given first: the endpoint, from the environment or
  from .env.local."
-given := '[ -f ' , (processes quote: root , '/.env.local') , ' ] && . ' , (processes quote: root , '/.env.local') ,
-    '; SKEP_MODEL_URL=${SKEP_MODEL_URL:-$LITELLM_ENDPOINT}; SKEP_MODEL_KEY=${SKEP_MODEL_KEY:-$LITELLM_MASTER_KEY}; export SKEP_MODEL_URL SKEP_MODEL_KEY; ' ,
+given := 'env_file=${SKEP_ENV_FILE:-' , (processes quote: root , '/.env.local') , '}; [ -f "$env_file" ] && . "$env_file"; SKEP_MODEL_URL=${SKEP_MODEL_URL:-$LITELLM_ENDPOINT}; SKEP_MODEL_KEY=${SKEP_MODEL_KEY:-$LITELLM_MASTER_KEY}; export SKEP_MODEL_URL SKEP_MODEL_KEY; ' ,
     'export SKEP=' , skep , ' SKEP_TESTS=' , (processes quote: console folder) , '; '.
 (processes run: given , 'printf %s "$SKEP_MODEL_URL"') output isEmpty ifTrue: [
     'live tests: set SKEP_MODEL_URL (or LITELLM_ENDPOINT), in the' printLine.
@@ -51,9 +64,80 @@ words := [ :text | | out from |
                 from := 0 ]
             ifFalse: [ from = 0 ifTrue: [ from := i ] ] ].
     out contents ].
+usual := 'xai.grok-4.3'.
+json := traits json.
+lists := traits list.
+
+"What the endpoint says it has, or nil with the reason printed. The
+ command can be another, for a test."
+asked := [ | r known |
+    r := processes run: given ,
+        'if [ -n "$SKEP_LIST_COMMAND" ]; then eval "$SKEP_LIST_COMMAND"; else printf "header = \\"Authorization: Bearer %s\\"\\n" "$SKEP_MODEL_KEY" | curl -sS --max-time 30 -K - "${SKEP_MODEL_URL%/}/models" 2>&1; fi'.
+    known := [ ((json parse: r output) at: 'data') collect: [ :each | each at: 'id' ] ] onError: [ :e | nil ].
+    known isNil ifTrue: [
+        ('the endpoint did not say what models it has: ' ,
+            (r output copyFrom: 1 to: (r output size min: 200)) trimmed) printLine ].
+    known ].
+
+"Whether one can talk to it, as far as its name tells."
+talks := [ :name |
+    #('embed' 'image' 'imagine' 'video' 'audio' 'speech' 'voice' 'tts' 'whisper' 'transcribe'
+      'realtime' 'rerank' 'guard' 'moderation' 'ocr' 'multi-agent' '*')
+        allSatisfy: [ :part | (name includesSubstring: part) not ] ].
+"A name as { its line. the numbers in it }: 'google.gemini-2.5-pro' is
+ { 'google.gemini-pro'. { 2.5 } }. A word that begins with a digit, or with
+ v and a digit, is a number: a version, a size or a date."
+parted := [ :name | | line numbers |
+    line := ''.
+    numbers := lists new.
+    (name copyReplaceAll: '-' with: '\n') lines do: [ :word | | at |
+        at := (word startsWith: 'v') ifTrue: [ 2 ] ifFalse: [ 1 ].
+        ((word size >= at) and: [ (word codeAt: at) between: 48 and: 57 ])
+            ifTrue: [ | to |
+                to := at.
+                [ to <= word size and: [ ((word codeAt: to) between: 48 and: 57) or: [ (word codeAt: to) = 46 ] ] ]
+                    whileTrue: [ to := to + 1 ].
+                numbers add: ([ (word copyFrom: at to: to - 1) asFloat ] onError: [ :e | 0.0 ]) ]
+            ifFalse: [
+                (#('latest' 'preview' 'exp') includes: word) ifFalse: [
+                    line := line isEmpty ifTrue: [ word ] ifFalse: [ line , '-' , word ] ] ] ].
+    { line. numbers asArray } ].
+later := [ :a :b | | i |
+    i := 1.
+    [ i <= a size and: [ i <= b size and: [ (a at: i) = (b at: i) ] ] ] whileTrue: [ i := i + 1 ].
+    i > a size ifTrue: [ false ] ifFalse: [ i > b size or: [ (a at: i) > (b at: i) ] ] ].
+picked := [ :known | | best out |
+    best := traits dictionary new.
+    known do: [ :name | (talks value: name) ifTrue: [ | it other |
+        it := parted value: name.
+        other := best at: (it at: 1) ifAbsent: [ nil ].
+        (other isNil or: [ later value: (it at: 2) value: (other at: 2) ]) ifTrue: [
+            best at: (it at: 1) put: { name. it at: 2 } ] ] ].
+    out := lists new.
+    (known includes: usual) ifTrue: [ out add: usual ].
+    best values do: [ :each | (out includes: (each at: 1)) ifFalse: [ out add: (each at: 1) ] ].
+    out asArray ].
+
 models := told copyFrom: 2 to: told size.
 models isEmpty ifTrue: [ models := words value: (processes run: 'printf %s "$SKEP_LIVE_MODELS"') output ].
-models isEmpty ifTrue: [ models := { 'xai.grok-4.3' } ].
+free := (processes run: 'v=${SKEP_MODEL_URL-}; ' , given , '[ -z "$v" ] && [ "$SKEP_MODEL_URL" = "$LITELLM_ENDPOINT" ]') succeeded.
+models = { 'list' } ifTrue: [ | known taken |
+    known := asked value.
+    known isNil ifTrue: [ image leave: 1 ] ifFalse: [
+        taken := free ifTrue: [ picked value: known ] ifFalse: [ {} ].
+        known sorted do: [ :each |
+            ((taken includes: each) ifTrue: [ '* ' , each ] ifFalse: [ '  ' , each ]) printLine ].
+        image leave: 0 ] ].
+(models isEmpty or: [ models = { 'all' } ]) ifTrue: [
+    free ifFalse: [
+        'live tests: SKEP_MODEL_URL is an endpoint of your own choice, which may cost money.' printLine.
+        'Name the models: make live MODELS="..."  (MODELS=list shows what it has)' printLine.
+        image leave: 2 ].
+    free ifTrue: [ | known |
+        known := asked value.
+        models := known isNil
+            ifTrue: [ { usual } ]
+            ifFalse: [ models isEmpty ifTrue: [ picked value: known ] ifFalse: [ known select: talks ] ] ] ].
 
 "A model's name as the name of a directory."
 plain := [ :name | | out c |
@@ -74,39 +158,87 @@ left := [ :s :n | | t | t := s. [ t size < n ] whileTrue: [ t := t , ' ' ]. t ].
 programs := (files list: dir) select: [ :each | each endsWith: '.skep' ].
 failed := false.
 (files isDirectory: dir , '/out') ifFalse: [ files makeDirectory: dir , '/out' ].
-models do: [ :model | | out going |
+"One program with one model, as a command. It says `stop` if nothing came
+ back at all: that is the endpoint or the name, and not the model, and the
+ programs after it need not be tried."
+command := [ :model :out :each | | to replies |
+    to := out , '/' , (each copyFrom: 1 to: each size - 5).
+    replies := processes quote: to , '.replies'.
+    given , 'SKEP_MODEL_NAME=' , (processes quote: model) , ' ' , skep ,
+        ' --keep-going --show-requests --driver ' ,
+        (processes quote: skep , ' ' , (processes quote: root , '/tools/driver.skep')) ,
+        ' --record ' , replies , ' ' , (processes quote: dir , '/' , each) ,
+        ' > ' , (processes quote: to , '.log') , ' 2>&1 < /dev/null; ' ,
+        skep , ' --keep-going --replay ' , replies , ' ' , (processes quote: dir , '/' , each) ,
+        ' > ' , (processes quote: to , '.out') , ' 2>&1 < /dev/null; ' ,
+        'grep -q "^reply$" ' , replies , ' || ! grep -q "the model could not be reached" ' , replies , ' || echo stop' ].
+
+"What a model did, once its programs have been run, `ran` of them."
+report := [ :model :out :ran :micros | | passed wrong |
+    passed := 0.
+    wrong := lists new.
+    '' printLine.
+    model printLine.
+    1 to: ran do: [ :i | | name replies log verdict to |
+        name := (programs at: i) copyFrom: 1 to: (programs at: i) size - 5.
+        to := out , '/' , name.
+        replies := files read: to , '.replies'.
+        (((tally value: replies value: [ :line | line = 'reply' ]) = 0)
+            and: [ replies includesSubstring: 'the model could not be reached' ])
+            ifTrue: [
+                ('  not tested: ' , (replies lines detect: [ :line | line includesSubstring: 'could not be reached' ])) printLine ]
+            ifFalse: [
+                log := files read: to , '.log'.
+                verdict := (files read: to , '.out') = (files read: dir , '/' , name , '.expected').
+                verdict ifTrue: [ passed := passed + 1 ] ifFalse: [ wrong add: name ].
+                ('  ' , (left value: name value: 8) , ' ' , (verdict ifTrue: [ 'pass' ] ifFalse: [ 'FAIL' ]) , '  ' ,
+                    (tally value: log value: [ :line | line = '--- request' ]) printString , ' requests, ' ,
+                    (tally value: log value: [ :line | line startsWith: 'rejected: ' ]) printString , ' sent back') printLine.
+                verdict ifFalse: [
+                    (processes run: 'diff ' , (processes quote: dir , '/' , name , '.expected') , ' ' ,
+                        (processes quote: to , '.out') , ' | head -12 | sed "s/^/      /"') output show ] ] ].
+    passed = programs size ifFalse: [ failed := true ].
+    summary add: (left value: model value: 44) , ' ' , passed printString , ' of ' , programs size printString , '  ' ,
+        ((micros // 1000000) printString , ' s') ,
+        (wrong isEmpty ifTrue: [ '' ] ifFalse: [ wrong asArray inject: '  FAIL:' into: [ :all :each | all , ' ' , each ] ]) ,
+        (passed + wrong size < programs size ifTrue: [ '  not tested further' ] ifFalse: [ '' ]) ].
+
+"A lane runs the commands of one model, one after another, in a vat of its
+ own, so that others go on while it waits."
+lane := (|
+    runner = processes.
+    clock = clock.
+    go: commands = ( | n began c |
+        n := 0.
+        began := clock now micros.
+        [ n < commands size ] whileTrue: [
+            n := n + 1.
+            c := runner start: (commands at: n).
+            "With a limit, so that this counts as work: a statement is not
+             over while a vat waits for what will come."
+            c patience: 3600000.
+            (c upToEnd includesSubstring: 'stop') ifTrue: [ c close. ^ { n. clock now micros - began } ].
+            c close ].
+        ^ { n. clock now micros - began } ).
+|).
+summary := lists new.
+waiting := lists new.
+models do: [ :each | waiting add: each ].
+take := nil.
+take := [ :v | waiting isEmpty ifTrue: [ v end ] ifFalse: [ | model out |
+    model := waiting removeFirst.
     out := dir , '/out/' , (plain value: model).
     (files isDirectory: out) ifFalse: [ files makeDirectory: out ].
-    model printLine.
-    going := true.
-    programs do: [ :each | | name to replies log verdict |
-        going ifTrue: [
-            name := each copyFrom: 1 to: each size - 5.
-            to := out , '/' , name.
-            processes run: given , 'SKEP_MODEL_NAME=' , (processes quote: model) , ' ' , skep ,
-                ' --keep-going --show-requests --driver ' ,
-                (processes quote: skep , ' ' , (processes quote: root , '/tools/driver.skep')) ,
-                ' --record ' , (processes quote: to , '.replies') , ' ' , (processes quote: dir , '/' , each) ,
-                ' > ' , (processes quote: to , '.log') , ' 2>&1'.
-            processes run: skep , ' --keep-going --replay ' , (processes quote: to , '.replies') , ' ' ,
-                (processes quote: dir , '/' , each) , ' > ' , (processes quote: to , '.out') , ' 2>&1'.
-            replies := files read: to , '.replies'.
-            (((tally value: replies value: [ :line | line = 'reply' ]) = 0)
-                and: [ replies includesSubstring: 'the model could not be reached' ])
-                ifTrue: [
-                    "Nothing came back at all: this is the endpoint, not the model."
-                    ('  not tested: ' , (replies lines detect: [ :line | line includesSubstring: 'could not be reached' ])) printLine.
-                    failed := true.
-                    going := false ]
-                ifFalse: [
-                    log := files read: to , '.log'.
-                    verdict := (files read: to , '.out') = (files read: dir , '/' , name , '.expected').
-                    verdict ifFalse: [ failed := true ].
-                    ('  ' , (left value: name value: 8) , ' ' , (verdict ifTrue: [ 'pass' ] ifFalse: [ 'FAIL' ]) , '  ' ,
-                        (tally value: log value: [ :line | line = '--- request' ]) printString , ' requests, ' ,
-                        (tally value: log value: [ :line | line startsWith: 'rejected: ' ]) printString , ' sent back') printLine.
-                    verdict ifFalse: [
-                        (processes run: 'diff ' , (processes quote: dir , '/' , name , '.expected') , ' ' ,
-                            (processes quote: to , '.out') , ' | head -12 | sed "s/^/      /"') output show ] ] ] ] ].
+    (v root <- go: (programs collect: [ :each | command value: model value: out value: each ]))
+        whenResolved: [ :r |
+            report value: model value: out value: (r at: 1) value: (r at: 2).
+            take value: v ]
+        whenBroken: [ :e | failed := true. (model , ': ' , e message) printLine. take value: v ] ] ].
+atOnce := (processes run: 'printf %s "${SKEP_LIVE_JOBS:-4}"') output asInteger.
+(models size printString , (models size = 1 ifTrue: [ ' model: ' ] ifFalse: [ ' models: ' ]) ,
+    (models inject: '' into: [ :all :each | all isEmpty ifTrue: [ each ] ifFalse: [ all , ', ' , each ] ])) printLine.
+1 to: (atOnce min: models size) do: [ :i | take value: (traits vat start: lane) ].
+'' printLine.
+summary do: [ :each | each printLine ].
 failed ifTrue: [ 'see tests/live/out/ for transcripts and recordings' printLine ].
 image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

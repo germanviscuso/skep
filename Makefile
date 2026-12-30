@@ -196,8 +196,9 @@ tsan:
 	@build-tsan/skep tests/run_threads.skep build-tsan/skep 10
 
 # Run tests/live against a real model. See tests/run_live.skep.
-#   make live                      the default model
-#   make live MODELS="a b"         these models, one after another
+#   make live                      the newest of each kind the endpoint has
+#   make live MODELS=list          which those are, and what else there is
+#   make live MODELS="a b"         these models
 live: $(BUILD)/skep
 	@$(BUILD)/skep tests/run_live.skep $(BUILD)/skep $(MODELS)
 

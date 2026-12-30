@@ -302,4 +302,7 @@ objects in the image and are saved with it. A crew is agents side by
 side, each in a vat of its own, with limits on what each may use and a
 budget for what they ask of models.
 
-`make live` runs seven programs that need a model and checks the results; `tests/run_live.skep` says how to point it at an endpoint.
+`make live` runs twelve programs that need a model and checks the results.
+It asks the endpoint what models it has and takes the newest of each kind,
+four at a time; `make live MODELS=list` shows which, and `MODELS="a b"`
+names them. `tests/run_live.skep` says how to point it at an endpoint.
