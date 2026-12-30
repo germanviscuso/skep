@@ -855,6 +855,57 @@ it was stopped while its tools ran (a limit on the turn, say), the calls
 that were under way are told to the model as cut short and are not made
 again: the first may have done its work.
 
+**An answer that is a value** (`ask:as:`, `lib/answer.skep`). The task
+has one tool more, whose argument is the answer, with a schema made from
+what was asked for. That was chosen over asking the endpoint for output
+in a given form, which not all of them have and each has in its own way:
+as a tool it needs nothing of the port or the driver, an answer that does
+not fit is told to the model by the way every failed call is, and what is
+checked is checked here, in Skep code that can be more than a schema
+(`such:`). Three things were decided with it:
+
+- *A text will do if it is the answer.* Some models say `42` and call
+  nothing. A text that fits is taken, and for any other the model is told
+  where the answer goes.
+- *An answer given together with other calls is not taken.* It was given
+  before anyone knew what they came to.
+- *There is a way to say that there is none*, which is an error for
+  whoever asked. A form with no such way asks for an invention.
+
+Out of an array of names with objects behind them the model chooses a
+name and the program gets the object. What the object is has not been
+told to anyone.
+
+**What a tool answered can stay in the image** (`lib/kept.skep`). A tool
+that is made of a method now answers three things: whether it went well,
+the text a model reads, and the thing itself. The task keeps the thing on
+a shelf when the text is too long, when JSON cannot say it, or when the
+model is not to see it, and tells the model a name. Names are looked for
+in the arguments of every later call, at any depth, and the things put in
+their place before the tool is called; the conversation keeps the names.
+So a model's reach is what it was: a name leads only to what a tool it
+was allowed to call had answered in that conversation.
+
+Two answers never look the same as a name does by chance: a text a model
+gives that has the form of a name and is none is an error it is told.
+
+*Unseen* is a mark on the tool that answers, and it spreads: whatever a
+tool answers that was given something unseen is unseen. This is the
+least that is worth having, since any tool that hands its argument back
+would undo a mark that did not spread. Undoing it is said of a tool
+(`seen`), by whoever hands the tools over, and never by the model. An
+error is an answer, and is not covered by `seen`, because the texts of
+errors are written by whoever did not think of this. What is not
+followed is a tool's own state: a vat, a file or a slot that one tool
+writes and another reads. To follow that the mark would have to be on
+values, in the VM; it was not thought worth that, and the tutorial says
+so. What is told all the same: that a call went well or not, and what
+sort of thing it came to.
+
+The block of `asking:` and a box of tools get arguments as JSON text, so
+they get the text of a thing in the place of its name. They are on the
+program's side: a person who is to allow a payment has to see it.
+
 **Waiting.** The port suspends the vat, as always. A tool that is far
 away answers a promise, and the task then goes on in a later turn, when
 all that were called together have answered. So `ask:` answers a text if

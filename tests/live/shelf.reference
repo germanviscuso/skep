@@ -1,0 +1,21 @@
+reply
+{"calls":[{"id":"1","name":"salaries","arguments":{}}],"tokens":50}
+.
+reply
+{"calls":[{"id":"2","name":"total","arguments":{"aList":"kept:1"}}],"tokens":50}
+.
+reply
+{"calls":[{"id":"3","name":"pay","arguments":{"aNumber":"kept:2"}}],"tokens":50}
+.
+reply
+{"text":"The payment is ordered.","tokens":50}
+.
+reply
+{"calls":[{"id":"4","name":"guests","arguments":{}}],"tokens":50}
+.
+reply
+{"calls":[{"id":"5","name":"read_kept","arguments":{"name":"kept:1","containing":"Guest 47 "}}],"tokens":50}
+.
+reply
+{"calls":[{"id":"6","name":"answer","arguments":{"answer":429}}],"tokens":50}
+.

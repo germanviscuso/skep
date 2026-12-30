@@ -28,6 +28,8 @@ mending
 collections
 tools
 task
+answers
+shelf
 task_vats
 memory
 models

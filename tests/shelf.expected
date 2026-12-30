@@ -1,0 +1,80 @@
+too long:
+It is long.
+tool book: line 1 of the book
+line 2 of the book
+line 3 of the book
+lin
+
+(These are the first 60 of 231 characters. All of it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for, or read on with read_kept.)
+tool lengthOf: 231
+tool read_kept: ine 10 of the book
+line 11 of the book
+line 12 of the book
+
+
+(Characters 173 to 231 of 231.)
+tool read_kept: at 1: line 1 of the book
+at 172: line 10 of the book
+at 192:
+
+(There is more. Read from 192 for it.)
+tool read_kept: at 153: line 9 of the book
+
+tool read_kept: No line has that in it.
+tool read_kept: error: `from` is a number from 1 to 231
+tool read_kept: error: nothing is kept as kept:7
+tool lengthOf: error: nothing is kept as kept:7
+a shelf of 1
+231
+{'book'. 'lengthOf'. 'read_kept'}
+objects:
+true
+42
+tool everybody: {the person Ada. the person Bo}
+(kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for)
+tool oldest: the person Bo
+(kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for)
+tool birthday: 42
+tool oldest: the person Bo
+(kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for)
+tool greet: hello, the person Bo
+tool birthday: error: 'age' is not understood by the string 'Bo'
+tool answer: taken
+not to be seen:
+It is sent.
+tool salaries: done. It came to a list. That is not shown to you; it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for
+tool total: done. It came to a number. That is not shown to you; it is kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for
+tool count: 3
+tool broken: error: it did not go well. Why is not shown to you; it is kept as kept:3: give a tool that name in place of the thing, whatever kind it asks for
+tool count: error: 'size' is not understood by true
+tool count: error: it did not go well. Why is not shown to you; it is kept as kept:4: give a tool that name in place of the thing, whatever kind it asks for
+tool read_kept: error: there is no tool called read_kept
+tool total: 3
+tool send: done. It came to a text. That is not shown to you; it is kept as kept:5: give a tool that name in place of the thing, whatever kind it asks for
+{"to":"bank","sum":2177}
+error: cannot do {1200. 900. 77}
+2177
+tool salaries: done. It came to a list. That is not shown to you; it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for
+tool answer: error: it did not go well. Why is not shown to you; it is kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for
+tool total: done. It came to a number. That is not shown to you; it is kept as kept:3: give a tool that name in place of the thing, whatever kind it asks for
+tool answer: taken
+one that was read on in the same conversation:
+It begins well.
+And ends well.
+assistant: And ends well.
+a shelf of 1
+tool book: line 1 of the book
+line 2 of the book
+line 3 of the book
+lin
+
+(These are the first 60 of 231 characters. All of it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for, or read on with read_kept.)
+tool read_kept: at 212: line 12 of the book
+
+handed to a box of tools, and to who says whether it may be done:
+note {"what":["the person Ada","the person Bo"]}
+Noted.
+tool oldest: error: 'age' is not understood by the integer 1
+tool everybody: {the person Ada. the person Bo}
+(kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for)
+tool note: note was given {"what":["the person Ada","the person Bo"]}

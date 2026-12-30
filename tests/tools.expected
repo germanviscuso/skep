@@ -4,20 +4,20 @@ left - How many are in stock
   {"type":"object","properties":{},"required":[]}
 note - Keep anything at all
   {"type":"object","properties":{"thing":{}},"required":["thing"]}
-{true. 'Ada has 2'}
+{true. 'Ada has 2'. 'Ada has 2'}
 only 3 left
 anInteger is to be of type integer, and is "2"
 anInteger is to be of type integer, and is 2.5
 sell_to needs aString
 sell_to takes no now
 3
-{true. 'as it is'}
-{true. '{"a":[1,null]}'}
-{true. '{1. ''b''. nil}'}
-{true. '{true. ''not whether it went well''}'}
+{true. 'as it is'. 'as it is'}
+{true. '{"a":[1,null]}'. a JSON object of 1}
+{true. '{1. ''b''. nil}'. {1. 'b'. nil}}
+{true. '{true. ''not whether it went well''}'. {true. 'not whether it went well'}}
 add - Add two numbers
   {"type":"object","properties":{"a":{"type":"number"},"b":{}},"required":["a","b"]}
-{true. '5'}
+{true. '5'. 5}
 corner_sell_to
 corner_left
 corner_note
@@ -26,7 +26,7 @@ the tool plus
 a tool's name is letters, digits, _ and -: 'two words'
 a block takes no more than four arguments: give the tool an object with a method for it
 3
-{true. 'Bo has 3'}
+{true. 'Bo has 3'. 'Bo has 3'}
 3
 only 0 left
 {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"3"}],"isError":false}}

@@ -64,15 +64,20 @@ make sense here. Six are taken. Decided the same day: the first three are
 next, in this order, after step 5 of the agent library; the other three
 are wanted and have no date.
 
-- [ ] 1. **An answer that is a value.** `ask:` answers a text. A program that
+- [x] 1. **An answer that is a value.** `ask:` answers a text. A program that
       asks for a number, a yes or one of several things should get that,
       checked, or have the model told what was wrong. From Jac's typed
-      model operations and choices. Small.
-- [ ] 2. **Answers kept as objects.** What a tool answers goes to the model
+      model operations and choices. Small. Done: `ask:as:`
+      (`lib/answer.skep`).
+- [x] 2. **Answers kept as objects.** What a tool answers goes to the model
       whole. Instead it can stay in the image, with the model given a name
       for it that other tools take as an argument: for what is too long to
       read, and for what the model should not see. From tacit's classified
-      values. Medium. It settles the item on long answers under step 2.
+      values. Medium. It settles the item on long answers under step 2. Done:
+      `lib/kept.skep`, `unseen` and `seen` of a tool. Left:
+    - [ ] the mark follows what tools answer and not what they write: a
+          note in a memory, a file, a slot another tool reads
+    - [ ] a shelf keeps everything for as long as its conversation lasts
 - [ ] 3. **Code as what a model does.** One piece of Skep code over the
       objects handed to it, in place of a call at a time. Most of it is
       here: code compiled at run time sees what it is handed, and no
@@ -765,9 +770,9 @@ take one from somebody else.
   - [x] 2. Conversations and memory as objects in the image, there again
         when a saved image is loaded (`ask:in:`, a slot `conversation`,
         `lib/memory.skep`; `SPEC.md`, "A task"). Left:
-    - [ ] one answer of a tool can be as long as it likes, and longer
-          than a model reads: it should be cut with a word to say so, or
-          kept as an object the model reads in parts
+    - [x] one answer of a tool can be as long as it likes, and longer
+          than a model reads: it is shown in part and kept
+          (`lib/kept.skep`)
     - [ ] a note does not say when it was made or by whom (it would need
           a clock handed to the memory)
     - [ ] finding notes by likeness and not by a word

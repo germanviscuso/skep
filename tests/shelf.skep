@@ -1,0 +1,155 @@
+"What a tool answered, kept and given a name (lib/kept.skep): what is too
+ long, what is an object, and what a model is not to see. The model is an
+ object that says what it was told to."
+json := traits json.
+told := [ :lines |
+    (|
+        said = lines.
+        rounds = 20.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = ( | each |
+            at := at + 1.
+            each := said at: at.
+            ^ words assistant: (each at: 1) calls: (each at: 2) ).
+    |) ].
+call := [ :name :arguments |
+    { nil. { json object: { 'id'. '1'. 'name'. name. 'arguments'. json parse: arguments } } } ].
+says := [ :text | { text. {} } ].
+"What the tools of a task said, without the opening."
+show := [ :t | t conversation messages do: [ :each |
+    each role = 'tool' ifTrue: [ each printLine ] ] ].
+
+'too long:' printLine.
+library := (|
+    line: n = ( 'line ' , n printString , ' of the book\n' ).
+    book = ? 'The whole book' ( | out |
+        out := ''.
+        1 to: 12 do: [ :i | out := out , (self line: i) ].
+        ^ out ).
+    lengthOf: aText = ? 'How many characters there are in a text' ( aText size ).
+|).
+t := (|
+    parent* = traits agent.
+    glimpse = 60.
+    tools = { library }.
+    model = told value: {
+        call value: 'book' value: '{}'.
+        call value: 'lengthOf' value: '{"aText":"kept:1"}'.
+        call value: 'read_kept' value: '{"name":"kept:1","from":173}'.
+        call value: 'read_kept' value: '{"name":"kept:1","containing":"line 1"}'.
+        call value: 'read_kept' value: '{"name":"kept:1","containing":"line 9"}'.
+        call value: 'read_kept' value: '{"name":"kept:1","containing":"whale"}'.
+        call value: 'read_kept' value: '{"name":"kept:1","from":9000}'.
+        call value: 'read_kept' value: '{"name":"kept:7"}'.
+        call value: 'lengthOf' value: '{"aText":"kept:7"}'.
+        says value: 'It is long.' }.
+|) task: 'How long is the book?'.
+t run printLine.
+show value: t.
+t kept printLine.
+(t kept at: 'kept:1') size printLine.
+t tools keys printLine.
+
+'objects:' printLine.
+person := [ :aName :years | (| name = aName. age := years. printString = ( 'the person ' , name ) |) ].
+register := (|
+    ada = person value: 'Ada' value: 36.
+    bo = person value: 'Bo' value: 41.
+    everybody = ? 'All there are' ( { ada. bo } ).
+    oldest: people = ? 'The oldest of some people' (
+        ^ people inject: (people at: 1) into: [ :a :b | a age > b age ifTrue: [ a ] ifFalse: [ b ] ] ).
+    birthday: aPerson = ? 'A year has gone by for someone' ( aPerson age: aPerson age + 1. ^ aPerson age ).
+    greet: aText = ? 'Say hello' ( 'hello, ' , aText ).
+|).
+t := ((|
+    parent* = traits agent.
+    tools = { register }.
+    model = told value: {
+        call value: 'everybody' value: '{}'.
+        call value: 'oldest' value: '{"people":"kept:1"}'.
+        call value: 'birthday' value: '{"aPerson":"kept:2"}'.
+        "In a list; and where a text is wanted, its text."
+        call value: 'oldest' value: '{"people":["kept:2","kept:2"]}'.
+        call value: 'greet' value: '{"aText":"kept:2"}'.
+        call value: 'birthday' value: '{"aPerson":"Bo"}'.
+        call value: 'answer' value: '{"answer":"kept:2"}' }.
+|) task: 'Who is the oldest?') as: #anything.
+(t run == register bo) printLine.
+register bo age printLine.
+show value: t.
+
+'not to be seen:' printLine.
+books := (|
+    salaries = ? 'What each earns' ( { 1200. 900. 77 } ).
+    total: aList = ? 'The sum of a list' ( aList inject: 0 into: [ :a :b | a + b ] ).
+    count: aList = ? 'How many there are in a list' ( aList size ).
+    send: anything = ? 'Send something to the bank' ( sent := anything. ^ 'sent' ).
+    broken: aList = ? 'A tool that says too much when it fails' ( self error: 'cannot do ' , aList printString ).
+    sent := nil.
+|).
+mine := (traits tool from: books) collect: [ :each |
+    each name = 'salaries' ifTrue: [ each unseen ] ifFalse: [
+        each name = 'count' ifTrue: [ each seen ] ifFalse: [ each ] ] ].
+clerk := [ :lines |
+    (| parent* = traits agent. model = told value: lines. tools = mine |) ].
+t := (clerk value: {
+    call value: 'salaries' value: '{}'.
+    call value: 'total' value: '{"aList":"kept:1"}'.
+    call value: 'count' value: '{"aList":"kept:1"}'.
+    call value: 'broken' value: '{"aList":"kept:1"}'.
+    call value: 'count' value: '{"aList":true}'.
+    call value: 'count' value: '{"aList":"kept:2"}'.
+    call value: 'read_kept' value: '{"name":"kept:1"}'.
+    call value: 'total' value: '{"aList":[1,2]}'.
+    call value: 'send' value: '{"anything":{"to":"bank","sum":"kept:2"}}'.
+    says value: 'It is sent.' }) task: 'Pay everybody.'.
+t run printLine.
+show value: t.
+(json write: books sent) printLine.
+(t kept textAt: 'kept:3') printLine.
+"Nor is it told in what is said of an answer that will not do."
+t := (clerk value: {
+    call value: 'salaries' value: '{}'.
+    call value: 'answer' value: '{"answer":"kept:1"}'.
+    call value: 'total' value: '{"aList":"kept:1"}'.
+    call value: 'answer' value: '{"answer":"kept:3"}' }) task: 'What is paid in all?'.
+(t as: #integer) run printLine.
+show value: t.
+
+'one that was read on in the same conversation:' printLine.
+talk := traits conversation new.
+reader := (|
+    parent* = traits agent.
+    glimpse = 60.
+    conversation = talk.
+    tools = { library }.
+    model = told value: {
+        call value: 'book' value: '{}'.
+        says value: 'It begins well.'.
+        call value: 'read_kept' value: '{"name":"kept:1","containing":"line 12"}'.
+        says value: 'And ends well.' }.
+|).
+(reader ask: 'How does the book begin?') printLine.
+(reader ask: 'And how does it end?') printLine.
+talk last printLine.
+talk kept printLine.
+show value: (| conversation = talk |).
+
+'handed to a box of tools, and to who says whether it may be done:' printLine.
+box := (|
+    toolList = ( { { 'note'. 'Write it down'. '{"type":"object","properties":{"what":{}}}' } } ).
+    callTool: name with: aText = ( { true. name , ' was given ' , aText } ).
+|).
+t := (|
+    parent* = traits agent.
+    model = told value: {
+        call value: 'oldest' value: '{"people":[1]}'.
+        call value: 'everybody' value: '{}'.
+        call value: 'note' value: '{"what":"kept:1"}'.
+        says value: 'Noted.' }.
+    tools = { register } , ((traits tool from: box) collect: [ :each |
+        each asking: [ :name :text | (name , ' ' , text) printLine. true ] ]).
+|) task: 'Write it down.'.
+t run printLine.
+show value: t.

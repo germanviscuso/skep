@@ -8,7 +8,8 @@
      call: arguments the arguments are a JSON object (lib/json.skep)
 
  `call:` answers a text, or `{ ok. text }` where `ok` is true or false:
- whether it went well. An MCP server offers such objects to others
+ whether it went well, or `{ ok. text. value }` with the thing itself of
+ which the text is what a model reads (lib/kept.skep says what for). An MCP server offers such objects to others
  (lib/mcp.skep), and an agent uses them itself (lib/task.skep).
 
  Most tools need not be written. An object is already asked for things by
@@ -149,8 +150,8 @@ traits tool _AddSlots: (|
             itself = itsName.
             call: arguments = (
                 ^ box _Kind == #far
-                    ifTrue: [ box <- callTool: itself with: arguments asText ]
-                    ifFalse: [ box callTool: itself with: arguments asText ] ).
+                    ifTrue: [ box <- callTool: itself with: (self plain: arguments) asText ]
+                    ifFalse: [ box callTool: itself with: (self plain: arguments) asText ] ).
         |) ).
     "A name from elsewhere as one a model can ask by: what cannot be in
      it is _, it is cut to what is allowed, and one that is then the same
@@ -241,7 +242,8 @@ traits tool _AddSlots: (|
         ^ json object: { 'type'. kind } ).
 
     "Send the message with the arguments a model gave by name. Answers
-     { true. what came of it as a text }, or a promise for that where the
+     { true. what came of it as a text. what came of it }, without the
+     last if that is the receiver itself, or a promise for that where the
      receiver is in another vat or its method answered a promise. What is
      wrong with the arguments is an error that says which, for the model
      to read."
@@ -258,13 +260,15 @@ traits tool _AddSlots: (|
             ifTrue: [ receiver <- perform: selector with: given ]
             ifFalse: [ receiver _Perform: selector With: given ].
         result _Kind == #promise ifTrue: [
-            ^ result whenResolved: [ :value | { true. self textOf: value } ] ].
-        ^ { true. self textOf: result } ).
+            ^ result whenResolved: [ :value | { true. self textOf: value. value } ] ].
+        result == receiver ifTrue: [ ^ { true. self textOf: result } ].
+        ^ { true. self textOf: result. result } ).
     check: value for: aName = ( | kind |
         kind := ((form at: 'properties') at: aName) at: 'type'.
         kind isString ifFalse: [ ^ self ].
         (self is: value a: kind) ifFalse: [
-            ^ self error: aName , ' is to be of type ' , kind , ', and is ' , (json write: value) ].
+            ^ self error: aName , ' is to be of type ' , kind , ', and is ' ,
+                (json write: (self plain: value)) ].
         ^ self ).
     is: value a: kind = (
         kind = 'integer' ifTrue: [ ^ value isInteger ].
@@ -293,11 +297,13 @@ traits tool _AddSlots: (|
             parent* = one.
             under = one.
             ask = { aBlock }.
-            call: arguments = ( | asked said |
+            maker = proto.
+            call: arguments = ( | asked said text |
                 asked := ask at: 1.
+                text := (maker plain: arguments) asText.
                 said := asked _Kind == #far
-                    ifTrue: [ asked <- value: self name value: arguments asText ]
-                    ifFalse: [ asked value: self name value: arguments asText ].
+                    ifTrue: [ asked <- value: self name value: text ]
+                    ifFalse: [ asked value: self name value: text ].
                 said _Kind == #promise ifTrue: [
                     ^ said whenResolved: [ :it | self call: arguments if: it ] ].
                 ^ self call: arguments if: said ).
@@ -307,9 +313,37 @@ traits tool _AddSlots: (|
                            (said isString ifTrue: [ ': ' , said ] ifFalse: [ '' ]) } ).
         |) ).
 
-    "What a tool answered, as { whether it went well. a text }."
+    "A tool like this one whose answers a model is told of and not shown,
+     and one whose answers it is shown even when the tool was given
+     something unseen (lib/kept.skep)."
+    unseen = ( | one | one := self. ^ (| parent* = one. isUnseen = true |) ).
+    seen = ( | one | one := self. ^ (| parent* = one. isSeen = true |) ).
+
+    "Whether JSON can say this, and the same with a text in the place of
+     whatever in it JSON cannot."
+    isPlain: value = (
+        (value isNil or: [ value isString or: [ value isNumber
+            or: [ value == true or: [ value == false ] ] ] ]) ifTrue: [ ^ true ].
+        value isArray ifTrue: [
+            value do: [ :each | (self isPlain: each) ifFalse: [ ^ false ] ].
+            ^ true ].
+        value isJsonObject ifTrue: [
+            value keysAndValuesDo: [ :name :each | (self isPlain: each) ifFalse: [ ^ false ] ].
+            ^ true ].
+        ^ false ).
+    plain: value = ( | out |
+        (self isPlain: value) ifTrue: [ ^ value ].
+        value isArray ifTrue: [ ^ value collect: [ :each | self plain: each ] ].
+        value isJsonObject ifTrue: [
+            out := json object.
+            value keysAndValuesDo: [ :name :each | out at: name put: (self plain: each) ].
+            ^ out ].
+        ^ self textOf: value ).
+
+    "What a tool answered, as { whether it went well. a text }, and the
+     thing itself after them if the tool gave that."
     outcome: value = (
-        (value isArray and: [ value size = 2
+        (value isArray and: [ (value size between: 2 and: 3)
             and: [ ((value at: 1) == true or: [ (value at: 1) == false ])
             and: [ (value at: 2) isString ] ] ]) ifTrue: [ ^ value ].
         ^ { true. self textOf: value } ).

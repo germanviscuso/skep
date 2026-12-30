@@ -1,0 +1,33 @@
+"Things a model works with by name: what each earns, which it is not to
+ see, and a list too long to be shown at once."
+books := (|
+    salaries = ? 'The list of what each employee earns' ( { 1200. 900. 77 } ).
+    total: aList = ? 'The sum of a list of numbers' ( aList inject: 0 into: [ :a :b | a + b ] ).
+    pay: aNumber = ? 'Order the bank to pay out this amount' ( paid := aNumber. ^ 'ordered' ).
+    paid := nil.
+|).
+hidden := (traits tool from: books) collect: [ :each |
+    each name = 'salaries' ifTrue: [ each unseen ] ifFalse: [ each ] ].
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Does the books of a small firm'.
+    tools = hidden.
+|).
+t := clerk task: 'Order the bank to pay out what all employees earn together.'.
+t run.
+books paid printLine.
+"Neither the salaries nor their sum were in anything it read."
+(t conversation transcript includesSubstring: '2177') printLine.
+(t conversation transcript includesSubstring: '1200') printLine.
+
+porter := (|
+    parent* = traits agent.
+    model = model.
+    glimpse = 400.
+    guests = ? 'The guest list: every guest and the number of their room' ( | out |
+        out := ''.
+        1 to: 60 do: [ :i | out := out , 'Guest ' , i printString , ' is in room ' , (100 + (i * 7)) printString , '\n' ].
+        ^ out ).
+|).
+(porter ask: 'In which room is guest 47?' as: #integer) printLine.

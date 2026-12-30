@@ -1,0 +1,200 @@
+"An answer that is a value, and not a text to be read.
+
+     keeper ask: 'How many are left?' as: #integer.                7
+     keeper ask: 'Is that enough for a week?' as: #boolean.        true
+     keeper ask: 'What is it like?' as: #('sunny' 'wet').          'wet'
+     keeper ask: 'Who should see to it?' as: { 'Ada' -> ada. 'Bo' -> bo }
+
+ The model gives its answer by calling a tool that a task of this sort
+ has beside the others, and what it gives is looked at before it is
+ taken: one that does not fit is told so and can try again, so what comes
+ back is of the kind that was asked for or is an error. It can also say
+ that there is no such answer, and why, which is an error for whoever
+ asked. A model that has to give a number and has none makes one up.
+
+ What is wanted is said by a shape:
+
+     #integer #number #string #boolean        and #array, #object as JSON
+     #anything                                whatever it is: a thing that
+                                              was kept (lib/kept.skep) as
+                                              itself
+     an array                                 one of what is in it
+     a JSON object                            a JSON Schema: the kind it
+                                              names is looked at, and what
+                                              else is in it is the model's
+     traits answer arrayOf: aShape
+     traits answer parts: { 'name' -> #string. 'age' -> #integer }
+     (traits answer from: #integer) such: [ :n | n > 0 or: [ 'more than 0' ] ]
+
+ One of an array is chosen by its name: a string or a symbol by what it
+ is, a number as it prints, and `name -> anything` by the name, which has
+ the thing itself for an answer. So a model can choose among objects it
+ is told nothing of but what they are called. An answer in parts is a
+ JSON object. The block of `such:` is given what would be the answer; it
+ answers true, or a text that says what is asked for, or false."
+traits _AddSlots: (| answer = (| |) |).
+
+traits answer _AddSlots: (|
+    proto = traits answer.
+    json = traits json.
+    lists = traits list.
+    makers = traits tool.
+    kinds = #('integer' 'number' 'string' 'boolean' 'array' 'object').
+    "The shape something says. A shape is an object that understands
+     `schema`, a JSON object, and `accept:`, which is given a value out
+     of JSON and answers { true. the answer } or { false. why not }."
+    from: thing = (
+        thing isString ifTrue: [ ^ self kind: thing asString ].
+        thing isArray ifTrue: [ ^ self oneOf: thing ].
+        thing isJsonObject ifTrue: [ ^ self schema: thing ].
+        (thing _Kind == #object and: [ (thing understands: #schema) and: [ thing understands: #accept: ] ])
+            ifTrue: [ ^ thing ].
+        ^ self error: 'this does not say what an answer is to be: ' , thing printString ).
+
+    kind: aName = (
+        aName = 'anything' ifTrue: [ ^ self schema: json object ].
+        (kinds includes: aName) ifFalse: [
+            ^ self error: 'an answer is of no kind called ' , aName ].
+        ^ self schema: (makers shapeOf: aName) ).
+    schema: aSchema = (
+        (|
+            parent* = proto.
+            schema = aSchema.
+            accept: value = ( | kind |
+                kind := schema at: 'type'.
+                kind isString ifFalse: [ ^ { true. value } ].
+                "JSON has one sort of number, and some write 3 as 3.0."
+                (kind = 'integer' and: [ value isNumber and: [ value isInteger not
+                    and: [ value truncated = value ] ] ]) ifTrue: [ ^ { true. value truncated } ].
+                (makers is: value a: kind) ifTrue: [ ^ { true. value } ].
+                ^ { false. 'it is to be of type ' , kind , ', and is ' , (json write: value) } ).
+        |) ).
+
+    oneOf: things = ( | names |
+        things isEmpty ifTrue: [ ^ self error: 'there is nothing to choose from' ].
+        names := lists new.
+        things do: [ :each | | name |
+            name := self nameOf: each.
+            (names includes: name) ifTrue: [
+                ^ self error: 'two things to choose from are called ' , name ].
+            names add: name ].
+        names := names asArray.
+        ^ (|
+            parent* = proto.
+            among = things.
+            called = names.
+            schema = ( json object: { 'type'. 'string'. 'enum'. called } ).
+            accept: value = ( | at |
+                at := called indexOf: value.
+                at = 0 ifTrue: [
+                    ^ { false. 'it is to be one of ' , (json write: called) , ', and is ' , (json write: value) } ].
+                ^ { true. self thingIn: (among at: at) } ).
+        |) ).
+    isNamed: thing = (
+        ^ thing _Kind == #object and: [ (thing understands: #key) and: [ thing understands: #value ] ] ).
+    nameOf: thing = (
+        (self isNamed: thing) ifTrue: [ ^ thing key asString ].
+        thing isString ifTrue: [ ^ thing asString ].
+        thing isNumber ifTrue: [ ^ thing printString ].
+        ^ self error: 'what is chosen from needs a name (name -> anObject): ' , thing printString ).
+    thingIn: thing = ( ^ (self isNamed: thing) ifTrue: [ thing value ] ifFalse: [ thing ] ).
+
+    arrayOf: thing = ( | one |
+        one := self from: thing.
+        ^ (|
+            parent* = proto.
+            each = one.
+            schema = ( json object: { 'type'. 'array'. 'items'. each schema } ).
+            accept: value = ( | out |
+                value isArray ifFalse: [
+                    ^ { false. 'it is to be an array, and is ' , (json write: value) } ].
+                out := lists new.
+                1 to: value size do: [ :i | | got |
+                    got := each accept: (value at: i).
+                    (got at: 1) ifFalse: [
+                        ^ { false. 'number ' , i printString , ' in it: ' , (got at: 2) } ].
+                    out add: (got at: 2) ].
+                ^ { true. out asArray } ).
+        |) ).
+
+    parts: some = ( | names shapes |
+        names := some collect: [ :each | each key asString ].
+        shapes := some collect: [ :each | self from: each value ].
+        ^ (|
+            parent* = proto.
+            called = names.
+            each = shapes.
+            schema = ( | o |
+                o := json object.
+                1 to: called size do: [ :i | o at: (called at: i) put: (each at: i) schema ].
+                ^ json object: { 'type'. 'object'. 'properties'. o. 'required'. called } ).
+            accept: value = ( | out |
+                value isJsonObject ifFalse: [
+                    ^ { false. 'it is to be an object, and is ' , (json write: value) } ].
+                out := json object.
+                1 to: called size do: [ :i | | name got |
+                    name := called at: i.
+                    (value includesKey: name) ifFalse: [ ^ { false. 'it has no ' , name } ].
+                    got := (each at: i) accept: (value at: name).
+                    (got at: 1) ifFalse: [ ^ { false. name , ' in it: ' , (got at: 2) } ].
+                    out at: name put: (got at: 2) ].
+                ^ { true. out } ).
+        |) ).
+
+    such: aBlock = ( | one |
+        one := self.
+        ^ (|
+            parent* = proto.
+            under = one.
+            check = { aBlock }.
+            schema = ( under schema ).
+            accept: value = ( | got said |
+                got := under accept: value.
+                (got at: 1) ifFalse: [ ^ got ].
+                said := (check at: 1) value: (got at: 2).
+                said == true ifTrue: [ ^ got ].
+                ^ { false. (said isString ifTrue: [ 'it is to be ' , said ] ifFalse: [ 'it cannot be this' ]) ,
+                           ', and is ' , (json write: value) } ).
+        |) ).
+    printString = ( 'the shape of an answer' ).
+
+    "The tool an answer of this shape is given by, for one task. `given`
+     is { the answer } once there is one, and `missing` is why there is
+     none, if the model said that."
+    toolNamed: aName = ( | one form |
+        one := self.
+        form := json object: {
+            'type'. 'object'.
+            'properties'. json object: {
+                'answer'. self schema.
+                'problem'. json object: {
+                    'type'. 'string'.
+                    'description'. 'In place of the answer, only if there can be none: why' } } }.
+        ^ (|
+            shape = one.
+            name = aName.
+            description = 'Give the answer, once you have it. Do not guess one: if it cannot be found out, say in `problem` what stands in the way.'.
+            schema = json write: form.
+            given := nil.
+            missing := nil.
+            call: arguments = ( | got why |
+                why := arguments at: 'problem'.
+                (arguments includesKey: 'answer') ifFalse: [
+                    (why isString and: [ why isEmpty not ]) ifFalse: [ ^ { false. 'error: there is no `answer` in this' } ].
+                    missing := why.
+                    ^ 'noted' ].
+                got := shape accept: (arguments at: 'answer').
+                (got at: 1) ifFalse: [ ^ { false. 'error: the answer cannot be taken: ' , (got at: 2) } ].
+                given := { got at: 2 }.
+                ^ 'taken' ).
+            printString = ( 'the tool ' , name ).
+        |) ).
+    "What a text that was said in place of a call comes to, as `accept:`
+     answers it: JSON if it is some, and otherwise the text itself."
+    read: aText = ( | value got |
+        value := json parse: aText ifBad: [ :e | nil ].
+        value isNil ifFalse: [
+            got := self accept: value.
+            (got at: 1) ifTrue: [ ^ got ] ].
+        ^ self accept: aText trimmed ).
+|).

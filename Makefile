@@ -44,7 +44,8 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/time.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
-           lib/tool.skep lib/task.skep lib/memory.skep lib/crew.skep \
+           lib/tool.skep lib/answer.skep lib/kept.skep \
+           lib/task.skep lib/memory.skep lib/crew.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \
            lib/mcpclient.skep
 

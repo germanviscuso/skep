@@ -2061,6 +2061,152 @@ A model does with a tool whatever the object it belongs to can do, and
 nothing else: it names one of the tools and gives it values, and what it
 was not handed it cannot name.
 
+### An answer that is a value
+
+`ask:` answers a text, which is for people. A program mostly wants a
+number, a yes or a no, or one thing out of several, and `ask:as:` gets
+it that:
+
+```
+((keeper ask: 'How many apples are there?' as: #integer) + 1) printLine.
+(keeper ask: 'Are there more than three apples?' as: #boolean) printLine.
+ada := (| does = 'accounts' |).
+bo := (| does = 'letters' |).
+who := reader ask: 'Ada looks after the accounts and Bo writes the letters. A customer has to be written to. Who should do it?'
+    as: { 'Ada' -> ada. 'Bo' -> bo }.
+who does printLine.
+```
+
+```
+6
+true
+letters
+```
+
+What stands after `as:` is a shape:
+
+| | the answer |
+|---|---|
+| `#integer` `#number` `#string` `#boolean` | that |
+| `#array` `#object` | an array, a JSON object, with anything in it |
+| `#anything` | whatever it is, an object that was kept among them (below) |
+| `#('wet' 'dry')` | one of these |
+| `{ 'Ada' -> ada. 'Bo' -> bo }` | one of these objects; the model is told the names and nothing else |
+| a JSON object | a JSON Schema. The model is shown it all; what is looked at is its `type` |
+| `traits answer arrayOf: aShape` | an array of them |
+| `traits answer parts: { 'name' -> #string. 'age' -> #integer }` | a JSON object with these in it |
+| `aShape such: [ :n \| n > 0 or: [ 'more than 0' ] ]` | what the block answers true to; a text it answers instead is told to the model. (`traits answer from: #integer` makes the shape to say it to) |
+
+A shape can be made by hand too: it is any object with a `schema` (a JSON
+object) and `accept:`, which answers `{ true. the answer }` or `{ false.
+why not }`.
+
+The model gives its answer by calling one more tool, `answer`, and what
+it gives is looked at before it is taken. One that does not fit is told
+to the model, which tries again:
+
+```
+assistant:
+  calls answer {"answer":"seven"}
+tool answer: error: the answer cannot be taken: it is to be of type integer, and is "seven"
+assistant:
+  calls answer {"answer":7}
+tool answer: taken
+```
+
+So what comes back is of the kind that was asked for, or there is an
+error. The model can also say that there is no such answer, and why; that
+is an error too, `no answer: the books are lost`. Without that way out a
+model that has to give a number and has none would make one up. (It still
+may. That an answer is a number does not make it true.)
+
+A task takes it as `(keeper task: 'How many?') as: #integer`, before it
+is run.
+
+### What a model is given a name for
+
+A model reads what its tools answer. That is no use for a book of a
+thousand pages, or for an object it can do nothing with but hand on, and
+it is wrong for what is nobody's business but yours. Such an answer
+stays in the image, and the model is given a name for it, `kept:1`, that
+it can hand to any tool in place of the thing.
+
+**An object** is kept when a tool answers one. The model is shown how it
+prints:
+
+```
+tool everybody: {the person Ada. the person Bo}
+(kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for)
+assistant:
+  calls oldest {"people":"kept:1"}
+tool oldest: the person Bo
+(kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for)
+```
+
+`oldest:` was given the array of the two people themselves, and not a
+text about them. So tools can be written as methods are, for objects, and
+a model can put them together. With `as: #anything` the answer to the
+whole question can be such an object: `ask: 'Who is the oldest?' as:
+#anything` answers Bo. A tool that wants a text (`aText`, `aString`) is
+given the text of the thing.
+
+**What is too long**, more than 8000 characters unless the agent has
+another number in a slot `glimpse`, is shown as far as that. The model
+gets one more tool with it, `read_kept`, to read on from a character it
+names, or to see the lines that have some text in them.
+
+**What it is not to see** is said of a tool, with `unseen`:
+
+```
+books := (|
+    salaries = ? 'The list of what each employee earns' ( { 1200. 900. 77 } ).
+    total: aList = ? 'The sum of a list of numbers'
+        ( aList inject: 0 into: [ :a :b | a + b ] ).
+    pay: aNumber = ? 'Order the bank to pay out this amount'
+        ( paid := aNumber. ^ 'ordered' ).
+    paid := nil.
+|).
+hidden := (traits tool from: books) collect: [ :each |
+    each name = 'salaries' ifTrue: [ each unseen ] ifFalse: [ each ] ].
+clerk := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Does the books of a small firm'.
+    tools = hidden.
+|).
+t := clerk task: 'Order the bank to pay out what all employees earn together.'.
+t run.
+books paid printLine.
+(t conversation transcript includesSubstring: '2177') printLine.
+```
+
+```
+2177
+false
+```
+
+The model had the list added up and the sum paid, and has read neither:
+
+```
+tool salaries: done. It came to a list. That is not shown to you; it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for
+```
+
+What a tool makes of something unseen is unseen as well, or the model
+could have it read out by any tool that answers what it is given. A tool
+whose answer may be shown all the same says so, `aTool seen`, as one that
+answers how many there are might. Its errors are not shown even then,
+since an error can quote what it was given.
+
+This says what the model is shown, and nothing of what your tools do. One
+that writes a thing down where another tool reads it, a note in the
+agent's memory for one, has shown it. That something went well or did not
+is always told, and so is whether it is a list, a text or a number.
+
+`t kept` is the shelf: `at: 'kept:1'` answers the thing and `textAt:` its
+text. It belongs to the task, or to the conversation the task is part of,
+so that a later question can go on from it, and what is on it stays for as
+long as that does.
+
 ### Conversations, and what an agent remembers
 
 Each `ask:` begins anew: the agent knows nothing of the one before. To go

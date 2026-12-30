@@ -1,0 +1,169 @@
+"What a tool answered, kept in the image and not told to the model whole.
+
+ A model reads what its tools answer. Three sorts of answer it is given a
+ name for instead, `kept:1`, which it can hand to any tool in place of
+ the thing:
+
+   one that is too long: it is shown how it begins, and reads on where it
+     wants with a tool that is there from then on, `read_kept`;
+   one that is an object, and not a text, a number or JSON: it is shown
+     how it prints, and what it hands on is the object;
+   one it is not to see: it is told that it is there.
+
+ The last is said of a tool:
+
+     salaries := ((traits tool from: books) detect: [ :each |
+         each name = 'salaries' ]) unseen.
+
+ What a tool makes of something unseen is unseen as well, for it could be
+ the thing itself; so a model can have it added up, sorted and sent off
+ and never read it. A tool whose answer may be shown all the same says so
+ (`aTool seen`): one that answers how many there are, say. An error counts
+ as an answer, and is never shown then: it may quote what it was given. What cannot be seen from here is what a tool does with a
+ thing besides answering: one that writes it down where another tool
+ reads has shown it.
+
+ Kept things belong to a task, or to the conversation it is part of, so
+ that a later question can go on from them. `aTask kept` and
+ `aConversation kept` answer the shelf."
+traits _AddSlots: (| shelf = (| |) |).
+
+traits shelf _AddSlots: (|
+    proto = traits shelf.
+    json = traits json.
+    lists = traits list.
+    opening = 'kept:'.
+    things = nil.
+    new = ( | none |
+        none := lists new.
+        ^ (| parent* = proto. things := none |) ).
+    "Put something on the shelf: its text, itself, and whether the model
+     is not to see it. Answers what it is called. An object that is
+     there already keeps the name it has; that two unseen things are the
+     same is not told."
+    keep: aText of: value unseen: isUnseen = (
+        isUnseen ifFalse: [
+            1 to: things size do: [ :i | | each |
+                each := things at: i.
+                ((each at: 2) == value and: [ (each at: 3) not ])
+                    ifTrue: [ ^ opening , i printString ] ] ].
+        things add: { aText. value. isUnseen }.
+        ^ opening , things size printString ).
+    size = ( things size ).
+    names = ( | out |
+        out := lists new.
+        1 to: things size do: [ :i | out add: opening , i printString ].
+        ^ out asArray ).
+    "Which one a text names: its place, 0 if it is no name, or nil for the
+     name of nothing that is there."
+    placeOf: aText = ( | n c |
+        ((aText startsWith: opening) and: [ aText size between: opening size + 1 and: opening size + 9 ])
+            ifFalse: [ ^ 0 ].
+        n := 0.
+        opening size + 1 to: aText size do: [ :i |
+            c := aText codeAt: i.
+            (c between: 48 and: 57) ifFalse: [ ^ 0 ].
+            n := n * 10 + (c - 48) ].
+        ^ (n between: 1 and: things size) ifTrue: [ n ] ifFalse: [ nil ] ).
+    entry: aName = ( | n |
+        n := self placeOf: aName.
+        (n isNil or: [ n = 0 ]) ifTrue: [ ^ self error: 'nothing is kept as ' , aName ].
+        ^ things at: n ).
+    at: aName = ( (self entry: aName) at: 2 ).
+    textAt: aName = ( (self entry: aName) at: 1 ).
+    isUnseen: aName = ( (self entry: aName) at: 3 ).
+    printString = ( things isNil ifTrue: [ 'a shelf' ] ifFalse: [ 'a shelf of ' , things size printString ] ).
+
+    "The arguments of a call with the things in place of their names, and
+     whether an unseen one is among them: { arguments. whether }. Where a
+     tool takes a text it is given the text of the thing."
+    fetch: arguments for: schema = ( | out shapes found |
+        out := json object.
+        shapes := schema at: 'properties'.
+        found := { false }.
+        arguments keysAndValuesDo: [ :name :value | | shape |
+            shape := shapes isJsonObject ifTrue: [ shapes at: name ] ifFalse: [ nil ].
+            out at: name put: (self fetch: value
+                asText: (shape isJsonObject and: [ (shape at: 'type') = 'string' ])
+                noting: found) ].
+        ^ { out. found at: 1 } ).
+    fetch: value asText: isText noting: found = ( | n thing out |
+        value isString ifTrue: [
+            n := self placeOf: value.
+            n isNil ifTrue: [ ^ self error: 'nothing is kept as ' , value ].
+            n = 0 ifTrue: [ ^ value ].
+            thing := things at: n.
+            (thing at: 3) ifTrue: [ found at: 1 put: true ].
+            ^ (isText and: [ (thing at: 2) isString not ]) ifTrue: [ thing at: 1 ] ifFalse: [ thing at: 2 ] ].
+        value isArray ifTrue: [
+            ^ value collect: [ :each | self fetch: each asText: false noting: found ] ].
+        value isJsonObject ifTrue: [
+            out := json object.
+            value keysAndValuesDo: [ :name :each |
+                out at: name put: (self fetch: each asText: false noting: found) ].
+            ^ out ].
+        ^ value ).
+
+    "What sort of thing it is, for a model that is not to see it."
+    sortOf: value = (
+        value isString ifTrue: [ ^ 'a text' ].
+        value isNumber ifTrue: [ ^ 'a number' ].
+        (value == true or: [ value == false ]) ifTrue: [ ^ 'true or false' ].
+        value isArray ifTrue: [ ^ 'a list' ].
+        value isNil ifTrue: [ ^ 'nothing' ].
+        ^ 'an object' ).
+    "A model takes the kinds of a tool's arguments at their word."
+    hint = ': give a tool that name in place of the thing, whatever kind it asks for'.
+
+    "The tool that reads on in what was too long, `most` characters at a
+     time. It is given the names themselves."
+    readerNamed: aName most: aNumber = ( | here form |
+        here := self.
+        form := json object: {
+            'type'. 'object'.
+            'properties'. json object: {
+                'name'. json object: { 'type'. 'string'. 'description'. 'What it is kept as, kept:1 for one' }.
+                'from'. json object: { 'type'. 'integer'. 'description'. 'The character to begin at. The first is 1' }.
+                'containing'. json object: { 'type'. 'string'. 'description'. 'In place of `from`: only the lines with this text in them' } }.
+            'required'. { 'name' } }.
+        ^ (|
+            shelf = here.
+            most = aNumber.
+            name = aName.
+            description = 'Read more of something that was kept because it was too long.'.
+            schema = json write: form.
+            takesNames = true.
+            call: arguments = ( | called text from part |
+                called := arguments at: 'name'.
+                called isString ifFalse: [ ^ { false. 'error: which one? give its name' } ].
+                (shelf isUnseen: called) ifTrue: [
+                    ^ { false. 'error: ' , called , ' is not for you to read' } ].
+                text := shelf textAt: called.
+                part := arguments at: 'containing'.
+                (part isString and: [ part isEmpty not ]) ifTrue: [ ^ self linesOf: text with: part ].
+                from := arguments at: 'from'.
+                from isNil ifTrue: [ from := 1 ].
+                (from isInteger and: [ from between: 1 and: text size ]) ifFalse: [
+                    ^ { false. 'error: `from` is a number from 1 to ' , text size printString } ].
+                ^ self part: text from: from ).
+            part: text from: from = ( | to |
+                to := from + most - 1 min: text size.
+                ^ (text copyFrom: from to: to) ,
+                  '\n\n(Characters ' , from printString , ' to ' , to printString ,
+                  ' of ' , text size printString , '.)' ).
+            linesOf: text with: part = ( | out at end start |
+                out := ''.
+                at := 1.
+                [ at <= text size and: [ at := text indexOf: part from: at. at > 0 ] ] whileTrue: [
+                    start := at.
+                    [ start > 1 and: [ ((text codeAt: start - 1) = 10) not ] ] whileTrue: [ start := start - 1 ].
+                    end := text indexOf: '\n' from: at.
+                    end = 0 ifTrue: [ end := text size + 1 ].
+                    out := out , 'at ' , start printString , ': ' , (text copyFrom: start to: end - 1) , '\n'.
+                    out size > most ifTrue: [
+                        ^ (out copyFrom: 1 to: most) , '\n\n(There is more. Read from ' , at printString , ' for it.)' ].
+                    at := end + 1 ].
+                ^ out isEmpty ifTrue: [ 'No line has that in it.' ] ifFalse: [ out ] ).
+            printString = ( 'the tool ' , name ).
+        |) ).
+|).

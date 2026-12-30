@@ -1,0 +1,23 @@
+"Answers that are values: a number that can be added to, one of several
+ objects, and parts with what they are to be."
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps the apples of a small shop'.
+    apples := 5.
+    count = ? 'How many apples there are' ( apples ).
+|).
+((keeper ask: 'How many apples are there?' as: #integer) + 1) printLine.
+(keeper ask: 'Are there more than three apples?' as: #boolean) printLine.
+
+ada := (| does = 'accounts' |).
+bo := (| does = 'letters' |).
+reader := (| parent* = traits agent. model = model. tools = {} |).
+who := reader ask: 'Ada looks after the accounts and Bo writes the letters. A customer has to be written to. Who should do it?'
+    as: { 'Ada' -> ada. 'Bo' -> bo }.
+who does printLine.
+
+person := traits answer parts: { 'name' -> #string. 'age' -> #integer }.
+got := reader ask: 'Take the person out of this: "My sister Marta turned 41 last week."' as: person.
+(got at: 'name') printLine.
+(got at: 'age') printLine.

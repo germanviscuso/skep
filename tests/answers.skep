@@ -1,0 +1,140 @@
+"Answers that are values (lib/answer.skep): `ask:as:`. The model is an
+ object that says what it was told to."
+json := traits json.
+told := [ :lines |
+    (|
+        said = lines.
+        rounds = 9.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = ( | each |
+            at := at + 1.
+            each := said at: at.
+            ^ words assistant: (each at: 1) calls: (each at: 2) ).
+    |) ].
+call := [ :name :arguments |
+    { nil. { json object: { 'id'. '1'. 'name'. name. 'arguments'. json parse: arguments } } } ].
+gives := [ :value | call value: 'answer' value: '{"answer":' , value , '}' ].
+says := [ :text | { text. {} } ].
+asker := [ :lines |
+    (| parent* = traits agent. model = told value: lines. tools = {} |) ].
+trying := [ :aBlock | [ aBlock value ] onError: [ :e | e message ] ].
+
+"The whole of one: the tool that is the way to answer, what is told of an
+ answer that does not fit, and the one that does."
+keeper := (|
+    parent* = traits agent.
+    model = told value: {
+        call value: 'left' value: '{}'.
+        gives value: '"seven"'.
+        gives value: '7' }.
+    left = ? 'How many are left' ( 7 ).
+|).
+t := (keeper task: 'How many are left?') as: #integer.
+(t run + 1) printLine.
+t conversation transcript show.
+(t tools at: 'answer') schema printLine.
+"The task is over, and says so again without asking anyone."
+t run printLine.
+(trying value: [ t as: #string ]) printLine.
+
+'each kind:' printLine.
+as := [ :shape :lines | (trying value: [ (asker value: lines) ask: 'x' as: shape ]) printLine ].
+as value: #integer value: { gives value: '3.0' }.
+as value: #number value: { gives value: '2.5' }.
+as value: #boolean value: { gives value: 'false' }.
+as value: #string value: { gives value: '"no"' }.
+as value: #array value: { gives value: '[1,"a"]' }.
+as value: #object value: { gives value: '{"a":1}' }.
+as value: (json parse: '{"type":"integer","minimum":3}') value: { gives value: '4' }.
+as value: #integr value: {}.
+
+'said in words, which will do if it is the answer:' printLine.
+as value: #integer value: { says value: '42' }.
+as value: #boolean value: { says value: 'true' }.
+as value: #string value: { says value: 'A line.' }.
+as value: #('wet' 'dry') value: { says value: ' dry\n' }.
+t := (asker value: { says value: 'There are 5.'. gives value: '5' }) task: 'How many?'.
+(t as: #integer) run printLine.
+t conversation transcript show.
+
+'one of several:' printLine.
+as value: #(#wet #dry) value: { gives value: '"dry"' }.
+as value: #(10 20) value: { gives value: '"20"' }.
+ada := (| does = 'accounts' |).
+bo := (| does = 'letters' |).
+(((asker value: { gives value: '"Cy"'. gives value: '"Bo"' })
+    ask: 'Who writes letters?' as: { 'Ada' -> ada. 'Bo' -> bo }) == bo) printLine.
+as value: {} value: {}.
+as value: #('a' 'a') value: {}.
+as value: { ada } value: {}.
+
+'made of others:' printLine.
+shapes := traits answer.
+as value: (shapes arrayOf: #integer) value: { gives value: '[1,2]' }.
+person := shapes parts: { 'name' -> #string. 'age' -> #integer. 'can' -> (shapes arrayOf: #(#read #count)) }.
+t := (asker value: {
+    gives value: '{"name":"Ada"}'.
+    gives value: '{"name":"Ada","age":"old","can":[]}'.
+    gives value: '{"name":"Ada","age":36,"can":["read","fly"]}'.
+    gives value: '{"name":"Ada","age":36,"can":["read"],"more":1}' }) task: 'Who?'.
+(t as: person) run printLine.
+(t conversation messages select: [ :each | each role = 'tool' ]) do: [ :each | each text printLine ].
+person schema printLine.
+as value: ((shapes from: #integer) such: [ :n | n > 0 or: [ 'more than 0' ] ])
+    value: { gives value: '-1'. gives value: '1' }.
+t := (asker value: { gives value: '-1'. gives value: '"x"'. gives value: '1' }) task: 'How many?'.
+t as: ((shapes from: #integer) such: [ :n | n > 0 or: [ 'more than 0' ] ]).
+t run printLine.
+(t conversation messages select: [ :each | each role = 'tool' ]) do: [ :each | each text printLine ].
+
+'none:' printLine.
+t := (asker value: {
+    call value: 'answer' value: '{"problem":"the books are lost"}'.
+    gives value: '3' }) task: 'How many?'.
+t as: #integer.
+(trying value: [ t run ]) printLine.
+t printLine.
+"It failed where it stood, and can be gone on with."
+t run printLine.
+as value: #integer value: { call value: 'answer' value: '{}'. gives value: '1' }.
+
+'with other calls, it is too early:' printLine.
+both := { nil. {
+    json object: { 'id'. '1'. 'name'. 'left'. 'arguments'. json object }.
+    json object: { 'id'. '2'. 'name'. 'answer'. 'arguments'. json parse: '{"answer":1}' } } }.
+keeper := (|
+    parent* = traits agent.
+    model = told value: { both. gives value: '7' }.
+    left = ? 'How many are left' ( 7 ).
+|).
+t := (keeper task: 'How many are left?') as: #integer.
+t run printLine.
+t conversation transcript show.
+
+"A tool that is called `answer` already keeps its name."
+keeper := (|
+    parent* = traits agent.
+    model = told value: { call value: 'answer' value: '{}'. call value: 'answer_2' value: '{"answer":true}' }.
+    answer = ? 'What was answered before' ( 'nothing' ).
+|).
+(keeper ask: 'Was it?' as: #boolean) printLine.
+
+'in a conversation, and in another vat:' printLine.
+talk := traits conversation new.
+keeper := asker value: { gives value: '2'. says value: 'As I said.' }.
+((keeper task: 'How many?' in: talk) as: #integer) run printLine.
+(keeper ask: 'Sure?' in: talk) printLine.
+talk transcript show.
+far := traits vat spawn: (|
+    parent* = traits agent.
+    tools = {}.
+    words = traits message.
+    json = traits json.
+    model = ( self ).
+    rounds = 3.
+    answer: aConversation with: tools = (
+        ^ words assistant: nil calls: {
+            json object: { 'id'. '1'. 'name'. 'answer'. 'arguments'. json object: { 'answer'. 'dry' } } } ).
+|).
+(far <- ask: 'What is it like?' as: #('wet' 'dry')) whenResolved: [ :it | it printLine ].

@@ -1,6 +1,6 @@
 a promise for 'Four on one, seven on two.'
 a task (done)
-system: MANNERS
+system: MANNERS When the work is done, answer in plain text and call no tool.
 user: Take three from one and nine from two.
 assistant:
   calls one_take {"anInteger":3}

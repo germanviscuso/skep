@@ -13,9 +13,9 @@ a budget: 3 of 3 calls, 300 tokens
 {false. 'error: this was not allowed'}
 {false. 'error: this was not allowed: pay of {"anInteger":5} is too much'}
 10
-{true. '5'}
+{true. '5'. 5}
 {false. 'error: this was not allowed'}
-{true. '2'}
+{true. '2'. 2}
 pay
 {"anInteger":2}
 Paid.
