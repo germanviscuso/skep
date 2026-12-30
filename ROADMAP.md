@@ -730,9 +730,19 @@ take one from somebody else.
     - [ ] what is said at the start of every task (notes, a gist)
           changes between tasks, and an endpoint that charges less for
           a beginning it has seen before then does not
-  - [ ] 3. Several models behind one port, chosen for each agent
+  - [x] 3. Several models behind one port, chosen for each agent by name,
+        with one to stand in for another (`traits model on:named:`,
+        `otherwise:`; `SPEC.md`, "A task"). Left:
+    - [ ] the right to use one model and not the others: who holds the
+          port can ask for any name it has
+    - [ ] a live test with two models at once (`make live` runs each
+          program with one)
   - [ ] 4. Agents in their own vats under a supervisor, with budgets
-        (fuel, memory, how much is asked of a model)
+        (fuel, memory, how much is asked of a model). To be done first
+        for it: while a model is asked, the whole image stands still,
+        since the host waits for the driver's answer (`serve` in
+        `main.c`). Agents in vats of their own then work one after
+        another, however many there are
   - [ ] 5. MCP as a client: an agent uses tools other programs offer
         (the side that offers tools is `lib/mcp.skep`)
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
@@ -794,9 +804,8 @@ that hardens"):
       examples that held, `#provisional` with none, `#approved`), and
       `recordOf:` what was noted when it was accepted: the kind of
       request, how many replies it took, why it was written again, what
-      the reply that was kept passed. Not yet: which model (the driver
-      knows, and the VM is not told), the request itself, how often it
-      has run
+      the reply that was kept passed, and the model if it was asked for
+      by name. Not yet: the request itself, how often it has run
 - [x] **A vat forked.** `aVat fork`, `aVat fork: x`: a copy of a vat as
       it stands, with every object it held and nothing of what it was
       doing, under the limits of the vat it came from until they are

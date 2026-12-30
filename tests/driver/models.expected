@@ -1,0 +1,17 @@
+{'small'. 'other'. 'plain'}
+a port
+stand-in at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really stand-in
+the model small
+stand-in at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really stand-in
+the model other
+its-model at http://it's.example/v1 with 'other-key', temperature nil, max_tokens 800
+really its-model
+the model plain
+no-key at http://localhost:1/v1 with '', temperature 0, max_tokens nil
+really no-key
+the model nobody
+there is no model called nobody here
+café "here"
+{{#kind. #declared}. {#replies. 1}. {#passed. {#call}}. {#model. 'small'}}

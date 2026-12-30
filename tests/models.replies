@@ -1,0 +1,39 @@
+reply
+["small","large"]
+.
+reply
+{"calls":[{"id":"a","name":"quick_ask","arguments":{"aString":"How are you?"}}],"model":"large-2026"}
+.
+reply
+{"text":"Quick."}
+.
+reply
+{"text":"It is quick."}
+.
+reply
+{"text":"First."}
+.
+error
+the model could not be reached: no route
+.
+reply
+{"text":"Second."}
+.
+reply
+no JSON
+.
+error
+the model could not be reached: HTTP 500
+.
+reply
+double: n = ( n * 2 )
+.
+error
+the model could not be reached: no route
+.
+reply
+half: n = ( n // 2 )
+.
+reply
+half: n = ( n / 2 )
+.

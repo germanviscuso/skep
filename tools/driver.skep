@@ -7,6 +7,26 @@
  route, which covers hosted gateways and the local servers used on edge
  boards. SKEP_MODEL_KEY, if set, is sent as a bearer token.
 
+ That is one model, or as many as that server has: an image may ask for
+ one by name (lib/task.skep, `traits model`), and is given
+ SKEP_MODEL_NAME when it names none. SKEP_MODELS is the path of a file
+ that says which names there are, each with what it stands for:
+
+     { 'small': { 'name': 'qwen4-4b', 'url': 'http://localhost:8080/v1' },
+       'large': { 'name': 'some-model' },
+       'other': { 'name': 'its-model', 'url': 'https://host/v1',
+                  'key': 'OTHER_KEY',
+                  'settings': { 'temperature': null, 'max_tokens': 800 } } }
+
+ (in the file with double quotes, as JSON has them; a comment cannot).
+ With no `url` it is at SKEP_MODEL_URL, with that key. With one, `key` is
+ the name of the variable of the environment that holds the key for it;
+ a key is never in the file, and none is sent if none is named.
+ `settings` go into the request as they are, and null takes out what
+ would be there. With the file, no other name can be asked for: it says
+ what an image may spend. The first in it is taken when none is named
+ and SKEP_MODEL_NAME is not set.
+
  The VM knows nothing about models. What an image asks is one of two
  things. A request for a method (see lib/agent.skep, `traits
  synthesiser`) is turned into a prompt here, and the method is sent
@@ -240,9 +260,10 @@ squeeze := [ :text | | out gap c |
 unreachable := 'the model could not be reached: '.
 
 "Give the endpoint a body to answer. Answers { 'message'. what the model
- said, as the endpoint puts it } or { 'error'. why }."
-carried := [ :command :name :payload | | sent all status said |
-    sent := processes run: command input: (json write: payload).
+ said, as the endpoint puts it. the name of the model that said it } or
+ { 'error'. why }."
+carried := [ :place :payload | | sent all status said |
+    sent := processes run: place command input: (json write: payload).
     all := sent lines.
     (sent succeeded not or: [ all isEmpty ])
         ifTrue: [ { 'error'. unreachable , (squeeze value: sent output) } ]
@@ -253,27 +274,33 @@ carried := [ :command :name :payload | | sent all status said |
                 ifFalse: [
                     "The body usually says why: an unknown model name, a bad key."
                     { 'error'. unreachable , 'HTTP ' , status ,
-                        ' for model ' , name , ': ' ,
+                        ' for model ' , place name , ': ' ,
                         (squeeze value: (said copyFrom: 1 to: (said size min: 400))) } ]
                 ifTrue: [
-                    [ | choice |
-                      choice := ((json parse: said) at: 'choices') at: 1.
+                    [ | answer choice |
+                      answer := json parse: said.
+                      choice := (answer at: 'choices') at: 1.
                       (choice at: 'finish_reason') = 'length'
                           ifTrue: [ { 'error'. 'the model''s answer was cut off at its limit' } ]
-                          ifFalse: [ { 'message'. choice at: 'message' } ] ]
+                          ifFalse: [ { 'message'. choice at: 'message'.
+                              (answer at: 'model') isString ifTrue: [ answer at: 'model' ] ifFalse: [ place name ] } ] ]
                         onError: [ :e | { 'error'. unreachable , e message } ] ] ] ].
 
 "A body for the endpoint, with its messages still to come."
-payloadFor := [ :name |
-    json object: { 'model'. name. 'temperature'. 0 } ].
+payloadFor := [ :place | | body |
+    body := json object: { 'model'. place name }.
+    (place settings includesKey: 'temperature') ifFalse: [ body at: 'temperature' put: 0 ].
+    place settings keysAndValuesDo: [ :key :value |
+        value isNil ifFalse: [ body at: key put: value ] ].
+    body ].
 
 "A request for a method. Answers { 'reply'. the method } or { 'error'. why }."
-complete := [ :command :name :request | | payload got text |
-    payload := payloadFor value: name.
+complete := [ :place :request | | payload got text |
+    payload := payloadFor value: place.
     payload at: 'messages' put: {
         json object: { 'role'. 'system'. 'content'. primer }.
         json object: { 'role'. 'user'. 'content'. request } }.
-    got := carried value: command value: name value: payload.
+    got := carried value: place value: payload.
     (got at: 1) = 'error'
         ifTrue: [ got ]
         ifFalse: [
@@ -304,10 +331,11 @@ outward := [ :m | | o calls |
 
 "What the model said, in the image's words. Arguments that are not a JSON
  object go on as the text they are, for the image to tell the model."
-inward := [ :message | | calls |
+inward := [ :message :by | | calls |
     calls := message at: 'tool_calls'.
     json object: {
         'text'. message at: 'content'.
+        'model'. by.
         'calls'. (calls isNil ifTrue: [ {} ] ifFalse: [ calls ]) collect: [ :each | | asked arguments read |
             asked := each at: 'function'.
             arguments := asked at: 'arguments'.
@@ -321,9 +349,9 @@ inward := [ :message | | calls |
 
 "A conversation. Answers { 'reply'. what is said next, as JSON } or
  { 'error'. why }."
-converse := [ :command :name :request | | asked tools payload got |
+converse := [ :place :request | | asked tools payload got |
     asked := json parse: (request copyFrom: opening size + 1 to: request size).
-    payload := payloadFor value: name.
+    payload := payloadFor value: place.
     payload at: 'messages' put: ((asked at: 'messages') collect: outward).
     tools := asked at: 'tools'.
     (tools isNil or: [ tools isEmpty ]) ifFalse: [
@@ -334,11 +362,11 @@ converse := [ :command :name :request | | asked tools payload got |
                     'name'. each at: 'name'.
                     'description'. each at: 'description'.
                     'parameters'. each at: 'schema' } } ]) ].
-    got := carried value: command value: name value: payload.
+    got := carried value: place value: payload.
     (got at: 1) = 'error'
         ifTrue: [ got ]
         ifFalse: [
-            [ { 'reply'. json write: (inward value: (got at: 2)) } ]
+            [ { 'reply'. json write: (inward value: (got at: 2) value: (got at: 3)) } ]
                 onError: [ :e | { 'error'. unreachable , 'its answer makes no sense: ' , e message } ] ] ].
 opening := 'skep converse 1\n'.
 
@@ -348,10 +376,92 @@ standIn ifFalse: [ command := carry ].
 url := env value: 'SKEP_MODEL_URL'.
 name := env value: 'SKEP_MODEL_NAME'.
 
-[ request := readFrame value. request notNil ] whileTrue: [
-    ((name size = 0) or: [ (url size = 0) and: [ standIn not ] ])
-        ifTrue: [ writeFrame value: 'error' value: 'set SKEP_MODEL_URL and SKEP_MODEL_NAME' ]
-        ifFalse: [ | answer |
-            answer := ((request startsWith: opening) ifTrue: [ converse ] ifFalse: [ complete ])
-                value: command value: name value: request.
-            writeFrame value: (answer at: 1) value: (answer at: 2) ] ].
+"What the file of models says, or nil if there is none; and what is wrong
+ with it, or nil."
+listed := nil.
+wrong := nil.
+path := env value: 'SKEP_MODELS'.
+path size > 0 ifTrue: [
+    listed := [ json parse: (files read: path) ] onError: [ :e | wrong := e message. nil ].
+    (wrong isNil and: [ listed isJsonObject not or: [ listed isEmpty ] ])
+        ifTrue: [ wrong := 'it is not a JSON object with a model in it' ].
+    wrong isNil ifTrue: [
+        listed keysAndValuesDo: [ :called :what |
+            ((what isJsonObject and: [ (what at: 'name') isString ])
+                and: [ ((what at: 'url') isNil or: [ (what at: 'url') isString ])
+                and: [ ((what at: 'settings') isNil or: [ (what at: 'settings') isJsonObject ]) ] ])
+                ifFalse: [ wrong := called , ' is not described as a model is' ].
+            "It is put into a command, so it is looked at."
+            (what isJsonObject and: [ (what at: 'key') notNil ]) ifTrue: [ | key fine |
+                key := what at: 'key'.
+                fine := key isString and: [ key isEmpty not ].
+                fine ifTrue: [
+                    1 to: key size do: [ :i | | c |
+                        c := key codeAt: i.
+                        ((c between: 65 and: 90) or: [ (c between: 97 and: 122) or: [
+                            c = 95 or: [ (c between: 48 and: 57) and: [ i > 1 ] ] ] ])
+                                ifFalse: [ fine := false ] ] ].
+                fine ifFalse: [ wrong := 'the key of ' , called , ' is not the name of a variable' ] ] ] ] ].
+wrong notNil ifTrue: [ wrong := 'the file of models (' , path , ') cannot be used: ' , wrong ].
+
+"Where a model is, how it is asked and what it is called there; or a
+ text that says why it cannot be asked. `asked` is nil when the image
+ named none."
+place := [ :asked | | called what at known |
+    called := asked.
+    called isNil ifTrue: [
+        called := (name isEmpty and: [ listed notNil ]) ifTrue: [ listed keys at: 1 ] ifFalse: [ name ] ].
+    known := listed notNil and: [ listed includesKey: called ].
+    what := known ifTrue: [ listed at: called ] ifFalse: [ json object: { 'name'. called } ].
+    at := what at: 'url'.
+    wrong notNil
+        ifTrue: [ wrong ]
+        ifFalse: [
+    (listed notNil and: [ asked notNil and: [ known not ] ])
+        ifTrue: [ 'there is no model called ' , asked , ' here' ]
+        ifFalse: [
+    (called isEmpty or: [ at isNil and: [ url isEmpty and: [ standIn not ] ] ])
+        ifTrue: [ 'set SKEP_MODEL_URL and SKEP_MODEL_NAME' ]
+        ifFalse: [ | own how |
+            "An address of its own is never sent another's key."
+            how := at isNil ifTrue: [ '' ] ifFalse: [
+                'SKEP_MODEL_URL=' , (processes quote: at) , '; SKEP_MODEL_KEY=; ' ].
+            (what at: 'key') notNil ifTrue: [
+                how := how , 'SKEP_MODEL_KEY="$' , (what at: 'key') , '"; ' ].
+            how := how , command.
+            own := what at: 'settings'.
+            own isNil ifTrue: [ own := json object ].
+            (| name = what at: 'name'. settings = own. command = how |) ] ] ] ].
+
+"The name a request asks for in its second line, or nil."
+modelIn := [ :request | | line |
+    line := request lines size > 1 ifTrue: [ request lines at: 2 ] ifFalse: [ '' ].
+    (line startsWith: 'model: ') ifTrue: [ line copyFrom: 8 to: line size ] ifFalse: [ nil ] ].
+
+answer := [ :request | | asked there first text |
+    request trimmed = 'skep models 1'
+        ifTrue: [
+            wrong notNil
+                ifTrue: [ { 'error'. wrong } ]
+                ifFalse: [
+                    { 'reply'. json write: (listed notNil
+                        ifTrue: [ listed keys ]
+                        ifFalse: [ name isEmpty ifTrue: [ {} ] ifFalse: [ { name } ] ]) } ] ]
+        ifFalse: [
+            asked := modelIn value: request.
+            there := place value: asked.
+            text := request.
+            asked notNil ifTrue: [
+                "The model is not told what it is called here."
+                first := request indexOf: '\n'.
+                text := (request copyFrom: 1 to: first) ,
+                        (request copyFrom: first + 8 + asked size + 1 to: request size) ].
+            there isString
+                ifTrue: [ { 'error'. there } ]
+                ifFalse: [
+                    ((text startsWith: opening) ifTrue: [ converse ] ifFalse: [ complete ])
+                        value: there value: text ] ] ].
+
+[ request := readFrame value. request notNil ] whileTrue: [ | said |
+    said := answer value: request.
+    writeFrame value: (said at: 1) value: (said at: 2) ].

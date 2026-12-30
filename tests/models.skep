@@ -1,0 +1,39 @@
+"Models chosen by name behind one port, for each agent, and one that
+ stands in when another cannot be had. The replies are in models.replies;
+ the requests, with the names in them, are in what is expected."
+small := traits model on: model named: 'small'.
+large := traits model on: model named: 'large'.
+quick := (| parent* = traits agent. model = small. tools = {} |).
+wise := (| parent* = traits agent. model = large. tools = { #quick -> quick } |).
+small names printLine.
+t := wise task: 'Ask the quick one how it is.'.
+t run printLine.
+(t conversation messages collect: [ :each | each model ]) printLine.
+
+"The other is asked when the first is not reached, or says what is no
+ answer; and what each said is told when neither will do."
+both := small otherwise: large.
+both printLine.
+either := (| parent* = traits agent. model = both. tools = {} |).
+#('One?' 'Two?' 'Three?') do: [ :each |
+    t := either task: each.
+    [ t run printLine. t conversation last model printLine ] onError: [ :e | e message printLine ] ].
+
+"A synthesiser takes either in place of a port, and the method says
+ which it was asked of."
+maker := (|
+    parent* = traits agent.
+    synthesiser := traits synthesiser on: large.
+    double: n = ? 'Twice n' example: (double: 2) = 4.
+    half: n = ? 'Half of n' example: (half: 4) = 2.
+|).
+(maker double: 4) printLine.
+((traits mirror on: maker) recordOf: #double:) printLine.
+maker synthesiser: (traits synthesiser on: both).
+(maker half: 8) printLine.
+((traits mirror on: maker) recordOf: #half:) printLine.
+maker rewrite: #half: because: 'to see who writes it' ensuring: [ (maker half: 6) = 3 ].
+((traits mirror on: maker) recordOf: #half:) printLine.
+
+{ ''. 'two\nlines'. 7 } do: [ :each |
+    [ traits model on: model named: each ] onError: [ :e | e message printLine ] ].

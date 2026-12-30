@@ -320,6 +320,18 @@ check value: 'the driver in Skep (a conversation)'
         (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
         (quoted value: dir , '/driver/task.skep'))
     value: dir , '/driver/task.expected'.
+"And for models asked for by name: of one server, and with a file that
+ says what each name stands for. The stand-in is told where it is and with
+ which key, by the variables the command names."
+places := 'export SKEP_MODEL_URL=http://first/v1 SKEP_MODEL_KEY=first-key SKEP_TEST_OTHER=other-key SKEP_MODEL_COMMAND=' ,
+    (quoted value: skep , ' ' , (quoted value: dir , '/driver/endpoint.skep') , ' "$SKEP_MODEL_URL" "$SKEP_MODEL_KEY"') , '; '.
+{ { 'one server'. 'export SKEP_MODEL_NAME=stand-in SKEP_MODELS=; '. 'models_one' }.
+  { 'a file of them'. 'export SKEP_MODEL_NAME= SKEP_MODELS=' , (quoted value: dir , '/driver/models.json') , '; '. 'models' } } do: [ :how |
+    check value: 'the driver in Skep (models, ' , (how at: 1) , ')'
+        value: (run value: places , (how at: 2) , skep , ' --keep-going --driver ' ,
+            (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
+            (quoted value: dir , '/driver/models.skep'))
+        value: dir , '/driver/' , (how at: 3) , '.expected' ].
 
 "A saved image: tests/image/NAME.skep saves one, a second process goes on
  from it with NAME.next, and a third with NAME.last from the image that

@@ -1,0 +1,17 @@
+{'stand-in'}
+a port
+stand-in at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really stand-in
+the model small
+small at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really small
+the model other
+other at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really other
+the model plain
+plain at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really plain
+the model nobody
+nobody at http://first/v1 with 'first-key', temperature 0, max_tokens nil
+really nobody
+the model could not be reached: HTTP 400 for model small: the request was not what a driver sends

@@ -678,8 +678,8 @@ The status is what stands behind the method:
 - `#approved`: someone said so (`approve:`).
 
 Publishing an approved method into shared behaviour belongs to lineages
-(M4). Not recorded: which model answered, which the driver knows and the
-VM is not told; the request, which the synthesiser's memory has when it
+(M4). Which model was asked is recorded if it was asked for by a name
+(below). Not recorded: the request, which the synthesiser's memory has when it
 is keeping one; how often the method has run.
 
 ### A provisional method that fails
@@ -911,6 +911,30 @@ speaks with strangers should have one of its own.
 objects, and so is a task. `tests/image/task.skep` has an agent save
 the image with a tool in the middle of a task; the program that did it
 and the one started from the file both go on from there.
+
+**Which model.** There is one port and many names behind it. A request
+carries the name in a line of its own after the first (`model: small`),
+whether it asks for a method or goes on with a conversation, and `skep
+models 1` asks for the names there are. In the image a model is an object
+(`traits model on: aPort named:`), which an agent and a synthesiser hold;
+it answers `ask:` as a port does, so that it can stand where a port does,
+and a request that names none is what it was before there were names. One
+port for each model was the other way. It would have made the right to
+use one model a thing of its own to hand over, which is worth having; but
+the host would have had to know of models to make the ports, and the set
+could not have been changed without starting again. As it is, who holds
+the port can ask for any name there is, and what there is, is said
+outside, in a file the driver reads: names, addresses, the variables that
+hold the keys, and settings. The image learns the names only.
+
+A model can stand in for another (`otherwise:`), asked when the first is
+not reached or its answer is none. It is asked with the same
+conversation, so a task goes on in the middle with another model. Both
+errors are told when neither will do. It is an object with the messages
+of a model and no more, and other ways of choosing (by the length of what
+is asked, by what it costs) can be made the same way. A method that a
+model wrote says which was asked for it, in `recordOf:`, if it was asked
+by a name.
 
 Not there yet: what a call may cost and what needs a person's yes
 (step 4 of the agent library), a tool's calls undone when a task

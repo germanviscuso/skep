@@ -241,7 +241,9 @@ build/skep --replay run.replies hello.skep
 ```
 
 The second command runs the same program again from the recording, with no
-model present. The tests work the same way.
+model present. The tests work the same way. Several models can be used at
+once, on one server or on several (`SKEP_MODELS`; the tutorial, "Which
+model").
 
 A declaration can carry examples the written method must satisfy:
 

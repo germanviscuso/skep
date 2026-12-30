@@ -2122,6 +2122,69 @@ Conversations, notes and tasks are objects in the image, so they are
 there again when a saved image is loaded (section 15). Nothing has to be
 written out for it, and a task that was under way goes on.
 
+### Which model
+
+There can be many models behind the one port, each asked for by a name.
+An agent has its own, and so has a synthesiser:
+
+```
+small := traits model on: model named: 'small'.
+large := traits model on: model named: 'large'.
+helper := (|
+    parent* = traits agent.
+    model = small.
+    intent = 'Puts texts in short'.
+    tools = {}.
+|).
+clerk := (|
+    parent* = traits agent.
+    model = large otherwise: small.
+    synthesiser = traits synthesiser on: large.
+    tools = { #helper -> helper }.
+|).
+small names printLine.
+clerk model printLine.
+t := clerk task: 'Have this put in short: the shop is closed on Mondays and on Tuesdays.'.
+t run printLine.
+t conversation last model printLine.
+```
+
+```
+{'small'. 'large'}
+the model large or small
+Closed Monday and Tuesday.
+small
+```
+
+`names` are the names there are to ask for. `large otherwise: small` is a
+model that asks the second when the first is not reached, or says what
+cannot be used; that happened here, and each message of a conversation
+says which `model` it is from. A slot that holds the port itself, as in
+the sections above, has whichever model the port gives when none is named.
+How often a model is asked for one task is its `rounds` (`small rounds:
+5`).
+
+What a name stands for is not known in the image. With `tools/driver.skep`
+every name goes to the one server as it is, unless `SKEP_MODELS` is the
+path of a file that says what each is:
+
+```
+{
+  "small": { "name": "qwen4-4b", "url": "http://localhost:8080/v1" },
+  "large": { "name": "some-model" },
+  "other": { "name": "its-model", "url": "https://host/v1", "key": "OTHER_KEY",
+             "settings": { "temperature": null, "max_tokens": 800 } }
+}
+```
+
+`name` is what the server calls it. Without a `url` it is at
+`SKEP_MODEL_URL`, with that server's key; with one, `key` names the
+environment variable that holds the key for it. A key is never written in
+the file, and a server is never sent another's. `settings` go into the
+request as they are, and null leaves out what would otherwise be sent.
+With such a file no other name can be asked for, so it is also the list
+of what an image may use.
+
 `model` is a port the host provides when it is started with `--driver` or
 `--replay`. `README.md` shows how to point it at a model, and `SPEC.md`
 section 7 has what the model is shown and how its answers are checked.

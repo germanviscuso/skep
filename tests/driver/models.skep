@@ -1,0 +1,22 @@
+"Several models behind one port, by name, through the driver to a stand-in
+ that says which it was asked for, where and with which key
+ (tests/driver/endpoint.skep). It is run twice: with the names of
+ tests/driver/models.json, and without that file, when every name goes to
+ the one server there is."
+bot := (| parent* = traits agent. model := model. tools = {} |).
+try := [ :aModel |
+    bot model: aModel.
+    aModel printLine.
+    [ | t |
+        t := bot task: 'who'.
+        t run printLine.
+        t conversation last model printLine ] onError: [ :e | e message printLine ] ].
+[ (traits model on: model) names printLine ] onError: [ :e | e message printLine ].
+try value: model.
+#('small' 'other' 'plain' 'nobody') do: [ :each | try value: (traits model on: model named: each) ].
+
+"A synthesiser asks one by name too, and the method says which."
+synth := traits synthesiser on: (traits model on: model named: 'small').
+maker := (| parent* = traits agent. synthesiser = synth. fenced = ? 'A greeting' |).
+[ maker fenced printLine. ((traits mirror on: maker) recordOf: #fenced) printLine ]
+    onError: [ :e | e message printLine ].

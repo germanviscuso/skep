@@ -14,7 +14,10 @@
  gets an answer cut off at its limit, or one that is no message; asked
  anything else, three calls, one with no arguments and one whose
  arguments are not JSON; and once those are answered, it says back what
- it was sent, so that the test sees the endpoint's words."
+ it was sent, so that the test sees the endpoint's words.
+
+ Asked `who`, it says which model it was asked for and with what, and
+ where and with which key: what it was told on its command line."
 json := traits json.
 request := ''.
 [ line := console readLine. line notNil ] whileTrue: [
@@ -44,6 +47,14 @@ converse := [ :sent | | said last |
                         'tool_calls'. #(#('t1' '{"anInteger": 2}') #('t2' '') #('t3' '{"anInteger": ')) collect: [ :each |
                             json object: { 'id'. each at: 1. 'type'. 'function'. 'function'.
                                 json object: { 'name'. 'twice'. 'arguments'. each at: 2 } } ] } } ] ] ] ].
+(request includesSubstring: '"content":"who"') ifTrue: [ | sent |
+    sent := json parse: request.
+    ((json write: (json object: { 'model'. 'really ' , (sent at: 'model'). 'choices'. {
+        json object: { 'message'. json object: { 'content'.
+            (sent at: 'model') , ' at ' , (console arguments at: 1) , ' with ' , (console arguments at: 2) printString ,
+            ', temperature ' , (sent at: 'temperature') printString ,
+            ', max_tokens ' , (sent at: 'max_tokens') printString } } } })) , '\n200') show.
+    image leave ].
 (request includesSubstring: '"tools":[')
     ifTrue: [
         ((json write: (json object: { 'choices'. { converse value: (json parse: request) } })) , '\n200') show.

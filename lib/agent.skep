@@ -72,7 +72,10 @@ traits openAgent _AddSlots: (|
  Whoever is on the other side of the port is shown the receiver's structure
  and the kinds of the arguments, never their contents.
 
-     synth := traits synthesiser on: model"
+     synth := traits synthesiser on: model
+
+ In place of a port it takes whatever answers `ask:` as one does: a model
+ chosen by name (`traits model on: model named: 'large'`, lib/task.skep)."
 traits synthesiser _AddSlots: (|
     mirrors = traits mirror.
     compilers = traits compiler.
@@ -410,9 +413,12 @@ traits synthesiser _AddSlots: (|
      written again (`provisional:failedWith:because:` of an agent). It
      is given that status only now, so that a failure while it was
      being tried was the synthesiser's to hear of."
-    vouch: selector on: agent as: record = ( | m |
+    vouch: selector on: agent as: record = ( | m noted |
         m := agent _SlotAt: selector.
-        m _MethodOrigin: { #synthesised. record }.
+        noted := (port _Kind == #object and: [ (port understands: #name) and: [ port name isString ] ])
+            ifTrue: [ record , { { #model. port name } } ]
+            ifFalse: [ record ].
+        m _MethodOrigin: { #synthesised. noted }.
         m _MethodStatus: ((self hasExamples: selector on: agent)
                               ifTrue: [ #probation ]
                               ifFalse: [ #provisional ]).

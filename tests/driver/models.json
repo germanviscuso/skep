@@ -1,0 +1,6 @@
+{
+  "small": { "name": "stand-in" },
+  "other": { "name": "its-model", "url": "http://it's.example/v1", "key": "SKEP_TEST_OTHER",
+             "settings": { "temperature": null, "max_tokens": 800 } },
+  "plain": { "name": "no-key", "url": "http://localhost:1/v1" }
+}
