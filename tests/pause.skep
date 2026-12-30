@@ -1,0 +1,45 @@
+"A turn that waits for something another turn will bring (`aVat pause`):
+ it is kept as a halted turn is, and nobody is told. Here a method waits
+ for what a vat answers, in the middle of a loop, a block with an
+ `onError:` around it, and twice at once."
+desk := traits vat spawn: (|
+    twice: n = ( n = 13 ifTrue: [ ^ self error: 'unlucky' ]. ^ n * 2 ).
+|).
+worker := traits vat start: (|
+    vats = traits vat.
+    ask: aFar with: n = ( | got |
+        (aFar <- twice: n)
+            whenResolved: [ :v | (self turnFor: n) proceed: { true. v } ]
+            whenBroken: [ :e | (self turnFor: n) proceed: { false. e message } ].
+        got := vats current pause.
+        (got at: 1) ifFalse: [ ^ self error: (got at: 2) ].
+        ^ got at: 2 ).
+    turnFor: n = (
+        vats current halted do: [ :each |
+            ((each context tempNamed: #n) = n and: [ each reason == #pause ])
+                ifTrue: [ ^ each ] ].
+        ^ self error: 'nobody waits for that' ).
+    sum: aFar = ( | sum |
+        sum := 0.
+        1 to: 5 do: [ :i | sum := sum + (self ask: aFar with: i) ].
+        ^ sum ).
+    unlucky: aFar = ( ^ [ self ask: aFar with: 13 ] onError: [ :e | 'told: ' , e message ] ).
+    lost = ( ^ vats current pause ).
+|).
+w := worker root.
+"Two that wait at the same time, each for its own."
+[
+    (w <- sum: desk) whenResolved: [ :v | v printLine ].
+    (w <- ask: desk with: 50) whenResolved: [ :v | v printLine ]
+] value.
+(w <- unlucky: desk) whenResolved: [ :v | v printLine ].
+worker haltsOnError printLine.
+worker haltedCount printLine.
+"One that nobody goes on with waits for as long as its vat lasts."
+p := w <- lost.
+p printLine.
+worker haltedCount printLine.
+worker end.
+p printLine.
+"Only a turn that a message began can wait, and not in an attempt."
+nil attempt: [ traits vat current pause ] ensuring: [ true ] otherwise: [ :why | why printLine ].

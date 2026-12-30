@@ -338,6 +338,7 @@ traits task _AddSlots: (|
     dictionaries = traits dictionary.
     models = traits model.
     shapes = traits answer.
+    coders = traits coder.
     "How much of what a tool answers a model is shown at once, in
      characters. An agent may have a slot of this name."
     glimpse = 8000.
@@ -448,6 +449,11 @@ traits task _AddSlots: (|
         kept size = 0 ifFalse: [ self readFrom: all ].
         "Last: a task that has its tools has been opened."
         tools := all.
+        agent coding == false ifFalse: [ | coder |
+            coder := (agent coding == true ifTrue: [ coders ] ifFalse: [ agent coding ])
+                 toolNamed: (makers fit: 'run_code' among: all keys)
+                            for: self but: { ending. reader }.
+            all at: coder name put: coder ].
         ^ self ).
     toolsIn: sets = ( | all |
         all := dictionaries new.
@@ -552,24 +558,31 @@ traits task _AddSlots: (|
     "What comes of a call, as { whether it went well. a text }, or a
      promise for that. Nothing a model asks for is an error here: it is
      told what was wrong."
-    call: aCall = ( | tool arguments result hidden |
+    call: aCall = (
+        ^ self outcomeOf: aCall then: [ :outcome :tool :hidden | self show: outcome of: tool unseen: hidden ] ).
+    "The same before anything is made of it for the model: the block is
+     given the outcome, the tool, and whether it is not to be seen."
+    outcomeOf: aCall then: aBlock = ( | tool arguments result hidden done |
         tool := tools at: (aCall at: 'name') ifAbsent: [
-            ^ { false. 'error: there is no tool called ' , (aCall at: 'name') } ].
+            ^ aBlock value: { false. 'error: there is no tool called ' , (aCall at: 'name') } value: nil value: false ].
         arguments := aCall at: 'arguments'.
         arguments isJsonObject ifFalse: [
-            ^ { false. 'error: the arguments are not a JSON object' } ].
+            ^ aBlock value: { false. 'error: the arguments are not a JSON object' } value: tool value: false ].
         hidden := self is: tool said: #isUnseen.
         (self is: tool said: #takesNames) ifFalse: [ | got |
             got := [ kept fetch: arguments for: (json parse: tool schema) ]
-                onError: [ :e | ^ self failure: e ].
+                onError: [ :e | ^ aBlock value: (self failure: e) value: tool value: false ].
             arguments := got at: 1.
             (got at: 2) ifTrue: [ hidden := true ] ].
+        done := [ :outcome |
+            aBlock value: outcome value: tool
+                   value: (hidden or: [ outcome size = 4 and: [ (outcome at: 4) == true ] ]) ].
         result := [ tool call: arguments ] onError: [ :e | self failure: e ].
         result _Kind == #promise ifTrue: [
             ^ result
-                whenResolved: [ :value | self show: (makers outcome: value) of: tool unseen: hidden ]
-                whenBroken: [ :e | self show: (self failure: e) of: tool unseen: hidden ] ].
-        ^ self show: (makers outcome: result) of: tool unseen: hidden ).
+                whenResolved: [ :value | done value: (makers outcome: value) ]
+                whenBroken: [ :e | done value: (self failure: e) ] ].
+        ^ done value: (makers outcome: result) ).
     failure: anError = ( { false. 'error: ' , anError message } ).
     is: aTool said: what = ( ^ (aTool understands: what) and: [ (aTool _Perform: what With: {}) == true ] ).
 
@@ -578,7 +591,7 @@ traits task _AddSlots: (|
     show: outcome of: aTool unseen: hidden = ( | well text value called |
         well := outcome at: 1.
         text := outcome at: 2.
-        value := outcome size = 3 ifTrue: [ outcome at: 3 ] ifFalse: [ text ].
+        value := outcome size > 2 ifTrue: [ outcome at: 3 ] ifFalse: [ text ].
         "An error says what was wrong with what, so it is shown only when
          nothing unseen went in."
         (hidden and: [ (well and: [ aTool == ending or: [ self is: aTool said: #isSeen ] ]) not ]) ifTrue: [
@@ -646,4 +659,7 @@ traits agent _AddSlots: (|
      name, with the agent itself among them if its methods still count:
      `tools = ( { self. shop } )`."
     tools = ( { self } ).
+    "Whether its model may write code over those tools: true, or a coder
+     that says within what limits (lib/code.skep)."
+    coding = false.
 |).

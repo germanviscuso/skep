@@ -1,0 +1,310 @@
+"Code as what a model does: one piece of Skep in place of a call at a time.
+
+     clerk := (|
+         parent* = traits agent.
+         model = model.
+         tools = { #shop -> shop. #files -> files }.
+         coding = true.
+     |).
+
+ An agent whose slot `coding` is true has one tool more, `run_code`. The
+ model writes statements, and in them its other tools are messages:
+
+     total := 0.
+     { 'apples'. 'pears' } do: [ :each |
+         total := total + (shop left: each) ].
+     total
+
+ That is one exchange with the model where calling took three, and what
+ is in between, which it had no need to read, it has not read.
+
+ The code runs in a vat that is started for it and ended after it. It
+ holds nothing there but the tools, by name, and what they answered: no
+ port, no file, no object of the agent's. It may use so much fuel and so
+ much memory and make so many calls, and then it is stopped: in place of
+ true `coding` can be a coder with limits of its own,
+
+     (| parent* = traits coder. fuel = 1000000. memory = 8000000. calls = 20 |)
+
+ A tool is called by the task, as when the model calls it itself, so what a
+ tool asks first (`asking:`) it asks here, and what is unseen stays so:
+ code may work with it, and then what the code comes to is unseen
+ (lib/kept.skep).
+
+ What a tool answers comes to the code whole if it is a text, a number, a
+ list or a JSON object. Anything else is an object of the agent's, and the
+ code is given something that stands for it: it prints as the object
+ does, can be handed to a tool, and understands nothing. A tool in
+ another vat is waited for where it is called."
+traits _AddSlots: (| coder = (| |). codeRunner = (| |). codeBench = (| |). codeThing = (| |) |).
+
+"How the tools of a task are said in code. A tool made of a method is that
+ message (`shop sell: 3 at: 4`), to the name its object was handed over
+ under, or to nobody if it had none. Any other is its name with the first
+ of its arguments, and the others by their own names in any order: `files
+ read_text_file: path head: 10`. One that takes nothing is its name
+ alone."
+traits coder _AddSlots: (|
+    proto = traits coder.
+    json = traits json.
+    vats = traits vat.
+    lists = traits list.
+    makers = traits tool.
+    runner = traits codeRunner.
+    fuel = 20000000.
+    memory = 64000000.
+    "How many calls one piece of code may make."
+    calls = 200.
+    "(What of a task's tools has no place in the code: the ones to answer
+     and to read on with.)"
+    toolNamed: aName for: aTask but: some = ( | known text one |
+        one := self.
+        known := lists new.
+        aTask tools do: [ :each |
+            (some anySatisfy: [ :one | one == each ]) ifFalse: [ known add: (self entryFor: each) ] ].
+        known := known asArray.
+        text := primer , (known inject: '' into: [ :all :each | all , '\n    ' , (each at: 5) ]).
+        ^ (|
+            parent* = one.
+            name = aName.
+            description = text.
+            schema = '{"type":"object","properties":{"code":{"type":"string","description":"The statements"}},"required":["code"]}'.
+            task = aTask.
+            table = known.
+        |) ).
+    "{ whom it is said to, or nil. the message, or nil. its name. the
+     names of its arguments. how it is said. the tool's own name }"
+    entryFor: aTool = ( | group names word said known spoken |
+        "One written by hand has a name, and nothing said of this."
+        known := aTool understands: #isSpoken.
+        spoken := known and: [ aTool isSpoken ].
+        group := known ifTrue: [ aTool group ] ifFalse: [ nil ].
+        names := spoken ifTrue: [ aTool names ] ifFalse: [ self argumentsOf: aTool ].
+        word := (known ifTrue: [ aTool plainName ] ifFalse: [ aTool name ]) copyReplaceAll: '-' with: '_'.
+        said := spoken
+            ifTrue: [ aTool selector spelledWith: names ]
+            ifFalse: [ names isEmpty ifTrue: [ word ] ifFalse: [
+                (names copyFrom: 2 to: names size)
+                    inject: word , ': ' , (names at: 1)
+                    into: [ :all :each | all , ' ' , each , ': ' , each ] ] ].
+        group isNil ifFalse: [ said := group , ' ' , said ].
+        ^ { group. spoken ifTrue: [ aTool selector asString ] ifFalse: [ nil ].
+            word. names. said. aTool name } ).
+    "The names of a tool's arguments, those it has to have first."
+    argumentsOf: aTool = ( | shape needed out |
+        shape := json parse: aTool schema.
+        needed := shape at: 'required'.
+        needed isArray ifFalse: [ needed := {} ].
+        out := lists new.
+        needed do: [ :each | out add: each ].
+        (shape at: 'properties') isJsonObject ifTrue: [
+            (shape at: 'properties') keys do: [ :each |
+                (out includes: each) ifFalse: [ out add: each ] ] ].
+        ^ out asArray ).
+
+    call: arguments = ( | text run desk v |
+        text := arguments at: 'code'.
+        text isString ifFalse: [ ^ { false. 'error: there is no `code` in this' } ].
+        run := (| unseen := false. count := 0 |).
+        desk := [ :called :given | self serve: called with: given in: run ].
+        v := vats start: runner.
+        v turnLimit: fuel.
+        v memoryLimit: memory.
+        ^ (v root <- run: text tools: table door: desk)
+            whenResolved: [ :said | v end. self outcomeOf: said in: run ]
+            whenBroken: [ :e | v end. { false. 'error: ' , e message. nil. run unseen } ] ).
+    "What the code asks for: a tool, by its own name, or a thing that was
+     kept, by `kept`. The arguments are JSON text, and so is what came of
+     it, { whether it went well. a text. JSON }."
+    serve: called with: given in: run = ( | arguments |
+        run count: run count + 1.
+        run count > calls ifTrue: [
+            ^ { false. 'this code has made ' , calls printString , ' calls, and may make no more' } ].
+        arguments := json parse: given.
+        called = 'kept' ifTrue: [ | entry |
+            entry := task kept entry: (arguments at: 'name').
+            (entry at: 3) ifTrue: [ run unseen: true ].
+            ^ { true. ''. json write: (self express: (entry at: 2) in: run) } ].
+        ^ task outcomeOf: (json object: { 'name'. called. 'arguments'. arguments })
+               then: [ :outcome :tool :hidden |
+                   hidden ifTrue: [ run unseen: true ].
+                   (outcome at: 1)
+                       ifFalse: [ { false. self plainly: (outcome at: 2) } ]
+                       ifTrue: [ { true. ''. json write: (self express:
+                           (outcome size > 2 ifTrue: [ outcome at: 3 ] ifFalse: [ outcome at: 2 ]) in: run) } ] ] ).
+    plainly: text = ( (text startsWith: 'error: ') ifTrue: [ text copyFrom: 8 to: text size ] ifFalse: [ text ] ).
+    "A value as JSON says it, with a word for each thing that stays here."
+    express: value in: run = ( | out text |
+        (makers isPlain: value) ifTrue: [ ^ value ].
+        value isArray ifTrue: [ ^ value collect: [ :each | self express: each in: run ] ].
+        value isJsonObject ifTrue: [
+            out := json object.
+            value keysAndValuesDo: [ :key :each | out at: key put: (self express: each in: run) ].
+            ^ out ].
+        text := makers textOf: value.
+        ^ json object: { '(kept)'. task kept keep: text of: value unseen: run unseen. 'text'. text } ).
+    "What the code came to: { whether it went well. what it printed. JSON,
+     or nil if that cannot be said. a text }."
+    outcomeOf: said in: run = ( | value text found |
+        value := nil.
+        text := said at: 4.
+        (said at: 3) isNil ifFalse: [
+            found := { false }.
+            value := task kept fetch: (json parse: (said at: 3)) asText: false noting: found.
+            (found at: 1) ifTrue: [ run unseen: true ].
+            text := makers textOf: value ].
+        ^ { said at: 1. self join: (said at: 2) and: text.
+            value isNil ifTrue: [ text ] ifFalse: [ value ]. run unseen } ).
+    "What was printed, and what it came to if that does not say it."
+    join: printed and: text = (
+        printed isEmpty ifTrue: [ ^ text ].
+        (text = 'nil' or: [ printed trimmed endsWith: text ]) ifTrue: [ ^ printed trimmed ].
+        ^ printed trimmed , '\n' , text ).
+    printString = ( 'the tool ' , name ).
+
+    primer = 'Run Skep code that uses your other tools, in place of calling them one at a time: to do something with each of many things, to go from what one tool answers to the next, or to calculate. You are told what was printed and what the last statement came to.
+
+A statement ends with a full stop. `x := 3 + 4.` names a value; no declaration is needed. There are three sorts of message: `x size`, `x + y` and `x at: 1`, and they bind in that order. Binary messages run from left to right with no other precedence, so write `3 + (4 * 2)`. A keyword message inside another needs parentheses: `x at: (y at: 1)`.
+Values: 42, 3.5, ''text'' (two quotes for one in it), true, false, nil, a list { 1. 2. 3 }, a block [ :x | x + 1 ]. Positions start at 1. `,` joins texts, or lists; `=` compares; `n printString` is a number as text.
+Control: `a > b ifTrue: [ ... ] ifFalse: [ ... ]`, `1 to: 3 do: [ :i | ... ]`, `[ i < 9 ] whileTrue: [ ... ]`, `a and: [ b ]`, `a or: [ b ]`, `a not`.
+Lists: size, at:, do:, collect:, select:, includes:, `inject: 0 into: [ :sum :each | sum + each ]`. JSON objects: `o at: ''name''`, `o keys`. Texts: size, lines, trimmed, asInteger, includesSubstring:, indexOf:, copyFrom:to:, copyReplaceAll:with:. `x printLine` prints.
+A tool that fails is an error: `[ ... ] onError: [ :e | e message ]` catches it, and otherwise the code ends there, with what it had done still done.
+`kept: 1` is what is kept as kept:1. An object that a tool answers can be handed to another tool and does nothing else.
+
+Your tools are messages in this code, written as follows, with your values in place of the names after the colons:'.
+|).
+
+"What runs in the vat that is started for the code. A turn that waits for
+ a tool is paused, and the turn the answer arrives in goes on with it."
+traits codeRunner _AddSlots: (|
+    json = traits json.
+    vats = traits vat.
+    mirrors = traits mirror.
+    compilers = traits compiler.
+    streams = traits writeStream.
+    lists = traits list.
+    bench = traits codeBench.
+    things = traits codeThing.
+    run: text tools: table door: aDoor = ( | out parts pos made top value |
+        out := streams new.
+        mirrors output: out.
+        "All of it is read before any of it is run."
+        parts := lists new.
+        pos := 0.
+        [ pos < text size ] whileTrue: [
+            made := [ compilers statement: text from: pos ]
+                onError: [ :e | ^ { false. ''. nil. 'error: nothing was run. ' , e message } ].
+            made isNil
+                ifTrue: [ pos := text size ]
+                ifFalse: [ parts add: (made at: 1). pos := made at: 2 ] ].
+        top := self benchFor: nil in: table door: aDoor.
+        value := nil.
+        1 to: parts size do: [ :i |
+            [ value := compilers run: (parts at: i) in: top ] onError: [ :e |
+                ^ { false. out contents. nil.
+                    'error in statement ' , i printString , ': ' , e message } ] ].
+        (self canSay: value) ifFalse: [
+            ^ { true. out contents. nil. [ value printString ] onError: [ :e | 'an object' ] } ].
+        ^ { true. out contents. json write: (self saying: value). nil } ).
+    benchFor: group in: table door: aDoor = (
+        ^ bench for: group asking: [ :whom :said :given | self find: said with: given for: whom in: table door: aDoor ] ).
+    "What came of a message, in an array; nil if it is no tool's."
+    find: said with: given for: group in: table door: aDoor = ( | words |
+        said = 'kept:' ifTrue: [ | which |
+            which := given at: 1.
+            ^ { self ask: 'kept' with: (json object: { 'name'.
+                    which isNumber ifTrue: [ 'kept:' , which printString ] ifFalse: [ which ] }) door: aDoor } ].
+        (group isNil and: [ given isEmpty ]) ifTrue: [
+            table do: [ :each | (each at: 1) = said ifTrue: [
+                ^ { self benchFor: said in: table door: aDoor } ] ] ].
+        words := (said endsWith: ':')
+            ifTrue: [ (said copyReplaceAll: ':' with: '\n') lines ]
+            ifFalse: [ { said } ].
+        table do: [ :each |
+            (each at: 1) = group ifTrue: [
+                (each at: 2) = said ifTrue: [ ^ { self call: each words: (each at: 4) with: given door: aDoor } ].
+                ((each at: 2) isNil and: [ (each at: 3) = (words at: 1) ]) ifTrue: [
+                    ^ { self call: each words: (self named: words for: each) with: given door: aDoor } ] ] ].
+        ^ nil ).
+    "The arguments' names for a message said word by word: the first word
+     is the tool's, and what follows it is its first argument."
+    named: words for: entry = ( | names |
+        names := entry at: 4.
+        names isEmpty ifTrue: [ ^ words copyFrom: 2 to: words size ].
+        ^ { names at: 1 } , (words copyFrom: 2 to: words size) ).
+    call: entry words: names with: given door: aDoor = ( | arguments |
+        given size > names size ifTrue: [ ^ self error: (entry at: 6) , ' takes nothing' ].
+        arguments := json object.
+        1 to: given size do: [ :i |
+            (self canSay: (given at: i)) ifFalse: [
+                ^ self error: 'a tool can be given texts, numbers, lists, JSON objects and what tools answered, and not ' ,
+                    (given at: i) printString ].
+            arguments at: (names at: i) put: (self saying: (given at: i)) ].
+        ^ self ask: (entry at: 6) with: arguments door: aDoor ).
+    ask: called with: arguments door: aDoor = ( | got |
+        (aDoor <- value: called value: (json write: arguments))
+            whenResolved: [ :v | (vats current halted at: 1) proceed: v ]
+            whenBroken: [ :e | (vats current halted at: 1) proceed: { false. e message } ].
+        got := vats current pause.
+        (got at: 1) ifFalse: [ ^ self error: (got at: 2) ].
+        ^ self hearing: (json parse: (got at: 3)) ).
+
+    "Values on their way out and in, where a thing is a word for it."
+    canSay: value = (
+        (value isNil or: [ value isString or: [ value isNumber or: [ value == true or: [ value == false ] ] ] ])
+            ifTrue: [ ^ true ].
+        value isArray ifTrue: [
+            value do: [ :each | (self canSay: each) ifFalse: [ ^ false ] ].
+            ^ true ].
+        value isJsonObject ifTrue: [
+            value keysAndValuesDo: [ :key :each | (self canSay: each) ifFalse: [ ^ false ] ].
+            ^ true ].
+        ^ things isThing: value ).
+    saying: value = ( | out |
+        value isArray ifTrue: [ ^ value collect: [ :each | self saying: each ] ].
+        value isJsonObject ifTrue: [
+            out := json object.
+            value keysAndValuesDo: [ :key :each | out at: key put: (self saying: each) ].
+            ^ out ].
+        ^ (things isThing: value) ifTrue: [ value called ] ifFalse: [ value ] ).
+    hearing: value = ( | out |
+        value isArray ifTrue: [ ^ value collect: [ :each | self hearing: each ] ].
+        value isJsonObject ifFalse: [ ^ value ].
+        (value includesKey: '(kept)') ifTrue: [
+            ^ things called: (value at: '(kept)') printing: (value at: 'text') ].
+        out := json object.
+        value keysAndValuesDo: [ :key :each | out at: key put: (self hearing: each) ].
+        ^ out ).
+|).
+
+"The top level of such code, or the stand-in for one object under a name.
+ It has nothing of its own for the code to get hold of: whatever it is
+ sent goes to the runner, which looks for it among the tools."
+traits codeBench _AddSlots: (|
+    proto = traits codeBench.
+    group = nil.
+    for: aGroup asking: aBlock = (
+        (| parent* = proto. group = aGroup. ask = { aBlock } |) ).
+    printString = ( group isNil ifTrue: [ 'the tools' ] ifFalse: [ group ] ).
+    kept: which = ( ^ ((ask at: 1) value: nil value: 'kept:' value: { which }) at: 1 ).
+    notUnderstood: selector with: given = ( | got |
+        got := (ask at: 1) value: group value: selector asString value: given.
+        "The answer in an array, or nil for a message that is no tool."
+        ^ got isNil ifTrue: [ self refuse: selector with: given ] ifFalse: [ got at: 1 ] ).
+|).
+
+"What stands in the code for an object that stays where it is."
+traits codeThing _AddSlots: (|
+    proto = traits codeThing.
+    called: aName printing: aText = (
+        (| parent* = proto. called = aName. text = aText |) ).
+    called = nil.
+    isThing: value = (
+        ^ value _Kind == #object and: [ (value understands: #isCodeThing) and: [ value called isString ] ] ).
+    isCodeThing = ( true ).
+    = other = ( ^ (self isThing: other) and: [ called = other called ] ).
+    printString = ( called isNil ifTrue: [ 'a stand-in' ] ifFalse: [ text ] ).
+    notUnderstood: selector with: given = (
+        called isNil ifTrue: [ ^ self refuse: selector with: given ].
+        ^ self error: text , ' can only be handed to a tool here: it does not do ' , selector asString ).
+|).

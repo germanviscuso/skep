@@ -466,6 +466,8 @@ static int prim_array_new(Vat *v, Value *res)
     if (!IS_INT(P_ARG(0)) || INT_VAL(P_ARG(0)) < 0 ||
         INT_VAL(P_ARG(0)) > 100000000)
         return fail(v, "array size must be a non-negative integer");
+    if (v->memory_limit && (uint64_t)INT_VAL(P_ARG(0)) * 4 > v->memory_limit)
+        return fail(v, "an array of that size is more than this vat may hold");
     *res = VAL(vat_alloc_values(v, T_ARRAY, (size_t)INT_VAL(P_ARG(0))));
     return PRIM_OK;
 }
@@ -1024,6 +1026,7 @@ OUTSIDE(vat_supervisor_prim, "a vat's supervisor is not changed")
 OUTSIDE(vat_halts_prim, "whether a vat keeps failed turns is not changed")
 OUTSIDE(vat_spare_prim, "whether a vat is spared is not changed")
 OUTSIDE(halt_request_prim, "a turn does not halt")
+OUTSIDE(pause_prim, "a turn does not pause")
 OUTSIDE(halt_retry_prim, "a halted turn is not taken up")
 OUTSIDE(halt_proceed_prim, "a halted turn is not taken up")
 OUTSIDE(halt_restart_prim, "a halted turn is not taken up")
@@ -1132,6 +1135,7 @@ const PrimDef skep_prims[] = {
     {"_VatSpare:", 1, outside_vat_spare_prim},
     {"_VatHalted", 0, vat_halted_prim},
     {"_Halt", 0, outside_halt_request_prim},
+    {"_Pause", 0, outside_pause_prim},
     {"_HaltInfo:", 1, halt_info_prim},
     {"_HaltRetry", 0, outside_halt_retry_prim},
     {"_HaltProceed:", 1, outside_halt_proceed_prim},

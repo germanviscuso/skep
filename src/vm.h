@@ -254,7 +254,7 @@ enum {
     H_SIZE
 };
 enum { HALT_HALTED, HALT_RESUMED, HALT_ENDED };
-enum { HALT_BY_ERROR, HALT_BY_HALT, HALT_BY_STEP };
+enum { HALT_BY_ERROR, HALT_BY_HALT, HALT_BY_STEP, HALT_BY_PAUSE };
 #define MAX_HALTED 8 /* per vat; with that many kept, a turn that fails ends */
 /* Reply addresses that are not a vat: no one (a tell), a supervisor's own
  * handler, and the host. */
@@ -387,6 +387,7 @@ int halt_proceed_prim(Vat *v, Value *res);
 int halt_restart_prim(Vat *v, Value *res);
 int halt_return_prim(Vat *v, Value *res);
 int halt_request_prim(Vat *v, Value *res);
+int pause_prim(Vat *v, Value *res);
 int halt_arm_prim(Vat *v, Value *res);
 int ctx_pc_prim(Vat *v, Value *res);
 int ctx_depth_prim(Vat *v, Value *res);
@@ -649,10 +650,13 @@ struct SkepVat {
      */
     /* Limits, 0 for none. A turn may use turn_limit of fuel and is then
      * stopped. A vat that holds more than memory_limit bytes when a turn
-     * ends takes no more turns, and its supervisor is told. */
+     * ends takes no more turns, and its supervisor is told; a turn during
+     * which it comes to hold twice that is stopped. */
     int64_t turn_limit, turn_used;
     size_t memory_limit;
     uint64_t memory_checked; /* alloc_bytes when it was last measured */
+    uint64_t memory_due;     /* alloc_bytes when it is to be measured next
+                              * within a turn; 0 when that is not known */
     int sup_vat;        /* who is told of errors no one took; -1 for the host */
     int64_t sup_id;     /* that object's export id in sup_vat */
 
@@ -687,7 +691,8 @@ struct SkepVat {
     Value turn_extra;  /* others the running turn's outcome is owed to */
     int halts;         /* keep a turn that fails */
     int halting;       /* ctx holds a failed turn to be kept */
-    int halt_request;  /* the error is a halt: no handler takes it */
+    int halt_request;  /* the error is a halt (1) or a pause (2): no
+                        * handler takes it */
     int halt_kind;     /* HALT_BY_*: why `halting` is set */
     /*
      * Stepping. A halted turn that goes on can be told to stop again: at
@@ -774,6 +779,7 @@ void refs_apply(Vat *v);
 int64_t exports_live(const Vat *v);
 int vat_collect_prim(Vat *v, Value *res);
 int vat_keeps_turn(Vat *v);
+int vat_over_memory(Vat *v);
 /* Run this vat alone until its turn ends, it waits, or *fuel runs out. */
 SkepStatus vat_run(Vat *v, int64_t *fuel);
 

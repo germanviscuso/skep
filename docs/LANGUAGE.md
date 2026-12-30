@@ -1143,7 +1143,9 @@ a fresh allowance.
 `w memoryLimit: 300000` limits what the vat may hold, in bytes. It is
 measured when a turn ends. A vat that holds more is stopped: it takes no
 more turns until someone sends it `resume`, and its supervisor is told as
-of an error. Both limits are `nil` for none.
+of an error. While a turn runs it may go over, up to twice the limit; past
+that the turn is stopped, as one that has used all its fuel is. Both
+limits are `nil` for none.
 
 A supervisor that defines `ended:` is also sent `ended: aVat` when a vat
 it supervises ends.
@@ -2206,6 +2208,68 @@ is always told, and so is whether it is a list, a text or a number.
 text. It belongs to the task, or to the conversation the task is part of,
 so that a later question can go on from it, and what is on it stays for as
 long as that does.
+
+### Code as what a model does
+
+Thirty questions to a tool are thirty calls, and each answer is read by
+the model on the way to the next. An agent whose slot `coding` is true
+lets its model write a piece of Skep instead, in which its tools are
+messages:
+
+```
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps a store of crates'.
+    tools = { #store -> store }.
+    coding = true.
+|).
+t := (keeper task: 'What do all the crates weigh together?') as: #integer.
+t run whenResolved: [ :it | t conversation transcript show ].
+```
+
+```
+assistant:
+  calls run_code {"code":"total := 0.\nstore crates do: [ :each | total := total + (store weightOf: each) ].\ntotal"}
+tool run_code: 1307
+assistant:
+  calls answer {"answer":1307}
+tool answer: taken
+```
+
+(The answer is a promise, because the code is waited for as a tool in
+another vat is.) The other tools are still there to be called one at a
+time, and the model chooses.
+
+A tool that is a message of an object is that message, sent to the name
+the object was handed over under, or to nobody if it had none. Any other
+tool is its name with its first argument and the rest by their names:
+`files read_text_file: '/tmp/a' head: 10`. The model is given the list,
+and as much of the language as it needs. It is told what the last
+statement came to and what was printed.
+
+What such code can do is what the model could do by calling the tools,
+and no more:
+
+- It runs in a vat started for it, and has nothing there but the tools
+  and what they answered. `traits`, `processes`, your objects and the
+  names of the top level are not there, and neither are primitives.
+- Each call goes through the task, so a tool that asks first (`asking:`)
+  asks, and what is unseen stays unseen. The code itself may work with an
+  unseen thing (`salaries inject: 0 into: ...`); what it comes to is then
+  unseen too.
+- A text, a number, a list or JSON comes to the code whole. For an object
+  it gets something that prints like it and can be handed to a tool.
+  `kept: 1` is what is kept as `kept:1`.
+- An error in a tool is an error in the code, which can catch it. One that
+  is not caught ends the code there, and what it had done stays done. If
+  any of it does not compile none of it is run.
+- It is stopped when it has used too much. The limits are those of
+  `traits coder`, and an agent can have its own:
+
+```
+coding = (| parent* = traits coder. fuel = 1000000. memory = 8000000. calls = 20 |).
+```
 
 ### Conversations, and what an agent remembers
 
@@ -3900,4 +3964,4 @@ Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:`
 
 Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
 `state` `doing` `waitingOn` `queue` `turns` `heapUsed` `attempts`, `stop`
-`resume` `end`, `fork` `fork:`, `haltOnError:` `halted`.
+`resume` `end`, `fork` `fork:`, `haltOnError:` `halted` `pause`.

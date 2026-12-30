@@ -1,0 +1,158 @@
+"Code as what a model does (lib/code.skep). The model is an object that
+ says what it was told to; the code is what it says."
+json := traits json.
+told := [ :lines |
+    (|
+        said = lines.
+        rounds = 60.
+        at := 0.
+        words = traits message.
+        answer: aConversation with: tools = ( | each |
+            at := at + 1.
+            each := said at: at.
+            ^ words assistant: (each at: 1) calls: (each at: 2) ).
+    |) ].
+call := [ :name :arguments |
+    { nil. { json object: { 'id'. '1'. 'name'. name. 'arguments'. arguments } } } ].
+code := [ :text | call value: 'run_code' value: (json object: { 'code'. text }) ].
+says := [ :text | { text. {} } ].
+
+"Limits that are soon come to."
+small := (| parent* = traits coder. fuel = 60000. memory = 150000. calls = 6 |).
+person := [ :aName :years | (| name = aName. age := years. printString = ( 'the person ' , name ) |) ].
+shop := (|
+    stock = traits dictionary new.
+    ada = person value: 'Ada' value: 36.
+    bo = person value: 'Bo' value: 41.
+    fruits = ? 'The names of all fruits there are' ( stock keys ).
+    left: aString = ? 'How many of a fruit are left' (
+        ^ stock at: aString ifAbsent: [ self error: 'no such fruit: ' , aString ] ).
+    move: anInteger from: aString to: anotherString = ? 'Take some of one fruit for another' (
+        stock at: aString put: (stock at: aString) - anInteger.
+        stock at: anotherString put: (stock at: anotherString) + anInteger.
+        ^ { stock at: aString. stock at: anotherString } ).
+    customers = ? 'Everybody who buys here' ( { ada. bo } ).
+    ageOf: aPerson = ? 'How old someone is' ( aPerson age ).
+    price = 3.
+|).
+shop stock at: 'apples' put: 5.
+shop stock at: 'pears' put: 2.
+box := (|
+    toolList = ( {
+        { 'read-file'. 'Read a file'. '{"type":"object","properties":{"limit":{"type":"integer"},"path":{"type":"string"}},"required":["path"]}' }.
+        { 'now'. 'The time'. '{"type":"object"}' } } ).
+    callTool: name with: aText = ( { true. name , ' was given ' , aText } ).
+|).
+byHand := (|
+    name = 'day-of'.
+    description = 'What day a date is'.
+    schema = '{"type":"object","properties":{"date":{"type":"string"}}}'.
+    call: arguments = ( (arguments at: 'date') , ' is a Tuesday' ).
+|).
+clerk := [ :lines |
+    (|
+        parent* = traits agent.
+        model = told value: lines.
+        coding = small.
+        tools = { #shop -> shop. #files -> box. byHand.
+                  traits tool named: 'add' why: 'Add' takes: { 'a' -> 'integer'. 'b' -> 'integer' } do: [ :a :b | a + b ] }.
+    |) ].
+"Pieces of code, one after another in one task, and what the model was
+ told of each."
+shown := [ :t | t conversation messages do: [ :each |
+    each role = 'tool' ifTrue: [ each text printLine ] ] ].
+try := [ :pieces | | t |
+    t := (clerk value: (pieces collect: [ :each | code value: each ]) , { says value: 'done' }) task: 'x'.
+    t run whenResolved: [ :x | shown value: t ] ].
+
+'how the tools are said:' printLine.
+t := (clerk value: { says value: 'nothing' }) task: 'x'.
+t run printLine.
+lines := (t tools at: 'run_code') description lines.
+lines size - 8 to: lines size do: [ :i | (lines at: i) printLine ].
+
+'what it comes to:' printLine.
+try value: {
+    '3 + (4 * 2)'.
+    'total := 0.
+shop fruits do: [ :each | total := total + (shop left: each) ].
+total'.
+    'shop fruits collect: [ :each | json := each , '': '' , (shop left: each) printString. json ]'.
+    'shop move: 2 from: ''apples'' to: ''pears''' }.
+shop stock printLine.
+try value: {
+    'add: 3 b: 4'.
+    'files now'.
+    'day_of: ''1 May'''.
+    'files read_file: ''/a'''.
+    'files read_file: ''/a'' limit: 3'.
+    '1 to: 3 do: [ :i | i printLine ]. ''over'''.
+    '(3 + 4) printLine'.
+    '(| a = 1 |)'.
+    '' }.
+
+'objects that stay where they are:' printLine.
+try value: {
+    'all := shop customers. (all collect: [ :each | shop ageOf: each ])'.
+    'shop customers at: 2'.
+    '(shop customers at: 1) age'.
+    '(shop customers at: 1) = (shop customers at: 1)' }.
+
+'what goes wrong:' printLine.
+try value: {
+    'shop move: 1 from: ''pears'' to: ''apples''. shop left: ''plums''. shop left: ''pears''' }.
+shop stock printLine.
+try value: {
+    '[ shop left: ''plums'' ] onError: [ :e | ''told: '' , e message ]'.
+    'shop left: 3'.
+    'shop left: [ 3 ]'.
+    'shop price'.
+    'shop stock: nil'.
+    'files write_file: ''/a'''.
+    'files now: 3'.
+    'files read_file: ''/a'' lines: 3'.
+    'shop move: 1 from: ''pears'' to: ''apples''. x := ( 3' }.
+shop stock printLine.
+'and what it cannot reach:' printLine.
+try value: {
+    'traits'.
+    'processes run: ''ls'''.
+    '3 _IntAdd: 4'.
+    '3 addSlots: (| twice = ( 6 ) |)'.
+    '[ true ] whileTrue: [ ]'.
+    'x := ''abcdefgh''. [ true ] whileTrue: [ x := x , x ]'.
+    '1 to: 9 do: [ :i | n := i. shop left: ''pears'' ]'.
+    'n := 0. [ 1 to: 9 do: [ :i | shop left: ''pears''. n := i ] ] onError: [ :e | n ]' }.
+traits vat current halted size printLine.
+
+'kept things, and what is not to be seen:' printLine.
+books := (traits tool from: (|
+    salaries = ? 'What each earns' ( { 1200. 900. 77 } ).
+    pay: aNumber = ? 'Pay so much' ( ('paid ' , aNumber printString) printLine. ^ 'paid' ).
+|)) collect: [ :each |
+    each name = 'salaries' ifTrue: [ each unseen ]
+        ifFalse: [ each asking: [ :name :text | ('asked: ' , name , ' ' , text) printLine. true ] ] ].
+t := (|
+    parent* = traits agent.
+    coding = true.
+    tools = books.
+    model = told value: {
+        code value: 'pay: (salaries inject: 0 into: [ :a :b | a + b ])'.
+        code value: 'kept: 1'.
+        call value: 'salaries' value: json object.
+        code value: '(kept: 2) size'.
+        code value: 'salaries foo'.
+        code value: '1 + 1'.
+        says value: 'done' }.
+|) task: 'Pay them.'.
+t run whenResolved: [ :x | shown value: t ].
+(t kept textAt: 'kept:4') printLine.
+(t kept textAt: 'kept:5') printLine.
+
+'an answer that is a value, and one that is an object:' printLine.
+t := (clerk value: {
+    code value: 'shop customers inject: nil into: [ :old :each |
+        (old isNil or: [ (shop ageOf: each) > (shop ageOf: old) ]) ifTrue: [ each ] ifFalse: [ old ] ]'.
+    call value: 'answer' value: (json object: { 'answer'. 'kept:2' }) }) task: 'Who is the oldest?'.
+(t as: #anything) run whenResolved: [ :who | (who == shop bo) printLine ].
+shown value: t.

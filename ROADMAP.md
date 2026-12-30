@@ -12,7 +12,9 @@ before the work: *small* is one commit; *medium* a few, with one thing to
 decide; *large* a design to be written in `SPEC.md` first, then several
 pieces that are each committed and measured.
 
-1. **The agent library.** Large. Under way: "L4: libraries".
+1. **The agent library.** Done, all five steps, and after it the first
+   three of the ideas below. What each left open is under "L4:
+   libraries" and with the ideas.
 2. **A journal on several threads.** Large, nearly all of it in C
    (`image.c`, `journal.c`). What it gives: a served image that can be
    replayed and uses every core, where today one or the other must be
@@ -51,7 +53,7 @@ pieces that are each committed and measured.
      compilers, the verifier, the debugger's table, the editor's grammar
    - the fuel a turn has used, readable from Skep. Small; an agent's
      budget and a rewrite kept only if it is cheaper both want it, so it
-     may come with step 4 of the agent library
+     may come with either
    - one evaluator for the prompt and the runner. Medium
    - `deliver:to:with:`, through which every message enters a vat, has
      never been measured against doing the same in C. Small, to measure
@@ -60,8 +62,7 @@ pieces that are each committed and measured.
 
 Goose, Zero, Jacquard, Jac, Unison, Quasar, tacit (capabilities tracked in
 Scala 3) and the catalogue at agentlanguages.dev were read for what would
-make sense here. Six are taken. Decided the same day: the first three are
-next, in this order, after step 5 of the agent library; the other three
+make sense here. Six are taken. The first three are done; the other three
 are wanted and have no date.
 
 - [x] 1. **An answer that is a value.** `ask:` answers a text. A program that
@@ -78,14 +79,18 @@ are wanted and have no date.
     - [ ] the mark follows what tools answer and not what they write: a
           note in a memory, a file, a slot another tool reads
     - [ ] a shelf keeps everything for as long as its conversation lasts
-- [ ] 3. **Code as what a model does.** One piece of Skep code over the
-      objects handed to it, in place of a call at a time. Most of it is
-      here: code compiled at run time sees what it is handed, and no
-      primitive. Tried by hand, one thing is missing: such code can send
-      an object any message it understands, `shop prices: nil` too, where
-      a tool offers only the messages with a reason. It needs an object
-      that stands before another and passes on what is offered. From
-      Quasar and tacit. Medium.
+- [x] 3. **Code as what a model does.** One piece of Skep code over the
+      objects handed to it, in place of a call at a time. From Quasar and
+      tacit. Medium. Done: `coding` of an agent, `lib/code.skep`. It was to
+      need an object that stands before another and passes on what is
+      offered; it works on the tools instead, from a vat of its own. For
+      it a turn can wait (`aVat pause`) and a turn that takes too much
+      memory is stopped. Left:
+    - [ ] what code called is not in the conversation, only the code and
+          what it came to: a task could keep a list of the calls
+    - [ ] several calls of one piece of code at the same time: each is
+          waited for before the next, also when they go to different vats
+    - [ ] a piece of code that proved useful, kept as a tool
 - [ ] 4. **Asking a person once.** What waits for a yes at one moment is put
       in one question. From Quasar. Small.
 - [ ] 5. **An error has a kind**, a symbol beside its text, for programs that

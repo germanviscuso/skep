@@ -54,6 +54,7 @@ lib/tool.skep   tools: an object's messages, or a block, as what a model
 lib/answer.skep what an answer is to be when it is a value and not a
                 text, and the tool a model gives it by
 lib/kept.skep   what a tool answered and a model is given a name for
+lib/code.skep   code a model writes over its tools, and the vat it runs in
 lib/task.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
 lib/memory.skep what an agent notes and is shown again: an object it holds

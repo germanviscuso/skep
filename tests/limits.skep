@@ -58,3 +58,25 @@ h memoryLimit: nil.
 h resume.
 g6 printLine.
 h state printLine.
+
+"A turn that would not end is stopped when its vat holds twice what it
+ may, and no onError: takes it. What it held goes with it, so the vat goes
+ on: only one that still holds too much then is stopped, as above."
+v := traits vat start: (|
+    double = ( | x | x := 'abcdefgh'. [ true ] whileTrue: [ x := x , x ] ).
+    chain = ( | x | [ true ] whileTrue: [ x := { x } ] ).
+    deep = ( self deep. ^ 1 ).
+    big = ( {} new: 90000000 ).
+    caught = ( ^ [ self double ] onError: [ :e | 'caught' ] ).
+    "Much is made and little held."
+    fine = ( 1 to: 5000 do: [ :i | { i. i } ]. ^ 'fine' ).
+|) supervisor: boss.
+v memoryLimit: 60000.
+r := v root.
+{ #double. #chain. #deep. #big. #caught. #fine } do: [ :each |
+    (r <- perform: each with: {})
+        whenResolved: [ :x | (each asString , ': ' , x) printLine ]
+        whenBroken: [ :e | (each asString , ': ' , ((e message indexOf: 'the turn was stopped') = 1
+            ifTrue: [ 'stopped' ] ifFalse: [ e message ])) printLine ] ].
+v state printLine.
+(v heapUsed < 60000) printLine.

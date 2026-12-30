@@ -79,7 +79,8 @@ traits vat _AddSlots: (|
      and turns of loops) is stopped, and no onError: takes that. A vat
      holding more than memoryLimit bytes when a turn ends is stopped: it
      takes no more turns until it is resumed, and its supervisor is told
-     as of an error."
+     as of an error. A turn during which it comes to hold twice that is
+     stopped as well."
     turnLimit = ( _VatInfo: #turnLimit ).
     turnLimit: count = ( _VatLimit: #turn To: count ).
     memoryLimit = ( _VatInfo: #memoryLimit ).

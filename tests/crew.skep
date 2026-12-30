@@ -114,7 +114,7 @@ hoard := (|
     kept := nil.
     n := 0.
     ask: text = ( n := n + 1. ^ n ).
-    keep = ( kept := {} new: 100000. ^ 'kept' ).
+    keep = ( kept := {} new: 50000. ^ 'kept' ).
     spin = ( [ true ] whileTrue: [ n := n + 1 ] ).
 |).
 crew add: hoard as: #hoard.

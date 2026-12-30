@@ -1,0 +1,12 @@
+reply
+{"calls":[{"id":"1","name":"run_code","arguments":{"code":"total := 0.\nstore crates do: [ :each | total := total + (store weightOf: each) ].\ntotal"}}],"tokens":400}
+.
+reply
+{"calls":[{"id":"3","name":"answer","arguments":{"answer":1307}}],"tokens":60}
+.
+reply
+{"calls":[{"id":"4","name":"run_code","arguments":{"code":"(store crates select: [ :each | (store weightOf: each) > 80 ]) do: [ :each | store sell: each ]"}}],"tokens":400}
+.
+reply
+{"text":"They are sold.","tokens":60}
+.

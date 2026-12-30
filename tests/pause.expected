@@ -1,0 +1,10 @@
+100
+30
+told: unlucky
+false
+0
+a promise
+1
+unhandled error in vat 0: the vat that was asked has ended
+a broken promise: the vat that was asked has ended
+a turn does not pause inside an attempt: that could not be undone

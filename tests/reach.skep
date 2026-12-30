@@ -1,0 +1,41 @@
+"What code a model writes could get hold of (lib/code.skep). It holds
+ values of the ordinary kinds, the bench it runs on and what stands for
+ the agent's objects. From each of those this follows every slot that
+ holds an object, as far as they go, and none is to lead to what opens
+ other things: mirrors, vats, the compiler, the tools' own side. A slot
+ that would lead there may be added to a library by someone who has none
+ of this in mind."
+closed := { #mirror -> traits mirror. #vat -> traits vat. #compiler -> traits compiler.
+    #codeRunner -> traits codeRunner. #coder -> traits coder. #tool -> traits tool.
+    #task -> traits task. #model -> traits model. #evaluator -> traits evaluator.
+    #image -> traits image. #resolver -> traits resolver. #shelf -> traits shelf }.
+failed := [ 1 foo ] onError: [ :e | e ].
+starts := { #integer -> 1. #float -> 1.5. #string -> 'a'. #symbol -> #a. #array -> { 1 }.
+    #block -> [ 1 ]. #nil -> nil. #true -> true. #false -> false. #object -> (| a = 1 |).
+    #error -> failed. #json -> traits json object.
+    #bench -> (traits codeBench for: nil asking: [ :a :b :c | nil ]).
+    #thing -> (traits codeThing called: 'kept:1' printing: 'it') }.
+"Answers whether any of `goals` was come to from `start`, and says how."
+search := [ :start :goals | | queue seen at found |
+    queue := traits list new.
+    seen := traits list new.
+    queue add: { start value. start key asString }.
+    at := 1.
+    found := false.
+    [ at <= queue size ] whileTrue: [ | value way |
+        value := (queue at: at) at: 1.
+        way := (queue at: at) at: 2.
+        at := at + 1.
+        goals do: [ :each | each value == value ifTrue: [
+            found := true.
+            (way , ' leads to ' , each key asString) printLine ] ].
+        { value. value _Behavior } do: [ :holder | holder _Kind == #object ifTrue: [
+            holder _SlotNames do: [ :name | | next |
+                next := holder _SlotAt: name.
+                (next _Kind == #object and: [ (seen anySatisfy: [ :each | each == next ]) not ]) ifTrue: [
+                    seen add: next.
+                    queue add: { next. way , ' ' , name asString } ] ] ] ] ].
+    found ].
+(starts anySatisfy: [ :each | search value: each value: closed ]) printLine.
+"That it finds what is there:"
+search value: #json -> traits json object value: { #json -> traits json }.

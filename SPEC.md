@@ -431,7 +431,8 @@ host knows about time. Dates, the calendar, parsing and printing are Skep
 code (`lib/time.skep`), and the VM has no primitive that reads a clock:
 invariant 5 would not survive one. With `--replay` the clock is answered
 from the recording like any other port, and `--record` writes its answers
-down.
+down. A recording keeps an answer to the byte: what a command wrote is
+played back with its line ends as they were (`tests/driver/exact.skep`).
 
 `--journal FILE`, `--rerun FILE`, `--until N` and `--show-journal FILE`
 keep, apply and list a journal (section 8).
@@ -905,6 +906,41 @@ sort of thing it came to.
 The block of `asking:` and a box of tools get arguments as JSON text, so
 they get the text of a thing in the place of its name. They are on the
 program's side: a person who is to allow a payment has to see it.
+
+**A model may write code instead of calls** (`coding`, `lib/code.skep`).
+The question was what the code may touch. Handing it the agent's objects
+was tried by hand first: it could send them any message they understand,
+`shop prices: nil` too, where a tool offers only the messages with a
+reason. So it is not handed the objects, and no object was made that
+stands before one and passes on what is offered. It is handed the tools:
+
+- The code runs in *a vat of its own*, started for it and ended after it,
+  with limits on fuel, memory and calls. It can change nothing that lasts.
+- What it holds there is a *bench*. A message to the bench, or to a name
+  on it, is looked for among the tools and becomes a call of that tool,
+  made by the task in the agent's vat, as if the model had called it. So
+  there is one way to a tool and not two, and what stands on that way
+  (`asking:`, what is kept and what is unseen) stands for code as well.
+- *Data comes across, objects do not.* A text, a number, a list or JSON
+  comes whole; for anything else the code gets something with its name and
+  its text, that a tool can be given and that does nothing. A far
+  reference would have been the easy way, and would have let `<-` send
+  the object anything.
+- *The code sees what the model is not to see*, and may add it up. A run
+  that was given something unseen comes to something unseen, whatever it
+  answers or prints, and its errors too.
+- *All of it is compiled before any of it is run*, so a slip in the last
+  line does not leave the first half done.
+
+A tool is waited for where it is called (`pause`, "Halted turns"), so
+the code reads as if the tools were near, with no promises in it. The
+task itself waits as it does for any tool in another vat: `ask:` then
+answers a promise.
+
+That the bench leads nowhere else is looked at by `tests/reach.skep`: it
+follows every slot that holds an object, from each kind of value code can
+hold, and fails if one leads to a mirror, a vat, the compiler or the
+tools' own side.
 
 **Waiting.** The port suspends the vat, as always. A tool that is far
 away answers a promise, and the task then goes on in a later turn, when
@@ -1580,10 +1616,21 @@ has allocated an eighth of its limit since it was last measured. If what
 is alive is more than the limit, the vat is stopped, as `stop` stops it,
 and its supervisor (or the host) is told as of an error. What happens then
 is the supervisor's business: end it, or raise the limit and `resume` it.
-A turn is never stopped part of the way through for memory. Stopping at a
-point that depends on when the collector happens to run would break
-invariant 5, and allocation is counted the same however it runs. A turn
-that allocates without end is stopped by its fuel.
+
+A turn may go over the limit while it runs, up to twice as much, so that
+one that ends a little over it has done its work and can be given more.
+Past twice the limit the turn is stopped where it is, and no `onError:`
+takes that; what it held goes with it, and the vat goes on unless it then
+still holds too much. For this the interpreter compares what the vat has
+allocated with a mark after each send and at each turn of a loop, and
+when an eighth of the limit has been allocated since the last time it
+collects and measures. That does not depend on when the collector happens
+to run, or on how the run is sliced (invariant 5), since allocation is
+counted the same however either goes. The mark is saved with an image.
+Before, only fuel stopped such a turn, and it does not stop one that
+doubles a text: thirty rounds of that cost next to no fuel and took all
+the memory the machine had, and the process with it. An array asked for
+by its size is refused at once if it is more than the vat could hold.
 
 ### A vat forked
 
@@ -1904,6 +1951,22 @@ again, still owing the same.
 `proceed` carries on after it. In a vat that does not halt it ends the
 turn with the error `halt`.
 
+**Waiting.** `aVat pause` keeps the turn that sends it in the same way,
+for the opposite reason: nothing is wrong, and the turn waits for
+something a later turn will bring. That turn takes it up with `proceed:
+value`, and `pause` answers the value. Nobody is told of it (the host is
+told of a halt), and the vat need not be one that halts. It is a third
+reason to keep a turn and nothing else new in the VM: what waits, for
+what, and what goes on with it is Skep code (`lib/code.skep`;
+`tests/pause.skep` has it in twenty lines). A turn the host started
+cannot pause, and neither can one in an attempt.
+
+There is no `wait` for promises made of this, on purpose. While a turn
+is paused the vat's other turns run and can change what it was in the
+middle of, which is the one thing a turn is promised not to meet. Where
+it is used, the vat was started for one piece of code and has no other
+turns but those that bring its answers.
+
 **Stepping.** A halted turn can go on and stop again shortly after.
 
 | | |
@@ -1914,7 +1977,7 @@ turn with the error `halt`.
 | `stepWithin: depth` | what the three above are made of: stop at the next one where the running context is no deeper than `depth` |
 | `goOn` | go on from where it stands, with no stop asked for |
 | `where`, `pending` | a line saying where it stands; the send it is about to make, as `{ selector. receiver. arguments }` |
-| `reason` | `#error`, `#halt` or `#step` |
+| `reason` | `#error`, `#halt`, `#pause` or `#step` |
 
 The VM's part in this is one mechanism and no policy. A turn that goes on
 can be told a depth; the scheduler then runs it one unit of fuel at a

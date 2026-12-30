@@ -30,6 +30,8 @@ tools
 task
 answers
 shelf
+coding
+reach
 task_vats
 memory
 models

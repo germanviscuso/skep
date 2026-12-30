@@ -1,0 +1,32 @@
+"Code as what a model does: thirty questions to a tool in one piece of
+ code. What the code says is the model's affair; what came of it is not."
+store := (|
+    names = ( | out |
+        out := {}.
+        1 to: 30 do: [ :i | out := out , { 'crate' , i printString } ].
+        ^ out ).
+    sold := {}.
+    crates = ? 'The names of all crates' ( self names ).
+    weightOf: aString = ? 'What a crate weighs, in kilos' ( | n |
+        n := (aString copyFrom: 6 to: aString size) asInteger.
+        ^ (n * n) \\ 97 ).
+    sell: aString = ? 'Sell a crate' ( sold := sold , { aString }. ^ 'sold' ).
+|).
+keeper := (|
+    parent* = traits agent.
+    model = model.
+    intent = 'Keeps a store of crates'.
+    tools = { #store -> store }.
+    coding = true.
+|).
+right := store names inject: 0 into: [ :sum :each | sum + (store weightOf: each) ].
+answered := nil.
+t := (keeper task: 'What do all the crates weigh together? Use code for it: do not ask for the weights one by one.') as: #integer.
+t run whenResolved: [ :it | answered := it ].
+(answered = right) printLine.
+(t conversation transcript includesSubstring: 'run_code') printLine.
+(t rounds < 15) printLine.
+
+heavy := store names select: [ :each | (store weightOf: each) > 80 ].
+(keeper ask: 'Sell every crate that weighs more than 80 kilos, and no other. Use code for it.') whenResolved: [ :it | nil ].
+(store sold sorted = heavy sorted) printLine.

@@ -333,7 +333,7 @@ static Obj *halted(Vat *v, Value x)
  *   context     the context the error happened in, or nil once it has gone
  *   stack       that context and its senders, the newest first
  *   state       #halted, #resumed (it went on) or #ended
- *   reason      #error, #halt (it was sent halt) or #step
+ *   reason      #error, #halt (it was sent halt), #pause or #step
  *   canRetry    whether what failed can be run again
  *   canProceed  whether it can go on with a value in place of what failed
  */
@@ -373,6 +373,7 @@ int halt_info_prim(Vat *v, Value *res)
     } else if (IS("reason")) {
         int64_t reason = INT_VAL(h->f[H_REASON]);
         *res = intern(v, reason == HALT_BY_STEP   ? "step"
+                         : reason == HALT_BY_PAUSE ? "pause"
                          : reason == HALT_BY_HALT ? "halt"
                                                   : "error");
     } else if (IS("canRetry")) {
@@ -394,6 +395,26 @@ int halt_request_prim(Vat *v, Value *res)
     (void)res;
     v->halt_request = 1;
     vat_error(v, "halt");
+    return PRIM_FAIL;
+}
+
+/* `aVat _Pause`: keep this turn as a halted one and tell nobody, so that
+ * a later turn can go on with it (_HaltProceed:): it waits for something.
+ * A vat need not halt on errors for that. */
+int pause_prim(Vat *v, Value *res)
+{
+    (void)res;
+    if (!v->turn_queued) {
+        vat_error(v, "only a turn that a message began can pause");
+        return PRIM_FAIL;
+    }
+    if (v->halted != V_NIL && obj_size(OBJ(v->halted)) >= MAX_HALTED) {
+        vat_error(v, "this vat keeps as many turns as it can (%d)",
+                  MAX_HALTED);
+        return PRIM_FAIL;
+    }
+    v->halt_request = 2;
+    vat_error(v, "pause");
     return PRIM_FAIL;
 }
 

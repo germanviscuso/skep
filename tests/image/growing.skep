@@ -1,0 +1,17 @@
+"An image saved while a turn in another vat is on its way to more memory
+ than its vat may hold. When a turn is measured goes by what has been
+ allocated since it was last, and that has to be in the file: the turn is
+ stopped with as many bytes here as in the image that goes on from it."
+v := traits vat start: (|
+    chain = ( | x | [ true ] whileTrue: [ x := { x } ] ).
+|).
+v memoryLimit: 500000.
+p := nil.
+"(The save comes after the other vat has had its go, and before its turn
+ is over.)"
+result := [
+    p := v root <- chain.
+    1 to: 30000 do: [ :i | i yourself ].
+    v state printLine.
+    image save: 'skep-test.image' ] value.
+p printLine.

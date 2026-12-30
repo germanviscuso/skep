@@ -29,3 +29,11 @@ vat 3: the vat holds more than its limit and has been stopped (#stopped)
 true
 a promise for 'grabbed'
 idle
+double: stopped
+chain: stopped
+deep: stopped
+big: an array of that size is more than this vat may hold
+caught: stopped
+fine: fine
+idle
+true

@@ -118,6 +118,7 @@ static void vat_finalize(Vat *t)
     t->wait_request = t->held = t->q_head = t->q_tail = V_NIL;
     t->exports = t->pending = t->turn_promise = V_NIL;
     t->turn_what = t->wait_name = V_NIL;
+    t->halted = t->turn_extra = V_NIL; /* its kept turns are gone too */
     for (int i = 0; i < WK_COUNT; i++)
         t->wk[i] = V_NIL;
     t->nstack = 0;
@@ -1249,7 +1250,7 @@ static void park(Vat *v)
         v->turn_reply_vat = -1;
         v->turn_reply_id = -1;
     }
-    if (v->image->cfg.host.halted)
+    if (v->image->cfg.host.halted && v->halt_kind != HALT_BY_PAUSE)
         v->image->cfg.host.halted(v->image->cfg.host.ud, v->id, v->err,
                                   v->trace, !queued,
                                   v->halt_kind == HALT_BY_STEP);
@@ -1658,6 +1659,35 @@ static void check_memory(Vat *v)
              "the vat holds more than its limit and has been stopped");
     v->stopped = 1;
     unhandled(v, &t, 0, 0);
+}
+
+/*
+ * The same within a turn, asked by the interpreter at a safepoint when
+ * alloc_bytes has come to memory_due: a turn that does not end would
+ * otherwise take what memory the machine has. A turn may hold more than
+ * the limit while it runs, up to twice as much: it is let come to its end,
+ * and then the vat is stopped and its supervisor can give it more, with
+ * nothing lost. Past that the turn is stopped where it is. Answers whether
+ * it is, with the error set. Whether the vat still holds too much is
+ * looked at after it as after any other.
+ */
+int vat_over_memory(Vat *v)
+{
+    if (!v->memory_limit) {
+        v->memory_due = UINT64_MAX;
+        return 0;
+    }
+    if (v->memory_due) {
+        vat_gc(v, 0);
+        if (v->live_after_gc / 2 > v->memory_limit) {
+            vat_error(v, "the turn was stopped: the vat holds %zu bytes, "
+                         "more than twice its limit of %zu",
+                      v->live_after_gc, v->memory_limit);
+            return 1;
+        }
+    }
+    v->memory_due = v->alloc_bytes + v->memory_limit / 8;
+    return 0;
 }
 
 static int runnable(const Vat *v)
@@ -2832,6 +2862,7 @@ int vat_limit_prim(Vat *v, Value *res)
     } else {
         t->memory_limit = (size_t)limit;
         t->memory_checked = t->alloc_bytes;
+        t->memory_due = 0;
     }
     *res = P_RECV;
     return PRIM_OK;

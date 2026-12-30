@@ -44,6 +44,12 @@ traits tool _AddSlots: (|
     form = nil.
     receiver = nil.
     selector = nil.
+    "How it is said in code a model writes (lib/code.skep): whom to, and
+     by what name; and whether it is a message of an object's, said as
+     that message is."
+    group = nil.
+    plainName = ( name ).
+    isSpoken = false.
     schema = ( json write: form ).
 
     "A tool that runs a block. `arguments` says what it takes, in the
@@ -109,14 +115,18 @@ traits tool _AddSlots: (|
         made := lists new.
         told do: [ :each |
             ((each at: 3) isString and: [ self isWord: (each at: 1) ]) ifTrue: [
-                made add: (self name: (self nameFor: (each at: 1) after: prefix)
+                made add: (self spoken: (self name: (self nameFor: (each at: 1) after: prefix)
                                 why: (((each at: 1) == #ask: and: [ why isString ])
                                     ifTrue: [ (each at: 3) , '. What it is for: ' , why ]
                                     ifFalse: [ each at: 3 ])
                                 takes: (self argumentsOf: (each at: 2))
                                 receiver: anObject
-                                selector: (each at: 1)) ] ].
+                                selector: (each at: 1)) to: prefix) ] ].
         ^ made asArray ).
+    spoken: aTool to: prefix = ( | one whom |
+        one := aTool.
+        whom := prefix isNil ifTrue: [ nil ] ifFalse: [ prefix asString ].
+        ^ (| parent* = one. group = whom. isSpoken = true |) ).
     "A far reference is not looked into: what it leads to is asked what
      it offers."
     isTool: anObject = (
@@ -139,11 +149,15 @@ traits tool _AddSlots: (|
                                               ifFalse: [ prefix asString , '_' , (each at: 1) ])
                            among: taken.
             taken add: called.
-            self box: aBox tool: (each at: 1) name: called why: (each at: 2) schema: (each at: 3) ] ).
-    box: aBox tool: itsName name: aName why: aString schema: aText = (
-        (|
+            self box: aBox tool: (each at: 1) name: called why: (each at: 2) schema: (each at: 3)
+                 to: prefix as: (self fit: (each at: 1) among: {}) ] ).
+    box: aBox tool: itsName name: aName why: aString schema: aText to: prefix as: aWord = ( | whom |
+        whom := prefix isNil ifTrue: [ nil ] ifFalse: [ prefix asString ].
+        ^ (|
             parent* = proto.
             name = aName.
+            group = whom.
+            plainName = aWord.
             description = aString.
             schema = aText.
             box = aBox.
@@ -170,7 +184,7 @@ traits tool _AddSlots: (|
         ^ c ).
     rename: aTool to: aName = (
         self check: aName.
-        ^ (| parent* = aTool. name = aName |) ).
+        ^ (| parent* = aTool. name = aName. group = nil. plainName = aName. isSpoken = false |) ).
 
     name: aName why: aString takes: arguments receiver: anObject selector: aSelector = ( | called shape |
         self check: aName.
@@ -341,9 +355,10 @@ traits tool _AddSlots: (|
         ^ self textOf: value ).
 
     "What a tool answered, as { whether it went well. a text }, and the
-     thing itself after them if the tool gave that."
+     thing itself after them if the tool gave that, and whether something
+     unseen went into it if it gave that too."
     outcome: value = (
-        (value isArray and: [ (value size between: 2 and: 3)
+        (value isArray and: [ (value size between: 2 and: 4)
             and: [ ((value at: 1) == true or: [ (value at: 1) == false ])
             and: [ (value at: 2) isString ] ] ]) ifTrue: [ ^ value ].
         ^ { true. self textOf: value } ).

@@ -62,14 +62,15 @@ static const char *sym_text(Value s)
 
 /*
  * Whether the turn an error has just stopped is to be kept as a halted turn
- * (debug.c). The vat must be one that halts, with room for another. A turn
+ * (debug.c). The vat must be one that halts, or the turn one that asked to
+ * pause, with room for another. A turn
  * the host started is kept only if the error happened beneath its first
  * context: a statement that fails on the spot has nothing in it to look at
  * and can be given again.
  */
 int vat_keeps_turn(Vat *v)
 {
-    if (!v->halts || v->ctx == V_NIL)
+    if ((!v->halts && v->halt_kind != HALT_BY_PAUSE) || v->ctx == V_NIL)
         return 0;
     /* Not inside an attempt: the turn fails, and the attempt is undone
      * with it (image.c). A turn set aside with an attempt open would
@@ -944,6 +945,8 @@ run:
             LOAD();
             if (v->waiting)
                 LEAVE(SKEP_WAIT);
+            if (v->alloc_bytes >= v->memory_due)
+                goto memory;
             break;
         }
         case OP_JUMP:
@@ -951,7 +954,12 @@ run:
             break;
         case OP_JUMP_BACK:
             pc += 2 - ((code[pc] << 8) | code[pc + 1]);
-            if (--fuel <= 0)
+            fuel--;
+            /* Before the fuel is looked at, or whether it is measured
+             * here would depend on how the host slices the run. */
+            if (v->alloc_bytes >= v->memory_due)
+                goto memory;
+            if (fuel <= 0)
                 YIELD();
             break;
         case OP_JUMP_IF_TRUE:
@@ -1171,6 +1179,19 @@ run:
         }
     }
 
+memory:
+    /* The vat has allocated enough to be measured (image.c). */
+    SAVE();
+    if (!vat_over_memory(v)) {
+        LOAD();
+        goto run;
+    }
+    vat_build_trace(v);
+    v->halt_kind = HALT_BY_ERROR;
+    v->nstack = 0;
+    v->ctx = V_NIL;
+    LEAVE(SKEP_ERROR);
+
 error:
     if (v->own_retry) {
         /* Not an error: the vat has just taken its own copy of the
@@ -1198,7 +1219,9 @@ error:
         LOAD();
         goto run;
     }
-    v->halt_kind = v->halt_request ? HALT_BY_HALT : HALT_BY_ERROR;
+    v->halt_kind = v->halt_request == 2   ? HALT_BY_PAUSE
+                   : v->halt_request ? HALT_BY_HALT
+                                     : HALT_BY_ERROR;
     v->halt_request = 0;
     vat_build_trace(v);
     v->nstack = 0;

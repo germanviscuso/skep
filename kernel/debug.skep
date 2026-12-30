@@ -5,6 +5,14 @@ traits vat _AddSlots: (|
     haltOnError: aBoolean = ( _VatHalts: aBoolean ).
     halted = ( _VatHalted ).
     haltedCount = ( _VatInfo: #halted ).
+    "Keep the turn that asks as it stands and let the vat's others run,
+     until one of them goes on with it: `(aVat halted at: 1) proceed:
+     value`, and then `pause` answers the value. It is how a turn waits
+     for something that another will bring it. Nobody is told, as they
+     are of a halt, and a vat need not halt on errors for it. While it
+     waits, what it was working on may be changed by others: that is
+     what a turn is otherwise spared."
+    pause = ( _Pause ).
 |).
 
 "One activation of a method or a block in a halted turn. Its variables are

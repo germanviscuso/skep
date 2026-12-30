@@ -287,6 +287,13 @@ keeper := (|
 keeper ask: 'Sell two, and say what is left.'
 ```
 
+`ask:as:` answers a value and not a text (`as: #integer`, `as: #('yes'
+'no')`, one of several objects). What a tool answers can stay in the image
+with a name the model hands on, when it is long, an object, or nothing the
+model should read; and with `coding = true` a model may write a piece of
+Skep over its tools in place of thirty calls, which runs in a vat of its
+own with nothing else in it.
+
 Any other object can be handed to it as well, in this vat or another, and
 so can another agent. A conversation (`ask:in:`) goes on from what was
 said, and a memory is what an agent notes for later ones; both are

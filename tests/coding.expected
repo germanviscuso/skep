@@ -1,0 +1,74 @@
+how the tools are said:
+nothing
+    shop fruits
+    shop left: aString
+    shop move: anInteger from: aString to: anotherString
+    shop customers
+    shop ageOf: aPerson
+    files read_file: path limit: limit
+    files now
+    day_of: date
+    add: a b: b
+what it comes to:
+11
+7
+{'apples: 5'. 'pears: 2'}
+{3. 4}
+dictionary {'apples' -> 3. 'pears' -> 4}
+7
+now was given {}
+1 May is a Tuesday
+read-file was given {"path":"/a"}
+read-file was given {"path":"/a","limit":3}
+1
+2
+3
+over
+7
+(| a |)
+nil
+objects that stay where they are:
+{36. 41}
+the person Bo
+(kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for)
+error in statement 1: the person Ada can only be handed to a tool here: it does not do age
+true
+what goes wrong:
+error in statement 2: no such fruit: plums
+dictionary {'apples' -> 4. 'pears' -> 3}
+told: no such fruit: plums
+error in statement 1: aString is to be of type string, and is 3
+error in statement 1: a tool can be given texts, numbers, lists, JSON objects and what tools answered, and not a block
+error in statement 1: 'price' is not understood by an object
+error in statement 1: 'stock:' is not understood by an object
+error in statement 1: 'write_file:' is not understood by an object
+error in statement 1: files_now takes nothing
+read-file was given {"path":"/a","lines":3}
+error: nothing was run. line 1: expected ')'
+dictionary {'apples' -> 4. 'pears' -> 3}
+and what it cannot reach:
+error in statement 1: 'traits' is not understood by an object
+error in statement 1: 'processes' is not understood by an object
+error: nothing was run. line 1: unknown primitive '_IntAdd:'
+error in statement 1: slots can only be added to a slot object
+error: the turn used all the fuel a turn may use in this vat (60000)
+error: the turn was stopped: the vat holds 321744 bytes, more than twice its limit of 150000
+error in statement 1: this code has made 6 calls, and may make no more
+6
+0
+kept things, and what is not to be seen:
+asked: pay {"aNumber":2177}
+paid 2177
+done. It came to a text. That is not shown to you; it is kept as kept:1: give a tool that name in place of the thing, whatever kind it asks for
+done. It came to a text. That is not shown to you; it is kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for
+done. It came to a list. That is not shown to you; it is kept as kept:3: give a tool that name in place of the thing, whatever kind it asks for
+done. It came to a number. That is not shown to you; it is kept as kept:4: give a tool that name in place of the thing, whatever kind it asks for
+error: it did not go well. Why is not shown to you; it is kept as kept:5: give a tool that name in place of the thing, whatever kind it asks for
+2
+4
+error in statement 1: 'foo' is not understood by an array of 3
+an answer that is a value, and one that is an object:
+true
+the person Bo
+(kept as kept:2: give a tool that name in place of the thing, whatever kind it asks for)
+taken
