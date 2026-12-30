@@ -109,7 +109,7 @@ const char *skep_journal_kind(int kind)
  * turned away with the reason, and not at the first check that fails. */
 int64_t journal_settings(const Image *img)
 {
-    return (int64_t)(img->cfg.heap_bytes << 1 | (img->cfg.gc_stress != 0));
+    return (int64_t)(img->cfg.heap_bytes << 2 | (img->cfg.gc_stress & 3));
 }
 
 /* The number of the state the image is in now. Taking it collects every

@@ -2504,6 +2504,23 @@ of every test. The C is no smaller for this: about as much came in (the
 trusted way of making a method, what the image port is asked) as went
 out (the host's loop over statements, its printing of results).
 
+**The mode that collects at every allocation** is where that time went,
+and it was given back the next day. `--gc-stress` is a way of testing
+the VM: a C function that holds a value across an allocation is found
+out when every allocation moves every object. Two things in it were
+done over and over to no purpose. The reader ran the compiler in that
+mode for every statement of every program, which `tests/compiler.skep`
+does once; so a vat can be spared (`aVat spare:`, `isSpared`), and the
+reader spares its own. It is Skep code that says so, and the flag is
+part of the vat's record in a saved image: the collector then runs at
+the same moments in a rerun, which matters where vats pass references
+(above, One state, one file). And every start of a program that
+compiles the kernel made the built-in objects in that mode, 0.4 s a
+start, which is the one place the VM's compiler is tested so and needs
+testing once; `SkepConfig.gc_stress` is 2 to ask for it
+(`--gc-stress-boot`), and the suite does, once for each build. `make
+test`: 152 s before the runner, 265 s with it, 130 s now.
+
 ### Code that hardens
 
 Decided in December 2026, after weighing six proposals for what a

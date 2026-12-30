@@ -199,7 +199,12 @@ traits reader _AddSlots: (|
     images = traits image.
     vats = traits vat.
 
+    "(What this vat does is run the compiler. In the mode that collects
+     at every allocation a test of the compiler's own does that; done
+     again here, for every statement of every program, it took most of
+     the time that mode takes.)"
     read: aRunner image: aPort = (
+        vats current spare: true.
         runner := aRunner.
         image := images on: aPort.
         text := image text.

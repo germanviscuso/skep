@@ -367,6 +367,7 @@ int vat_end_prim(Vat *v, Value *res);
 int vat_supervisor_prim(Vat *v, Value *res);
 int vat_root_prim(Vat *v, Value *res);
 int vat_halts_prim(Vat *v, Value *res);
+int vat_spare_prim(Vat *v, Value *res);
 int vat_halted_prim(Vat *v, Value *res);
 int halt_end_prim(Vat *v, Value *res);
 /* debug.c */
@@ -568,6 +569,9 @@ struct SkepVat {
     uint8_t *to_top;
     size_t space_size, live_after_gc;
     int gc_stress, in_gc;
+    /* Skep code has said this vat need not collect at every allocation
+     * where the program says vats do (`aVat spare:`). Saved with it. */
+    int spared;
 
     /* roots */
     Value result; /* result of the last completed turn */

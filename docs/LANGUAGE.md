@@ -1106,6 +1106,13 @@ the work of the vat's collector, which moves the copy each time it runs.
 A program that adds its behaviour to objects of its own never pays it.
 What a vat is handed and what it makes are always its own.
 
+A program can be told to collect at every allocation, in every vat
+(`--gc-stress`). It is a way of testing the VM, and slow. `aVat spare:
+true` leaves a vat out of it, and `isSpared` asks; nothing else about
+the vat changes, and without that flag it means nothing. The vat that
+reads a program's text spares itself, since all it runs is the
+compiler.
+
 A vat can be given limits. A turn that has used `turnLimit` of fuel, which
 is counted in sends and turns of loops, is stopped, and no `onError:`
 takes that:
@@ -2653,7 +2660,7 @@ What to know:
 - What your code printed is printed again in a rerun. The values the
   prompt showed are not.
 - A journal is for the Skep that wrote it, like an image, and for the same
-  `--heap` and `--gc-stress` settings.
+  `--heap` and `--gc-stress` settings (`--gc-stress-boot` is another).
 - It only grows. There is no way yet to drop what a saved image has made
   unnecessary.
 - If the process is killed while a model is answering, that one question

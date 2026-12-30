@@ -1022,6 +1022,7 @@ OUTSIDE(vat_collect_prim, "a vat is not collected")
 OUTSIDE(vat_limit_prim, "a vat's limits are not changed")
 OUTSIDE(vat_supervisor_prim, "a vat's supervisor is not changed")
 OUTSIDE(vat_halts_prim, "whether a vat keeps failed turns is not changed")
+OUTSIDE(vat_spare_prim, "whether a vat is spared is not changed")
 OUTSIDE(halt_request_prim, "a turn does not halt")
 OUTSIDE(halt_retry_prim, "a halted turn is not taken up")
 OUTSIDE(halt_proceed_prim, "a halted turn is not taken up")
@@ -1128,6 +1129,7 @@ const PrimDef skep_prims[] = {
     {"_AttemptUndo:", 1, attempt_undo_prim},
     {"_AttemptKeep", 0, attempt_keep_prim},
     {"_VatHalts:", 1, outside_vat_halts_prim},
+    {"_VatSpare:", 1, outside_vat_spare_prim},
     {"_VatHalted", 0, vat_halted_prim},
     {"_Halt", 0, outside_halt_request_prim},
     {"_HaltInfo:", 1, halt_info_prim},

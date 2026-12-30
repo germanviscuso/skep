@@ -165,7 +165,7 @@ static Vat *vat_blank(Image *img)
     if (!v)
         return NULL;
     v->image = img;
-    v->gc_stress = img->cfg.gc_stress;
+    v->gc_stress = img->cfg.gc_stress != 0;
     v->host = img->cfg.host;
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
@@ -229,6 +229,9 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
         return vat_register(img, v, 0);
     }
 
+    /* (SkepConfig.gc_stress says whether making the built-in objects
+     * is collected at every allocation too.) */
+    v->gc_stress = img->cfg.gc_stress > 1;
     bootstrap(v);
 
     size_t pos = 0;
@@ -240,6 +243,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
             break;
         ok = r > 0 && vat_run(v, &fuel) != SKEP_ERROR;
     }
+    v->gc_stress = img->cfg.gc_stress != 0;
     /* Every message a vat is sent starts in this method. */
     Lookup lk;
     if (ok && (!vat_lookup(v, v->wk[WK_VAT],

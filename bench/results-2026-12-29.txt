@@ -115,3 +115,12 @@ pass over tests/*.skep in each mode, before and after: plain 2.8 and
 2.3 s; --fuel 7 --verify 1.9 and 2.3 s; --gc-stress 20.6 and 49.2 s. In
 that last mode the vat that reads a test's text collects at every
 allocation the compiler makes.
+
+30 December. The suite's time, after two changes to the mode that
+collects at every allocation: the vat that reads a program's text spares
+itself (`aVat spare:`), and the built-in objects are made in that mode
+only when asked (--gc-stress-boot). `make test`: 265 s, then 193 s with
+the first, then 130 s with both; it was 152 s before files were run by
+the image. A start of the first-stage program in that mode: 399 ms
+before, 20 ms after; with --gc-stress-boot, 449 ms. Neither changes what
+a program does outside that mode, and no benchmark runs in it.

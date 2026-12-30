@@ -5,6 +5,10 @@
 me := traits vat current.
 me id printLine.
 (traits image vats collect: [ :v | v id ]) printLine.
+"(A program can be told to collect at every allocation, to test the VM;
+ the tests are run so. The reader says of its own vat that it is spared
+ that: what it runs is the compiler, which has a test of its own.)"
+(traits image vats collect: [ :v | v isSpared ]) printLine.
 me doing printLine.
 "(The runner is kept for the reader, which holds a reference to it.)"
 me exports printLine.

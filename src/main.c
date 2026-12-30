@@ -1984,6 +1984,7 @@ static void usage(void)
             "                 others may have it (default 20000; small for tests)\n"
             "  --heap BYTES   initial heap size (default 1048576)\n"
             "  --gc-stress    collect on every allocation\n"
+            "  --gc-stress-boot  and while the built-in objects are made\n"
             "  --keep-going   continue a file after a runtime error\n"
             "  --driver CMD   run CMD and attach it as the port `model`\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
@@ -2031,6 +2032,8 @@ int main(int argc, char **argv)
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--gc-stress")) {
             cfg.gc_stress = 1;
+        } else if (!strcmp(argv[i], "--gc-stress-boot")) {
+            cfg.gc_stress = 2;
         } else if (!strcmp(argv[i], "--stats")) {
             stats = 1;
         } else if (!strcmp(argv[i], "--fuel") && i + 1 < argc) {

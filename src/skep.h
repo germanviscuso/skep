@@ -80,7 +80,15 @@ typedef struct SkepHost {
 
 typedef struct SkepConfig {
     size_t heap_bytes; /* initial heap size; 0 selects the default */
-    int gc_stress;     /* collect on every allocation (for testing the VM) */
+    /*
+     * For testing the VM. 1: every vat collects at every allocation, but
+     * for a vat that Skep code has spared (`aVat spare:`). 2: the first
+     * vat does so while the built-in objects are made as well, which is
+     * where the VM's compiler and the bootstrap are tested and takes
+     * long: once is enough for that, where a suite starts the program
+     * a thousand times.
+     */
+    int gc_stress;
     /*
      * Which methods are checked before the interpreter may run them
      * (src/verify.c): that they cannot make it read or write where it

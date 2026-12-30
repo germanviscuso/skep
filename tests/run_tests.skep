@@ -141,6 +141,33 @@ count := count + 1.
 ((numberAfter value: 'cache hits ' value: (stats value: (quoted value: dir , '/caches.skep'))) > 0)
     ifFalse: [ fail value: 'no inline cache hits' ].
 
+"In the mode that collects at every allocation the vat that reads a
+ program's text is spared: it says so of itself (`spare:`). What that
+ vat does is run the compiler, and a test of its own does that in this
+ mode. So a text that takes the reader longer to read, and the
+ first vat no longer to run, adds sends and no collections to speak of.
+ (Here the text is longer by a comment of 2,048 characters.)"
+count := count + 1.
+padding := 'x'.
+11 timesRepeat: [ padding := padding , padding ].
+spared := { '1'. '"' , padding , '" 1' } collect: [ :text | | line |
+    line := stats value: '--gc-stress -e ' , (quoted value: text).
+    { numberAfter value: 'collections ' value: line.
+      numberAfter value: 'sends ' value: line } ].
+((((spared at: 2) at: 2) - ((spared at: 1) at: 2)) > 1000
+    and: [ (((spared at: 2) at: 1) - ((spared at: 1) at: 1)) abs < 20 ])
+    ifFalse: [ fail value: 'the vat that reads a text is collected at every allocation: ' , spared printString ].
+
+"That mode leaves the making of the built-in objects alone, which the
+ suite's programs all start with and which is where the VM's own
+ compiler runs: collected at every allocation it takes some twenty times
+ as long as the rest of a start. It is done so once, here."
+count := count + 1.
+shown := run value: skep , ' --no-boot --gc-stress-boot -e "(3 + 4) printString , traits vat current isSpared printString" 2>&1'.
+shown = '''7false''' ifFalse: [
+    fail value: 'the built-in objects made while collecting at every allocation'.
+    shown printLine ].
+
 "The same program must execute the same bytecodes however it is sliced
  and whenever the collector runs."
 count := count + 1.

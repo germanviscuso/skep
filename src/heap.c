@@ -206,7 +206,7 @@ void vat_settle(Vat *v)
 Obj *vat_alloc(Vat *v, int type, size_t nwords)
 {
     size_t bytes = 8 * (1 + nwords);
-    if (v->gc_stress || (size_t)(v->limit - v->top) < bytes)
+    if ((v->gc_stress && !v->spared) || (size_t)(v->limit - v->top) < bytes)
         vat_gc(v, bytes);
     Obj *o = (Obj *)v->top;
     v->top += bytes;

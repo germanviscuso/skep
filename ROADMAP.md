@@ -255,9 +255,15 @@ of the journal's listing, and primitives that are only conveniences.
         told of only as far as the limit lets it be; the status says
         that it failed all the same. When the host ran statements none
         of this was the first vat's to pay
-  - [ ] A vat that could say it is not to be collected at every
-        allocation in that mode, or a reader that allocates less, would
-        give the suite its time back
+  - [x] The suite has its time back, and more: `make test` takes
+        130 s on the machine where it took 265 s, and 152 s before the
+        runner.
+        Two things did it. A vat can say that it is spared collecting
+        at every allocation (`aVat spare:`, saved with the image), and
+        the reader says so of its own. And that mode no longer covers
+        the making of the built-in objects, which every start of the
+        first-stage program did at some 0.4 s a time; `--gc-stress-boot`
+        asks for it, and the suite does that once for each build
   - [ ] The prompt's evaluator (`lib/serve.skep`) and the runner are two
         objects that do nearly the same. The evaluator still compiles in
         the vat that is spoken to; it should hand that to the terminal's

@@ -2797,6 +2797,8 @@ int vat_info_prim(Vat *v, Value *res)
         *res = MK_INT(n);
     } else if (IS("owning")) {
         *res = MK_BOOL(t->may_own || t->shared_len == 0);
+    } else if (IS("spared")) {
+        *res = MK_BOOL(t->spared);
     } else if (IS("sharing")) {
         *res = MK_BOOL(t->shared_len != 0);
     } else if (IS("turnLimit")) {
@@ -2939,6 +2941,27 @@ int vat_halts_prim(Vat *v, Value *res)
     }
     if (!t->ended)
         t->halts = P_ARG(0) == V_TRUE;
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/*
+ * `aVat _VatSpare: aBoolean`: whether it is left out of collecting at
+ * every allocation, where the program was asked for that (a way of
+ * testing the VM). It changes when the vat collects and nothing that the
+ * vat does.
+ */
+int vat_spare_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    if (P_ARG(0) != V_TRUE && P_ARG(0) != V_FALSE) {
+        vat_error(v, "spare: takes true or false");
+        return PRIM_FAIL;
+    }
+    if (!t->ended)
+        t->spared = P_ARG(0) == V_TRUE;
     *res = P_RECV;
     return PRIM_OK;
 }

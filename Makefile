@@ -7,6 +7,9 @@
 #   make bench      time the benchmarks, against Python and Lua
 #   make bench-against REF=commit   the same on two builds, run in turn
 #   make clean
+#
+# Each of these but the last says how long it took when it is over,
+# whether or not it went well.
 
 CC      ?= cc
 # The alignment options pin where functions and loops fall. Without them
@@ -43,7 +46,24 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
 
+# A make that was asked for by name runs itself once more for the same
+# thing, and says how long that took. The makes it runs within itself
+# (MAKELEVEL is then not 0) do the work, and say nothing of time.
+TIMED = all test san tsan live bench bench-against
+ifeq ($(MAKELEVEL),0)
+START := $(shell date +%s)
+$(TIMED):
+	@$(MAKE) --no-print-directory $@; status=$$?; \
+	    took=$$(( $$(date +%s) - $(START) )); \
+	    if [ $$took -ge 60 ]; then \
+	        echo "took $$(( took / 60 )) min $$(( took % 60 )) s"; \
+	    else \
+	        echo "took $$took s"; \
+	    fi; \
+	    exit $$status
+else
 all: $(BUILD)/skep
+endif
 
 $(BUILD)/embed: tools/embed.c Makefile
 	@mkdir -p $(BUILD)
@@ -79,6 +99,7 @@ $(BOOT): $(BUILD)/skep-first $(BUILD)/embed
 $(BUILD)/skep: $(SRC) $(HDR) $(BUILTIN) $(BOOT) Makefile
 	$(CC) $(WARN) $(CFLAGS) -Isrc -o $@ $(SRC) $(BUILTIN) $(BOOT) $(LDLIBS)
 
+ifneq ($(MAKELEVEL),0)
 # The suite runs on the program as built, which starts from its boot
 # image, and again on the first-stage program, which compiles the kernel.
 # The image must come out the same when written a second time, and the
@@ -153,6 +174,8 @@ bench-against: $(BUILD)/skep
 	@echo "before: $$(git rev-parse --short $(REF))    after: this build"
 	@$(BUILD)/skep bench/against.skep $(BUILD)/ref/build/skep $(BUILD)/skep $(RUNS)
 	@git worktree remove --force $(BUILD)/ref
+
+endif
 
 clean:
 	rm -rf build build-san build-tsan

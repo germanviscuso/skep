@@ -44,6 +44,13 @@ traits vat _AddSlots: (|
     attempts = ( _VatInfo: #attempts ).
     isOwning = ( _VatInfo: #owning ).
     isSharing = ( _VatInfo: #sharing ).
+    "A program can be asked to collect at every allocation, in every
+     vat: it is a way of testing the VM (--gc-stress). A vat that is
+     spared collects as it otherwise would. What runs code that is
+     tested elsewhere in that mode, and much of it, says so of its own
+     vat: the vat that reads a program's text does."
+    isSpared = ( _VatInfo: #spared ).
+    spare: aBoolean = ( _VatSpare: aBoolean ).
     current = ( _VatCurrent ).
 
     root = ( _VatRoot ).

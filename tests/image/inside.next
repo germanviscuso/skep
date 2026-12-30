@@ -3,3 +3,4 @@
 results printLine.
 a turns printLine.
 (s root <- note: 1) whenResolved: [ :v | v printLine ].
+{ a isSpared. s isSpared } printLine.

@@ -109,6 +109,7 @@ make san        the same under ASan and UBSan
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/run_live.skep). Not part of `make test`.
+                Each of these says how long it took when it is over.
 make bench      time every benchmark against Python and Lua, and the
                 programs of many vats on one thread and on several
                 (bench/run.skep, bench/threads.skep)
@@ -125,6 +126,11 @@ build/skep --journal FILE ...  keep a journal; go on from one that is there
 build/skep --rerun FILE [--until N]   apply a journal
 build/skep --show-journal FILE        list one
 build/skep --verify ...        check every method the compiler makes
+build/skep --gc-stress ...     collect at every allocation, in every vat
+                               that has not spared itself; with
+                               --gc-stress-boot, while the built-in
+                               objects are made too (the suite does
+                               that once)
 build/skep --threads 4 ...     run the vats on up to four threads
 build/skep --serve PATH ...    keep the image up, answering at PATH
 build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
