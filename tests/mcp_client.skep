@@ -1,0 +1,150 @@
+"A client of MCP servers (lib/mcpclient.skep), each a program of its own
+ that is spoken to over what it reads and writes. First the server this
+ repository has (tests/mcp/server.skep), then others as they are met with
+ (tests/mcp/odd.skep). tests/run_tests.skep says where skep and the tests
+ are."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+notes := (processes run: 'mktemp /tmp/skep-test.XXXXXX') output trimmed.
+"A short name for it, so that what is said of it is the same everywhere."
+called := [ :aClient :name | aClient _AddSlots: (| called = 'the shop' |). aClient ].
+shop := traits mcpClient on: processes run: skep , ' ' , tests , '/mcp/server.skep'.
+called value: shop value: nil.
+odd := [ :how | called value:
+    (traits mcpClient on: processes run: skep , ' ' , tests , '/mcp/odd.skep ' , how , ' ' , notes)
+    value: nil ].
+trying := [ :aBlock | [ aBlock value ] onError: [ :e | e message ] ].
+
+'a server of the newer kind:' printLine.
+shop toolList do: [ :each | each printLine ].
+shop version printLine.
+shop instructions printLine.
+(shop callTool: 'sell' with: '{"anInteger":2}') printLine.
+(shop callTool: 'sell' with: '{"anInteger":9}') printLine.
+(shop callTool: 'lines' with: '{}') printLine.
+(trying value: [ shop callTool: 'none' with: '{}' ]) printLine.
+"Closed, it is started again when it is needed, and has all its stock."
+shop close.
+(shop callTool: 'sell' with: '{"anInteger":1}') printLine.
+
+'only some of its tools:' printLine.
+shop only: #('lines').
+(shop toolList collect: [ :each | each at: 1 ]) printLine.
+(trying value: [ shop callTool: 'sell' with: '{"anInteger":1}' ]) printLine.
+shop only: #('lines' 'line').
+(trying value: [ shop toolList ]) printLine.
+shop only: nil.
+
+'as tools:' printLine.
+made := traits tool from: shop named: #shop.
+made printLine.
+(made at: 1) schema printLine.
+((made at: 1) call: (traits json parse: '{"anInteger":1}')) printLine.
+
+'in a vat of its own:' printLine.
+far := traits vat spawn: shop.
+"The copy has a server of its own: nothing has been sold there."
+(far <- callTool: 'sell' with: '{"anInteger":1}') whenResolved: [ :it | it printLine ].
+(traits tool from: far named: #far) whenResolved: [ :some |
+    some printLine.
+    made := some ].
+((made at: 1) call: (traits json parse: '{"anInteger":1}')) whenResolved: [ :it | it printLine ].
+"And the one here goes on as it was."
+(shop callTool: 'sell' with: '{"anInteger":1}') printLine.
+far <- close.
+shop close.
+
+'a server of the older kind:' printLine.
+s := odd value: 'old'.
+(traits tool from: s) printLine.
+s toolList printLine.
+s version printLine.
+s instructions printLine.
+((s callTool: 'bare' with: '{}') at: 2) printLine.
+s close.
+'what it was told:' printLine.
+(files read: notes) print.
+
+'one that says nothing to the first question:' printLine.
+s := odd value: 'silent'.
+s probing: 300.
+s toolList printLine.
+s version printLine.
+s close.
+
+'one that answers it late:' printLine.
+s := odd value: 'sleepy'.
+s probing: 300.
+s toolList printLine.
+s version printLine.
+s close.
+
+'one of a version nobody knows:' printLine.
+(trying value: [ (odd value: 'future') toolList ]) printLine.
+
+'one that ends:' printLine.
+s := odd value: 'mortal'.
+(s callTool: 'go' with: '{}') printLine.
+(trying value: [ s callTool: 'go' with: '{}' ]) printLine.
+(s callTool: 'go' with: '{}') printLine.
+
+'one that takes too long:' printLine.
+files write: '' to: notes.
+s := odd value: 'slow'.
+s toolList printLine.
+s patience: 300.
+(trying value: [ s callTool: 'go' with: '{}' ]) printLine.
+s patience: 60000.
+((s callTool: 'go' with: '{}') at: 2) printLine.
+s close.
+(files read: notes) print.
+
+'no program at all:' printLine.
+(trying value: [ (called value: (traits mcpClient on: processes run: 'exit 1') value: nil) toolList ]) printLine.
+
+'what the program is given of the environment:' printLine.
+s := traits mcpClient on: processes run: 'echo "${PATH:+a path}${SKEP_TESTS:+, and the tests}"'.
+(processes run: s commandLine) output print.
+s passing: #('SKEP_TESTS').
+(processes run: s commandLine) output print.
+(trying value: [ s passing: #('A;B') ]) printLine.
+
+"A client in an image that is saved: the program it spoke to belongs to
+ the image that saved it, and the one that goes on has one of its own."
+'an image that is saved:' printLine.
+kept := notes , '.image'.
+(processes run: skep , ' --save ' , kept , ' ' , tests , '/mcp/kept.skep') output print.
+(processes run: skep , ' --load ' , kept , ' ' , tests , '/mcp/kept.next') output print.
+files remove: kept.
+files remove: notes.
+
+"An agent uses them as it does any other. The model here is an object
+ that says what it was told to."
+'an agent:' printLine.
+call := [ :id :name :arguments |
+    traits json object: { 'id'. id. 'name'. name. 'arguments'. traits json parse: arguments } ].
+mind := (|
+    words = traits message.
+    rounds = 9.
+    said = {
+        { nil. { call value: '1' value: 'near_sell' value: '{"anInteger":2}'.
+                 call value: '2' value: 'far_sell' value: '{"anInteger":9}'.
+                 call value: '3' value: 'near_sell' value: '{"anInteger":"two"}' } }.
+        { 'Three left here.'. {} } }.
+    at := 0.
+    answer: aConversation with: tools = ( | each |
+        at := at + 1.
+        each := said at: at.
+        ^ words assistant: (each at: 1) calls: (each at: 2) ).
+|).
+far := traits vat spawn: shop.
+buyer := (|
+    parent* = traits agent.
+    model = mind.
+    intent = 'Buys apples'.
+    tools = { #near -> shop. #far -> far }.
+|).
+t := buyer task: 'Buy some.'.
+t run whenResolved: [ :text | t conversation transcript show ].
+shop close.
+far <- close.

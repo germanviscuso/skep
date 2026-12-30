@@ -1,0 +1,86 @@
+"Servers as they are met with, for tests/mcp_client.skep: written out by
+ hand and not with lib/mcp.skep, so that the client is not only tested
+ against its own idea of a server. The first argument says which:
+
+     old       knows only the older protocol, and refuses the first
+               question; pages its tools; asks its client things; writes a
+               line that is no message
+     silent    the same, but does not answer the first question
+     sleepy    a newer one that answers the first question after the older
+               opening has been tried on it
+     future    a newer one, of a version nobody here knows
+     mortal    a newer one that ends at the second call, without an answer
+     slow      a newer one that answers a call too late, and then others
+
+ What it was told that wants no answer goes to the file that the second
+ argument names."
+how := console arguments first.
+notes := console arguments at: 2.
+json := traits json.
+old := how = 'old' or: [ how = 'silent' ].
+calls := 0.
+say := [ :text | text printLine ].
+answer := [ :id :result |
+    ('{"jsonrpc":"2.0","id":' , (json write: id) , ',"result":' , result , '}') printLine ].
+refuse := [ :id :code :why |
+    ('{"jsonrpc":"2.0","id":' , (json write: id) , ',"error":{"code":' , code printString ,
+        ',"message":"' , why , '"}}') printLine ].
+note := [ :m | files append: (json write: m) , '\n' to: notes ].
+toolNamed := [ :name | '{"name":"' , name , '","description":"' , name , ' it","inputSchema":{"type":"object"}}' ].
+
+opening := [ :m :id |
+    old ifTrue: [
+        answer value: id value: '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"odd","version":"0"},"instructions":"Old."}' ]
+    ifFalse: [ refuse value: id value: -32601 value: 'no such method' ] ].
+finding := [ :m :id |
+    how = 'old' ifTrue: [ refuse value: id value: -32601 value: 'Method not found' ].
+    how = 'future' ifTrue: [
+        ('{"jsonrpc":"2.0","id":' , id printString ,
+            ',"error":{"code":-32022,"message":"no","data":{"supported":["2099-01-01"],"requested":"x"}}}') printLine ].
+    how = 'sleepy' ifTrue: [ waiting := id ].
+    (how = 'mortal' or: [ how = 'slow' ]) ifTrue: [
+        answer value: id value: '{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}' ] ].
+listing := [ :m :id |
+    how = 'old' ifTrue: [
+        ((m at: 'params') at: 'cursor') isNil
+            ifTrue: [
+                'starting up...' printLine.
+                '{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","data":"x"}}' printLine.
+                '{"jsonrpc":"2.0","id":"p1","method":"ping"}' printLine.
+                '{"jsonrpc":"2.0","id":"r1","method":"roots/list"}' printLine.
+                answer value: id value: '{"tools":[' , (toolNamed value: 'a.b/c') , '],"nextCursor":"2"}' ]
+            ifFalse: [ answer value: id value: '{"tools":[' , (toolNamed value: 'a_b_c') , ',{"name":"bare"}]}' ] ]
+    ifFalse: [ answer value: id value: '{"resultType":"complete","tools":[' , (toolNamed value: 'go') , ']}' ] ].
+calling := [ :m :id |
+    calls := calls + 1.
+    how = 'mortal' ifTrue: [
+        calls = 1
+            ifTrue: [ answer value: id value: '{"content":[{"type":"text","text":"first"}]}' ]
+            ifFalse: [ over := true ] ]
+    ifFalse: [
+        (how = 'slow' and: [ calls = 1 ])
+            ifTrue: [ held := id ]
+            ifFalse: [
+                held isNil ifFalse: [
+                    answer value: held value: '{"content":[{"type":"text","text":"too late"}]}' ].
+                held := nil.
+                answer value: id value: '{"content":[{"type":"text","text":"one"},{"type":"image","data":"AA==","mimeType":"image/png"},{"type":"resource_link","uri":"file:///x","name":"x"},{"type":"resource","resource":{"uri":"file:///y","text":"why"}},{"type":"resource","resource":{"uri":"file:///z","blob":"AA=="}}]}' ] ] ].
+held := nil.
+waiting := nil.
+over := false.
+opened := false.
+[ over not and: [ line := console nextLine. line notNil ] ] whileTrue: [
+    m := json parse: line.
+    id := m at: 'id'.
+    method := m at: 'method'.
+    (id isNil or: [ method isNil ])
+        ifTrue: [ note value: m ]
+        ifFalse: [
+            method = 'initialize' ifTrue: [
+                opening value: m value: id.
+                waiting isNil ifFalse: [
+                    answer value: waiting value: '{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}}'.
+                    waiting := nil ] ].
+            method = 'server/discover' ifTrue: [ finding value: m value: id ].
+            method = 'tools/list' ifTrue: [ listing value: m value: id ].
+            method = 'tools/call' ifTrue: [ calling value: m value: id ] ] ].

@@ -292,6 +292,10 @@ rec := quoted value: tmp , '/recorded.replies'.
     check value: 'driver (' , (how at: 1) , ')'
         value: (run value: skep , ' --keep-going ' , (how at: 2) , ' ' , (quoted value: dir , '/driver/echo.skep'))
         value: dir , '/driver/echo.expected' ].
+{ { 'kept'. '--record ' , rec }. { 'played back'. '--replay ' , rec } } do: [ :how |
+    check value: 'a recording to the byte (' , (how at: 1) , ')'
+        value: (run value: skep , ' --keep-going ' , (how at: 2) , ' ' , (quoted value: dir , '/driver/exact.skep'))
+        value: dir , '/driver/exact.expected' ].
 
 "What a program is given to read: lines of standard input, one that is
  empty, one without an end, and then no more."

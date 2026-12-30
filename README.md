@@ -153,9 +153,13 @@ in the served image. For Claude Code:
 
     claude mcp add --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep /tmp/hive
 
+The other way round, an agent uses the tools of other programs:
+`traits mcpClient on: processes run: 'npx -y ...'` is an MCP client that
+goes into an agent's `tools` like any object.
+
 The top level holds `processes`, which runs the machine's commands
 (`processes run: 'ls'` answers the status, the output and the time
-taken), and `files`, which reads and writes its files; a program is told
+taken) or starts one and speaks to it (`processes start:`), and `files`, which reads and writes its files; a program is told
 what follows its file on the command line (`console arguments`). So
 tools are Skep programs: `make bench` times the benchmarks against
 Python, Lua and JavaScript (`bench/run.skep`), `make bench-against REF=commit`

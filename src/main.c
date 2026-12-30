@@ -270,6 +270,8 @@ static void write_frame(FILE *f, const char *kind, const char *body, size_t len)
         fputc('\n', f);
         i = j + 1;
     }
+    if (len && body[len - 1] == '\n')
+        fputc('\n', f); /* a last line of nothing: what is read is this */
     fputs(".\n", f);
     fflush(f);
 }
@@ -281,11 +283,13 @@ static char *read_frame(FILE *f, int *is_error, size_t *len)
     char *line = NULL, *body = NULL;
     size_t cap = 0, n = 0, bcap = 0;
     ssize_t got;
-    int header = 0, done = 0;
+    int header = 0, done = 0, lines = 0;
     while (!done && (got = getline(&line, &cap, f)) >= 0) {
-        while (got > 0 && (line[got - 1] == '\n' || line[got - 1] == '\r'))
+        if (got > 0 && line[got - 1] == '\n')
             line[--got] = 0;
         if (!header) {
+            if (got > 0 && line[got - 1] == '\r')
+                line[--got] = 0;
             if (got == 0)
                 continue;
             if (strcmp(line, "reply") != 0 && strcmp(line, "error") != 0)
@@ -294,19 +298,19 @@ static char *read_frame(FILE *f, int *is_error, size_t *len)
             header = 1;
             continue;
         }
-        if (strcmp(line, ".") == 0) {
+        if (strcmp(line, ".") == 0 || strcmp(line, ".\r") == 0) {
             done = 1;
             break;
         }
         const char *text = line[0] == '.' ? line + 1 : line;
-        size_t l = strlen(text);
+        size_t l = (size_t)(got - (text - line));
         if (n + l + 2 > bcap) {
             bcap = (n + l + 2) * 2;
             body = realloc(body, bcap);
             if (!body)
                 break;
         }
-        if (n)
+        if (lines++)
             body[n++] = '\n';
         memcpy(body + n, text, l);
         n += l;
@@ -454,6 +458,13 @@ static char *clock_now(size_t *len)
  * any bytes at all, it does the same with those bytes as the command's
  * input. They are put in a file that is the command's standard input and
  * is gone when the command has ended.
+ *
+ * Asked "start COMMAND", it has the shell run it and does not wait: it
+ * answers a number, and what the command reads and writes is from then on
+ * a connection with that number, as to another program at a socket. This
+ * port is asked for it in the words of the socket port (below): "read",
+ * "write", "end" (no more input: it finds the end of it) and "close",
+ * and "stop", which has the command told to end.
  */
 static int process_port; /* its number, or 0 before it is added */
 
@@ -1165,7 +1176,10 @@ static char *file_ask(const char *text, size_t len, size_t *blen,
  *     read N MOST                 1BYTES   as many as are there, at most
  *                                          MOST; 0 when the other end has
  *                                          closed
+ *     read N MOST MILLIS                   the same, and 2 when nothing
+ *                                          has come for that long
  *     write N<line end>BYTES      COUNT    all of them
+ *     end N                       (nothing)  nothing more will be written
  *     close N                     (nothing)
  *
  * `accept` and `read` are the two that can find nothing to answer with
@@ -1182,12 +1196,56 @@ static struct {
     int fd; /* 0 when the place is free: no socket is standard input */
     int listening;
     long long id; /* what Skep code knows it by */
+    pid_t pid;    /* the command at the other end, if this port began it */
+    long long until; /* when a read that waits gives up, or 0 */
 } sockets[SOCKETS_MOST];
 static long long socket_last; /* the number given last */
 
 
+static long long now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* When the first of the reads that wait for no longer than so much gives
+ * up, or 0 if none of those that are `parked` does. */
+static long long first_deadline(void)
+{
+    long long first = 0;
+    for (int i = 0; i < SOCKETS_MOST; i++) {
+        int k = 0;
+        if (!sockets[i].fd || !sockets[i].until)
+            continue;
+        while (k < parked_count && parked[k].fd != sockets[i].fd)
+            k++;
+        if (k == parked_count)
+            sockets[i].until = 0; /* who waited for it is gone */
+        else if (!first || sockets[i].until < first)
+            first = sockets[i].until;
+    }
+    return first;
+}
+
+/* Wait until something `parked` has come, or a read gives up. */
+static int wait_parked(void)
+{
+    long long first = first_deadline(), left = -1;
+    if (first) {
+        left = first - now_ms();
+        if (left < 0)
+            left = 0;
+        if (left > 3600000)
+            left = 3600000; /* it is looked at again then */
+    }
+    return poll(parked, (nfds_t)parked_count, (int)left);
+}
+
 static long long socket_new(int fd, int listening)
 {
+    /* A command that is run later is not to hold this end open. */
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
     if (!socket_last)
         socket_last = (long long)time(NULL) * 1000000 +
                       (long long)(getpid() % 1000) * 1000;
@@ -1195,6 +1253,8 @@ static long long socket_new(int fd, int listening)
         if (!sockets[i].fd) {
             sockets[i].fd = fd;
             sockets[i].listening = listening;
+            sockets[i].pid = 0;
+            sockets[i].until = 0;
             sockets[i].id = ++socket_last;
             return sockets[i].id;
         }
@@ -1280,6 +1340,105 @@ static int socket_ready(int fd)
     return poll(&p, 1, 0) > 0;
 }
 
+/* Commands whose connection was closed and that had not ended yet: they
+ * are looked at now and then, so that none is left as a dead entry in the
+ * machine's table. */
+static pid_t departing[SOCKETS_MOST];
+
+static void programs_reap(void)
+{
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        if (departing[i] && waitpid(departing[i], NULL, WNOHANG) != 0)
+            departing[i] = 0;
+}
+
+static void socket_close(int s)
+{
+    close(sockets[s].fd);
+    sockets[s].fd = 0;
+    programs_reap();
+    if (sockets[s].pid && waitpid(sockets[s].pid, NULL, WNOHANG) == 0)
+        for (int i = 0; i < SOCKETS_MOST; i++)
+            if (!departing[i]) {
+                departing[i] = sockets[s].pid;
+                break;
+            }
+}
+
+/* At the end: every command finds the end of its input. One that does not
+ * end by itself then is told to. */
+static void stop_programs(void)
+{
+    int left = 1;
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        if (sockets[i].fd && sockets[i].pid)
+            socket_close(i);
+    for (int k = 0; k < 50 && left; k++) {
+        programs_reap();
+        left = 0;
+        for (int i = 0; i < SOCKETS_MOST; i++)
+            left |= departing[i] != 0;
+        if (left)
+            poll(NULL, 0, 10);
+    }
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        if (departing[i])
+            kill(-departing[i], SIGTERM);
+}
+
+/* "start COMMAND", asked of the process port. */
+static char *program_start(const char *text, size_t len, size_t *blen,
+                           const char **problem)
+{
+    int ends[2];
+    char *command = malloc(len + 1), *body = malloc(32);
+    if (!command || !body || socketpair(AF_UNIX, SOCK_STREAM, 0, ends) != 0) {
+        *problem = command && body ? "the command could not be started"
+                                   : "out of memory";
+        free(command);
+        free(body);
+        return NULL;
+    }
+    memcpy(command, text, len);
+    command[len] = 0;
+    fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    /* A group of its own, so that telling it to end tells what the shell
+     * started for it too. Both sides say so: either may be first. */
+    if (pid >= 0)
+        setpgid(pid, pid);
+    if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
+        dup2(ends[1], 0);
+        dup2(ends[1], 1);
+        if (ends[1] > 1)
+            close(ends[1]);
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+    free(command);
+    close(ends[1]);
+    signal(SIGPIPE, SIG_IGN); /* one that has gone is an answer, not a blow */
+    long long id = pid > 0 ? socket_new(ends[0], 0) : 0;
+    if (!id) {
+        if (pid > 0)
+            kill(-pid, SIGTERM);
+        else
+            close(ends[0]);
+        free(body);
+        *problem = pid > 0 ? "too many sockets are open"
+                           : "the command could not be started";
+        return NULL;
+    }
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        if (sockets[i].fd && sockets[i].id == id)
+            sockets[i].pid = pid;
+    *blen = (size_t)sprintf(body, "%lld", id);
+    return body;
+}
+
 /*
  * Answer a request to the socket port. Returns the answer, or NULL with
  * `problem` set, or NULL with `later` set when there is nothing to answer
@@ -1360,17 +1519,27 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
         }
     } else if (!strncmp(spec, "read ", 5)) {
         int s = socket_named(spec, len, 5, &rest, problem);
-        long most = s >= 0 ? atol(rest) : 0;
+        char *after = NULL;
+        long most = s >= 0 ? strtol(rest, &after, 10) : 0;
+        long long wait = s >= 0 ? atoll(after) : 0;
         if (s >= 0 && (sockets[s].listening || most < 1)) {
             *problem = "read is asked of a connection, with how many "
                        "bytes at most";
+        } else if (s >= 0 && !socket_ready(sockets[s].fd) && wait > 0 &&
+                   sockets[s].until && now_ms() >= sockets[s].until) {
+            sockets[s].until = 0;
+            body[0] = '2';
+            *blen = 1;
         } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
+            if (wait > 0 && !sockets[s].until)
+                sockets[s].until = now_ms() + wait;
             if (parked_count < PARKED_MOST) {
                 parked[parked_count].fd = sockets[s].fd;
                 parked[parked_count++].events = POLLIN;
             }
             *later = 1;
         } else if (s >= 0) {
+            sockets[s].until = 0;
             if (most > READ_MOST)
                 most = READ_MOST;
             char *bigger = realloc(body, (size_t)most + 1);
@@ -1399,15 +1568,17 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             else
                 *blen = (size_t)sprintf(body, "%lu", (unsigned long)count);
         }
+    } else if (!strncmp(spec, "end ", 4)) {
+        int s = socket_named(spec, len, 4, &rest, problem);
+        if (s >= 0)
+            shutdown(sockets[s].fd, SHUT_WR);
     } else if (!strncmp(spec, "close ", 6)) {
         int s = socket_named(spec, len, 6, &rest, problem);
-        if (s >= 0) {
-            close(sockets[s].fd);
-            sockets[s].fd = 0;
-        }
+        if (s >= 0)
+            socket_close(s);
     } else {
         *problem = "the socket port is asked to listen, connect, accept, "
-                   "read, write or close";
+                   "read, write, end or close";
     }
     free(spec);
     if (*problem || *later) {
@@ -1869,7 +2040,26 @@ static int serve(SkepVat *vat)
         if (!body)
             problem = "the clock could not be read";
     } else if (port == process_port) {
-        body = process_run(text, len, &blen, &problem);
+        const char *rest;
+        int s;
+#define ASKED(w) (len > sizeof(w) - 1 && !memcmp(text, w, sizeof(w) - 1))
+        if (ASKED("start ")) {
+            body = program_start(text + 6, len - 6, &blen, &problem);
+        } else if (ASKED("read ") || ASKED("write ") || ASKED("end ") ||
+                   ASKED("close ")) {
+            body = socket_ask(text, len, &blen, &problem, &later);
+        } else if (ASKED("stop ")) {
+            s = socket_named(text, len, 5, &rest, &problem);
+            if (s >= 0 && sockets[s].pid)
+                kill(-sockets[s].pid, SIGTERM);
+            if (s >= 0)
+                body = nothing(&blen, &problem);
+        } else {
+            body = process_run(text, len, &blen, &problem);
+        }
+#undef ASKED
+        if (later)
+            return 0;
     } else if (port == console_port) {
         body = console_line(text, len, &blen, &problem, &later);
         if (later)
@@ -1918,7 +2108,8 @@ static int serve(SkepVat *vat)
  * A vat that waits for a socket with nothing to read yet is left waiting.
  * When that is all that is left, and the main vat is not one of them,
  * this is over: the statement has been run, and those vats are in the
- * background (`parked` says what for). While the main vat itself waits
+ * background (`parked` says what for). A vat that waits for a model, or
+ * no longer than so long, is waited for. While the main vat itself waits
  * for a socket this waits with it.
  */
 static int run_threads = 1; /* --threads, when the image runs on them */
@@ -1951,11 +2142,13 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                     main_waits = 1;
             }
             if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
-                if (model.out) {
-                    /* A model answers in the end, so what waits for one
-                     * is not at rest: a statement is over when it has,
-                     * unlike one that left a vat at a socket. */
-                    poll(parked, (nfds_t)parked_count, -1);
+                if (model.out || first_deadline()) {
+                    /* A model answers in the end, and a read that waits
+                     * for so long and no longer comes to an end, so what
+                     * waits for either is not at rest: a statement is
+                     * over when it has, unlike one that left a vat at a
+                     * socket. */
+                    wait_parked();
                     continue;
                 }
                 if (settlers) {
@@ -1987,7 +2180,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                  * input. */
                 if (!main_waits)
                     return result;
-                poll(parked, (nfds_t)parked_count, -1);
+                wait_parked();
             }
         } else if (st == SKEP_ERROR) {
             if (!quiet)
@@ -2175,7 +2368,7 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
     int failed = run_source(vat, said, n, fuel);
     free(said);
     while (!failed && !leaving && !serve_over && parked_count > 0) {
-        if (poll(parked, (nfds_t)parked_count, -1) < 0)
+        if (wait_parked() < 0)
             continue; /* a signal: the loop looks at serve_over */
         run_to_end(vat, fuel, 0);
     }
@@ -2605,7 +2798,7 @@ int main(int argc, char **argv)
             failed = run_source(vat, start, sizeof start - 1, fuel);
         }
         while (!failed && !leaving && parked_count > 0) {
-            if (poll(parked, (nfds_t)parked_count, -1) < 0)
+            if (wait_parked() < 0)
                 continue;
             run_to_end(vat, fuel, 0);
         }
@@ -2617,7 +2810,7 @@ int main(int argc, char **argv)
      * served image, leaving is leaving.) */
     while ((code || file) && !ask_path && !serve_path && !leaving &&
            parked_count > 0) {
-        if (poll(parked, (nfds_t)parked_count, -1) < 0)
+        if (wait_parked() < 0)
             continue;
         run_to_end(vat, fuel, 0);
     }
@@ -2655,6 +2848,7 @@ int main(int argc, char **argv)
     if (journal_out)
         fclose(journal_out);
     stop_drivers();
+    stop_programs();
     if (!failed && run_failed)
         failed = 1;
     return failed ? failed : leave_status;

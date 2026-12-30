@@ -64,6 +64,8 @@ lib/serve.skep  an image served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker
 lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
                 with a line
+lib/mcpclient.skep  MCP, the side that uses the tools other programs
+                offer, each a command that is started and spoken to
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
@@ -95,6 +97,7 @@ tests/serve/    an image kept up with --serve and asked with --ask, by
                 tests/run_serve.skep
 tests/net/      a server program that tests/server.skep starts as a
                 process of its own
+tests/mcp/      MCP servers that tests/mcp_client.skep starts
 tests/tool/     a program told its arguments, which leaves with a status
 bench/          benchmarks, each with a Python, a Lua and a JavaScript
                 version, and

@@ -1,0 +1,4 @@
+"The image is another process's now. The server is a new one, with all of
+ its stock."
+(shop callTool: 'sell' with: '{"anInteger":1}') printLine.
+(shop callTool: 'sell' with: '{"anInteger":1}') printLine.

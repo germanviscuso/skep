@@ -1,0 +1,346 @@
+"MCP, the Model Context Protocol: the side that uses the tools other
+ programs offer. (The side that offers tools is lib/mcp.skep.)
+
+     files := traits mcpClient
+                  on: processes
+                  run: 'npx -y @modelcontextprotocol/server-filesystem /tmp'.
+     files only: #('read_file' 'list_directory').
+     anAgent := (|
+         parent* = traits agent.
+         model = ..
+         tools = { files }.
+     |).
+     anAgent ask: 'What is in /tmp?'
+
+ The program is started when it is first needed and is spoken to by lines
+ of JSON, one message to a line. It goes on running until `close`, or
+ until this program ends. One that has ended, or that belonged to an
+ image as it was when it was saved, is started again when it is next
+ needed.
+
+ What an agent makes of it is what it makes of anything in its `tools`: a
+ tool for each. A client can also be asked itself, and in a vat of its
+ own by many at once:
+
+     files toolList                    { { name. description. schema }. .. }
+     files callTool: 'read_file' with: aText       { ok. text }, of the
+                                       arguments as the JSON text they are
+     files instructions                what the server says of itself
+
+ The program is not given the environment this one has, where the keys to
+ models are, but only HOME, PATH and their like, and what is named:
+
+     files passing: #('GITHUB_TOKEN').
+
+ Any object that understands those first two is a box of tools, as
+ `traits tool from:` calls it (lib/tool.skep).
+
+ What a server says is not to be trusted more than the server is. The
+ names and descriptions of its tools are read by the model, and so is
+ what they answer: a server that means harm can put words in there meant
+ for the model. `only:` says which tools are used at all, and
+ `asking:` (lib/tool.skep) has each call allowed first.
+
+ Both generations of the protocol are spoken, and which one a server
+ speaks is found out by asking it: see lib/mcp.skep."
+traits _AddSlots: (| mcpClient = (| |) |).
+
+traits mcpClient _AddSlots: (|
+    proto = traits mcpClient.
+    json = traits json.
+    vats = traits vat.
+    lists = traits list.
+    makers = traits tool.
+    modern = traits mcpServer modern.
+    legacy = traits mcpServer legacy.
+    versionKey = traits mcpServer versionKey.
+    clientKey = traits mcpServer clientKey.
+    infoKey = 'io.modelcontextprotocol/clientInfo'.
+    printString = ( 'an MCP client' ).
+
+    "A client of the program that a command line starts."
+    on: aStarter run: aCommand = (
+        (|
+            parent* = proto.
+            starter = aStarter.
+            command = aCommand.
+            passed := {}.
+            link := nil. home := nil. era := nil. version := nil.
+            instructions := nil. chosen := nil. asked := 0.
+            patience := 60000. probing := 5000.
+            connect = ( starter start: self commandLine ).
+            called = ( command ).
+        |) ).
+    "Variables of the environment, by their names, that the program is to
+     have beside the ordinary ones."
+    passing: names = (
+        names do: [ :each |
+            (self isVariable: each) ifFalse: [
+                ^ self error: 'not the name of a variable: ' , each printString ] ].
+        passed := names.
+        ^ self ).
+    isVariable: name = ( | c |
+        1 to: name size do: [ :i |
+            c := name codeAt: i.
+            (c = 95 or: [ (makers isLetter: c) or: [ i > 1 and: [ c between: 48 and: 57 ] ] ])
+                ifFalse: [ ^ false ] ].
+        ^ name isEmpty not ).
+    "The command as the shell is given it."
+    commandLine = (
+        ^ ((#('HOME' 'LOGNAME' 'PATH' 'SHELL' 'TERM' 'TMPDIR' 'USER' 'LANG') , passed)
+            inject: 'exec env -i'
+            into: [ :line :each | line , ' ${' , each , '+' , each , '="$' , each , '"}' ]) ,
+            ' sh -c ' , (starter quote: command) ).
+    "A client of whatever the block connects to: it answers something
+     that understands `readLine`, `writeLine:`, `close`, `patience:` and
+     `late`, as a connection does (lib/net.skep)."
+    over: aBlock = (
+        (|
+            parent* = proto.
+            opener = { aBlock }.
+            link := nil. home := nil. era := nil. version := nil.
+            instructions := nil. chosen := nil. asked := 0.
+            patience := 60000. probing := 5000.
+            connect = ( (opener at: 1) value ).
+            called = 'the MCP server'.
+        |) ).
+    "`patience` is how many thousandths of a second an answer may take,
+     or, from a server that sends word of how it is getting on, how long
+     it may be silent. `probing` is the same for the first question of
+     all, which older servers may leave unanswered."
+
+    "Use these tools and no others, by the names the server has for
+     them."
+    only: names = ( chosen := names. ^ self ).
+    isChosen: name = (
+        chosen isNil ifTrue: [ ^ true ].
+        ^ (chosen indexOf: name) > 0 ).
+
+    "The tools the server has now, as { name. description. schema }, the
+     schema as JSON text. It is asked each time."
+    toolList = ( | out page params cursor pages |
+        out := lists new.
+        cursor := nil.
+        pages := 0.
+        [
+            params := json object.
+            cursor isNil ifFalse: [ params at: 'cursor' put: cursor ].
+            page := self ask: 'tools/list' with: params again: true.
+            (page at: 'tools') isArray
+                ifFalse: [ ^ self error: called , ' answered tools/list without tools' ].
+            (page at: 'tools') do: [ :each | self list: each in: out ].
+            cursor := page at: 'nextCursor'.
+            pages := pages + 1.
+            cursor isString and: [ pages < 100 ]
+        ] whileTrue: [ ].
+        chosen isNil ifFalse: [
+            chosen do: [ :name |
+                (out anySatisfy: [ :each | (each at: 1) = name ]) ifFalse: [
+                    ^ self error: called , ' has no tool ' , name ] ] ].
+        ^ out asArray ).
+    list: aTool in: out = ( | name why schema |
+        (json isObject: aTool) ifFalse: [ ^ self ].
+        name := aTool at: 'name'.
+        (name isString and: [ self isChosen: name ]) ifFalse: [ ^ self ].
+        why := aTool at: 'description'.
+        why isString ifFalse: [ why := aTool at: 'title' ].
+        why isString ifFalse: [ why := '' ].
+        schema := aTool at: 'inputSchema'.
+        out add: { name. why.
+                   (json isObject: schema) ifTrue: [ json write: schema ]
+                                           ifFalse: [ '{"type":"object"}' ] } ).
+
+    "Have a tool run, with its arguments as JSON text. Answers { whether
+     it went well. what it said }. A call that was sent and not answered
+     is not made again: it may have been done."
+    callTool: name with: arguments = ( | params result |
+        (self isChosen: name) ifFalse: [
+            ^ self error: name , ' is not one of the tools that may be used' ].
+        params := json object: { 'name'. name. 'arguments'. json parse: arguments }.
+        result := self ask: 'tools/call' with: params again: false.
+        (result at: 'resultType') = 'input_required' ifTrue: [
+            ^ { false. 'error: ' , name , ' asks for something of a person, which this client cannot do' } ].
+        ^ { (result at: 'isError') == true ifTrue: [ false ] ifFalse: [ true ].
+            self textOf: result } ).
+    "What a model is shown of a result: its texts, and of anything else
+     what it is."
+    textOf: result = ( | parts text |
+        parts := result at: 'content'.
+        parts isArray ifFalse: [ parts := {} ].
+        text := nil.
+        parts do: [ :each | | one |
+            one := (json isObject: each) ifTrue: [ self textOfPart: each ] ifFalse: [ json write: each ].
+            text := text isNil ifTrue: [ one ] ifFalse: [ text , '\n' , one ] ].
+        text isNil ifFalse: [ ^ text ].
+        (result includesKey: 'structuredContent')
+            ifTrue: [ ^ json write: (result at: 'structuredContent') ].
+        ^ '' ).
+    textOfPart: part = ( | kind inner |
+        kind := part at: 'type'.
+        (kind = 'text' and: [ (part at: 'text') isString ]) ifTrue: [ ^ part at: 'text' ].
+        kind = 'resource_link' ifTrue: [
+            ^ '(a link: ' , (self say: (part at: 'uri')) , ')' ].
+        inner := part at: 'resource'.
+        (json isObject: inner) ifTrue: [
+            (inner at: 'text') isString ifTrue: [ ^ inner at: 'text' ].
+            ^ '(' , (self say: (inner at: 'uri')) , ', which is not text)' ].
+        ^ '(' , (self say: kind) , ', ' , (self say: (part at: 'mimeType')) , ', which is not shown)' ).
+    say: value = ( value isString ifTrue: [ value ] ifFalse: [ 'of no kind it says' ] ).
+
+    "End the connection. The program finds the end of its input."
+    close = (
+        link isNil ifFalse: [ [ link close ] onError: [ :e | nil ] ].
+        link := nil.
+        ^ self ).
+
+    "Ask for something and answer the result. What can be asked twice
+     without harm is asked again, once, of a program that has ended."
+    ask: method with: params again: isHarmless = ( | fresh id reply |
+        fresh := self ready.
+        id := self send: method with: params.
+        id isNil ifTrue: [
+            "Nothing was sent: whatever it was connected to is gone."
+            fresh ifTrue: [ ^ self ended ].
+            self close.
+            self ready.
+            fresh := true.
+            id := self send: method with: params.
+            id isNil ifTrue: [ ^ self ended ] ].
+        reply := self answerTo: { id }.
+        reply == #ended ifTrue: [
+            self close.
+            (isHarmless and: [ fresh not ])
+                ifTrue: [ ^ self ask: method with: params again: false ].
+            isHarmless ifTrue: [ ^ self ended ].
+            ^ self error: called , ' ended before it answered: what it was asked for may have been done' ].
+        reply == #late ifTrue: [
+            self tell: 'notifications/cancelled'
+                 with: (json object: { 'requestId'. id. 'reason'. 'it took too long' }).
+            ^ self error: called , ' did not answer within ' , patience printString , ' ms' ].
+        ^ self resultOf: reply ).
+    ended = ( self close. self error: called , ' ended before it answered' ).
+    resultOf: reply = ( | e |
+        e := reply at: 'error'.
+        (json isObject: e) ifTrue: [
+            ^ self error: called , ' refused: ' ,
+                ((e at: 'message') isString ifTrue: [ e at: 'message' ] ifFalse: [ json write: e ]) ].
+        (json isObject: (reply at: 'result')) ifFalse: [
+            ^ self error: called , ' gave an answer without a result' ].
+        ^ reply at: 'result' ).
+
+    "Be connected, and know how to speak. Answers whether that had to be
+     done now. An agent that is started in a vat is a copy, and so is a
+     client it holds: two that read from one connection would take each
+     other's answers, so a copy makes a connection of its own."
+    ready = (
+        (link notNil and: [ home = vats current id ]) ifTrue: [ ^ false ].
+        link := self connect.
+        home := vats current id.
+        [ self settle ] onError: [ :e | self close. ^ self error: e message ].
+        ^ true ).
+
+    "Which generation of the protocol the server speaks. The question a
+     newer one always answers is asked first; an older one refuses it, or
+     says nothing, and is opened in the older way. An answer to the
+     first that comes after all still counts."
+    settle = ( | probe hello reply |
+        era == #legacy ifFalse: [
+            era := #modern.
+            version := modern first.
+            probe := self send: 'server/discover' with: json object.
+            probe isNil ifTrue: [ ^ self ended ].
+            reply := self answerTo: { probe } within: probing.
+            reply == #ended ifTrue: [ ^ self ended ].
+            (reply == #late or: [ (self isModern: reply) not ])
+                ifFalse: [ ^ self discovered: reply ].
+            reply == #late ifFalse: [ probe := nil ] ].
+        era := #legacy.
+        hello := self send: 'initialize' with: (json object: {
+            'protocolVersion'. legacy first.
+            'capabilities'. json object.
+            'clientInfo'. self about }).
+        hello isNil ifTrue: [ ^ self ended ].
+        reply := self answerTo: (probe isNil ifTrue: [ { hello } ] ifFalse: [ { hello. probe } ]).
+        (probe notNil and: [ self is: reply refusing: hello ])
+            ifTrue: [ reply := self answerTo: { probe } ].
+        reply == #ended ifTrue: [ ^ self ended ].
+        reply == #late ifTrue: [
+            ^ self error: called , ' did not answer within ' , patience printString , ' ms' ].
+        (probe notNil and: [ (reply at: 'id') = probe ]) ifTrue: [
+            (self isModern: reply) ifTrue: [ era := #modern. ^ self discovered: reply ].
+            reply := self answerTo: { hello }.
+            reply == #ended ifTrue: [ ^ self ended ].
+            reply == #late ifTrue: [
+                ^ self error: called , ' did not answer within ' , patience printString , ' ms' ] ].
+        ^ self initialized: (self resultOf: reply) ).
+    is: reply refusing: id = (
+        ^ reply isSymbol not and: [ (reply at: 'id') = id and: [ reply includesKey: 'error' ] ] ).
+    "The errors that only a newer server has."
+    isModern: reply = ( | e |
+        e := reply at: 'error'.
+        (json isObject: e) ifTrue: [ ^ #(-32020 -32021 -32022) includes: (e at: 'code') ].
+        ^ (json isObject: (reply at: 'result'))
+            and: [ ((reply at: 'result') at: 'supportedVersions') isArray ] ).
+    discovered: reply = ( | e offered |
+        e := reply at: 'error'.
+        (json isObject: e) ifTrue: [
+            ((e at: 'code') = -32022 and: [ json isObject: (e at: 'data') ])
+                ifFalse: [ ^ self resultOf: reply ].
+            offered := (e at: 'data') at: 'supported'.
+            offered isArray ifFalse: [ offered := {} ] ]
+        ifFalse: [
+            offered := (reply at: 'result') at: 'supportedVersions'.
+            instructions := (reply at: 'result') at: 'instructions' ].
+        modern do: [ :each |
+            (offered includes: each) ifTrue: [ version := each. ^ self ] ].
+        ^ self error: called , ' speaks no version of MCP that is known here: ' , (json write: offered) ).
+    initialized: result = (
+        version := result at: 'protocolVersion'.
+        (legacy includes: version) ifFalse: [
+            ^ self error: called , ' speaks no version of MCP that is known here: ' , (json write: version) ].
+        instructions := result at: 'instructions'.
+        self tell: 'notifications/initialized' with: json object.
+        ^ self ).
+    about = ( json object: { 'name'. 'skep'. 'version'. '1' } ).
+
+    "Send a request: its number, or nil if there was nobody to send to."
+    send: method with: params = (
+        asked := asked + 1.
+        era == #modern ifTrue: [
+            params at: '_meta' put: (json object: {
+                versionKey. version. infoKey. self about. clientKey. json object }) ].
+        ^ (self put: (json object: { 'jsonrpc'. '2.0'. 'id'. asked. 'method'. method. 'params'. params }))
+            ifTrue: [ asked ] ifFalse: [ nil ] ).
+    tell: method with: params = (
+        self put: (json object: { 'jsonrpc'. '2.0'. 'method'. method. 'params'. params }) ).
+    put: message = (
+        ^ [ link writeLine: (json write: message). true ] onError: [ :e | false ] ).
+
+    "The answer to one of these requests, or #ended or #late. Whatever
+     comes before it is seen to: word of how it is getting on, what a
+     server writes that is no message at all, an answer that was given up
+     on, and what an older server asks of its client."
+    answerTo: ids = ( self answerTo: ids within: patience ).
+    answerTo: ids within: millis = ( | line message |
+        link patience: millis.
+        [ true ] whileTrue: [
+            line := [ link readLine ] onError: [ :e | link late ifTrue: [ #late ] ifFalse: [ nil ] ].
+            line isNil ifTrue: [ ^ #ended ].
+            line == #late ifTrue: [ ^ #late ].
+            message := json parse: line ifBad: [ :e | nil ].
+            (json isObject: message) ifTrue: [
+                (message includesKey: 'method')
+                    ifTrue: [ self hear: message ]
+                    ifFalse: [ (ids includes: (message at: 'id')) ifTrue: [ ^ message ] ] ] ] ).
+    "An older server may ask too. Whether anyone is there is answered;
+     everything else it could ask for was not offered to it."
+    hear: message = ( | o |
+        (era == #legacy and: [ message includesKey: 'id' ]) ifFalse: [ ^ self ].
+        o := json object: { 'jsonrpc'. '2.0'. 'id'. message at: 'id' }.
+        (message at: 'method') = 'ping'
+            ifTrue: [ o at: 'result' put: json object ]
+            ifFalse: [
+                o at: 'error' put: (json object: {
+                    'code'. -32601. 'message'. 'this client does not do that' }) ].
+        self put: o ).
+|).

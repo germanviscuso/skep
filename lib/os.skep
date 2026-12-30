@@ -12,6 +12,8 @@
      r micros        how long it took, in microseconds
 
      processes run: 'wc -l' input: text      the same, with text to read
+     c := processes start: 'bc -l'           one that goes on beside this
+     c writeLine: '2 ^ 10'. c readLine       program: a connection to it
 
      console readLine    the next line of standard input, or nil
      console keys        what has been typed, as it was typed (after
@@ -37,7 +39,7 @@
  the host hands to the top level and to nobody else. A method sees it
  only if it is passed in, and what is passed in can be less: `files in:
  aPath` answers files that reach only what is under that directory."
-traits _AddSlots: (| processes = (| |). outcome = (| |). console = (| |). files = (| |) |).
+traits _AddSlots: (| program = (| |). processes = (| |). outcome = (| |). console = (| |). files = (| |) |).
 
 "What became of a command."
 traits outcome _AddSlots: (|
@@ -58,6 +60,7 @@ traits outcome _AddSlots: (|
 traits processes _AddSlots: (|
     proto = traits processes.
     outcomes = traits outcome.
+    programs = traits program.
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     "Have the machine's shell run a command line, and wait for it."
@@ -66,6 +69,13 @@ traits processes _AddSlots: (|
     run: aString input: aText = (
         self outcomeOf:
             (port ask: 'feed ' , aString size printString , '\n' , aString , aText) ).
+    "Have the shell run a command line and go on: answers a connection
+     (lib/net.skep) to it. What is written to it the command reads, what
+     it writes is read from it, and a vat that reads and finds nothing
+     waits by itself. When this program ends, or the connection is
+     closed, the command finds the end of its input."
+    start: aString = (
+        ^ programs on: port id: (port ask: 'start ' , aString) asInteger ).
     "A word as the shell takes it whole, whatever is in it: for a path
      or a text that goes into a command line."
     quote: aString = ( '''' , (aString copyReplaceAll: '''' with: '''\\''''') , '''' ).

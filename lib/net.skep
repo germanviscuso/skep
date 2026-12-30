@@ -32,13 +32,24 @@ traits connection _AddSlots: (|
     id = 0.
     held = ''.
     ended = false.
+    "How many thousandths of a second a read waits for something to come
+     before it is an error, or nil for as long as it takes. What had come
+     by then is still there to be read, and `late` says that this was
+     the error."
+    patience = nil.
+    late = false.
     on: aPort id: aNumber = (
-        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false |) ).
+        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil. late := false |) ).
     "What the socket has, waiting for it if it has nothing: nil at the end."
     more = ( | reply |
         ended ifTrue: [ ^ nil ].
-        reply := port ask: 'read ' , id printString , ' 65536'.
+        late := false.
+        reply := port ask: 'read ' , id printString , ' 65536' ,
+            (patience isNil ifTrue: [ '' ] ifFalse: [ ' ' , patience printString ]).
         (reply codeAt: 1) = 48 ifTrue: [ ended := true. ^ nil ].
+        (reply codeAt: 1) = 50 ifTrue: [
+            late := true.
+            ^ self error: 'nothing came for ' , patience printString , ' ms' ].
         ^ reply copyFrom: 2 to: reply size ).
     read = ( | out |
         held size = 0 ifTrue: [ ^ self more ].
@@ -54,24 +65,31 @@ traits connection _AddSlots: (|
         held := held copyFrom: n + 1 to: held size.
         ^ out ).
     readLine = ( | i more line |
-        [ i := self lineEnd. i = 0 ] whileTrue: [
+        i := self lineEndFrom: 1.
+        [ i = 0 ] whileTrue: [ | seen |
             more := self more.
             more isNil ifTrue: [
                 held size = 0 ifTrue: [ ^ nil ].
                 line := held.
                 held := ''.
                 ^ line ].
-            held := held , more ].
+            "What was held has no end of a line in it."
+            seen := held size.
+            held := held , more.
+            i := self lineEndFrom: seen + 1 ].
         line := held copyFrom: 1 to: i - 1.
         held := held copyFrom: i + 1 to: held size.
         ^ line ).
-    lineEnd = (
-        1 to: held size do: [ :i | (held codeAt: i) = 10 ifTrue: [ ^ i ] ].
+    lineEndFrom: first = (
+        first to: held size do: [ :i | (held codeAt: i) = 10 ifTrue: [ ^ i ] ].
         ^ 0 ).
     write: aString = (
         port ask: 'write ' , id printString , '\n' , aString.
         ^ self ).
     writeLine: aString = ( self write: aString , '\n' ).
+    "Nothing more will be written: the other end finds the end of what it
+     reads, and can still write."
+    end = ( port ask: 'end ' , id printString. ^ self ).
     close = (
         ended := true.
         port ask: 'close ' , id printString.
@@ -97,6 +115,18 @@ traits connection _AddSlots: (|
     print: anObject = ( self write: anObject printString. ^ anObject ).
     nl = ( self write: '\n' ).
     printString = ( 'a connection' ).
+|).
+
+"A command that goes on beside this program (`processes start:`, in
+ lib/os.skep): a connection to what it reads and writes."
+traits program _AddSlots: (|
+    parent* = traits connection.
+    proto = traits program.
+    on: aPort id: aNumber = (
+        (| parent* = proto. port = aPort. id = aNumber. held := ''. ended := false. patience := nil. late := false |) ).
+    "Tell it to end, as one that does not when its input has (SIGTERM)."
+    stop = ( port ask: 'stop ' , id printString. ^ self ).
+    printString = ( 'a program' ).
 |).
 
 traits listener _AddSlots: (|

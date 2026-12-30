@@ -33,7 +33,8 @@ root := console folder , '/..'.
 "What every command is given first: the endpoint, from the environment or
  from .env.local."
 given := '[ -f ' , (processes quote: root , '/.env.local') , ' ] && . ' , (processes quote: root , '/.env.local') ,
-    '; SKEP_MODEL_URL=${SKEP_MODEL_URL:-$LITELLM_ENDPOINT}; SKEP_MODEL_KEY=${SKEP_MODEL_KEY:-$LITELLM_MASTER_KEY}; export SKEP_MODEL_URL SKEP_MODEL_KEY; '.
+    '; SKEP_MODEL_URL=${SKEP_MODEL_URL:-$LITELLM_ENDPOINT}; SKEP_MODEL_KEY=${SKEP_MODEL_KEY:-$LITELLM_MASTER_KEY}; export SKEP_MODEL_URL SKEP_MODEL_KEY; ' ,
+    'export SKEP=' , skep , ' SKEP_TESTS=' , (processes quote: console folder) , '; '.
 (processes run: given , 'printf %s "$SKEP_MODEL_URL"') output isEmpty ifTrue: [
     'live tests: set SKEP_MODEL_URL (or LITELLM_ENDPOINT), in the' printLine.
     ('environment or in ' , root , '/.env.local') printLine.

@@ -793,8 +793,20 @@ take one from somebody else.
     - [ ] a budget in money
     - [ ] a budget that is far away cannot hold a synthesiser, whose
           request cannot wait for a promise
-  - [ ] 5. MCP as a client: an agent uses tools other programs offer
-        (the side that offers tools is `lib/mcp.skep`)
+  - [x] 5. MCP as a client: an agent uses tools other programs offer
+        (`lib/mcpclient.skep`), over a command that is started and spoken
+        to (`processes start:`), with reads that can give up. Left:
+    - [ ] servers at a web address (Streamable HTTP): each message a POST
+          that `curl` carries, an answer that may be a stream of events,
+          headers that repeat part of the message, a session's number for
+          the older ones, and a key or OAuth. Medium. Until then a
+          program in between does it (`mcp-remote`)
+    - [ ] resources and prompts of a server; what it asks of a person in
+          the middle of a call (with idea 4 below)
+    - [ ] several calls at once to one server: the answers have numbers,
+          so a client that hands each to who asked is possible
+    - [ ] a timer in Skep: a vat that is told when so much time has
+          passed. Reads can give up now, and nothing else can
 - [x] JSON, read and written in Skep (`lib/json.skep`); strings learn
       `lines`, `trimmed`, `startsWith:`, `endsWith:`
 - [x] Collections that grow (`lib/collections.skep`): lists,

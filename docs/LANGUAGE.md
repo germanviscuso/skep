@@ -2039,6 +2039,24 @@ offered to other programs as it is:
 (traits tool from: keeper) do: [ :each | server add: each ].
 ```
 
+**Tools of other programs.** Most tools a model could use are not in
+Skep: there are MCP servers for files, for databases, for GitHub and
+much else. A client of one goes into `tools` like anything else:
+
+```
+files := traits mcpClient
+    on: processes
+    run: 'npx -y @modelcontextprotocol/server-filesystem /tmp'.
+helper := (|
+    parent* = traits agent.
+    model = model.
+    tools = { #files -> files }.
+|).
+helper ask: 'What is in /tmp?'
+```
+
+Section 14 says what a client is and how far to trust one.
+
 A model does with a tool whatever the object it belongs to can do, and
 nothing else: it names one of the tools and gives it values, and what it
 was not handed it cannot name.
@@ -2420,6 +2438,32 @@ skep> (processes run: 'printf %s ' , (processes quote: 'it''s $HOME "here"')) ou
 'it''s $HOME "here"'
 ```
 
+A command that is to go on beside the program is started, and what it
+reads and writes is then a connection, like one to another program at a
+socket (below):
+
+```
+skep> c := processes start: 'while read x; do echo "$x, $x"; done'.
+a program
+skep> c writeLine: 'ho'.
+a program
+skep> c readLine
+'ho, ho'
+skep> c patience: 100.
+a program
+skep> c readLine
+error: nothing came for 100 ms
+```
+
+`patience:` says how many thousandths of a second a read may wait before
+that is an error; without it a read waits for as long as it takes. What
+comes later is not lost. `c end` says that nothing more will be written,
+so that the command finds the end of its input and can still answer; `c
+close` is the end of the connection, and `c stop` tells the command, and
+whatever it started, to end. When this program ends, every command it
+started finds the end of its input, and one that is still there half a
+second later is told to end.
+
 `console readLine` answers the next line of what the program itself is
 given to read, its standard input, without the line's end, and nil when
 there is no more. (At the prompt that would take your next line, so it is
@@ -2731,6 +2775,11 @@ listener again with `listeners on:id:`; a connection is handed over the
 same way, with `traits connection on: aPort id: aNumber`, and `acceptId`
 answers a new connection as its number for that.
 
+A connection has `patience:` too, as a command that was started has: how
+long a read may wait. A statement is over when nothing is left to do but
+wait for sockets, except that a read with a patience is waited for, since
+it ends by itself.
+
 A program run from a file goes on for as long as one of its vats waits
 for a socket, so a server is a program that does not end. At the prompt
 such vats go on whenever a statement runs, and not while the prompt
@@ -2847,6 +2896,64 @@ skep> server answer: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"n
 
 Tools are all it offers so far: no resources or prompts, and a call that
 is under way cannot be stopped.
+
+**The other side.** `traits mcpClient` uses the tools another program
+offers. It is told how to start that program, and starts it when it is
+first asked for something. The server here is one of this repository's:
+
+```
+skep> shop := traits mcpClient on: processes run: 'build/skep tests/mcp/server.skep'.
+an MCP client
+skep> shop toolList size
+2
+skep> shop callTool: 'sell' with: '{"anInteger":2}'
+{true. '3'}
+skep> shop callTool: 'sell' with: '{"anInteger":9}'
+{false. 'error: only 3 left'}
+skep> shop instructions
+'Ask before you sell.'
+skep> traits tool from: shop
+{the tool sell. the tool lines}
+skep> shop close
+an MCP client
+```
+
+`toolList` answers each tool as `{ name. description. schema }` and
+`callTool:with:` takes the arguments as JSON text and answers whether it
+went well and what was said. An object that understands those two is a
+*box of tools*, and `traits tool from:`, and so an agent's `tools`, take
+it as they take any object, here or in another vat. You can write one
+yourself for tools that are found out while the program runs.
+
+- The server is asked for its tools each time a task begins. `shop only:
+  #('lines')` leaves out all but those named.
+- An answer that takes more than a minute is an error; `shop patience:
+  5000` makes that five seconds. The server is told that it is no longer
+  wanted, and an answer that comes after all is not taken for the next.
+- A server that has ended is started again when it is next needed, and so
+  is one that belonged to an image that was saved. A call that was sent
+  and not answered is an error and is not made again: it may have been
+  done.
+- A client in a vat of its own can be used by many agents, one call at a
+  time. An agent that is copied into a vat with a client in it starts a
+  server of its own there.
+- Servers of before 2026 are spoken to as they expect. The first question
+  is one that only a newer server knows, and whoever refuses it, or says
+  nothing for five seconds (`probing:`), is opened with `initialize`.
+- What is not text in an answer is told to the model in words: `(image,
+  image/png, which is not shown)`.
+
+What a server says is not to be trusted more than the server is. The
+names and descriptions of its tools are read by the model, and so is
+every answer, and a server that means harm can put words there that are
+meant for the model. `only:` and `asking:` (section 13) are what stands
+against that. The server itself is a program of yours like any other and
+can do what you can. It is not given this program's environment, where
+the keys to models are, but `HOME`, `PATH` and a few like them, and what
+you name: `shop passing: #('GITHUB_TOKEN')`.
+
+A server at a web address cannot be used directly yet. A program that
+stands between, such as `npx -y mcp-remote https://...`, can.
 
 ## 15. Saving the image
 
@@ -3569,16 +3676,19 @@ Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. `processes`: `run:` and
 `run:input:`, which answer an outcome: `status` `succeeded` `output`
-`lines` `text` `micros`; `quote:`. `console`: `readLine` `arguments` `program` `folder`.
+`lines` `text` `micros`; `quote:`; `start:`, which answers a connection
+that also understands `stop`. `console`: `readLine` `arguments` `program` `folder`.
 `files`: `read:` `write:to:` `append:to:` `list:` `exists:` `isFile:`
 `isDirectory:` `size:` `modified:` `remove:` `rename:to:`
 `makeDirectory:` `in:`. `sockets`: `listenOn:`
 `listenOn:host:` `listenAt:` `connectTo:port:` `connectAt:`; a listener:
 `accept` `acceptId` `number` `close`; a connection: `readLine` `read`
-`read:` `write:` `writeLine:` `close`. `traits json`: `parse:`
+`read:` `write:` `writeLine:` `end` `close` `patience:` `late`. `traits json`: `parse:`
 `parse:ifBad:` `write:` `object` `object:` `isObject:`. `traits
 mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
-`serveFrom:to:`. `traits evaluator`: `on:` `evaluate:`
+`serveFrom:to:`. `traits mcpClient`: `on:run:` `over:` `toolList`
+`callTool:with:` `only:` `passing:` `patience:` `probing:` `instructions`
+`version` `close`. `traits evaluator`: `on:` `evaluate:`
 `evaluateInTurns:`. `traits asker`: `at:sockets:` `evaluate:` `stop`
 (section 15). `traits writeStream`: `new` `on:`
 `nextPutAll:` `nextPut:` `print:` `nl` `tab` `space` `contents` `reset`;

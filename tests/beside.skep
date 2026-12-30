@@ -1,0 +1,55 @@
+"Commands that go on beside the program (`processes start:`): what they
+ write is read as it comes, and what is written to them they read."
+c := processes start: 'while read x; do echo "got $x"; done; echo over'.
+c printLine.
+c writeLine: 'one'.
+c readLine printLine.
+c writeLine: 'two'.
+c end.
+{ c readLine. c readLine. c readLine } printLine.
+c close.
+[ c writeLine: 'three' ] onError: [ :e | e message printLine ].
+
+"A read that waits no longer than so much. What comes later is not lost."
+c := processes start: 'read x; echo late; sleep 60'.
+c patience: 50.
+[ c readLine ] onError: [ :e | e message printLine ].
+c late printLine.
+c writeLine: 'go'.
+c patience: 60000.
+c readLine printLine.
+c late printLine.
+"Told to end, it does, and so does what it started."
+c stop.
+c readLine printLine.
+c close.
+
+"One that has gone, and one that never was."
+c := processes start: 'exit 3'.
+c readLine printLine.
+c close.
+c := processes start: 'no-such-command 2>&1'.
+c readLine isNil printLine.
+c close.
+
+"A vat that waits for one keeps nobody else waiting: the line it waits
+ for is written by this one. A read that ends by itself in the end is
+ waited for, so the statement after finds it done."
+slow := processes start: 'read x; echo $x'.
+v := traits vat spawn: (|
+    connections = traits program.
+    reading: aPort at: anId = ( (connections on: aPort id: anId) patience: 60000; readLine ).
+|).
+said := nil.
+[
+    (v <- reading: slow port at: slow id) whenResolved: [ :it | said := it ].
+    slow writeLine: 'here'
+] value.
+said printLine.
+slow close.
+
+"Longer than one read brings: 300 000 characters in a line."
+c := processes start: 'head -c 300000 /dev/zero | tr "\\000" a; echo; echo end'.
+c readLine size printLine.
+c readLine printLine.
+c close.

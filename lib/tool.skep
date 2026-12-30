@@ -64,7 +64,16 @@ traits tool _AddSlots: (|
     "The tools an object is: itself if it is one, and otherwise a tool
      for each message it offers that says why it is there (`offers`).
      An object in another vat is asked what it offers, so for a far
-     reference this answers a promise for them."
+     reference this answers a promise for them.
+
+     A box of tools is an object that has tools and is none, as a client
+     of a server elsewhere is (lib/mcpclient.skep). It understands
+
+         toolList               { { name. description. schema }. .. }
+         callTool: name with: aText      { ok. text }
+
+     where the schema and the arguments are JSON text, so a box in
+     another vat does as well as one that is here."
     from: anObject = ( self from: anObject named: nil ).
     "The same, each named after `prefix` and what it does, `shop_sell`,
      so that two objects with a message of the same name can be handed
@@ -75,11 +84,19 @@ traits tool _AddSlots: (|
             ^ { self rename: anObject to: prefix asString } ].
         anObject _Kind == #far ifTrue: [
             ^ anObject offers whenResolved: [ :told |
+                (self isBoxOffering: told) ifTrue: [
+                    (anObject <- toolList) whenResolved: [ :list |
+                        self fromBox: anObject list: list named: prefix ] ] ifFalse: [
                 (told select: [ :each | (each at: 1) == #intent ]) isEmpty
                     ifTrue: [ self from: anObject offering: told about: nil named: prefix ]
                     ifFalse: [
                         (anObject <- intent) whenResolved: [ :why |
-                            self from: anObject offering: told about: why named: prefix ] ] ] ].
+                            self from: anObject offering: told about: why named: prefix ] ] ] ] ].
+        (self isBox: anObject) ifTrue: [ | list |
+            list := anObject toolList.
+            list _Kind == #promise ifTrue: [
+                ^ list whenResolved: [ :it | self fromBox: anObject list: it named: prefix ] ].
+            ^ self fromBox: anObject list: list named: prefix ].
         ^ self from: anObject offering: anObject offers
                about: ((anObject understands: #intent) ifTrue: [ anObject intent ] ifFalse: [ nil ])
                named: prefix ).
@@ -104,6 +121,52 @@ traits tool _AddSlots: (|
     isTool: anObject = (
         anObject _Kind == #object ifFalse: [ ^ false ].
         ^ (anObject understands: #call:) and: [ anObject understands: #schema ] ).
+    isBox: anObject = (
+        anObject _Kind == #object ifFalse: [ ^ false ].
+        ^ (anObject understands: #callTool:with:) and: [ anObject understands: #toolList ] ).
+    isBoxOffering: told = ( | list call |
+        list := false.
+        call := false.
+        told do: [ :each |
+            (each at: 1) == #toolList ifTrue: [ list := true ].
+            (each at: 1) == #callTool:with: ifTrue: [ call := true ] ].
+        ^ list and: [ call ] ).
+    fromBox: aBox list: list named: prefix = ( | taken |
+        taken := lists new.
+        ^ list collect: [ :each | | called |
+            called := self fit: (prefix isNil ifTrue: [ each at: 1 ]
+                                              ifFalse: [ prefix asString , '_' , (each at: 1) ])
+                           among: taken.
+            taken add: called.
+            self box: aBox tool: (each at: 1) name: called why: (each at: 2) schema: (each at: 3) ] ).
+    box: aBox tool: itsName name: aName why: aString schema: aText = (
+        (|
+            parent* = proto.
+            name = aName.
+            description = aString.
+            schema = aText.
+            box = aBox.
+            itself = itsName.
+            call: arguments = (
+                ^ box _Kind == #far
+                    ifTrue: [ box <- callTool: itself with: arguments asText ]
+                    ifFalse: [ box callTool: itself with: arguments asText ] ).
+        |) ).
+    "A name from elsewhere as one a model can ask by: what cannot be in
+     it is _, it is cut to what is allowed, and one that is then the same
+     as another gets a number."
+    fit: aName among: taken = ( | out c n |
+        out := ''.
+        1 to: (aName size min: 64) do: [ :i |
+            c := aName codeAt: i.
+            out := out , ((self isAllowed: c) ifTrue: [ aName copyFrom: i to: i ] ifFalse: [ '_' ]) ].
+        out isEmpty ifTrue: [ out := '_' ].
+        n := 1.
+        c := out.
+        [ taken includes: c ] whileTrue: [
+            n := n + 1.
+            c := (out copyFrom: 1 to: (out size min: 63 - n printString size)) , '_' , n printString ].
+        ^ c ).
     rename: aTool to: aName = (
         self check: aName.
         ^ (| parent* = aTool. name = aName |) ).
@@ -128,9 +191,11 @@ traits tool _AddSlots: (|
             ^ self error: 'a tool''s name has 1 to 64 characters: ' , aName printString ].
         1 to: aName size do: [ :i |
             c := aName codeAt: i.
-            ((self isLetter: c) or: [ (c between: 48 and: 57) or: [ c = 95 or: [ c = 45 ] ] ]) ifFalse: [
+            (self isAllowed: c) ifFalse: [
                 ^ self error: 'a tool''s name is letters, digits, _ and -: ' , aName printString ] ].
         ^ self ).
+    isAllowed: code = (
+        ^ (self isLetter: code) or: [ (code between: 48 and: 57) or: [ code = 95 or: [ code = 45 ] ] ] ).
     isLetter: code = ( (code between: 97 and: 122) or: [ code between: 65 and: 90 ] ).
     "Whether a message is named by words, as + is not."
     isWord: aSelector = ( self isLetter: (aSelector asString codeAt: 1) ).

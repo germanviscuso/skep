@@ -829,6 +829,14 @@ A message with no reason is not offered. So a reason is what hands a
 method to a model, and the choice is made where the method is, not in a
 list elsewhere.
 
+**A box of tools** is the third thing `traits tool from:` takes, beside a
+tool and an object: something that has tools which are not its messages,
+because they are found out while the program runs. It understands
+`toolList` and `callTool:with:`, both in texts, so that a box in another
+vat needs nothing more than one that is here: tools could not be sent
+from there, since an object does not cross. A client of an MCP server is
+one (`lib/mcpclient.skep`, "Using tools of other programs").
+
 **What a model may do** is call the tools it was shown with values it
 made. It names a tool by a text that is looked up among those; there is
 no way for it to name another object or message. Everything it gets
@@ -2153,8 +2161,28 @@ makes of an outcome, is Skep code.
 It is there so that the tools of this repository can be Skep programs
 and not shell or Python: a tool mostly runs other programs. It is the
 first of the ports of L2, and the least of what "processes" is to mean
-there: a command is waited for, not started and spoken to, and one that
-writes without end is read without end.
+there: a command is waited for, and one that writes without end is read
+without end.
+
+A command can also be started and spoken to (`start COMMAND`). The host
+makes a pair of connected sockets, gives one end to the command as its
+input and its output, and puts the other in the table it keeps for the
+socket port, with a number: from there on it is a connection, and the
+process port is asked `read`, `write`, `end` and `close` of it in the
+socket port's words. So there is one way to wait for bytes from outside
+and not two, a vat that waits for a command waits by itself, and `traits
+program` is `traits connection` with one message more (`stop`). The
+command is a process group of its own, so that telling it to end reaches
+what its shell started. Its error output is this program's.
+
+A read may say how long it waits (`read N MOST MILLIS`), which is the
+first time there is in Skep that something ends because time has passed.
+That it did is an answer of the port's, and so it is in the journal, and
+a rerun gives up where the run did without waiting. It decides one more
+thing: a statement is over when every vat that is left waits for a
+socket, but one that waits for no longer than so much is waited for, as
+one that waits for a model is. Otherwise what an agent in another vat was
+asked would be answered after the statement that asked was over.
 
 Asked `feed N`, with a command of N bytes and then any bytes at all on
 the next line, the port runs the command with those bytes to read. A
@@ -2496,6 +2524,46 @@ answers with more shape than text; stopping a call that is under way
 one request at a time, since the program is one vat that waits for each
 answer. And MCP over HTTP waits for HTTP in Skep, when the image could
 offer its tools at a port with no program in between.
+
+**Using tools of other programs.** The other side of MCP is
+`lib/mcpclient.skep`, Skep code over a started command. What was decided:
+
+- *Which generation a server speaks* is found out as the specification
+  says: `server/discover` first, and `initialize` when that is refused
+  with anything but one of the errors only a newer server has, or not
+  answered. A newer server that is slow to start (it may be downloaded
+  first) can answer the question after `initialize` was tried on it, so
+  both answers are waited for then, and the older one's refusal is not
+  taken for the last word.
+- *Nothing is asked for ahead.* The client is one vat's and has one
+  request out at a time. Whatever comes before the answer is seen to:
+  notices are passed over, an answer to something given up on is passed
+  over by its number, and what an older server asks of its client is
+  answered (`ping`) or refused. A line that is no JSON is passed over
+  too, since there are servers that greet.
+- *A call is not made twice.* The specification allows a client to repeat
+  what a server that ended had not answered. A list of tools is asked for
+  again; a call is not, because nobody can say that it had not been done.
+- *The list of tools is not kept.* A newer server says how long it is
+  good for, and an older one sends word when it changes. Asking at each
+  task costs one exchange and needs no clock.
+- *The connection belongs to one vat.* A copied client would read the
+  answers to the other's questions, so it notes which vat opened the
+  connection and opens its own in any other. An image that is loaded has
+  numbers of connections that are nobody's, which is found out at the
+  first write: nothing has been sent then, so it starts again.
+- *The environment is not passed on*, because the keys to models are in
+  it, and a server is usually somebody else's program.
+
+It was tried with the two reference servers for files and for everything
+the protocol has (`@modelcontextprotocol/server-filesystem` and
+`server-everything`, both of which speak 2025-11-25), which are not in
+the repository. `tests/mcp_client.skep` has the server of
+`lib/mcp.skep`, and stand-ins written out by hand for what goes wrong.
+
+Not there: servers at a web address, resources, prompts, what a server
+asks of a person in the middle of a call, and several calls at once to
+one server.
 
 Not built yet, in the order it is wanted:
 

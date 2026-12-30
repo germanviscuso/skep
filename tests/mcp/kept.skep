@@ -1,0 +1,5 @@
+"Saved with a client that is connected, by tests/mcp_client.skep."
+shop := traits mcpClient
+    on: processes
+    run: (processes run: 'printf "%s %s" "$SKEP" "$SKEP_TESTS/mcp/server.skep"') output.
+(shop callTool: 'sell' with: '{"anInteger":2}') printLine.

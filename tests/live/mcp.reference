@@ -1,0 +1,80 @@
+reply
+0 1368
+build/skep tests/mcp/server.skep
+.
+reply
+1798649276213001
+.
+reply
+243
+.
+reply
+1{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"instructions":"Ask before you sell.","ttlMs":3600000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+238
+.
+reply
+1{"jsonrpc":"2.0","id":2,"result":{"resultType":"complete","tools":[{"name":"sell","description":"Sell so many, and answer how many are left","inputSchema":{"type":"object","properties":{"anInteger":{"type":"integer"}},"required":["anInteger"]}},{"name":"lines","description":"A note of two lines","inputSchema":{"type":"object","properties":{},"required":[]}}],"ttlMs":300000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+{"calls":[{"id":"1","name":"shop_sell","arguments":{"anInteger":2}}],"tokens":50}
+.
+reply
+280
+.
+reply
+1{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"3"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+{"text":"3","tokens":20}
+.
+reply
+280
+.
+reply
+1{"jsonrpc":"2.0","id":4,"result":{"resultType":"complete","content":[{"type":"text","text":"3"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+238
+.
+reply
+1{"jsonrpc":"2.0","id":5,"result":{"resultType":"complete","tools":[{"name":"sell","description":"Sell so many, and answer how many are left","inputSchema":{"type":"object","properties":{"anInteger":{"type":"integer"}},"required":["anInteger"]}},{"name":"lines","description":"A note of two lines","inputSchema":{"type":"object","properties":{},"required":[]}}],"ttlMs":300000,"cacheScope":"public","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+{"calls":[{"id":"2","name":"shop_sell","arguments":{"anInteger":9}}],"tokens":50}
+.
+reply
+280
+.
+reply
+1{"jsonrpc":"2.0","id":6,"result":{"resultType":"complete","content":[{"type":"text","text":"error: only 3 left"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+{"calls":[{"id":"3","name":"shop_sell","arguments":{"anInteger":3}}],"tokens":50}
+.
+reply
+280
+.
+reply
+1{"jsonrpc":"2.0","id":7,"result":{"resultType":"complete","content":[{"type":"text","text":"0"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+{"text":"I sold the three that were left.","tokens":20}
+.
+reply
+280
+.
+reply
+1{"jsonrpc":"2.0","id":8,"result":{"resultType":"complete","content":[{"type":"text","text":"0"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"shop","version":"1"}}}}
+
+.
+reply
+.

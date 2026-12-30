@@ -45,7 +45,8 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/time.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
            lib/tool.skep lib/task.skep lib/memory.skep lib/crew.skep \
-           lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep
+           lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \
+           lib/mcpclient.skep
 
 # A make that was asked for by name runs itself once more for the same
 # thing, and says how long that took. The makes it runs within itself

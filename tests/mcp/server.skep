@@ -1,0 +1,16 @@
+"A program that offers tools (lib/mcp.skep), for tests/mcp_client.skep to
+ start."
+server := traits mcpServer named: 'shop' version: '1'.
+server instructions: 'Ask before you sell.'.
+shop := (|
+    stock := 5.
+    sell: anInteger = ? 'Sell so many, and answer how many are left'
+        (
+            anInteger > stock ifTrue: [ ^ self error: 'only ' , stock printString , ' left' ].
+            stock := stock - anInteger.
+            ^ stock ).
+    lines = ? 'A note of two lines'
+        ( 'it''s\ntwo lines' ).
+|).
+(traits tool from: shop) do: [ :each | server add: each ].
+server serve: console.

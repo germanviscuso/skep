@@ -1,0 +1,11 @@
+"A recording keeps what a port answered byte for byte: line ends at the
+ beginning and at the end, a carriage return, a line that is a full stop,
+ a byte that is no character. tests/run_tests.skep runs this twice, and
+ the second time there is nothing but the recording to answer it."
+bytes := [ :text | | all |
+    all := ''.
+    1 to: text size do: [ :i | all := all , (text codeAt: i) printString , ' ' ].
+    all trimmed ].
+{ 'printf "a\n"'. 'printf "\n\na\n\n"'. 'printf "\n"'. 'printf ""'. 'printf "a\r\n"'.
+  'printf ".\n..\n."'. 'printf "a\\000b\\n\\377"' } do: [ :each |
+    (bytes value: (processes run: each) output) printLine ].

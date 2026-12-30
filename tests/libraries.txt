@@ -8,12 +8,14 @@ vats_agents
 vats_objects
 owning_slots
 processes
+beside
 json
 sockets
 server
 streams
 statements
 mcp
+mcp_client
 files
 kept
 rewrite
