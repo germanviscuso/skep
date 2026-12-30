@@ -24,7 +24,7 @@ is still open. `ROADMAP.md` tracks progress.
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
 | Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the kernel does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
 | Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
-| Persistence | A saved image of every vat, plus a journal of what entered the image from outside since: statements, answers of ports. What vats in the image send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, or with vats on other machines, the order of turns and the messages from outside the image become entries too (section 8, The journal). |
+| Persistence | A saved image of every vat, plus a journal of what entered the image from outside since: statements, answers of ports. What vats in the image send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, the order in which vats touched what they share is an entry too (section 8, Threads); with vats on other machines the messages from outside the image will be. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
 | Synthesis | A message that is not understood can be answered by having a model write the method. Supported from M1. | See section 7. |
 | VM language | C99, no dependency beyond the C library and a small host interface. | Builds everywhere. |
@@ -2148,8 +2148,8 @@ fuel; when that ring is empty it takes one vat from the second. So
   vats that compute are not kept waiting for ever by vats that talk.
 
 A vat in a batch whose slice another used up has not been run, and goes
-back to be first. A vat reads its mailbox once in a slice, when it first
-starts a turn in it. Of the vats a thread has taken together it runs one
+back to be first. A vat is given its mailbox once in a slice, as the slice
+begins. Of the vats a thread has taken together it runs one
 at a time, so a vat may look at another of its own batch at once, and a
 thread that waits to look at a vat elsewhere leaves its whole batch at
 rest for others to look at.
@@ -2220,13 +2220,9 @@ answer either way. Each vat by itself still does the same thing with the
 same messages in the same order.
 
 **The journal.** A journal places what enters the image by the fuel
-spent before it, which only means something on one thread. At first a
-journal and more than one thread are refused together. Then the journal
-gets its entries for a threaded run: a slice began (which vat), a slice
-ended (which vat, the fuel it used), and what a look at another vat
-answered. Putting such a journal in again needs one thread and no luck:
-at "began" the vat runs its slice with exactly that fuel and its
-messages are held back, and at "ended" they are delivered.
+spent before it, which only means something on one thread. On several it
+has entries for the order of the run as well: "A journal on several
+threads", below.
 
 **How it will be shown right.** A build under the thread sanitizer
 (`make tsan`) that runs every program of the suite on four threads,
@@ -2277,24 +2273,96 @@ off the mailbox, which is how it is known to be looking.
 3. Done. Messages kept until the slice ends; looking at another vat by
    waiting.
 4. Done. `make tsan`, the order-free tests, the benchmark.
-5. Not done, and wanted: a journal kept on several threads. Until then
-   a journal is kept on one thread, and the command-line host refuses
-   `--threads` with `--journal`.
+5. Done. A journal kept on several threads.
 
-**A journal on several threads: the plan.** Since the scheduler for one
-thread runs vats a slice at a time, a run on several threads is the same
-slices in another order. What a slice takes from the other vats is fixed
-when it starts (it reads its mailbox once) and what it gives them is
-given when it ends, both under the lock, so the order in which slices
-start and end under the lock, with how much fuel each used, says what
-every vat was given and when. The journal is to have an entry for that
-order, a few bytes a slice, written as slices end; a rerun follows it on
-one thread in place of going round. What is still to be settled: a vat
-that looks at another reads it in the middle of its own slice, so what it
-saw has to be written down as a value, as a port's answer is; a thread
-takes several vats at once, and the entry has to say so; and whether the
-test is still that a rerun saves the same file, byte for byte, which it
-should be.
+**A journal on several threads.** A vat by itself does what follows from
+what it is given, on several threads as on one. What differs from run to
+run is only the order in which vats touch what they share, and all of
+that is under the one lock. So the order in which the lock is taken, at
+the moments that matter, is the run. There are three:
+
+- a thread **takes** vats: which, and how much fuel for all of them. Each
+  is given what is in its mailbox then, taken out in one go, and nothing
+  more until its next slice;
+- a vat **looks**: in the middle of its slice it reads another vat's
+  record, or which vats there are, or makes one (the order decides their
+  numbers), or something is written or reported in its name;
+- a thread **gives**: a slice is over, what its vats sent goes to the
+  others, and one that has ended is gone.
+
+They are noted as they happen, under the lock, in one to four bytes each
+and a few more for a take, and when `skep_image_run` comes back what it
+noted is an entry of the journal (`order`), before the host answers
+anything. What enters from outside then needs no fuel to be placed by: it
+came between two calls.
+
+**A rerun runs on as many threads as the run did**, and each waits for its
+turn at those moments and at no other. This is not what was planned. The
+plan was a rerun on one thread that follows the list, and it would have
+had to leave a vat in the middle of a primitive, at its look, and come
+back to it later: a second way of running a vat, in the interpreter, for
+reruns alone. With threads a vat that has to wait waits where it stands,
+the code that runs it is the same line for line (`hand_take`, `hand_run`
+and `hand_give` in `src/image.c`), and the parts between two moments run
+side by side as they did in the run. What it costs is that a host without
+threads cannot rerun a journal that was kept on several. The command-line
+host lends them for a rerun whatever `--threads` says.
+
+It had been left open whether a look has to be written down as the value
+it saw. It does not: at the same place in the order the other vat is in
+the same state, so it sees the same.
+
+**The test is that a rerun saves the same file**, byte for byte, and
+prints the same, errors included. `tests/journal/race` is a program whose
+vats race for what they print, look at each other's memory, state and
+queues in the middle of turns, and start, copy, limit and end vats while
+others do. It found what reading the code had not: a new vat noted how
+many vats had ended at the moment its record was made and not when it was
+given its number, so whether it was taken up once for nothing depended on
+the order of two threads. After that 2,400 runs came to 1,602 different
+outcomes and every rerun to its own.
+
+A run that goes another way than the order says is noticed, since every
+moment names its vat and a give says how much fuel was left; from there
+nobody waits for a turn, the slices in hand are brought to an end, and the
+rerun says that the image and the journal part ways. An order nobody
+could follow, because it takes a vat that is in another's hands or more
+threads than there are, is refused the same way: of 1,563 journals with
+bytes changed at random 1,561 were turned away, two did the same as
+before, and none hung.
+
+**What it costs**, on the machine with two cores, middle of nine runs,
+with `--threads 2`:
+
+                 no journal   a journal
+    crowd        0.773 s      0.750 s
+    spread       0.090 s      0.101 s
+    fanout       0.120 s      0.128 s
+    mixed        0.485 s      0.509 s
+    chatter      0.072 s      0.077 s
+    ring         0.155 s      0.180 s
+    asks         0.077 s      0.101 s
+
+The time is that of taking the state's number at the start, and of the
+moments. Vats that compute have few; vats that only talk have hundreds
+of thousands, and there the file grows as well: `ring` writes 2.8 MB in 0.18 s, `crowd`
+38 kB in 0.7 s. A rerun takes about as long as the run (`crowd`: 0.71 to
+0.81 s, against 1.2 s on one thread).
+
+Taking the mailbox out in one go when a slice begins, and not a message
+at a time under the lock when the vat first starts a turn, was needed for
+this and is quicker without a journal too: `asks` 6%, `fanout` 7%,
+`mixed` 12% on two threads.
+
+What a slice knows of the others is now all from the moment it began:
+also whether a vat has ended, which decides if an error goes to a
+supervisor or to the host.
+
+**What an unlocked read is.** Every place where the VM reads something of
+the image's in the middle of a slice is a place where a rerun can part
+from the run, and the thread sanitizer finds only those that two threads
+came to at once. A new one goes through `vat_turn` (`src/image.c`), or
+through what the slice was given when it began.
 
 ### The machine's commands
 

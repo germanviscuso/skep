@@ -15,15 +15,13 @@ pieces that are each committed and measured.
 1. **The agent library.** Done, all five steps, and after it the first
    three of the ideas below. What each left open is under "L4:
    libraries" and with the ideas.
-2. **A journal on several threads.** Large, nearly all of it in C
-   (`image.c`, `journal.c`). What it gives: a served image that can be
-   replayed and uses every core, where today one or the other must be
-   given up. The plan is written (`SPEC.md`, Threads, "A journal on
-   several threads"): the order of slices and the fuel of each as
-   entries, what a look at another vat answered, and a rerun that follows
-   them on one thread. The risk is in the last: every place where one vat
-   sees another has to be found. Needs `make tsan` and a test that reruns
-   threaded programs and compares the saved files. Item under "M2".
+2. **A journal on several threads.** Done (30 December 2026). An image
+   on several threads keeps a journal, served or not, and a rerun comes to
+   the same file byte for byte, on as many threads as the run had
+   (`SPEC.md`, Threads, "A journal on several threads"). Left: a journal
+   grows with every message on several threads, and still cannot be cut
+   where a saved image has made it unnecessary; a host without threads
+   cannot rerun one that was kept on several.
 3. **The fixed point.** Large. The kernel compiled by the compiler in
    Skep, writing the same boot image byte for byte; after it `compile.c`
    (2,164 lines, the largest reduction of C there is left) can go or
@@ -526,14 +524,10 @@ primitives that are only conveniences.
   - [x] `make tsan`: programs whose answer does not depend on order, on
         several threads under the thread sanitizer (`tests/threads`); a
         benchmark of the same work in several vats (`bench/spread`)
-  - [ ] **Wanted (December 2026): a journal on several threads.** The
-        journal for a threaded run: the order in which slices began and
-        ended, with the fuel each used, and what a look at another vat
-        answered; a rerun follows that order on one thread. The scheduler
-        for one thread runs in slices too now, which is what makes one
-        the other in another order (`SPEC.md`, Threads, "the plan").
-        Until then a journal and more than one thread are refused
-        together
+  - [x] A journal on several threads: the order in which vats took,
+        looked and gave, under the lock, as entries; a rerun on as many
+        threads, each waiting for its turn at those moments only
+        (`tests/journal/race`)
   - [x] Vats with queues of short turns spread over threads; vats that
         talk taken first and several at once, so that they do not wait
         behind vats that compute; a call's fuel no longer shared out

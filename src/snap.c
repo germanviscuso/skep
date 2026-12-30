@@ -704,7 +704,7 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
     img->nvats = 0;
     img->journaling = 0; /* a journal goes on from one state, not across */
     for (uint64_t i = 0; i < head[4]; i++) {
-        Vat *v = vat_create(img, img->cfg.heap_bytes, 0, err, errlen);
+        Vat *v = vat_create(img, NULL, img->cfg.heap_bytes, 0, err, errlen);
         if (!v)
             return 0;
         if (!load_vat(&io, v)) {

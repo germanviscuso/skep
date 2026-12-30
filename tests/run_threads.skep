@@ -12,6 +12,11 @@
  reports a word touched by two threads without the lock whether or not
  it went wrong that time; a report lands in the output and fails the run.
 
+ Then each is run with a journal, and the journal is rerun: what a run on
+ several threads came to is one of many things, and a rerun has to come to
+ the same one. So is tests/journal/race, whose vats race for what they
+ print.
+
  This is a Skep program: it runs the others with `processes`, reads what
  they should print with `files`, and leaves with status 1 if any run
  printed something else."
@@ -58,12 +63,60 @@ one := [ :name :flags | | wanted out same |
                     and: [ (one value: name value: '--threads 4 --slice 7')
                         and: [ one value: name value: '--threads 3 --slice 200 --gc-stress' ] ] ] ] ] ].
 
-"With a journal the image runs on one thread, and the program says so."
+"With a journal. A run on several threads is one of many it might have
+ been, and its journal is that one: a rerun prints the same and saves the
+ same file, byte for byte. Everything here is done in a folder of its
+ own, by a program that is named from anywhere."
+tmp := (trimmedEnd value: (processes run: 'mktemp -d') output).
+abin := (trimmedEnd value: (processes run: 'cd "$(dirname ' , (quoted value: bin) , ')" && pwd') output) ,
+    '/' , (trimmedEnd value: (processes run: 'basename ' , (quoted value: bin)) output).
+adir := trimmedEnd value: (processes run: 'cd ' , (quoted value: dir) , ' && pwd') output.
+there := [ :command | processes run: 'cd ' , (quoted value: tmp) , ' && ' , command ].
+fail := [ :what | ('FAIL threads with a journal: ' , what) printLine. failed := true ].
+
+"Run a program with a journal, and the journal after it. The flags are
+ the run's; the rerun is told only what decides when it collects."
+again := [ :file :flags :collecting | | r |
+    count := count + 1.
+    r := there value: 'rm -f j one two; ' , (quoted value: abin) , ' --keep-going ' , flags , ' ' , collecting ,
+        ' --journal j --save one ' , (quoted value: file) , ' > out1 2>&1; ' ,
+        (quoted value: abin) , ' ' , collecting , ' --rerun j --save two -e "" > out2 2>&1 || exit 3; ' ,
+        'cmp one two || exit 4; cmp out1 out2 || exit 5'.
+    r status = 0 ifFalse: [
+        fail value: file , ' (' , flags , ' ' , collecting , '), status ' , r status printString , ': ' ,
+            (there value: 'tail -n 1 out2') output ] ].
+
+ways := { { '--threads 4'. '' }. { '--threads 4 --slice 7'. '' }. { '--threads 3 --slice 200'. '--gc-stress' } }.
+(files list: dir) do: [ :each |
+    (each endsWith: '.skep') ifTrue: [
+        ways do: [ :way | again value: adir , '/' , each value: (way at: 1) value: (way at: 2) ] ] ].
+"And one that prints something else each time."
+race := adir , '/../journal/race/race.skep'.
+times * 2 timesRepeat: [
+    #('--threads 4' '--threads 4 --slice 300' '--threads 3 --slice 50') do: [ :way |
+        again value: race value: way value: '' ] ].
+
+"The image that was rerun goes on, on several threads, under the same
+ journal, and the whole of that is rerun."
 count := count + 1.
-said := (processes run: (quoted value: bin) , ' --threads 2 --journal /dev/null -e 1 2>&1') output.
-(said includesSubstring: '--threads cannot be used with it yet') ifFalse: [
-    ('FAIL threads with a journal: ' , said) printLine.
-    failed := true ].
+r := there value: (quoted value: abin) , ' --threads 2 --journal j --save one -e "(far <- add: 0) whenResolved: [ :n | n printLine ]" > out1 2>&1; ' ,
+    (quoted value: abin) , ' --rerun j --save two -e "" > out2 2>&1; cmp one two && cmp out1 out2'.
+r status = 0 ifFalse: [ fail value: 'going on from a journal: ' , r text ].
+
+"An order that is not the one of the run is noticed, wherever it is
+ changed, and nothing waits for ever for a turn that does not come."
+count := count + 1.
+whole := files read: tmp , '/j'.
+noticed := 0.
+1 to: 12 do: [ :i | | at |
+    at := whole size // 14 * (i + 1).
+    files write: (whole copyFrom: 1 to: at - 1) , (255 - (whole codeAt: at)) asCharacter ,
+        (whole copyFrom: at + 1 to: whole size) to: tmp , '/changed'.
+    r := there value: (quoted value: abin) , ' --rerun changed -e "" 2>&1 > /dev/null'.
+    r status > 1 ifTrue: [ fail value: 'a changed journal left with ' , r status printString ].
+    r status = 1 ifTrue: [ noticed := noticed + 1 ] ].
+noticed < 6 ifTrue: [ fail value: 'only ' , noticed printString , ' of 12 changes to a journal were noticed' ].
+processes run: 'rm -rf ' , (quoted value: tmp).
 
 failed
     ifTrue: [ 'some thread tests FAILED' printLine ]

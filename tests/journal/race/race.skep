@@ -1,0 +1,51 @@
+"Vats that race for everything one vat can see of another: what this
+ prints is another thing each time it is run on several threads, and has
+ to be the same again when the journal of a run is rerun."
+log := (|
+    text := ''.
+    add: aString = ( text := text , aString , ' '. ^ text size ).
+|).
+far := traits vat spawn: log.
+
+"Works, says how far it is, looks at the others in the middle of a turn,
+ makes a vat of its own and copies another, and writes for itself."
+racer := (|
+    vats = traits vat.
+    image = image.
+    work: n = ( n < 2 ifTrue: [ ^ n ]. ^ (self work: n - 1) + (self work: n - 2) ).
+    see: aVat = ( ^ aVat id printString , (aVat state asString copyFrom: 1 to: 1) , aVat queued printString ,
+        ':' , aVat heapUsed printString ).
+    go: name to: aLog = ( | own copy |
+        1 to: 5 do: [ :i |
+            self work: 8 + i.
+            aLog <- add: name , i printString.
+            image vats do: [ :each |
+                each isEnded ifFalse: [ aLog <- add: name , (self see: each) ] ].
+            (name , i printString , ' ') print ].
+        own := vats start: (| hello = ( ^ 'hello' ) |).
+        aLog <- add: name , 'made' , own id printString.
+        (own root <- hello) whenResolved: [ :s | aLog <- add: name , s. own end ].
+        copy := own fork.
+        aLog <- add: name , 'copied' , copy id printString.
+        copy turnLimit: 50.
+        copy end.
+        (own root <- hello) whenBroken: [ :e | aLog <- add: name , e kind asString ].
+        ^ name ).
+|).
+names := #('a' 'b' 'c' 'd' 'e').
+names do: [ :each | (traits vat spawn: racer) <- go: each to: far ].
+
+"The vats rest, and are asked what came of it."
+'' printLine.
+(far <- text) whenResolved: [ :s | s printLine ].
+"One that is told to end while it works, by a vat that does not wait. In
+ one statement: a statement is not over while a vat works."
+stopper := (|
+    wait: n then: aVat = ( 1 to: n do: [ :i | i + i ]. aVat end. ^ 'ended' ).
+|).
+[ | spin |
+    spin := traits vat start: (| go = ( [ true ] whileTrue: [ ] ) |).
+    (spin root <- go) whenBroken: [ :e |
+        (far <- add: e kind asString) whenResolved: [ :n | n printLine ] ].
+    ((traits vat spawn: stopper) <- wait: 3000 then: spin) whenResolved: [ :s | s printLine ] ] value.
+(far <- text) whenResolved: [ :s | s size printLine ].

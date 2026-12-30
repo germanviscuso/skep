@@ -525,6 +525,22 @@ struct SkepImage {
                           in a slice: vats were ready when it ran out */
     int t_idle;        /* threads waiting for a vat with something to do */
     int t_lookers;     /* threads waiting to look at a vat that is held */
+    /*
+     * The order of a run on several threads, for the journal (image.c,
+     * "The order of a run"). Recording: `order` is what has been noted in
+     * this call. Following: it is an entry's text, and `o_*` say which
+     * moment is next, and whether the run has gone another way.
+     */
+    int recording, following, o_astray;
+    uint8_t *order;
+    size_t o_len, o_cap, o_pos;
+    int o_kind;        /* the next moment: O_TAKE, O_LOOK, O_GIVE, O_OVER */
+    int64_t o_vat;     /* the vat it is of; for O_TAKE, how many are taken */
+    int64_t o_fuel;    /* what the slice is given, or has left */
+    int o_open, o_most; /* threads with vats in hand: now, and at most */
+    int o_width, o_waits; /* following: how many threads there are, and how
+                             many wait for their turn with vats in hand */
+    uint64_t o_takes;  /* how many times a thread took vats */
     /* The vats that may have something to do, in the order they came to:
      * two rings of their numbers. The first has those whose last slice
      * left them with nothing to do, which are taken first and several at
@@ -611,7 +627,16 @@ struct SkepVat {
     int queued;     /* it is in one of the image's rings of ready vats */
     int spent;      /* its last slice ended for want of fuel: it is in the
                        middle of a long turn or of a long queue of them */
-    int slice_read; /* its mailbox has been read in the slice it is in */
+    /* What was in its mailbox when the slice it is in began, taken out
+     * then in one go: `got_*` the messages, `gotref_*` the notes of
+     * references, `ends_got` how many vats had ended. It is all the vat
+     * is given of the others in that slice, and slice_read says it has
+     * looked at it. What it did not come to is put back. */
+    int slice_read;
+    struct Msg *got_head, *got_tail;
+    struct RefNote *gotref_head, *gotref_tail;
+    uint64_t ends_got;
+    uint64_t ended_at; /* the image's `ends` when this one had ended */
     struct SkepVat *looked; /* the vat a primitive of its is looking at */
     struct SkepVat *lead;   /* the first of the vats its thread took with
                                it; of those, one is run at a time */
@@ -779,6 +804,13 @@ void refs_post(Vat *by, int vat, int64_t id, int64_t delta);
  * the interpreter gives it up when the primitive is over. */
 void vat_lock(Vat *v);
 void vat_unlock(Vat *v);
+/* The same at a moment whose place among those of other vats can be seen
+ * afterwards: a journal has it written down, and a rerun waits for it. */
+void vat_turn(Vat *v);
+/* Around what is told to the host in a vat's name: what vats write and
+ * report has an order as well, when there is a journal to keep it. */
+void vat_says(Vat *v);
+void vat_said(Vat *v);
 void vat_looked(Vat *v);
 void refs_apply(Vat *v);
 int64_t exports_live(const Vat *v);
@@ -789,8 +821,9 @@ int vat_over_memory(Vat *v);
 SkepStatus vat_run(Vat *v, int64_t *fuel);
 
 /* vat.c */
-Vat *vat_create_empty(Image *img, int held); /* a record, no memory */
-Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
+/* `by` is the vat that asks for it, or NULL when the host does. */
+Vat *vat_create_empty(Image *img, Vat *by); /* a record, no memory */
+Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
                 size_t errlen);
 void vat_share(Vat *v, const Template *t);
 void template_settle(Template *t);
@@ -815,6 +848,10 @@ size_t snap_write(Image *img, uint64_t tag, void **bytes);
 uint64_t snap_sum(const void *bytes, size_t len);
 /* image.c: skep_image_run, answering how much of the fuel is left. */
 SkepStatus image_run(Image *img, int64_t *fuel);
+/* Run a call again that was run on `width` threads, in the order it was
+ * run in. NULL, or why that could not be done. */
+const char *image_follow(Image *img, const char *order, size_t len, int width,
+                         int status);
 /* journal.c: an entry for the host, unless none is kept. */
 enum {
     J_CHECK = 1, /* the state at this point: aux is its number */
@@ -822,6 +859,9 @@ enum {
     J_PORT,      /* a port added: the text is its name, code its number */
     J_REPLY,     /* an answer to a waiting vat: code is the port, aux a */
     J_REPLY_ERROR, /*   number for the request it answers */
+    J_ORDER,     /* a call on several threads: code is how it ended, vat how
+                    many threads had vats in hand at once at most, aux how
+                    often one took some, the text the order (image.c) */
     J_KINDS
 };
 void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,

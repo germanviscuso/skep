@@ -35,3 +35,10 @@ a far reference
 a promise
 a promise
 42
+42
+0
+(| fib: |)
+{11. 12. 13. 14}
+nil
+42
+843

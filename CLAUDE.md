@@ -97,7 +97,9 @@ tests/image/    programs that save an image; NAME.next goes on from it in
                 another process
 tests/journal/  programs run with a journal, which is then rerun
 tests/threads/  programs whose output does not depend on the order of
-                turns, run on several threads by tests/run_threads.skep
+                turns, run on several threads by tests/run_threads.skep,
+                which also keeps a journal of each and reruns it, and of
+                tests/journal/race, whose output does depend on it
 tests/serve/    an image kept up with --serve and asked with --ask, by
                 tests/run_serve.skep
 tests/net/      a server program that tests/server.skep starts as a
@@ -223,7 +225,11 @@ build/skep FILE ARGS...        run a program; what follows its file is
    vat's record is read only after `vat_of`, which waits until nobody
    holds that vat and keeps the lock; its memory is never changed from
    outside (ask, as `end` and `collect` do). The lock is never held
-   while Skep code runs. C99 has no atomics: there is no such thing as a
+   while Skep code runs. What a vat reads of the image or of another vat
+   in the middle of a slice has a place in the order of the run, and a
+   journal has to know it: go through `vat_turn` or `vat_of`, or use what
+   the slice was given as it began (`inbox_open`). A read that does
+   neither makes a rerun part from its run. C99 has no atomics: there is no such thing as a
    harmless unlocked read of a word another thread writes. The core has
    no C statics that change; keep it so.
 

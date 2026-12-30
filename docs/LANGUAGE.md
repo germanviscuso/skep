@@ -1536,10 +1536,8 @@ Three things to know:
 - `aVat end` and `aVat collect`, asked of another vat, are done by
   whichever thread has that vat next. By your next statement at the
   prompt they are done.
-- A journal (section 15) is kept on one thread, and `--journal` with
-  `--threads` is refused for now. (On one thread a long turn no longer
-  holds the others up either, so a journaled image answers quickly
-  without threads; what threads add is the use of more than one core.)
+- With `--journal` (section 15) what came of a run is written down, and a
+  rerun comes to the same: which vat was first, every line in its place.
 
 Threads pay when vats have real work to do at the same time: long turns,
 or long queues of short ones. Vats that answer short messages are taken
@@ -3450,6 +3448,30 @@ second stopped before entry 17, so nothing had been printed yet. Leave out
 `-e` and you are at the prompt in that moment, with the debugger and
 everything else.
 
+An image on several threads (section 12) does not go the same way twice.
+Its journal says which way it went. Four vats that work, and say who they
+are after each piece of it:
+
+```
+$ cat race.skep
+runner := (|
+    work: n = ( n < 2 ifTrue: [ ^ n ]. ^ (self work: n - 1) + (self work: n - 2) ).
+    run: name = ( 3 timesRepeat: [ self work: 20. (name , ' ') print ] ).
+|).
+#('ann' 'bob' 'cy' 'dee') do: [ :name | (traits vat spawn: runner) <- run: name ].
+'' printLine.
+$ build/skep --threads 4 --journal race.journal race.skep
+ann cy bob dee cy ann dee ann bob dee cy bob 
+$ build/skep --threads 4 race.skep
+bob dee dee bob ann cy bob dee cy ann cy ann 
+$ build/skep --rerun race.journal -e ""
+ann cy bob dee cy ann dee ann bob dee cy bob 
+```
+
+You need not say `--threads` for the rerun: it uses as many as the run
+did. Without `-e ""` you are at the prompt after it. And the image can go
+on under the same journal on another number of threads, or on one.
+
 A journal and a saved image work together. A journal that was being kept
 when `image save:` ran has a mark at that place, and
 
@@ -3468,7 +3490,10 @@ What to know:
 - A journal is for the Skep that wrote it, like an image, and for the same
   `--heap` and `--gc-stress` settings (`--gc-stress-boot` is another).
 - It only grows. There is no way yet to drop what a saved image has made
-  unnecessary.
+  unnecessary. On several threads it grows with what vats say to each
+  other too, by a few bytes a message at most: nothing to notice for
+  vats that work, ten megabytes a second or more for vats that do
+  nothing but talk.
 - If the process is killed while a model is answering, that one question
   is asked again.
 

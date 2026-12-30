@@ -52,6 +52,8 @@ static void host_write(void *ud, const char *buf, size_t len)
  * threads, made the first time there is work for them and kept until the
  * program ends. Between two calls of `helpers` they sleep.
  */
+#define MOST_THREADS 64
+
 static struct {
     pthread_mutex_t lock; /* the image's */
     pthread_cond_t woken;
@@ -107,7 +109,7 @@ static void *helper_main(void *unused)
     return NULL;
 }
 
-static void host_helpers(void *ud, void (*work)(void *), void *arg)
+static int host_helpers(void *ud, void (*work)(void *), void *arg)
 {
     (void)ud;
     pthread_mutex_lock(&pool.own);
@@ -123,7 +125,9 @@ static void host_helpers(void *ud, void (*work)(void *), void *arg)
     pool.busy = pool.made;
     pool.round++;
     pthread_cond_broadcast(&pool.start);
+    int made = pool.made;
     pthread_mutex_unlock(&pool.own);
+    return made;
 }
 
 static void host_rest(void *ud)
@@ -146,6 +150,8 @@ static void pool_end(void)
     free(pool.threads);
     pool.threads = NULL;
     pool.made = 0;
+    pool.round = 0;
+    pool.quit = 0;
 }
 
 /* This program is a prompt: it was given nothing to run, and the
@@ -1743,6 +1749,27 @@ static void host_journal(void *ud, const void *bytes, size_t len)
     fflush(journal_out);
 }
 
+/* Put a journal in again. A call that ran on several threads is run again
+ * on as many, however many the image is to have afterwards. */
+static long put_in_again(const char *bytes, size_t n, long until, size_t *whole,
+                         char *err, size_t errlen)
+{
+    SkepJournalEntry e;
+    size_t pos = 0;
+    int wanted = pool.wanted;
+    while (skep_journal_next(bytes, n, &pos, &e))
+        if (!strcmp(skep_journal_kind(e.kind), "order") &&
+            e.vat - 1 > pool.wanted && e.vat <= MOST_THREADS)
+            pool.wanted = e.vat - 1;
+    long applied = skep_journal_replay(image, bytes, n, until, whole, err,
+                                       errlen);
+    if (pool.wanted != wanted) {
+        pool_end();
+        pool.wanted = wanted;
+    }
+    return applied;
+}
+
 static int show_journal(const char *path)
 {
     static const char *const ended[] = {"done", "yield", "error", "wait"};
@@ -1778,8 +1805,10 @@ static int show_journal(const char *path)
         else if (!strcmp(skep_journal_kind(e.kind), "port"))
             printf("vat %-2d %s is port %lld\n", e.vat, text,
                    (long long)e.code);
-        else if (!strcmp(skep_journal_kind(e.kind), "halts"))
-            printf("vat %-2d %s\n", e.vat, e.code ? "on" : "off");
+        else if (!strcmp(skep_journal_kind(e.kind), "order"))
+            printf("       %llu slices on up to %d thread%s, %s\n",
+                   (unsigned long long)e.sum, e.vat, e.vat == 1 ? "" : "s",
+                   e.code >= 0 && e.code <= SKEP_WAIT ? ended[e.code] : "?");
         else
             printf("vat %-2d %s\n", e.vat, text);
     }
@@ -2475,8 +2504,8 @@ int main(int argc, char **argv)
             cfg.threads = atoi(argv[++i]);
             if (cfg.threads < 1)
                 cfg.threads = 1;
-            if (cfg.threads > 64)
-                cfg.threads = 64;
+            if (cfg.threads > MOST_THREADS)
+                cfg.threads = MOST_THREADS;
         } else if (!strcmp(argv[i], "--slice") && i + 1 < argc) {
             cfg.slice = strtoll(argv[++i], NULL, 10);
         } else if (!strcmp(argv[i], "--heap") && i + 1 < argc) {
@@ -2545,22 +2574,17 @@ int main(int argc, char **argv)
      * (lib/prompt.skep), which is given the terminal. */
     prompting = !code && !file && !serve_path && !ask_stop;
 
-    if (cfg.threads > 1 && (journal || rerun)) {
-        fprintf(stderr, "skep: a journal is kept and put in again on one "
-                        "thread; --threads cannot be used with it yet\n");
-        return 2;
-    }
-    if (cfg.threads > 1) {
-        cfg.host.lock = host_lock;
-        cfg.host.unlock = host_unlock;
-        cfg.host.wait = host_wait;
-        cfg.host.wake = host_wake;
-        cfg.host.helpers = host_helpers;
-        cfg.host.rest = host_rest;
-        pool.wanted = cfg.threads - 1;
-        run_threads = cfg.threads;
-        atexit(pool_end);
-    }
+    /* Also when the image is to run on one thread: a journal that is put
+     * in again may have been kept on several (put_in_again). */
+    cfg.host.lock = host_lock;
+    cfg.host.unlock = host_unlock;
+    cfg.host.wait = host_wait;
+    cfg.host.wake = host_wake;
+    cfg.host.helpers = host_helpers;
+    cfg.host.rest = host_rest;
+    pool.wanted = cfg.threads > 1 ? cfg.threads - 1 : 0;
+    run_threads = pool.wanted + 1;
+    atexit(pool_end);
 
     /* The built-in objects come ready made inside the program, as the
      * boot image the build wrote. Writing one starts from the source. */
@@ -2627,8 +2651,8 @@ int main(int argc, char **argv)
             return 1;
         }
         if (bytes && n > 0) {
-            replayed = skep_journal_replay(image, bytes, n, rerun ? until : 0,
-                                           &whole, err, sizeof err);
+            replayed = put_in_again(bytes, n, rerun ? until : 0, &whole, err,
+                                    sizeof err);
             fflush(stdout);
             if (replayed < 0) {
                 fprintf(stderr, "skep: cannot rerun %s: %s\n", first, err);

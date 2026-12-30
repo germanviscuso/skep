@@ -438,8 +438,11 @@ static int prim_str_print(Vat *v, Value *res)
     if (!is_type(P_RECV, T_STRING))
         return fail(v, "only a string can be printed directly");
     Obj *s = OBJ(P_RECV);
-    if (v->host.write)
+    if (v->host.write) {
+        vat_says(v);
         v->host.write(v->host.ud, bytes_ptr(s), bytes_len(s));
+        vat_said(v);
+    }
     *res = P_RECV;
     return PRIM_OK;
 }

@@ -12,7 +12,10 @@
  * Where an entry falls is told by fuel, which is spent at the same places
  * however a run is cut up: each entry says how much the image used since
  * the entry before, and how the last call of skep_image_run ended. Running
- * with exactly that much fuel stops at exactly that place.
+ * with exactly that much fuel stops at exactly that place. On several
+ * threads fuel does not say enough, and the order in which the threads
+ * did what others can see is an entry of its own, made as each call of
+ * skep_image_run ends (image.c, "The order of a run").
  *
  * A check entry holds a number for the whole state: that of the file
  * skep_image_save would write (snap.c), where one state is one file. The
@@ -99,7 +102,7 @@ int skep_journal_next(const void *bytes, size_t len, size_t *pos,
 const char *skep_journal_kind(int kind)
 {
     static const char *const names[J_KINDS] = {
-        "", "check", "source", "port", "reply", "error",
+        "", "check", "source", "port", "reply", "error", "order",
     };
     return kind >= J_CHECK && kind < J_KINDS ? names[kind] : "";
 }
@@ -176,6 +179,8 @@ static const char *apply(Image *img, const SkepJournalEntry *e)
             return "the image is not in the state written down";
         return NULL;
     }
+    if (e->kind == J_ORDER)
+        return image_follow(img, e->text, e->len, e->vat, (int)e->code);
     if (e->vat < 0 || e->vat >= img->nvats || img->vats[e->vat]->ended)
         return "it is for a vat that is not there";
     Vat *v = img->vats[e->vat];

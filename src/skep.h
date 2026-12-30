@@ -63,17 +63,19 @@ typedef struct SkepHost {
      *       it again, come back. Coming back early is allowed.
      * wake: wake every thread that is in wait.
      * helpers: have each other thread the host keeps call work(arg),
-     *       once, beside the calling thread, and come back at once.
+     *       once, beside the calling thread, and come back at once with
+     *       how many there are.
      * rest: come back when every one of them has returned from work.
      *
      * write, unhandled and halted are then called from any of those
-     * threads, one at a time for each vat but not for the image.
+     * threads, one at a time for each vat but not for the image; when a
+     * journal is kept or followed, with the lock held, so one at a time.
      */
     void (*lock)(void *ud);
     void (*unlock)(void *ud);
     void (*wait)(void *ud);
     void (*wake)(void *ud);
-    void (*helpers)(void *ud, void (*work)(void *arg), void *arg);
+    int (*helpers)(void *ud, void (*work)(void *arg), void *arg);
     void (*rest)(void *ud);
     void *ud;
 } SkepHost;
@@ -218,12 +220,15 @@ long skep_journal_replay(SkepImage *image, const void *bytes, size_t len,
 /* One entry of a journal, for a host that wants to show one. */
 typedef struct SkepJournalEntry {
     int kind;      /* see skep_journal_kind */
-    int vat;       /* the vat it went into */
-    int64_t code;  /* a port's number, or how a compile ended */
+    int vat;       /* the vat it went into. order: how many threads the
+                    * call was run on, at most; a rerun needs as many */
+    int64_t code;  /* a port's number, or how a compile ended, or, order:
+                    * how the call did, a SkepStatus */
     int ran;       /* the image ran between the entry before and this one */
     int status;    /* how that run ended: a SkepStatus */
     uint64_t fuel; /* and the fuel it used */
-    uint64_t sum;  /* check: the state's number. reply: the request's */
+    uint64_t sum;  /* check: the state's number. reply: the request's.
+                    * order: how many times a thread took vats to run */
     const char *text; /* a statement, an answer, a port's name */
     size_t len;
 } SkepJournalEntry;
@@ -231,7 +236,7 @@ typedef struct SkepJournalEntry {
  * entries. `text` points into `bytes`. */
 int skep_journal_next(const void *bytes, size_t len, size_t *pos,
                       SkepJournalEntry *entry);
-/* "check", "source", "port", "reply", "error". */
+/* "check", "source", "port", "reply", "error", "order". */
 const char *skep_journal_kind(int kind);
 
 /* The vat with this number, or NULL; and the number of a vat. */

@@ -87,18 +87,16 @@ static void bootstrap(Vat *v)
 /* The table of vats is the image's. With several threads a new vat goes
  * into it held by whoever is making it, who lets it go when it is whole
  * (vat_start_prim). */
-static Vat *vat_register(Image *img, Vat *v, int held)
+static Vat *vat_register(Image *img, Vat *v, Vat *by)
 {
-    int threaded = img->threaded;
-    int lock = threaded && !held; /* `held`: the caller has it already */
-    if (lock)
-        img->cfg.host.lock(img->cfg.host.ud);
+    if (by)
+        vat_turn(by); /* the order vats are made in gives them numbers */
     if (img->nvats == img->cap) {
         int cap = img->cap ? img->cap * 2 : 8;
         Vat **vats = realloc(img->vats, (size_t)cap * sizeof *vats);
         if (!vats) {
-            if (lock)
-                img->cfg.host.unlock(img->cfg.host.ud);
+            if (by)
+                vat_unlock(by);
             vat_destroy(v);
             return NULL;
         }
@@ -106,10 +104,11 @@ static Vat *vat_register(Image *img, Vat *v, int held)
         img->cap = cap;
     }
     v->id = img->nvats;
-    v->taken = threaded;
+    v->ends_seen = img->ends;
+    v->taken = img->threaded;
     img->vats[img->nvats++] = v;
-    if (lock)
-        img->cfg.host.unlock(img->cfg.host.ud);
+    if (by)
+        vat_unlock(by);
     return v;
 }
 
@@ -175,7 +174,6 @@ static Vat *vat_blank(Image *img)
     v->halted = v->turn_extra = v->attempt = V_NIL;
     v->pending_free = v->turn_reply_id = -1;
     v->turn_reply_vat = v->sup_vat = -1;
-    v->ends_seen = img->ends;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = V_NIL;
     return v;
@@ -184,15 +182,15 @@ static Vat *vat_blank(Image *img)
 /*
  * A vat in the image's table that has a record and no memory: one that
  * is to be the copy of another, which whoever asked for it fills in
- * (vat_fork_prim). `held` says the caller has the image's lock.
+ * (vat_fork_prim).
  */
-Vat *vat_create_empty(Image *img, int held)
+Vat *vat_create_empty(Image *img, Vat *by)
 {
     Vat *v = vat_blank(img);
-    return v ? vat_register(img, v, held) : NULL;
+    return v ? vat_register(img, v, by) : NULL;
 }
 
-Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
+Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
                 size_t errlen)
 {
     Vat *v = vat_blank(img);
@@ -226,7 +224,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     v->may_own = owning != 0;
     if (img->kernel) {
         vat_share(v, img->kernel);
-        return vat_register(img, v, 0);
+        return vat_register(img, v, by);
     }
 
     /* (SkepConfig.gc_stress says whether making the built-in objects
@@ -286,7 +284,7 @@ Vat *vat_create(Image *img, size_t heap_bytes, int owning, char *err,
     v->method_caches = V_NIL;
     v->nstack = 0;
     vat_share(v, img->kernel);
-    return vat_register(img, v, 0);
+    return vat_register(img, v, by);
 }
 
 void vat_destroy(Vat *v)

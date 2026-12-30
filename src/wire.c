@@ -361,18 +361,19 @@ void fars_release(Vat *v)
  * anyone outside, and its place in the table can be used again. */
 void refs_apply(Vat *v)
 {
+    /* Other vats add to this list: it is the image's, like a mailbox, and
+     * on several threads what is read of it was taken when the slice
+     * began. */
+    int threaded = v->image->threaded;
+    RefNote **head = threaded ? &v->gotref_head : &v->refs_head;
+    RefNote **tail = threaded ? &v->gotref_tail : &v->refs_tail;
     for (;;) {
-        /* Other vats add to this list: it is the image's, like a mailbox. */
-        vat_lock(v);
-        RefNote *n = v->refs_head;
-        if (n) {
-            v->refs_head = n->next;
-            if (!v->refs_head)
-                v->refs_tail = NULL;
-        }
-        vat_unlock(v);
+        RefNote *n = *head;
         if (!n)
             break;
+        *head = n->next;
+        if (!*head)
+            *tail = NULL;
         if (n->id >= 1 && n->id <= v->nexports) {
             Obj *e = OBJ(v->exports), *r = OBJ(v->export_refs);
             int64_t i = n->id - 1;

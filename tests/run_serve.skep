@@ -16,7 +16,8 @@
  for the others. With nothing served, a call is answered that it failed.
  Then the same with a journal: the server answers while one of its vats
  works something out, is stopped and started again from its journal, and
- what was defined is still there.
+ what was defined is still there. It is started again on several threads,
+ under the same journal, and once more from that.
 
  Everything the askers print is gathered and compared with
  tests/serve/expected. This is a Skep program: the server is a command
@@ -119,9 +120,17 @@ failed ifFalse: [
     ask value: 'slow'.
     say value: skep , ' --ask ' , (processes quote: at) , ' --stop'.
     gone value.
+    up value: '--threads 3 --journal ' , (processes quote: tmp , '/j') ].
+failed ifFalse: [
+    ask value: 'kept := kept + 1. kept'.
+    ask value: 'sum := 0'.
+    ask value: 'fibber := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).'.
+    ask value: '#(11 12 13 14) do: [ :n | ((traits vat spawn: fibber) <- fib: n) whenResolved: [ :f | sum := sum + f ] ]. nil'.
+    say value: skep , ' --ask ' , (processes quote: at) , ' --stop'.
+    gone value.
     up value: '--journal ' , (processes quote: tmp , '/j') ].
 failed ifFalse: [
-    ask value: 'kept + 1'.
+    ask value: 'kept. sum'.
     say value: skep , ' --ask ' , (processes quote: at) , ' --stop'.
     gone value ].
 
