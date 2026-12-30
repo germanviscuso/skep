@@ -94,7 +94,8 @@ tests/serve/    an image kept up with --serve and asked with --ask, by
 tests/net/      a server program that tests/server.skep starts as a
                 process of its own
 tests/tool/     a program told its arguments, which leaves with a status
-bench/          benchmarks, each with a Python and a Lua version, and
+bench/          benchmarks, each with a Python, a Lua and a JavaScript
+                version, and
                 the three programs that time them (run.skep, threads.skep,
                 and against.skep for two builds in turn);
                 bench/threads/ has programs for bench/threads.skep only
@@ -111,12 +112,15 @@ make            build build/skep, in two stages: build/skep-first compiles
 make test       run every test three ways, on both stages, and those not
                 about a library on a program with the kernel alone
 make LIBS=      build with the kernel and no library
-make san        the same under ASan and UBSan
+make san        the same under ASan and UBSan, on the program as built
+                and not once more on the first stage. Both run as many
+                tests at a time as there are cores (SKEP_JOBS=N for
+                another number)
 make tsan       tests/threads under the thread sanitizer
 make live       run tests/live against a real model (needs an endpoint and
                 a key; see tests/run_live.skep). Not part of `make test`.
                 Each of these says how long it took when it is over.
-make bench      time every benchmark against Python and Lua, and the
+make bench      time every benchmark against Python, Lua and Node, and the
                 programs of many vats on one thread and on several
                 (bench/run.skep, bench/threads.skep)
 make bench-against REF=commit   build that commit beside this one and
@@ -307,7 +311,7 @@ A new tool or script is written in Skep and run by `build/skep`, with
 `processes` (lib/os.skep) to run what it needs; if Skep lacks something
 the tool needs, that is the thing to build. No Python is added. What is
 not Skep yet is listed in `ROADMAP.md` ("Tools in Skep") and is to move.
-The Python and Lua files in `bench/` are not tools: they are what Skep is
+The Python, Lua and JavaScript files in `bench/` are not tools: they are what Skep is
 timed against. No shell script is left; one Python file is,
 `tests/repl/keys.py`, until Skep can hold a terminal for another program.
 

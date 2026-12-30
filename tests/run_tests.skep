@@ -3,8 +3,10 @@
    slice. All three must print exactly the same thing. The third also
    has the VM check every method its compiler makes (--verify): the
    verifier must pass all that the suite compiles.
- Files named slow_* run in normal mode only. Files named run_* are not
- tests but programs that run tests, as this one is, and are passed over.
+ Files named slow_* run in normal mode only: each goes through every
+ method there is, which collecting on every allocation makes minutes of.
+ Files named run_* are not tests but programs that run tests, as this one
+ is, and are passed over.
  A test with a NAME.replies file is given the port `model`, answered from
  that file, and prints each request it makes.
 
@@ -16,6 +18,9 @@
  library, are left out, and so is everything after the first loop, which
  uses the clock. --update writes every .expected file again from what
  the program prints: read the diff before committing it.
+
+ The runs that do not need each other are done as many at a time as the
+ machine has cores, or as SKEP_JOBS says.
 
  This is a Skep program. It runs the others with `processes`, reads and
  writes files with `files`, and leaves with status 1 if anything failed."
@@ -84,6 +89,27 @@ check := [ :what :out :wanted |
     out = (chomp value: (files read: wanted)) ifFalse: [
         fail value: what.
         (processes run: 'diff ' , (quoted value: wanted) , ' - | head -20' input: out , '\n') output show ] ].
+tmp := (processes run: 'mktemp -d "${TMPDIR:-/tmp}/skep-test.XXXXXX"') output trimmed.
+"Checks to be made together: each is the arguments `check` is given, with
+ a command in place of what was printed. All the commands are run, as
+ many at a time as there are cores, and then what they printed is looked
+ at in the order they were asked for, so that this prints the same
+ however they ended. The shell starts them (`xargs -P`), since a Skep
+ program can only run a command and wait for it."
+jobs := '${SKEP_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)}'.
+together := [ :checks | | place |
+    place := tmp , '/jobs'.
+    files makeDirectory: place.
+    1 to: checks size do: [ :i |
+        files write: given , ((checks at: i) at: 2) , '\n' to: place , '/' , i printString ].
+    processes run: 'cd ' , (quoted value: here) , ' && seq ' , checks size printString ,
+        ' | xargs -P ' , jobs , ' -I @ sh -c ''sh "$0/@" > "$0/@.out" 2>&1 < /dev/null; exit 0'' ' , (quoted value: place).
+    1 to: checks size do: [ :i | | each |
+        each := checks at: i.
+        check value: (each at: 1)
+            value: (chomp value: (files read: place , '/' , i printString , '.out'))
+            value: (each at: 3) ].
+    processes run: 'rm -rf ' , (quoted value: place) ].
 same := [ :a :b | (processes run: 'cmp -s ' , (quoted value: a) , ' ' , (quoted value: b)) succeeded ].
 skep := quoted value: bin.
 
@@ -98,6 +124,7 @@ isLibrary := [ :name | | found |
     libraries do: [ :each | each = name ifTrue: [ found := true ] ].
     found ].
 
+asked := traits writeStream on: {}.
 names do: [ :name | | file port |
     (alone and: [ isLibrary value: name ]) ifFalse: [
         file := quoted value: dir , '/' , name , '.skep'.
@@ -114,11 +141,14 @@ names do: [ :name | | file port |
                     ifTrue: [ { { 'normal'. '' } } ]
                     ifFalse: [ { { 'normal'. '' }. { 'stress'. '--gc-stress ' }. { 'fuel'. '--fuel 7 --verify ' } } ])
                     do: [ :how |
-                        check value: name , ' (' , (how at: 1) , ')'
-                            value: (run value: skep , ' --keep-going ' , (how at: 2) , port , file)
-                            value: dir , '/' , name , '.expected' ] ] ] ].
-mode = '--update' ifTrue: [ image leave ].
+                        asked nextPut: {
+                            name , ' (' , (how at: 1) , ')'.
+                            skep , ' --keep-going ' , (how at: 2) , port , file.
+                            dir , '/' , name , '.expected' } ] ] ] ].
+mode = '--update' ifTrue: [ processes run: 'rm -rf ' , (quoted value: tmp). image leave ].
+together value: asked contents.
 alone ifTrue: [
+    processes run: 'rm -rf ' , (quoted value: tmp).
     failed
         ifTrue: [ 'some tests FAILED' printLine ]
         ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
@@ -229,13 +259,16 @@ shown := replaceAll value: '\n' value: ''
  should show was recorded from the prompt that was C before it, so these
  say that nothing a person sees has changed."
 pdir := dir , '/prompt'.
+asked := traits writeStream on: {}.
 (files list: pdir) do: [ :each | | name |
     (each endsWith: '.in') ifTrue: [
         name := each copyFrom: 1 to: each size - 3.
         { ''. '--gc-stress '. '--fuel 7 '. '--threads 2 ' } do: [ :flags |
-            check value: 'prompt ' , name , ' (' , flags , ')'
-                value: (run value: skep , ' ' , flags , '< ' , (quoted value: pdir , '/' , each) , '; echo "status $?"')
-                value: pdir , '/' , name , '.expected' ] ] ].
+            asked nextPut: {
+                'prompt ' , name , ' (' , flags , ')'.
+                skep , ' ' , flags , '< ' , (quoted value: pdir , '/' , each) , '; echo "status $?"'.
+                pdir , '/' , name , '.expected' } ] ] ].
+together value: asked contents.
 
 "The line editor, driven through a pseudo-terminal: arrow keys, history,
  editing inside the line. The editor is Skep code and tests/editor.skep
@@ -247,7 +280,6 @@ pdir := dir , '/prompt'.
     (processes run: 'python3 ' , (quoted value: dir , '/repl/keys.py') , ' ' , skep) succeeded
         ifFalse: [ fail value: 'line editor' ] ].
 
-tmp := (processes run: 'mktemp -d "${TMPDIR:-/tmp}/skep-test.XXXXXX"') output trimmed.
 clean := [
     (files list: tmp) do: [ :each |
         (each startsWith: 'skep-test.') ifTrue: [ files remove: tmp , '/' , each ] ] ].
@@ -350,33 +382,43 @@ images := traits writeStream on: {}.
 (files list: idir) do: [ :each |
     (each endsWith: '.skep') ifTrue: [ images nextPut: (each copyFrom: 1 to: each size - 5) ] ].
 images := images contents.
+asked := traits writeStream on: {}.
+files makeDirectory: tmp , '/images'.
+"One after another in a directory of its own, a line between what each
+ printed; and what should be there, put together the same way."
 images do: [ :name | | more next |
     more := flagsIn value: idir , '/' , name , '.flags'.
     next := flagsIn value: idir , '/' , name , '.next.flags'.
-    { ''. '--gc-stress'. '--fuel 7' } do: [ :flags |
-        clean value.
-        stage value: 'image ' , name , ' (' , flags , ')' value: idir , '/' , name , '.expected'
-            value: flags , ' ' , more , (quoted value: idir , '/' , name , '.skep').
-        stage value: 'image ' , name , ', loaded (' , flags , ')' value: idir , '/' , name , '.next.expected'
-            value: flags , ' ' , next , '--load skep-test.image ' , (quoted value: idir , '/' , name , '.next').
+    { ''. '--gc-stress'. '--fuel 7' } do: [ :flags | | place steps wanted |
+        place := tmp , '/images/' , name , flags trimmed copyReplaceAll: ' ' with: '_'.
+        steps := { { more , (quoted value: idir , '/' , name , '.skep'). name , '.expected' }.
+                   { next , '--load skep-test.image ' , (quoted value: idir , '/' , name , '.next'). name , '.next.expected' } }.
         (files isFile: idir , '/' , name , '.last') ifTrue: [
-            stage value: 'image ' , name , ', loaded again (' , flags , ')'
-                value: idir , '/' , name , '.last.expected'
-                value: flags , ' --load skep-test.again ' , (quoted value: idir , '/' , name , '.last') ] ] ].
+            steps := steps , { { '--load skep-test.again ' , (quoted value: idir , '/' , name , '.last'). name , '.last.expected' } } ].
+        wanted := ''.
+        steps do: [ :each | wanted := wanted , (chomp value: (files read: idir , '/' , (each at: 2))) , '\n--- then\n' ].
+        files write: wanted to: place , '.expected'.
+        asked nextPut: {
+            'image ' , name , ', and going on from it (' , flags , ')'.
+            (steps inject: 'mkdir ' , (quoted value: place) , ' && cd ' , (quoted value: place) , '; ' into: [ :all :each |
+                all , (quoted value: abin) , ' --keep-going ' , flags , ' ' , (each at: 1) , ' 2>&1; echo "--- then"; ' ]).
+            place , '.expected' } ] ].
+together value: asked contents.
 
 "One state of an image is one file, byte for byte: the same program run
  in two processes saves the same bytes, and an image that is loaded and
  saved at once is the file it was loaded from."
-images do: [ :name | | more |
-    more := flagsIn value: idir , '/' , name , '.flags'.
-    count := count + 1.
-    { 'one'. 'two' } do: [ :copy |
-        (files exists: tmp , '/skep-test.image') ifTrue: [ files remove: tmp , '/skep-test.image' ].
-        there value: '--keep-going ' , more , (quoted value: idir , '/' , name , '.skep').
-        (files exists: tmp , '/skep-test.image')
-            ifTrue: [ files rename: tmp , '/skep-test.image' to: tmp , '/skep-test.' , copy ] ].
-    (same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
-        ifFalse: [ fail value: 'image ' , name , ': two runs saved different files' ] ].
+asked := traits writeStream on: {}.
+files write: '' to: tmp , '/nothing'.
+images do: [ :name | | place again |
+    place := quoted value: tmp , '/images/twice_' , name.
+    again := (quoted value: abin) , ' --keep-going ' , (flagsIn value: idir , '/' , name , '.flags') ,
+        (quoted value: idir , '/' , name , '.skep') , ' > /dev/null 2>&1; '.
+    asked nextPut: {
+        'image ' , name , ': two runs save the same file'.
+        'mkdir ' , place , ' && cd ' , place , '; ' , again , 'mv skep-test.image one; ' , again , 'cmp one skep-test.image'.
+        tmp , '/nothing' } ].
+together value: asked contents.
 count := count + 1.
 there value: '--save skep-test.image ' , (quoted value: idir , '/exit.skep').
 there value: '--load skep-test.image --save skep-test.same -e ""'.
@@ -436,19 +478,22 @@ there value: '--fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
 
 "A journal. Every program of the suite is run with one, and its journal
  is then put into a new image under another slicing by fuel: the two have
- to save the same file."
+ to save the same file. Each has a directory to itself."
+asked := traits writeStream on: {}.
 names do: [ :name | | port |
     (name startsWith: 'slow_') ifFalse: [
         port := (files isFile: dir , '/' , name , '.replies')
             ifTrue: [ '--replay ' , (quoted value: adir , '/' , name , '.replies') , ' ' ]
             ifFalse: [ '' ].
-        count := count + 1.
-        clean value.
-        there value: '--keep-going ' , port , '--journal skep-test.journal --save skep-test.one ' ,
-            (quoted value: adir , '/' , name , '.skep').
-        there value: '--fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
-        (same value: tmp , '/skep-test.one' value: tmp , '/skep-test.two')
-            ifFalse: [ fail value: 'journal of ' , name , ': the rerun saved another file' ] ] ].
+        asked nextPut: {
+            'journal of ' , name , ': the rerun saves the same file'.
+            'mkdir ' , (quoted value: tmp , '/of_' , name) , ' && cd ' , (quoted value: tmp , '/of_' , name) , '; ' ,
+                (quoted value: abin) , ' --keep-going ' , port , '--journal journal --save one ' ,
+                (quoted value: adir , '/' , name , '.skep') , ' > /dev/null 2>&1; ' ,
+                (quoted value: abin) , ' --fuel 7 --rerun journal --save two -e "" > /dev/null 2>&1; ' ,
+                'cmp one two'.
+            tmp , '/nothing' } ] ].
+together value: asked contents.
 
 "tests/journal: the run prints what its .expected says, and so does its
  journal put into a new image, and put into the image saved in the middle

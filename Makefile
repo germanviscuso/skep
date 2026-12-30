@@ -4,7 +4,7 @@
 #   make test       run the test suite (normal, GC-stress and low-fuel runs)
 #   make san        build with ASan and UBSan and run the suite under them
 #   make live       run the model-written tests against a real endpoint
-#   make bench      time the benchmarks, against Python and Lua
+#   make bench      time the benchmarks, against Python, Lua and Node
 #   make bench-against REF=commit   the same on two builds, run in turn
 #   make clean
 #
@@ -110,8 +110,10 @@ ifneq ($(MAKELEVEL),0)
 # need what is built on it.
 test: $(BUILD)/skep
 	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep
+ifndef ONE_STAGE
 	@echo "and compiling the kernel at each start:"
 	@$(BUILD)/skep tests/run_tests.skep $(BUILD)/skep-first
+endif
 	@$(BUILD)/skep --write-boot $(BUILD)/boot.again
 	@cmp -s $(BUILD)/boot.again $(BUILD)/boot.image || \
 	    { echo "FAIL the boot image differs when written again"; exit 1; }
@@ -136,8 +138,10 @@ test: $(BUILD)/skep
 # How often each threaded test is run in each of its ways.
 THREAD_RUNS ?= 5
 
+# The suite is run on the program as built, and not once more on the first
+# stage: that is the same C, which has compiled the kernel to get here.
 san:
-	@$(MAKE) --no-print-directory BUILD=build-san \
+	@$(MAKE) --no-print-directory BUILD=build-san ONE_STAGE=1 \
 	    CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" test
 
 # The threaded tests under the thread sanitizer, which reports memory two
@@ -153,7 +157,7 @@ tsan:
 live: $(BUILD)/skep
 	@$(BUILD)/skep tests/run_live.skep $(BUILD)/skep $(MODELS)
 
-# How fast it is: every benchmark against Python and Lua, where those are
+# How fast it is: every benchmark against Python, Lua and Node, where those are
 # installed, and the programs of many vats on one thread and on several.
 bench: $(BUILD)/skep
 	@$(BUILD)/skep bench/run.skep $(BUILD)/skep
