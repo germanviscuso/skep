@@ -1203,6 +1203,7 @@ static struct {
     int listening;
     long long id; /* what Skep code knows it by */
     pid_t pid;    /* the command at the other end, if this port began it */
+    int told;     /* and it has been told to end */
     long long until; /* when a read that waits gives up, or 0 */
 } sockets[SOCKETS_MOST];
 static long long socket_last; /* the number given last */
@@ -1260,6 +1261,7 @@ static long long socket_new(int fd, int listening)
             sockets[i].fd = fd;
             sockets[i].listening = listening;
             sockets[i].pid = 0;
+            sockets[i].told = 0;
             sockets[i].until = 0;
             sockets[i].id = ++socket_last;
             return sockets[i].id;
@@ -1349,13 +1351,53 @@ static int socket_ready(int fd)
 /* Commands whose connection was closed and that had not ended yet: they
  * are looked at now and then, so that none is left as a dead entry in the
  * machine's table. */
-static pid_t departing[SOCKETS_MOST];
+static struct {
+    pid_t pid;
+    int told; /* to end */
+} departing[SOCKETS_MOST];
+
+/*
+ * Has a command ended? If so it is taken out of the machine's table. A
+ * signal to its group reaches those that are in it at that moment, and a
+ * shell that is just starting a program holds signals back while it does:
+ * it starts the program, and only then ends, and the program was not
+ * there to be told. A shell that has ended starts nothing more, so what
+ * it leaves is told once again, and that before the entry goes: until
+ * then the number is nobody else's.
+ */
+static int program_over(pid_t pid, int told)
+{
+    siginfo_t how;
+    memset(&how, 0, sizeof how);
+    if (waitid(P_PID, (id_t)pid, &how, WEXITED | WNOHANG | WNOWAIT) == 0 &&
+        how.si_pid == 0)
+        return 0;
+    if (told)
+        kill(-pid, SIGTERM);
+    waitpid(pid, NULL, WNOHANG);
+    return 1;
+}
+
+/* Tell a command to end, and what it started. Most end at once, and are
+ * waited for; one that takes its time is looked at again when its
+ * connection is closed. 1 if it has ended. */
+static int program_end(pid_t pid)
+{
+    kill(-pid, SIGTERM);
+    for (int k = 0; k < 50; k++) {
+        if (program_over(pid, 1))
+            return 1;
+        poll(NULL, 0, 1);
+    }
+    return 0;
+}
 
 static void programs_reap(void)
 {
     for (int i = 0; i < SOCKETS_MOST; i++)
-        if (departing[i] && waitpid(departing[i], NULL, WNOHANG) != 0)
-            departing[i] = 0;
+        if (departing[i].pid && program_over(departing[i].pid,
+                                             departing[i].told))
+            departing[i].pid = 0;
 }
 
 static void socket_close(int s)
@@ -1363,10 +1405,11 @@ static void socket_close(int s)
     close(sockets[s].fd);
     sockets[s].fd = 0;
     programs_reap();
-    if (sockets[s].pid && waitpid(sockets[s].pid, NULL, WNOHANG) == 0)
+    if (sockets[s].pid && !program_over(sockets[s].pid, sockets[s].told))
         for (int i = 0; i < SOCKETS_MOST; i++)
-            if (!departing[i]) {
-                departing[i] = sockets[s].pid;
+            if (!departing[i].pid) {
+                departing[i].pid = sockets[s].pid;
+                departing[i].told = sockets[s].told;
                 break;
             }
 }
@@ -1383,13 +1426,13 @@ static void stop_programs(void)
         programs_reap();
         left = 0;
         for (int i = 0; i < SOCKETS_MOST; i++)
-            left |= departing[i] != 0;
+            left |= departing[i].pid != 0;
         if (left)
             poll(NULL, 0, 10);
     }
     for (int i = 0; i < SOCKETS_MOST; i++)
-        if (departing[i])
-            kill(-departing[i], SIGTERM);
+        if (departing[i].pid)
+            program_end(departing[i].pid);
 }
 
 /* "start COMMAND", asked of the process port. */
@@ -1430,7 +1473,7 @@ static char *program_start(const char *text, size_t len, size_t *blen,
     long long id = pid > 0 ? socket_new(ends[0], 0) : 0;
     if (!id) {
         if (pid > 0)
-            kill(-pid, SIGTERM);
+            program_end(pid);
         else
             close(ends[0]);
         free(body);
@@ -2079,8 +2122,11 @@ static int serve(SkepVat *vat)
             body = socket_ask(text, len, &blen, &problem, &later);
         } else if (ASKED("stop ")) {
             s = socket_named(text, len, 5, &rest, &problem);
-            if (s >= 0 && sockets[s].pid)
-                kill(-sockets[s].pid, SIGTERM);
+            if (s >= 0 && sockets[s].pid) {
+                sockets[s].told = 1;
+                if (program_end(sockets[s].pid))
+                    sockets[s].pid = 0;
+            }
             if (s >= 0)
                 body = nothing(&blen, &problem);
         } else {

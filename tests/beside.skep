@@ -21,6 +21,17 @@ c readLine printLine.
 c stop.
 c readLine printLine.
 c close.
+"Also one that is told while its shell is just starting the next command."
+ended := 0.
+20 timesRepeat: [
+    c := processes start: 'echo up; sleep 60'.
+    c patience: 10000.
+    c readLine.
+    c stop.
+    c readLine isNil ifTrue: [ ended := ended + 1 ].
+    c stop.
+    c close ].
+ended printLine.
 
 "One that has gone, and one that never was."
 c := processes start: 'exit 3'.

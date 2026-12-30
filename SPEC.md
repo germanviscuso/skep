@@ -2388,7 +2388,10 @@ socket port's words. So there is one way to wait for bytes from outside
 and not two, a vat that waits for a command waits by itself, and `traits
 program` is `traits connection` with one message more (`stop`). The
 command is a process group of its own, so that telling it to end reaches
-what its shell started. Its error output is this program's.
+what its shell started. It is told twice: a shell holds signals back
+while it starts a program, so what it was starting at that moment was not
+there to be told, and is once the shell has ended. Its error output is
+this program's.
 
 A read may say how long it waits (`read N MOST MILLIS`), which is the
 first time there is in Skep that something ends because time has passed.
