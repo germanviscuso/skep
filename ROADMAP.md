@@ -370,9 +370,9 @@ primitives that are only conveniences.
       settled, with the queue, the mailbox, the ids other vats wait
       under and the wire left in C behind twelve primitives. It passes
       `make test`, `make san` and `make tsan`. Against eea976e, fifteen
-      runs: `asks` 0.070 s to 0.116 s in the middle, +64.6%, and no
-      other benchmark outside the noise, none of them waiting on a
-      promise; 143 bytecodes and 656 bytes more to a round trip. The C
+      runs: `asks` 0.070 s to 0.116 s in the middle, +64.6% (on the M5,
+      0.060 s to 0.088 s, +47.3%), and no other benchmark outside the
+      noise on either machine, none of them waiting on a promise; 143 bytecodes and 656 bytes more to a round trip. The C
       grew by 120 lines, since what left is smaller than what Skep code
       needs in order to do the same. So it costs on the path agents
       will use most and makes the VM larger: both of the reasons
