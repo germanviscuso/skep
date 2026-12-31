@@ -1,5 +1,5 @@
 "The door is one of another process. The link finds out that its sockets
- are gone, and the offers are still there."
+ are gone, and what was published is still there."
 (s <- sell: 1) whenBroken: [ :e | { e kind. e message } printLine ].
 door reopen.
 (links open: address) whenResolved: [ :x | s := x ].

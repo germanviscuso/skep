@@ -2625,7 +2625,7 @@ many bytes, and each is one array:
 
 | Frame | |
 |---|---|
-| `{ #open. q. secret }` | what is offered under this? |
+| `{ #open. q. secret }` | what is published under this? |
 | `{ #send. q. n. selector. arguments }` | send this to your object n |
 | `{ #answer. q. value }` | what came of question q |
 | `{ #broken. q. kind. message. trace }` | or what went wrong |
@@ -2646,7 +2646,7 @@ is all that can come of it (`tests/links.skep`, `tests/wire.skep`).
 machine's own source (`randomPort`): holding it is the right. References
 within a link are small numbers, and need not be hard to guess: they are
 looked up in a table of what this end was given over this very connection,
-so there is nothing to be had by guessing. An offer can be withdrawn; what
+so there is nothing to be had by guessing. What is published can be withdrawn; what
 was handed out under it is not called back, which is what a facet would be
 for.
 
@@ -2824,7 +2824,7 @@ asker waited the 0.85 s.
 
 **Where.** A socket of this machine's, in the file system, made for its
 owner alone. Who may open the file may speak to the image, and nothing
-is reachable from another machine. What is for others is offered at a door
+is reachable from another machine. What is for others is published at a door
 (Links between images).
 
 **The journal needs nothing new.** What an asker sends reaches the image

@@ -1,10 +1,10 @@
 "An image with a door and a link of its own, saved. What goes on from it
- has the offers, and neither the sockets nor the link
+ has what was published, and neither the sockets nor the link
  (saved_door.next, for tests/links_saved.skep)."
 path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
 shop := (| left := 10. sell: n = ( left := left - n. ^ left ) |).
 door := links listenAt: path.
-address := door offer: shop.
+address := door publish: shop.
 s := nil.
 (links open: address) whenResolved: [ :x | s := x ].
 (s <- sell: 1) whenResolved: [ :x | x printLine ].

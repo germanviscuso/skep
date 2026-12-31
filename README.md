@@ -145,7 +145,7 @@ Images talk to each other, on one machine or across machines. An object of
 another image is a far reference like any other:
 
 ```
-skep> (links listenOn: 7001) offer: shop
+skep> (links listenOn: 7001) publish: shop
 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
                                         and in another image:
 skep> shop := links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'

@@ -6,7 +6,7 @@ bank := (|
     open = ( ^ (| sum := 0. add: n = ( sum := sum + n. ^ sum ). sum: x = ( sum := x ) |) ).
 |).
 door := links listenAt: path.
-address := door offer: bank.
+address := door publish: bank.
 "The sums live in this vat; who adds is elsewhere, over a link of its own."
 saver := (|
     add: n to: account times: k = ( | last |

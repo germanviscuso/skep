@@ -17,7 +17,7 @@ shop := (|
     + other = ( ^ left + other ).
 |).
 door := links listenAt: path.
-address := door offer: shop.
+address := door publish: shop.
 (address startsWith: 'skep://' , path , '/') printLine.
 (address size - path size) printLine.
 show := [ :p | p whenResolved: [ :v | v printLine ] whenBroken: [ :e | { e kind. e message } printLine ] ].
@@ -70,8 +70,8 @@ show value: (links open: (door place , '/00000000000000000000000000000000')).
 show value: (links open: 'http://somewhere/').
 show value: (links open: 'skep://').
 show value: (links open: 'skep:///tmp/none.there/00000000000000000000000000000000').
-([ door offer: 1 as: 'short' ] onError: [ :e | e message ]) printLine.
-known := door offer: 42 as: 'what a program keeps for itself'.
+([ door publish: 1 as: 'short' ] onError: [ :e | e message ]) printLine.
+known := door publish: 42 as: 'what a program keeps for itself'.
 show value: (links open: known).
 door withdraw: known.
 show value: (links open: known).
@@ -94,12 +94,12 @@ all := {}.
 traits vat current collectGarbage.
 1 to: 30 do: [ :i | s <- sell: 0 ].
 1 to: 20 do: [ :i | (s <- counter) whenResolved: [ :x | all := all , { x } ] ].
-count value: #offered.
+count value: #given.
 all := nil.
 traits vat current collectGarbage.
 "Some traffic, for the link to come to think of it."
 1 to: 30 do: [ :i | s <- sell: 0 ].
-count value: #offered.
+count value: #given.
 
 'who does not speak as a link:' printLine.
 try := [ :said | | k line |

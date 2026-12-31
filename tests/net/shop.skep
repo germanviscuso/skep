@@ -26,4 +26,4 @@ shop := (|
     traits1 = { traits resolver }.
 |).
 door := links listenOn: 0.
-(door offer: shop) printLine.
+(door publish: shop) printLine.

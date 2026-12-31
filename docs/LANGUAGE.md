@@ -3690,7 +3690,7 @@ the text is no longer this program's, and ends.
 ### Images that talk to each other
 
 A far reference can lead into another image: another process, or another
-machine. One image opens a door and offers something there:
+machine. One image opens a door and publishes something there:
 
 ```
 skep> shop := (|
@@ -3704,11 +3704,11 @@ skep> shop := (|
 (| left. sell:. tellMe: |)
 skep> door := links listenOn: 7001
 a door at 'skep://127.0.0.1:7001'
-skep> door offer: shop
+skep> door publish: shop
 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
 ```
 
-What `offer:` answers is an address. In the other image, which is given it
+What `publish:` answers is an address. In the other image, which is given it
 in whatever way you like:
 
 ```
@@ -3745,8 +3745,8 @@ settled whenever the answer comes, and a program goes on until it has.
 
 **Who may.** The end of an address is a secret of 128 bits, and having it
 is the right to use what is behind it: give it only to who is to have it.
-There is no other password. `door withdraw: address` ends an offer, for
-those who have not come yet. `offer:as:` takes a secret of your own, for a
+There is no other password. `door withdraw: address` ends that, for
+those who have not come yet. `publish:as:` takes a secret of your own, for a
 program that is to have the same address each time it is started. What the
 holder of a reference can do is what the object's methods do.
 
@@ -3769,13 +3769,13 @@ is as it is over there. On a network you trust, `links listenOn: 7001 host:
 went, every promise that waited on it is broken with an error of the kind
 `#lost`, and so is every later message. An address is good for longer than
 a link: open it again. `door close` lets nobody new in, and `door reopen`
-listens again with the same offers.
+listens again with the same things published.
 
 `links opened` and `door links` answer promises for how the links stand:
 
 ```
 skep> links opened
-a promise for {{'skep://127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#offered. 1}. {#held. 1}}}}
+a promise for {{'skep://127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#given. 1}. {#held. 1}}}}
 ```
 
 One was opened; it is not lost, no answer is waited for, the other image

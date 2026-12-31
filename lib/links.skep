@@ -1,9 +1,9 @@
 "Links: images that talk to each other, on one machine or across machines.
 
- In the image that has something to offer:
+ In the image that has something for others:
 
      door := links listenOn: 7000.
-     door offer: shop                  'skep://127.0.0.1:7000/5f0c...'
+     door publish: shop                'skep://127.0.0.1:7000/5f0c...'
 
  and in the one that is given that address:
 
@@ -20,7 +20,7 @@
  Who may. An address ends in a secret of 128 bits, and holding it is the
  right to use what is behind it; a reference is good for whoever was
  handed it and for nobody else, since each link has numbers of its own.
- `door withdraw: address` ends an offer for those who have not come yet.
+ `door withdraw: address` ends that for those who have not come yet.
 
  What goes over a link is not encrypted, the secret included. So
  `listenOn:` can be reached from this machine alone, and the way between
@@ -72,7 +72,7 @@ traits links _AddSlots: (|
         made place: 'skep://' , aPath.
         ^ made ).
     "What an address leads to: a promise for it, broken if there is no way
-     there, or if nothing is offered under it."
+     there, or if nothing is published under it."
     open: address = ( | parts |
         parts := [ self parted: address ] onError: [ :e | ^ self broken: e ].
         known do: [ :each |
@@ -111,7 +111,7 @@ traits links _AddSlots: (|
             ^ self error: 'an address begins with skep://' kind: #syntax ].
         at := address size.
         [ (address codeAt: at) = 47 ] whileFalse: [ at := at - 1 ].
-        at > 8 ifFalse: [ ^ self error: 'an address ends in / and what it was given by door offer:' kind: #syntax ].
+        at > 8 ifFalse: [ ^ self error: 'an address ends in / and what it was given by door publish:' kind: #syntax ].
         ^ { address copyFrom: 1 to: at - 1. address copyFrom: at + 1 to: address size } ).
     connect: place = ( | rest at |
         rest := place copyFrom: 8 to: place size.
@@ -133,7 +133,7 @@ traits links _AddSlots: (|
     printString = ( 'the links to other images' ).
 |).
 
-"A place where others come in, and what is offered there. The offers are
+"A place where others come in, and what is published there, which is
  with a keeper in a vat of its own, and a porter in another waits at the
  socket."
 traits linkDoor _AddSlots: (|
@@ -153,8 +153,8 @@ traits linkDoor _AddSlots: (|
         |).
         it keeper: (vats spawn: keepers new).
         ^ it reopen ).
-    "Listen again after a close, at the same place and with the same
-     offers: also in an image that was saved, or that went on from its
+    "Listen again after a close, at the same place and with the
+     same things published: also in an image that was saved, or that went on from its
      journal, whose sockets are gone."
     reopen = (
         listener isNil ifFalse: [ self close ].
@@ -169,10 +169,10 @@ traits linkDoor _AddSlots: (|
         ^ self ).
     "Let whoever has the address this answers send messages to an object
      (or be given a value): the object, a far reference or a promise."
-    offer: anObject = ( self offer: anObject as: maker secret ).
+    publish: anObject = ( self publish: anObject as: maker secret ).
     "The same with a secret of one's own, for an address that is to be the
      same when the program is run again."
-    offer: anObject as: aSecret = (
+    publish: anObject as: aSecret = (
         (aSecret isString and: [ aSecret size >= 16 and: [ (aSecret includesSubstring: '/') not ] ]) ifFalse: [
             ^ self error: 'a secret has 16 characters or more, and no /' kind: #argument ].
         keeper <- keep: anObject as: aSecret.
@@ -192,17 +192,17 @@ traits linkKeeper _AddSlots: (|
     dictionaries = traits dictionary.
     lists = traits list.
     promises = traits promise.
-    offers = nil.
+    published = nil.
     inside = nil.
     new = ( | none nobody |
         none := dictionaries new.
         nobody := lists new.
-        ^ (| parent* = proto. offers := none. inside := nobody |) ).
+        ^ (| parent* = proto. published := none. inside := nobody |) ).
     openAt: aPort id: aNumber = ( (vats spawn: porters) <- run: aPort at: aNumber for: self. ^ nil ).
-    keep: anObject as: aSecret = ( offers at: aSecret put: { anObject }. ^ nil ).
-    drop: aSecret = ( offers removeKey: aSecret ifAbsent: [ nil ]. ^ nil ).
-    "{ it }, or nil if nothing is offered under that."
-    find: aSecret = ( ^ offers at: aSecret ifAbsent: [ nil ] ).
+    keep: anObject as: aSecret = ( published at: aSecret put: { anObject }. ^ nil ).
+    drop: aSecret = ( published removeKey: aSecret ifAbsent: [ nil ]. ^ nil ).
+    "{ it }, or nil if nothing is published under that."
+    find: aSecret = ( ^ published at: aSecret ifAbsent: [ nil ] ).
     came: aVat = ( inside add: aVat. ^ nil ).
     links = (
         inside := inside select: [ :each | each isEnded not ].
@@ -226,12 +226,12 @@ traits linkPorter _AddSlots: (|
 |).
 
 "One end of a link. The two ends are alike, but that the one that came in
- at a door asks first for what is offered.
+ at a door asks first for what is published.
 
  A frame is a count, a line's end and so many bytes, which are one array
  (lib/wire.skep):
 
-     { #open. q. secret }                   what is offered under this?
+     { #open. q. secret }                   what is published under this?
      { #send. q. n. selector. arguments }   send this to your n
      { #answer. q. value }                  what came of q
      { #broken. q. kind. message. trace }   or what went wrong
@@ -255,7 +255,7 @@ traits link _AddSlots: (|
     "How the other end is written to, and what it is waited for: see weigh."
     out := nil.
     level := nil.
-    "Who has the offers, at an end that was come in by; and whether the
+    "Who has what is published, at an end that was come in by; and whether the
      other has shown that it knew of one."
     door := nil.
     isOpen := false.
@@ -319,7 +319,7 @@ traits link _AddSlots: (|
      What nobody holds any more is let go of first."
     facts = (
         self sweep.
-        ^ { { #lost. lost }. { #waiting. asked size }. { #offered. ours size }. { #held. others size } } ).
+        ^ { { #lost. lost }. { #waiting. asked size }. { #given. ours size }. { #held. others size } } ).
 
     "Writing. References are counted once the whole text is made: it may
      turn out that something in it cannot leave."
@@ -408,7 +408,7 @@ traits link _AddSlots: (|
             whenResolved: [ :found |
                 found isNil
                     ifTrue: [
-                        self say: { #broken. q. #missing. 'nothing is offered under that address'. '' } about: q.
+                        self say: { #broken. q. #missing. 'nothing is published under that address'. '' } about: q.
                         isOpen ifFalse: [ self lose: 'the address was not good' ] ]
                     ifFalse: [
                         isOpen := true.

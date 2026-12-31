@@ -33,13 +33,13 @@ what goes wrong:
 {#crossing. 'an array nested this deeply, or in itself, cannot leave its image'}
 6
 addresses:
-{#missing. 'nothing is offered under that address'}
+{#missing. 'nothing is published under that address'}
 {#syntax. 'an address begins with skep://'}
-{#syntax. 'an address ends in / and what it was given by door offer:'}
+{#syntax. 'an address ends in / and what it was given by door publish:'}
 {#port. 'cannot connect there'}
 a secret has 16 characters or more, and no /
 42
-{#missing. 'nothing is offered under that address'}
+{#missing. 'nothing is published under that address'}
 6
 over a connection that is there already, as a tunnel is:
 a far reference
@@ -47,8 +47,8 @@ a far reference
 {#lost. 'the link is lost: the other end is gone'}
 {#lost. 'the link is lost: the other end is no link of this version'}
 what is let go of:
-{#offered. 22}
-{#offered. 2}
+{#given. 22}
+{#given. 2}
 who does not speak as a link:
 skep link 1
 skep link 1
@@ -56,8 +56,8 @@ skep link 1
 skep link 1
 skep link 1
 skep link 1
-69
-a5:y6:brokeni1;y7:missings37:nothing is offered under that addresss0:
+71
+a5:y6:brokeni1;y7:missings39:nothing is published under that addresss0:
 skep link 1
 skep link 1
 skep link 1
