@@ -395,6 +395,13 @@ traits task _AddSlots: (|
         given := agent memory.
         given _Kind == #far ifTrue: [ ^ given ].
         ^ (given understands: #overview) ifTrue: [ given ] ifFalse: [ nil ] ).
+    "What it has to show before this question, if it is one that makes
+     a difference by that."
+    overviewOf: held = (
+        held _Kind == #far ifTrue: [
+            ^ (held <- overviewFor: question) whenBroken: [ :e |
+                e kind == #notUnderstood ifTrue: [ held <- overview ] ifFalse: [ e pass ] ] ].
+        ^ (held understands: #overviewFor:) ifTrue: [ held overviewFor: question ] ifFalse: [ held overview ] ).
 
     "The tools are asked for afresh on each task: an agent may have
      been given another method since, or what it holds may offer more.
@@ -406,7 +413,7 @@ traits task _AddSlots: (|
         all := held isNil
             ifTrue: [ { nil } ]
             ifFalse: [
-                { held _Kind == #far ifTrue: [ held <- overview ] ifFalse: [ held overview ].
+                { self overviewOf: held.
                   self toolsOf: #memory -> held } ].
         all := all , (agent tools collect: [ :each | self toolsOf: each ]).
         (self waits: all) ifFalse: [ self open: all. ^ self go ].

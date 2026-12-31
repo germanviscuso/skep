@@ -1,0 +1,196 @@
+"Finding texts by the words that are in them, those that are most like what
+ is asked first.
+
+     index := traits searchIndex new.
+     index at: 1 put: 'Ada likes the green apples'.
+     index at: 2 put: 'We are closed on Mondays'.
+     index at: 3 put: 'The apple trees were planted by Ada and Bob'.
+     index find: 'an apple for Ada'         { { 3. 1.24 }. { 1. 1.22 } }, about
+
+ A key is anything a dictionary takes: a number, a name, an object with a
+ `hash`. What is found is { the key. how well it fits }, the best first, of
+ which the second is good for comparing and for nothing else.
+
+ How well: a word counts the more the fewer texts have it, a second time in
+ one text counts less than the first, and a short text says more with a
+ word than a long one (that is BM25, which search engines have used since
+ the nineties). A word is found also where it is not quite the same:
+ `apple` and `apples`, `colour` and `color`, `Müller` and `muller`, `berry`
+ in `strawberry`. Words are alike when enough of the threes of letters in
+ them are the same, which goes for any language written with letters.
+
+ It knows words and not what they mean: `car` does not find `automobile`."
+traits _AddSlots: (| searchIndex = (| |) |).
+
+traits searchIndex _AddSlots: (|
+    proto = traits searchIndex.
+    dictionaries = traits dictionary.
+    lists = traits list.
+    sets = traits set.
+    "For each key { how many words its text has. a dictionary of its words
+     and how often each is there }; for each word the keys of the texts it
+     is in, in a dictionary; for each three letters the words that have
+     them."
+    texts = nil. words = nil. threes = nil.
+    "How many words all the texts have together."
+    total = 0.
+    new = ( | a b c |
+        a := dictionaries new.
+        b := dictionaries new.
+        c := dictionaries new.
+        ^ (| parent* = proto. texts = a. words = b. threes = c. total := 0 |) ).
+    size = ( texts size ).
+    keys = ( texts keys ).
+    includesKey: aKey = ( texts includesKey: aKey ).
+
+    "Have a text found under a key, in the place of what was under it."
+    at: aKey put: aText = ( | counts n |
+        self removeKey: aKey.
+        counts := dictionaries new.
+        n := 0.
+        (self wordsOf: aText) do: [ :each |
+            n := n + 1.
+            counts at: each put: (counts at: each ifAbsent: [ 0 ]) + 1 ].
+        texts at: aKey put: { n. counts }.
+        total := total + n.
+        counts keysDo: [ :each |
+            (words at: each ifAbsentPut: [ self learn: each. dictionaries new ]) at: aKey put: true ].
+        ^ aText ).
+    removeKey: aKey = ( | it |
+        it := texts at: aKey ifAbsent: [ nil ].
+        it isNil ifTrue: [ ^ self ].
+        texts removeKey: aKey.
+        total := total - (it at: 1).
+        (it at: 2) keysDo: [ :each | | having |
+            having := words at: each.
+            having removeKey: aKey.
+            having isEmpty ifTrue: [ words removeKey: each. self forget: each ] ].
+        ^ self ).
+    learn: word = (
+        (self threesOf: word) do: [ :each | (threes at: each ifAbsentPut: [ lists new ]) add: word ] ).
+    forget: word = (
+        (self threesOf: word) do: [ :each | | having |
+            having := threes at: each.
+            having remove: word.
+            having isEmpty ifTrue: [ threes removeKey: each ] ] ).
+
+    find: aText = ( self find: aText most: 10 ).
+    find: aText most: n = ( | found all |
+        found := dictionaries new.
+        (sets withAll: (self wordsOf: aText)) do: [ :word | | best |
+            "What the closest word a text has is worth: not all of them, or
+             a text with many forms of one word would seem to have many of
+             the words that were asked for."
+            best := dictionaries new.
+            (self like: word) do: [ :each | | worth |
+                worth := (each at: 2) * (self rarity: (each at: 1)).
+                (words at: (each at: 1)) keysDo: [ :key | | w |
+                    w := worth * (self weightOf: (each at: 1) in: key).
+                    w > (best at: key ifAbsent: [ 0 ]) ifTrue: [ best at: key put: w ] ] ].
+            best keysAndValuesDo: [ :key :w | found at: key put: (found at: key ifAbsent: [ 0 ]) + w ] ].
+        all := found associations collect: [ :each | { each key. each value } ].
+        all := all asArray sorted: [ :a :b | (a at: 2) >= (b at: 2) ].
+        ^ all size > n ifTrue: [ all copyFrom: 1 to: n ] ifFalse: [ all ] ).
+    rarity: word = ( | n |
+        n := (words at: word) size.
+        ^ self ln: 1 + (texts size - n + 0.5 / (n + 0.5)) ).
+    weightOf: word in: key = ( | it often |
+        it := texts at: key.
+        often := (it at: 2) at: word.
+        ^ often * 2.2 / (often + (1.2 * (0.25 + (0.75 * (it at: 1) * texts size / total)))) ).
+
+    "The words there are that are like one: { the word. how much, up to 1 }."
+    like: word = ( | mine shared out |
+        out := lists new.
+        (words includesKey: word) ifTrue: [ out add: { word. 1.0 } ].
+        word size < 3 ifTrue: [ ^ out ].
+        mine := self threesOf: word.
+        shared := dictionaries new.
+        mine do: [ :each |
+            (threes at: each ifAbsent: [ {} ]) do: [ :other |
+                shared at: other put: (shared at: other ifAbsent: [ 0 ]) + 1 ] ].
+        shared keysAndValuesDo: [ :other :n | | much |
+            other = word ifFalse: [
+                much := 2.0 * n / (mine size + (self threesOf: other) size).
+                "Words are changed at their ends more than at their
+                 beginnings."
+                (much < 0.5 or: [ (other codeAt: 1) ~= (word codeAt: 1) ]) ifTrue: [
+                    much := (other includesSubstring: word) ifTrue: [ 0.5 ] ifFalse: [ 0 ] ].
+                much > 0 ifTrue: [ out add: { other. much * 0.9 } ] ] ].
+        ^ out ).
+    "The threes of letters in a word, each once, with a space before it and
+     after it: ' ap' 'app' 'ppl' 'ple' 'le '."
+    threesOf: word = ( | padded out |
+        padded := ' ' , word , ' '.
+        out := {} new: padded size - 2.
+        1 to: out size do: [ :i | out at: i put: (padded copyFrom: i to: i + 2) ].
+        ^ sets withAll: out ).
+
+    "The words of a text: what is between spaces and signs, in small
+     letters and without accents."
+    wordsOf: aText = ( | text out from to |
+        text := self plain: aText.
+        out := lists new.
+        from := text past: between from: 1.
+        [ from <= text size ] whileTrue: [
+            to := text past: inWord from: from.
+            out add: (text copyFrom: from to: to - 1).
+            from := text past: between from: to ].
+        ^ out ).
+    "The letters of ASCII as small ones, and those of Western Europe as what
+     they are without what is on them. Others stay as they are."
+    plain: aText = ( | text out from i c |
+        text := aText asLowercase.
+        i := text past: simple from: 1.
+        i > text size ifTrue: [ ^ text ].
+        out := streams new.
+        from := 1.
+        [ i <= text size ] whileTrue: [
+            c := i < text size ifTrue: [ text codeAt: i + 1 ] ifFalse: [ 0 ].
+            ((text codeAt: i) = 195 and: [ c between: 128 and: 191 ])
+                ifTrue: [
+                    out nextPutAll: (text copyFrom: from to: i - 1); nextPutAll: (bare at: c - 127).
+                    from := i + 2.
+                    i := from ]
+                ifFalse: [ i := i + 1 ].
+            i := text past: simple from: i ].
+        out nextPutAll: (text copyFrom: from to: text size).
+        ^ out contents ).
+    streams = traits writeStream.
+    "From U+00C0 to U+00FF."
+    bare = #('a' 'a' 'a' 'a' 'a' 'a' 'ae' 'c' 'e' 'e' 'e' 'e' 'i' 'i' 'i' 'i' 'd' 'n' 'o' 'o' 'o' 'o' 'o' ' ' 'o' 'u' 'u' 'u' 'u' 'y' 'th' 'ss'
+        'a' 'a' 'a' 'a' 'a' 'a' 'ae' 'c' 'e' 'e' 'e' 'e' 'i' 'i' 'i' 'i' 'd' 'n' 'o' 'o' 'o' 'o' 'o' ' ' 'o' 'u' 'u' 'u' 'u' 'y' 'th' 'y').
+
+    "Halved until it is below 2, and then by a series: the same number on
+     every machine, which a C library's need not be."
+    ln: x = ( | y n square power sum k |
+        n := 0.
+        y := x asFloat.
+        [ y >= 2.0 ] whileTrue: [ y := y / 2.0. n := n + 1 ].
+        y := y - 1.0 / (y + 1.0).
+        square := y * y.
+        power := y.
+        sum := 0.0.
+        k := 1.
+        [ k < 40 ] whileTrue: [
+            sum := sum + (power / k).
+            power := power * square.
+            k := k + 2 ].
+        ^ 2.0 * sum + (n * 0.6931471805599453) ).
+    printString = (
+        texts isNil ifTrue: [ ^ 'the index maker' ].
+        ^ 'an index of ' , texts size printString , ' texts' ).
+|).
+
+"What a word is made of, a byte at a time: letters, digits, and whatever is
+ beyond ASCII; what is between words is all the rest; and what `plain:` need
+ not look at is ASCII."
+traits searchIndex _AddSlots: (|
+    inWord = traits string setOf: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
+    between = traits string setWithout: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
+    simple = traits string setWithout: ''.
+|).
+128 to: 255 do: [ :c |
+    traits searchIndex inWord at: c + 1 put: true.
+    traits searchIndex between at: c + 1 put: nil.
+    traits searchIndex simple at: c + 1 put: nil ].

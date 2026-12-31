@@ -65,6 +65,8 @@ lib/kept.skep   what a tool answered and a model is given a name for
 lib/code.skep   code a model writes over its tools, and the vat it runs in
 lib/task.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
+lib/search.skep texts found by the words in them, the closest first (BM25,
+                and words that are alike by their threes of letters)
 lib/memory.skep what an agent notes and is shown again: an object it holds
                 in a slot named `memory`
 lib/crew.skep   agents side by side in vats of their own under one

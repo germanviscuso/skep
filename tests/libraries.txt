@@ -53,3 +53,4 @@ testing
 parser
 http
 mcp_web
+search

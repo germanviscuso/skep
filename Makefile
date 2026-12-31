@@ -46,7 +46,7 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/time.skep \
            lib/os.skep lib/edit.skep lib/stream.skep lib/bytes.skep lib/json.skep \
            lib/tool.skep lib/gate.skep lib/answer.skep lib/kept.skep \
-           lib/code.skep lib/task.skep lib/memory.skep lib/crew.skep \
+           lib/code.skep lib/task.skep lib/search.skep lib/memory.skep lib/crew.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \
            lib/mcpclient.skep lib/random.skep lib/wire.skep lib/noise.skep lib/test.skep \
            lib/parser.skep lib/http.skep lib/mcpweb.skep \

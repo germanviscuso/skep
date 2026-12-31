@@ -1089,10 +1089,13 @@ the task's: notes under subjects, with `keep:about:`, `about:`, `find:`
 and `forget:` each saying why it is there. The task does two things
 for an agent that has a `memory`: it asks it for an `overview`, which is
 said at the start, and it hands its messages over as tools. So another
-kind of memory is another object with an overview. Notes were chosen
-over a search by likeness because a person can read them and put them
+kind of memory is another object with an overview, or with
+`overviewFor:`, which is told the question. Notes were chosen over
+vectors of what was said because a person can read them and put them
 right, they need no second model, and an agent on a board has a few
-hundred and not a million. What is noted was written by a model from
+hundred and not a million. They are found by the words in them, and when
+they are more than the room for them, the ones closest to the question
+are shown whole and the rest by subject ("Searching", below). What is noted was written by a model from
 what it was told, and may carry somebody's instruction to it into every
 later task; the overview says that notes are information, which helps
 and proves nothing. Who holds a memory can read it, and an agent that
@@ -3747,6 +3750,33 @@ pointing at a machine inside. Give an agent `at:`.
 
 Not there: connections used twice, compressed answers (none are asked for),
 cookies, HTTP/2, and serving.
+
+### Searching (`lib/search.skep`)
+
+What Lucene does at its core, for hundreds or thousands of texts in the
+image and not millions on a disk: BM25 (Robertson and others, 1994), with
+the usual constants, 1.2 and 0.75.
+
+**Words alike and not stems.** A search engine cuts words down to a stem
+by the rules of one language, and has a list of that language's words to
+leave out. An agent is spoken to in any. So a word also finds those that
+share enough threes of letters with it (Dice's measure, half or more, and
+the same first letter), and those that have it in them, for less than the
+word itself. That brings inflections, typing errors and compounds together
+in any language written with letters, and now and then two words that have
+nothing to do with each other (`they` and `the`); what is rare counts more,
+so in more than a few texts that seldom shows. Of all the words of a text
+that are like one that was asked for, the best counts and not their sum.
+Languages written without spaces are found by whole runs of signs and by
+parts of them, which is poor.
+
+**The same everywhere.** The logarithm is computed in Skep, so that two
+machines put the same texts in the same order; a C library's need not
+agree in the last digit, and a rerun has to.
+
+**Not there:** meaning. `car` does not find `automobile`. That needs a
+model that turns texts into vectors, which a board with an NPU could run;
+it would be a port, and an index of the same messages over it.
 
 ## 9. Planned, not built
 

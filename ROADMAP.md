@@ -687,8 +687,8 @@ a journal records.
       image does not
 - [ ] The sockets that are open, and which vat waits for which: the host
       has a table, and Skep code has only the numbers it was given
-- [x] HTTP, in Skep, on the socket port: asking (`lib/http.skep`).
-- [ ] Serving it
+- [x] HTTP, in Skep, on the socket port: asking (`lib/http.skep`)
+- [ ] HTTP: serving it, and with it an image's tools at a web address
 
 ### Tools in Skep
 
@@ -794,7 +794,9 @@ take one from somebody else.
           (`lib/kept.skep`)
     - [ ] a note does not say when it was made or by whom (it would need
           a clock handed to the memory)
-    - [ ] finding notes by likeness and not by a word
+    - [x] finding notes by likeness and not by a word (`lib/search.skep`):
+          likeness of words. By what they mean would take a model that
+          makes vectors of them, on the board or behind a port
     - [ ] what is said at the start of every task (notes, a gist)
           changes between tasks, and an endpoint that charges less for
           a beginning it has seen before then does not
@@ -851,13 +853,13 @@ take one from somebody else.
       it was, so such a method asks for a few words more than it needs.
       `cp` should have `f maxdepth` too. It changes what the compiler
       makes, so it takes a new seed, and is not worth one by itself
-- [ ] The first libraries from elsewhere, in this order (suggested 31
+- [x] The first libraries from elsewhere, in this order (suggested 31
       December 2026): a test framework, since every port needs one (SUnit:
       done, `lib/test.skep`); a parser made of parts (PetitParser: done,
-      `lib/parser.skep`); an HTTP client whose answer can
-      be a stream, and with it MCP servers at a web address (done,
-      `lib/http.skep`, `lib/mcpweb.skep`); searching
-      texts, so that an agent finds notes by likeness
+      `lib/parser.skep`); an HTTP client whose answer
+      can be a stream, and with it MCP servers at a web address (done,
+      `lib/http.skep`, `lib/mcpweb.skep`); searching texts, so that an
+      agent finds notes by likeness (done, `lib/search.skep`)
 - [ ] Strings that are text and not bytes
 - [ ] Ports of what exists, where the licence allows and with its
       notice kept: from other Smalltalks (collections, streams, a test
