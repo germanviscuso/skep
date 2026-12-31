@@ -26,7 +26,7 @@ Contents
 15. [Saving the image](#15-saving-the-image), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
-18. [Libraries to build with](#18-libraries-to-build-with): tests
+18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers
 
 ## 1. Starting
 
@@ -4392,3 +4392,95 @@ nobody was told of is not waited for. `check` is a statement of its own
 because a statement of a file runs when nothing of the ones before is left
 to happen. A test that is not over by then never will be, and has failed;
 no time limit has to be guessed.
+
+### Parsers
+
+`traits parser` makes parsers out of small ones, each an object that can be
+tried by itself. It is the way of PetitParser, for Smalltalk:
+
+```
+skep> p := traits parser
+skep> number := p digit plus flat trim ==> [ :s | s asInteger ]
+skep> number parse: ' 42 '
+42
+skep> sum := number , ('+' asParser trim , number) star
+skep> sum parse: '1 + 20'
+{1. {{'+'. 20}}}
+skep> total := sum map: [ :first :rest |
+  ...     rest inject: first into: [ :a :each | a + (each at: 2) ] ]
+skep> total parse: '1 + 20 + 300'
+321
+skep> total parse: '1 + + 3'
+error: line 1, column 5: expected a digit
+```
+
+| | |
+|---|---|
+| `'let' asParser` `p anyCase: 'let'` | that text |
+| `p digit` `p letter` `p word` `p space` `p any` | one character of a kind |
+| `p anyOf: '+-'` `p noneOf: ','` `p from: 'a' to: 'f'` | one of these |
+| `a , b , c` | one after another: an array |
+| `a / b` | `a`, or else `b`: the first that can be |
+| `a star` `a plus` `a times: 3` `a min: 1 max: 3` | many: an array |
+| `a optional` | what `a` answers, or `nil` |
+| `a separatedBy: b` `a separatedByOrNone: b` | the `a` with `b` between them |
+| `a between: b and: c` | what `a` answers |
+| `a flat` `a trim` | the text it read; with space around it |
+| `a and` `a not` `p end` | look ahead, and take nothing |
+| `a ==> [ :x \| .. ]` `a map: [ :x :y \| .. ]` | what a block makes of it |
+| `a named: 'a number'` | what an error says was expected |
+| `p later`, and then `is:` | one that is said afterwards |
+
+- `parse:` is for the whole text, and what is wrong with it is an error of
+  the kind `#syntax`. `parse:ifBad:` hands a block something that answers
+  `message`, `line`, `column`, `position` and `expected`. `matches:`
+  answers true or false. `allIn:` answers what is found anywhere:
+
+```
+skep> (p digit plus flat) allIn: 'room 12, floor 3'
+{'12'. '3'}
+```
+
+- `,` `/` and `==>` go from left to right, like every message with such a
+  name, and before one with a colon. So `a / b , c` is `(a / b) , c`.
+- A string stands for its parser to the right of `,` and `/` and as an
+  argument. At the beginning it says `asParser`, since `'a' , 'b'` is a
+  string.
+
+**A grammar** is an object whose methods answer parsers. They name each
+other with `rule:`, in a circle if need be:
+
+```
+skep> lists := (|
+  ...     parent* = traits grammar.
+  ...     start = ( self rule: #list ).
+  ...     list = ( (self rule: #item) star
+  ...         between: '(' asParser trim and: ')' asParser trim ).
+  ...     item = ( self letter plus flat trim / (self rule: #list) ).
+  ... |)
+skep> lists parse: '(a (b c) d)'
+{'a'. {'b'. 'c'}. 'd'}
+```
+
+It can be inherited from and changed while it is in use: a method that is
+changed counts from the next text on. `lists asParser` answers a parser
+that has run them once, for many short texts.
+
+**Operators** that bind more or less closely are said in that order, the
+closest first, with `next` between one group and another:
+
+```
+skep> e := traits expressions of: number
+skep> e parens: '(' and: ')'
+skep> e prefix: '-' do: [ :x | 0 - x ]
+skep> e next
+skep> e left: '*' do: [ :a :b | a * b ]
+skep> e next
+skep> e left: '+' do: [ :a :b | a + b ]
+skep> e left: '-' do: [ :a :b | a - b ]
+skep> e parse: '10 - 2 * -(3 - 4) - 1'
+7
+```
+
+`right:do:` is for those that begin on the right, such as powers, and
+`postfix:do:` for those that come after their value.

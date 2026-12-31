@@ -1,0 +1,167 @@
+"Parsers made of parts (lib/parser.skep)."
+parts := (|
+    parent* = traits testCase.
+    name = 'parts'.
+    makers = traits expressions.
+    p = traits parser.
+    errorOf: aParser in: aString = (
+        ^ aParser parse: aString ifBad: [ :e | { e line. e column. e message } ] ).
+
+    testText = (
+        self assert: ('let' asParser parse: 'let') equals: 'let'.
+        self assert: (self errorOf: 'let' asParser in: 'lit') equals: { 1. 1. 'line 1, column 1: expected ''let''' }.
+        self deny: ('let' asParser matches: 'le').
+        self assert: ((p anyCase: 'select') parse: 'SeLect') equals: 'SeLect' ).
+    testKinds = (
+        self assert: (p digit parse: '7') equals: '7'.
+        self assert: ((p from: 'a' to: 'f') matches: 'g') equals: false.
+        self assert: ((p noneOf: ',\n') plus flat parse: 'a b') equals: 'a b'.
+        self assert: ((p anyOf: '+-') parse: '-') equals: '-'.
+        self assert: (self errorOf: p digit in: '') equals: { 1. 1. 'line 1, column 1: expected a digit' } ).
+    testSequence = (
+        self assert: (p letter , p digit , '!' parse: 'a1!') equals: { 'a'. '1'. '!' }.
+        self assert: (p letter , (p digit , '!') parse: 'a1!') equals: { 'a'. { '1'. '!' } } ).
+    testChoice = ? 'The first that can be is taken' (
+        self assert: ('ab' asParser / 'a' / 'b' parse: 'b') equals: 'b'.
+        self deny: (('a' asParser / 'ab') , 'c' matches: 'abc').
+        self assert: (('ab' asParser / 'a') , 'c' matches: 'abc') ).
+    testMany = (
+        self assert: (p digit star parse: '') equals: {}.
+        self assert: (p digit star parse: '12') equals: { '1'. '2' }.
+        self deny: (p digit plus matches: '').
+        self assert: ((p digit times: 2) matches: '12').
+        self deny: ((p digit times: 2) matches: '123').
+        self assert: (((p digit min: 1 max: 2) , p digit) parse: '123') equals: { { '1'. '2' }. '3' }.
+        self assert: (p digit optional , 'x' parse: 'x') equals: { nil. 'x' } ).
+    testManyOfNothing = ? 'What reads nothing is not there for ever' (
+        self assert: (p digit star star matches: '12').
+        self assert: (p digit optional star , 'x' parse: 'x') last equals: 'x' ).
+    testManyInARow = (
+        self assert: (p digit star flat parse: '') equals: ''.
+        self assert: (p digit plus flat , p letter star flat parse: '12ab') equals: { '12'. 'ab' }.
+        self assert: ((p letter , p digit star) flat , '.' parse: 'a12.') equals: { 'a12'. '.' } ).
+    testSeparated = ( | list |
+        list := p digit separatedBy: ','.
+        self assert: (list parse: '1,2,3') equals: { '1'. '2'. '3' }.
+        self assert: (self errorOf: list in: '1,2,') equals: { 1. 5. 'line 1, column 5: expected a digit' }.
+        self assert: (((p digit separatedByOrNone: ',') between: '[' and: ']') parse: '[]') equals: {} ).
+    testTrim = ( | word comment |
+        word := p letter plus flat.
+        self assert: (word trim plus parse: ' ab  cd\n') equals: { 'ab'. 'cd' }.
+        comment := '--' asParser , (p noneOf: '\n') star , ('\n' asParser / p end).
+        self assert: ((word trim: p space / comment) plus parse: 'ab -- one\n -- two\ncd -- end') equals: { 'ab'. 'cd' } ).
+    testAhead = ( | word |
+        self assert: ('a' asParser and , p any parse: 'a') equals: { 'a'. 'a' }.
+        "A name that is no reserved word, and one that only begins as one."
+        word := (('if' asParser , p word not) not , p word plus flat) map: [ :x :it | it ].
+        self assert: (word parse: 'iffy') equals: 'iffy'.
+        self deny: (word matches: 'if') ).
+    testMade = (
+        self assert: (p digit plus flat ==> [ :s | s asInteger + 1 ] parse: '41') equals: 42.
+        self assert: (('x' asParser give: 10) parse: 'x') equals: 10.
+        self assert: ((p digit , '-' , p digit map: [ :a :m :b | a , b ]) parse: '1-2') equals: '12'.
+        self should: [ (p digit times: 5) map: [ :a | a ]. ((p digit times: 5) map: [ :a | a ]) parse: '12345' ] raise: #argument ).
+    testNil = ? 'What answers nil has not missed' (
+        self assert: ((p digit give: nil) parse: '1' ifBad: [ :e | 'bad' ]) equals: nil ).
+    testNamed = ( | number |
+        number := p digit plus , '.' , p digit plus named: 'a number'.
+        self assert: (self errorOf: number in: 'x') last equals: 'line 1, column 1: expected a number'.
+        self assert: (self errorOf: number in: '1.x') last equals: 'line 1, column 3: expected a digit' ).
+    testPlace = ? 'The furthest place, in lines and columns' ( | line |
+        line := p letter plus , ('=' asParser named: 'an equals sign') , p digit plus , '\n'.
+        self assert: (self errorOf: line plus in: 'ab=1\ncd=22\ne+3\n')
+            equals: { 3. 2. 'line 3, column 2: expected a letter or an equals sign' }.
+        self assert: (self errorOf: p digit in: '12') last equals: 'line 1, column 2: expected the end' ).
+    testAll = (
+        self assert: (p digit plus flat allIn: 'a1b22c333') equals: { '1'. '22'. '333' }.
+        self assert: (p digit star flat allIn: 'a1') equals: { ''. '1'. '' }.
+        self assert: (p digit plus flat beginning: '12ab') equals: { '12'. 2 }.
+        self assert: (p digit beginning: 'x') equals: nil ).
+    testLater = ( | nested |
+        nested := p later.
+        self should: [ nested parse: '' ] raise: #error.
+        nested is: ('(' asParser , nested , ')' map: [ :a :n :b | n + 1 ]) / (p empty: 0).
+        self assert: (nested parse: '((()))') equals: 3 ).
+    testDeep = ( | nested open close |
+        nested := p later.
+        nested is: ('(' asParser , nested , ')' map: [ :a :n :b | n + 1 ]) / (p empty: 0).
+        open := ''. close := ''.
+        1000 timesRepeat: [ open := open , '('. close := close , ')' ].
+        self assert: (nested parse: open , close) equals: 1000 ).
+    testExpressions = ( | e number |
+        number := p digit plus flat trim ==> [ :s | s asInteger ].
+        e := makers of: number.
+        e parens: '(' and: ')'.
+        e postfix: '!' do: [ :x | | n | n := 1. 1 to: x do: [ :i | n := n * i ]. n ].
+        e prefix: '-' do: [ :x | 0 - x ].
+        e next.
+        e right: '^' do: [ :a :b | | n | n := 1. b timesRepeat: [ n := n * a ]. n ].
+        e next.
+        e left: '*' do: [ :a :b | a * b ].
+        e left: '/' do: [ :a :b | a / b ].
+        e next.
+        e left: '+' do: [ :a :b | a + b ].
+        e left: '-' do: [ :a :b | a - b ].
+        self assert: (e parse: '1 + 2 * 3') equals: 7.
+        self assert: (e parse: '(1 + 2) * 3') equals: 9.
+        self assert: (e parse: '10 - 3 - 2') equals: 5.
+        self assert: (e parse: '2 ^ 3 ^ 2') equals: 512.
+        self assert: (e parse: '100 / 10 / 5') equals: 2.
+        self assert: (e parse: '--3! * -(1 - 3)') equals: 12.
+        self assert: (self errorOf: e in: '1 + (2 * ') last equals: 'line 1, column 10: expected ''-'', a digit or ''('''.
+        self should: [ e right: '%' do: [ :a :b | a ] ] raise: #argument ).
+|).
+
+"JSON, as RFC 8259 has it, and the answers of lib/json.skep beside its own."
+notation := (|
+    parent* = traits grammar.
+    jsons = traits json.
+    start = ( (self rule: #value) trim ).
+    value = (
+        ^ (self rule: #object) / (self rule: #array) / (self rule: #text) / (self rule: #number)
+            / ('true' asParser give: true) / ('false' asParser give: false) / ('null' asParser give: nil) ).
+    object = (
+        ^ (((self rule: #pair) separatedByOrNone: ',' asParser trim) trim between: '{' and: '}')
+            ==> [ :pairs | | o | o := jsons object. pairs do: [ :each | o at: (each at: 1) put: (each at: 3) ]. o ] ).
+    pair = ( (self rule: #text) , ':' asParser trim , (self rule: #value) ).
+    array = ( ((self rule: #value) separatedByOrNone: ',' asParser trim) trim between: '[' and: ']' ).
+    number = ( | whole |
+        whole := '0' asParser / ((self from: '1' to: '9') , self digit star).
+        ^ ('-' asParser optional , whole
+            , ('.' asParser , self digit plus) optional
+            , ((self anyOf: 'eE') , (self anyOf: '+-') optional , self digit plus) optional) flat
+            ==> [ :s | | n | n := s asInteger. n isNil ifTrue: [ s asFloat ] ifFalse: [ n ] ] ).
+    text = (
+        ^ (((self rule: #plain) / (self rule: #escaped)) star between: '"' and: '"')
+            ==> [ :all | all inject: '' into: [ :s :each | s , each ] ] ).
+    plain = ( (self noneOf: '"\\') plus flat ).
+    escaped = ( '\\' asParser , ((self anyOf: '"\\/') / ('n' asParser give: '\n') / ('t' asParser give: '\t')) ==> [ :two | two at: 2 ] ).
+|).
+texts := (|
+    parent* = traits testCase.
+    name = 'a grammar'.
+    grammar = notation.
+    grammars = traits grammar.
+    jsons = traits json.
+    testSame = ( | text |
+        #('1' '-20' '1.5' '1e3' '[]' '{}' ' [1, 2 ,3] ' '{"a": {"b": [true, false, null]}, "c": "x\\n\\"y\\""}' '"plain"') do: [ :each |
+            self assert: (jsons write: (grammar parse: each)) equals: (jsons write: (jsons parse: each)) ] ).
+    testRefused = (
+        #('' '[1,]' '{"a" 1}' '01' '[1 2]' '"open' 'tru' '1.') do: [ :each |
+            self deny: (grammar matches: each) ] ).
+    testPlace = (
+        self assert: (grammar parse: '{"a": [1, 2,\n x]}' ifBad: [ :e | { e line. e column } ]) equals: { 2. 2 } ).
+    testKept = ? 'asParser runs the methods once' ( | kept |
+        kept := grammar asParser.
+        self assert: (kept parse: '[1]') equals: { 1 }.
+        self assert: (kept parse: '[2]') equals: { 2 } ).
+    testChanged = ? 'A method that is changed counts for the next text' ( | g |
+        g := (| parent* = grammars. start = ( self digit ) |).
+        self deny: (g matches: 'a').
+        g addSlots: (| start = ( self letter ) |).
+        self assert: (g matches: 'a') ).
+    testSaidByOthers = ? 'A grammar is a parser, and can be a part' (
+        self assert: (grammar , ';' , grammar parse: '[1];2') equals: { { 1 }. ';'. 2 } ).
+|).
+r := (traits testSuite of: { parts. texts }) run.
+r check.

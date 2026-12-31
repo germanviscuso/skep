@@ -50,3 +50,4 @@ bytes
 crypt
 noise
 testing
+parser

@@ -1,0 +1,492 @@
+"Parsers made of parts: small ones that are put together into larger ones,
+ each an object that can be tried by itself.
+
+     p := traits parser.
+     number := p digit plus flat trim ==> [ :s | s asInteger ].
+     sum := number , ('+' asParser trim , number) star
+         map: [ :first :rest | rest inject: first into: [ :a :each | a + (each at: 2) ] ].
+     sum parse: '1 + 20 + 300'          321
+     sum parse: '1 + + 3'               error: line 1, column 5: expected a digit
+
+ What each answers:
+
+     'let' asParser          that text, itself
+     p digit  p letter  p space  p any       one character of that kind
+     p anyOf: '+-'   p noneOf: '\n'   p from: 'a' to: 'f'
+     a , b , c               one after another: an array of what each answers
+     a / b                   a, or if that cannot be, b
+     a star  a plus  a times: 3  a min: 1 max: 3       an array
+     a optional              what a answers, or nil
+     a separatedBy: b        one a or more with b between: an array of the a
+     a between: b and: c     what a answers
+     a flat                  the text a went over, instead of what it answers
+     a trim                  a, with space around it that does not count
+     a and   a not           whether a comes next, of which nothing is taken
+     p end                   nothing comes next
+     a ==> aBlock            what the block makes of what a answers
+     a map: aBlock           the same, a sequence's parts one by one
+     a named: 'a number'     how an error speaks of it
+
+ As everywhere, `,` `/` and `==>` are done from left to right, and before a
+ message with a colon. So `a / b , c` is `(a / b) , c`, and what a block
+ makes of `a between: '(' and: ')'` wants parentheses around that. A string
+ stands for its parser on the right of `,` and `/` and as an argument, but
+ at the beginning it says `asParser`.
+
+ The ideas and most of the names are PetitParser's, by Lukas Renggli. A
+ choice is ordered: the first that can be is taken, and what comes later in
+ a sequence does not make it think again.
+
+ `parse:` is for the whole text, and an error of the kind #syntax if that
+ cannot be, which says what was expected at the furthest place that was
+ got to. `parse:ifBad:` hands it to a block, `matches:` only says whether,
+ and `allIn:` answers what it finds anywhere in a text.
+
+ A grammar is an object whose methods answer parsers. They name each other
+ with `rule:`, before they are there and in a circle if need be:
+
+     lists := (|
+         parent* = traits grammar.
+         start = ( self rule: #list ).
+         list = ( (self rule: #item) star between: '(' asParser trim and: ')' asParser trim ).
+         item = ( self letter plus flat trim / (self rule: #list) ).
+     |).
+     lists parse: '(a (b c) d)'         {'a'. {'b'. 'c'}. 'd'}
+
+ For sums and the like, where some operators bind closer than others, see
+ `traits expressions`."
+traits _AddSlots: (|
+    parser = (| |).
+    grammar = (| |).
+    expressions = (| |).
+    parsing = (| |).
+|).
+
+"A text as far as it has been read, and what was looked for at the furthest
+ place where something was missed. `at` counts the characters read."
+traits parsing _AddSlots: (|
+    proto = traits parsing.
+    on: aString = (
+        (| parent* = proto. text = aString. size = aString size. at := 0. furthest := 0. wanted := {}. quiet := 0. rules := {} |) ).
+    miss: what = (
+        quiet > 0 ifTrue: [ ^ nil ].
+        at < furthest ifTrue: [ ^ nil ].
+        at > furthest ifTrue: [ furthest := at. wanted := { what }. ^ nil ].
+        (wanted indexOf: what) = 0 ifTrue: [ wanted := wanted , { what } ].
+        ^ nil ).
+    "The furthest place, as people count: { line. column }, from 1."
+    place = ( | line last |
+        line := 1.
+        last := 0.
+        1 to: furthest do: [ :i |
+            (text codeAt: i) = 10 ifTrue: [ line := line + 1. last := i ] ].
+        ^ { line. furthest - last + 1 } ).
+    failure = ( | p what m n l c |
+        p := self place.
+        l := p at: 1.
+        c := p at: 2.
+        n := wanted size.
+        what := ''.
+        1 to: n do: [ :i |
+            what := what , (i = 1 ifTrue: [ '' ] ifFalse: [ i = n ifTrue: [ ' or ' ] ifFalse: [ ', ' ] ]) , (wanted at: i) ].
+        m := 'line ' , l printString , ', column ' , c printString , ': expected ' ,
+            (n = 0 ifTrue: [ 'something else' ] ifFalse: [ what ]).
+        n := furthest + 1.
+        what := wanted.
+        ^ (| message = m. line = l. column = c. position = n. expected = what.
+             printString = ( ^ message ) |) ).
+|).
+
+"Every parser understands `from: in`, with a text as far as it has been
+ read. It answers what it makes of what comes, having read it, or `none`,
+ one object that is nothing else, and then where it was is left to whoever
+ asked."
+traits parser _AddSlots: (|
+    proto = traits parser.
+    texts = traits parsing.
+    none = (| printString = ( 'nothing' ) |).
+    sets = traits string.
+
+    "Of the whole text."
+    parse: aString = (
+        ^ self parse: aString ifBad: [ :e | self error: e message kind: #syntax ] ).
+    parse: aString ifBad: aBlock = ( | in it |
+        in := texts on: aString.
+        it := self from: in.
+        it == none ifFalse: [
+            in at = in size ifTrue: [ ^ it ].
+            in miss: 'the end' ].
+        ^ aBlock value: in failure ).
+    matches: aString = ( | in |
+        in := texts on: aString.
+        ^ (self from: in) == none ifTrue: [ false ] ifFalse: [ in at = in size ] ).
+    "What it makes of the beginning of a text: { that. how many characters
+     it read }, or nil."
+    beginning: aString = ( | in it |
+        in := texts on: aString.
+        it := self from: in.
+        ^ it == none ifTrue: [ nil ] ifFalse: [ { it. in at } ] ).
+    "What it finds in a text, wherever it is, from the left and none twice."
+    allIn: aString = ( | in from it |
+        in := texts on: aString.
+        from := 0.
+        ^ self gather: [ :found |
+            [ from <= in size ] whileTrue: [
+                in at: from.
+                it := self from: in.
+                it == none
+                    ifTrue: [ from := from + 1 ]
+                    ifFalse: [
+                        found value: it.
+                        from := in at > from ifTrue: [ in at ] ifFalse: [ from + 1 ] ] ] ] ).
+    "An array of what the block hands to the block it is given."
+    gather: aBlock = ( | held n |
+        held := {} new: 8.
+        n := 0.
+        aBlock value: [ :each |
+            n = held size ifTrue: [ held := held sized: n * 2 ].
+            n := n + 1.
+            held at: n put: each ].
+        ^ held sized: n ).
+
+    "One character of a kind."
+    any = ( self set: (sets setWithout: '') named: 'a character' ).
+    digit = ( self set: (sets setOf: '0123456789') named: 'a digit' ).
+    letter = ( self set: (self range: 'a' to: 'z' in: (self range: 'A' to: 'Z' in: (sets setOf: ''))) named: 'a letter' ).
+    space = ( self set: (sets setOf: ' \t\n\r') named: 'a space' ).
+    "A letter, a digit or an underscore."
+    word = ( self set: (self range: 'a' to: 'z' in: (self range: 'A' to: 'Z' in:
+        (sets setOf: '0123456789_'))) named: 'a letter or a digit' ).
+    anyOf: aString = ( self set: (sets setOf: aString) named: 'one of ' , aString printString ).
+    noneOf: aString = ( self set: (sets setWithout: aString) named: 'anything but one of ' , aString printString ).
+    from: one to: other = (
+        self set: (self range: one to: other in: (sets setOf: '')) named: one printString , ' to ' , other printString ).
+    range: one to: other in: aSet = (
+        (one codeAt: 1) to: (other codeAt: 1) do: [ :c | aSet at: c + 1 put: true ].
+        ^ aSet ).
+    "`set` has true for each byte that will do, at its code and one."
+    set: aSet named: aName = (
+        ^ (| parent* = proto. set = aSet. said = aName.
+            from: in = ( | i |
+                i := in at + 1.
+                (i <= in size and: [ (set at: (in text codeAt: i) + 1) notNil ]) ifFalse: [ in miss: said. ^ none ].
+                in at: i.
+                ^ in text at: i ).
+            "A row of them as text is read in one step."
+            row: least = ( self row: least set: set named: said ) |) ).
+    row: least set: aSet named: aName = (
+        ^ (| parent* = proto. set = aSet. said = aName. least = least.
+            from: in = ( | from to |
+                from := in at.
+                to := (in text past: set from: from + 1) - 1.
+                in at: to.
+                in miss: said.
+                to - from < least ifTrue: [ ^ none ].
+                ^ in text copyFrom: from + 1 to: to ) |) ).
+    row: least = ( nil ).
+
+    "This text and no other."
+    text: aString = (
+        ^ (| parent* = proto. wanted = aString. said = aString printString.
+            from: in = ( | to |
+                to := in at + wanted size.
+                (to <= in size and: [ (in text copyFrom: in at + 1 to: to) = wanted ]) ifFalse: [ in miss: said. ^ none ].
+                in at: to.
+                ^ wanted ) |) ).
+    "The same, whatever its capitals. Answers it as it was written."
+    anyCase: aString = (
+        ^ (| parent* = proto. wanted = aString asLowercase. said = aString printString.
+            from: in = ( | to it |
+                to := in at + wanted size.
+                to <= in size ifTrue: [ it := in text copyFrom: in at + 1 to: to ].
+                (it notNil and: [ it asLowercase = wanted ]) ifFalse: [ in miss: said. ^ none ].
+                in at: to.
+                ^ it ) |) ).
+    "The end of the text."
+    end = (
+        ^ (| parent* = proto.
+            from: in = (
+                in at = in size ifFalse: [ in miss: 'the end'. ^ none ].
+                ^ nil ) |) ).
+    "Always there, and nothing of the text: answers the value."
+    empty: aValue = ( ^ (| parent* = proto. value = aValue. from: in = ( ^ value ) |) ).
+    "One that is said later, with `is:`, for parsers that need each other."
+    later = (
+        ^ (| parent* = proto. it := nil.
+            is: aParser = ( it := aParser ).
+            from: in = (
+                it isNil ifTrue: [ ^ self error: 'a parser that was to be said later was not' ].
+                ^ it from: in ) |) ).
+    "A string stands for the parser of that text wherever a parser is
+     wanted."
+    of: anObject = ( ^ anObject isString ifTrue: [ self text: anObject ] ifFalse: [ anObject ] ).
+
+    "One after another. A sequence with one more is one longer."
+    , other = ( self inRow: { self. self of: other } ).
+    inRow: some = (
+        ^ (| parent* = proto. parts = some.
+            , other = ( self inRow: parts , { self of: other } ).
+            from: in = ( | all it |
+                all := {} new: parts size.
+                1 to: parts size do: [ :i |
+                    it := (parts at: i) from: in.
+                    it == none ifTrue: [ ^ none ].
+                    all at: i put: it ].
+                ^ all ) |) ).
+    "The first of them that can be."
+    / other = ( self oneOf: { self. self of: other } ).
+    oneOf: some = (
+        ^ (| parent* = proto. ways = some.
+            / other = ( self oneOf: ways , { self of: other } ).
+            from: in = ( | start it |
+                start := in at.
+                1 to: ways size do: [ :i |
+                    in at: start.
+                    it := (ways at: i) from: in.
+                    it == none ifFalse: [ ^ it ] ].
+                ^ none ) |) ).
+
+    star = ( self min: 0 max: nil ).
+    plus = ( self min: 1 max: nil ).
+    times: n = ( self min: n max: n ).
+    min: n = ( self min: n max: nil ).
+    "At least so many, and at most, nil being no end. It takes as many as
+     there are."
+    min: least max: most = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one. least = least. most = most.
+            from: in = ( | start it n enough |
+                n := 0.
+                enough := true.
+                it := self gather: [ :found | | more |
+                    more := true.
+                    [ more and: [ most isNil or: [ n < most ] ] ] whileTrue: [ | got |
+                        start := in at.
+                        got := one from: in.
+                        got == none
+                            ifTrue: [ in at: start. enough := n >= least. more := false ]
+                            ifFalse: [
+                                found value: got.
+                                n := n + 1.
+                                "What reads nothing would be there for ever."
+                                (in at = start and: [ n >= least ]) ifTrue: [ more := false ] ] ] ].
+                ^ enough ifTrue: [ it ] ifFalse: [ none ] ).
+            flat = ( | row |
+                row := most isNil ifTrue: [ one row: least ].
+                ^ row isNil ifTrue: [ self flattened ] ifFalse: [ row ] ) |) ).
+    optional = ( self / (self empty: nil) ).
+    "One or more with the other between, and what is between left out."
+    separatedBy: other = (
+        ^ self , ((self of: other) , self ==> [ :two | two at: 2 ]) star
+            ==> [ :all | { all at: 1 } , (all at: 2) ] ).
+    "None, or the same."
+    separatedByOrNone: other = ( ^ (self separatedBy: other) / (self empty: {}) ).
+    between: one and: other = (
+        ^ (self of: one) , self , (self of: other) ==> [ :all | all at: 2 ] ).
+
+    "The text it read, and not what it made of it."
+    flat = ( self flattened ).
+    flattened = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one.
+            from: in = ( | start |
+                start := in at.
+                (one from: in) == none ifTrue: [ ^ none ].
+                ^ in text copyFrom: start + 1 to: in at ) |) ).
+    "Spaces and line ends before it and after it are read and not kept. Or
+     whatever another parser reads, for a language with comments."
+    trim = ( ^ self trim: nil ).
+    trim: aParser = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one. blank = aParser. blanks = proto space set.
+            from: in = ( | it |
+                self pass: in.
+                it := one from: in.
+                it == none ifTrue: [ ^ none ].
+                self pass: in.
+                ^ it ).
+            pass: in = ( | start |
+                blank isNil ifTrue: [ ^ in at: (in text past: blanks from: in at + 1) - 1 ].
+                in quiet: in quiet + 1.
+                start := in at.
+                [ (blank from: in) ~~ none and: [ in at > start ] ] whileTrue: [ start := in at ].
+                in at: start.
+                in quiet: in quiet - 1 ) |) ).
+    "Whether it comes next, or does not. Nothing is taken."
+    and = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one.
+            from: in = ( | start it |
+                start := in at.
+                it := one from: in.
+                in at: start.
+                ^ it ) |) ).
+    not = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one.
+            from: in = ( | start it |
+                start := in at.
+                in quiet: in quiet + 1.
+                it := one from: in.
+                in quiet: in quiet - 1.
+                in at: start.
+                it == none ifTrue: [ ^ nil ].
+                in miss: 'something else'.
+                ^ none ) |) ).
+
+    "What the block makes of what it answers."
+    ==> aBlock = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one. made = { aBlock }.
+            from: in = ( | it |
+                it := one from: in.
+                it == none ifTrue: [ ^ none ].
+                ^ (made at: 1) value: it ) |) ).
+    "The same for one that answers an array of up to four: a block with as
+     many arguments."
+    map: aBlock = (
+        ^ self ==> [ :all |
+            all size = 1 ifTrue: [ aBlock value: (all at: 1) ] ifFalse: [
+            all size = 2 ifTrue: [ aBlock value: (all at: 1) value: (all at: 2) ] ifFalse: [
+            all size = 3 ifTrue: [ aBlock value: (all at: 1) value: (all at: 2) value: (all at: 3) ] ifFalse: [
+            all size = 4 ifTrue: [ aBlock value: (all at: 1) value: (all at: 2) value: (all at: 3) value: (all at: 4) ] ifFalse: [
+                self error: 'map: is for two to four parts, and here are ' , all size printString kind: #argument ] ] ] ] ] ).
+    "Always this value where it is."
+    give: aValue = ( ^ self ==> [ :it | aValue ] ).
+    "What an error says was expected, where not even its beginning was
+     there."
+    named: aName = ( | one |
+        one := self.
+        ^ (| parent* = proto. one = one. said = aName.
+            from: in = ( | start furthest wanted it |
+                start := in at.
+                furthest := in furthest.
+                wanted := in wanted.
+                it := one from: in.
+                it == none ifFalse: [ ^ it ].
+                in furthest <= start ifTrue: [
+                    in furthest: furthest.
+                    in wanted: wanted.
+                    in at: start.
+                    in miss: said ].
+                ^ none ) |) ).
+    printString = ( 'a parser' ).
+|).
+
+traits string _AddSlots: (|
+    parsers = traits parser.
+    asParser = ( parsers text: self ).
+|).
+
+"An object whose methods answer parsers. It is a parser itself: of what its
+ `start` answers. For each text its methods are run anew, so a method that
+ was changed counts from the next one on. For many short texts keep what
+ `asParser` answers, which runs them once."
+traits grammar _AddSlots: (|
+    parent* = traits parser.
+    "The parser a method of this object answers. The method is not run
+     before the parser is first used, so rules may name each other in a
+     circle, and it is run once, however many name it."
+    rule: aSelector = ( | its |
+        its := self.
+        ^ (| parent* = proto. grammar = its. name = aSelector. made := nil.
+            from: in = (
+                made isNil ifTrue: [ made := in rule: name of: grammar ].
+                ^ made from: in ) |) ).
+    from: in = ( ^ self asParser from: in ).
+    asParser = ( ^ self rule: #start ).
+    start = ( ^ self childMustImplement ).
+    printString = ( 'a grammar' ).
+|).
+
+traits parsing _AddSlots: (|
+    "What a rule of a grammar is, for all that name it."
+    rule: aSelector of: aGrammar = ( | made |
+        rules do: [ :each |
+            ((each at: 2) == aSelector and: [ (each at: 1) == aGrammar ]) ifTrue: [ ^ each at: 3 ] ].
+        made := aGrammar of: (aGrammar perform: aSelector with: {}).
+        rules := rules , { { aGrammar. aSelector. made } }.
+        ^ made ).
+|).
+
+"Operators that bind more or less closely, and the values between them.
+
+     e := traits expressions of: number.
+     e parens: '(' and: ')'.
+     e prefix: '-' do: [ :x | 0 - x ].
+     e next.
+     e right: '^' do: [ :a :b | a raisedTo: b ].
+     e next.
+     e left: '*' do: [ :a :b | a * b ].
+     e left: '/' do: [ :a :b | a / b ].
+     e next.
+     e left: '+' do: [ :a :b | a + b ].
+     e left: '-' do: [ :a :b | a - b ].
+     e parse: '1 + 2 * -(3 - 4)'
+
+ Those said first bind closest. Those between one `next` and another bind
+ equally, and where they stand side by side `left:` begins with the one on
+ the left and `right:` with the one on the right; a group has one or the
+ other. `postfix:do:` is for what comes after its value. An operator is a
+ string, with space around it that does not count, or a parser."
+traits expressions _AddSlots: (|
+    parent* = traits parser.
+    proto = traits parser.
+    makers = traits expressions.
+    "`whole` is all of it, which stands between parentheses; `groups` has
+     for each group { prefix. postfix. left. right }, each an array of
+     { operator. block }; `made` is the parser of it all, once it is
+     wanted."
+    of: aParser = ( | whole |
+        whole := proto later.
+        ^ (| parent* = makers. whole = whole. value := aParser. groups := { { {}. {}. {}. {} } }. made := nil |) ).
+    parens: one and: other = (
+        value := value / (whole between: (proto of: one) trim and: (proto of: other) trim).
+        made := nil ).
+    next = ( groups := groups , { { {}. {}. {}. {} } }. made := nil ).
+    prefix: op do: aBlock = ( self add: op do: aBlock at: 1 ).
+    postfix: op do: aBlock = ( self add: op do: aBlock at: 2 ).
+    left: op do: aBlock = ( self add: op do: aBlock at: 3 ).
+    right: op do: aBlock = ( self add: op do: aBlock at: 4 ).
+    add: op do: aBlock at: i = ( | group |
+        group := groups last.
+        (i > 2 and: [ (group at: 7 - i) size > 0 ]) ifTrue: [
+            ^ self error: 'operators that bind equally begin on one side, left or right' kind: #argument ].
+        group at: i put: (group at: i) , { { op. aBlock } }.
+        made := nil ).
+    from: in = (
+        made isNil ifTrue: [
+            made := groups inject: value into: [ :inner :group | self group: group over: inner ].
+            whole is: made ].
+        ^ made from: in ).
+    "The operators of one sort, as a parser that answers the block of the
+     one that is there, in an array."
+    choice: some = ( | all |
+        all := some collect: [ :each | (proto of: (each at: 1)) trim give: { each at: 2 } ].
+        ^ all size = 1 ifTrue: [ all first ] ifFalse: [ proto oneOf: all ] ).
+    group: group over: inner = ( | one ops |
+        one := inner.
+        (group at: 2) size > 0 ifTrue: [
+            one := one , (self choice: (group at: 2)) star ==> [ :all |
+                (all at: 2) inject: (all at: 1) into: [ :x :op | (op at: 1) value: x ] ] ].
+        (group at: 1) size > 0 ifTrue: [
+            one := (self choice: (group at: 1)) star , one ==> [ :all |
+                (all at: 1) reversed inject: (all at: 2) into: [ :x :op | (op at: 1) value: x ] ] ].
+        (group at: 3) size > 0 ifTrue: [
+            ops := self choice: (group at: 3).
+            ^ one , (ops , one) star ==> [ :all |
+                (all at: 2) inject: (all at: 1) into: [ :x :each | ((each at: 1) at: 1) value: x value: (each at: 2) ] ] ].
+        (group at: 4) size > 0 ifTrue: [
+            ops := self choice: (group at: 4).
+            ^ one , (ops , one) star ==> [ :all | self fromRight: all ] ].
+        ^ one ).
+    fromRight: all = ( | rest x op |
+        rest := all at: 2.
+        rest size = 0 ifTrue: [ ^ all at: 1 ].
+        x := rest last at: 2.
+        rest size to: 1 by: -1 do: [ :i |
+            op := ((rest at: i) at: 1) at: 1.
+            x := op value: (i = 1 ifTrue: [ all at: 1 ] ifFalse: [ (rest at: i - 1) at: 2 ]) value: x ].
+        ^ x ).
+    printString = ( 'a parser of expressions' ).
+|).

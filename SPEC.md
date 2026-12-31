@@ -3681,6 +3681,28 @@ SUnit's ideas (Kent Beck, 1994): a case, a copy for each test, `setUp` and
 - A check that fails in a turn after its test was over, because the promise
   was not answered, still counts against that test.
 
+### Parsers (`lib/parser.skep`)
+
+PetitParser's ideas (Lukas Renggli): a parser is an object that is put
+together with others by messages, choice is ordered and goes back (a
+parsing expression grammar), and a grammar is a set of methods.
+
+- `from: in` is all a parser has to understand. It answers what it made, or
+  one object that stands for nothing; no failure object is made for each
+  of the many places where something is tried and is not there. What was
+  expected at the furthest place reached is kept with the text, which is
+  what an error is about.
+- A rule is an object that runs its method when it is first asked, once for
+  a text. So rules may be recursive, a grammar need not be built before it
+  is used, and one that is changed is a changed grammar.
+- `flat` of a row of characters of one kind is one step for the VM (`past:`),
+  which is most of what a scanner does.
+- A left-recursive rule never ends, as in every parser of this kind; the
+  vat's limits stop it. `traits expressions` is for what one is wanted for.
+
+JSON by a grammar of forty lines (`tests/parser.skep`) reads 20 KB in 34 ms,
+where `lib/json.skep`, written by hand, takes 9.
+
 ## 9. Planned, not built
 
 **The debugger, the rest.** Evaluating an expression in a context. The

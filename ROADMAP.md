@@ -852,7 +852,8 @@ take one from somebody else.
       makes, so it takes a new seed, and is not worth one by itself
 - [ ] The first libraries from elsewhere, in this order (suggested 31
       December 2026): a test framework, since every port needs one (SUnit:
-      done, `lib/test.skep`); a parser made of parts (PetitParser); an HTTP client whose answer can
+      done, `lib/test.skep`); a parser made of parts (PetitParser: done,
+      `lib/parser.skep`); an HTTP client whose answer can
       be a stream, which MCP servers at a web address wait for; searching
       texts, so that an agent finds notes by likeness
 - [ ] Strings that are text and not bytes
