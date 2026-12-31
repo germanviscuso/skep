@@ -116,7 +116,10 @@ traits shelf _AddSlots: (|
     "A tool's schema in which a name of something kept will do for each
      argument that is to be of a kind, and not a text. There are models
      that are held to the schema and cannot say anything else, whatever
-     they were told."
+     they were told; and `anyOf`, which is made for this, does not reach
+     all of them (seen with four, December 2026). An argument with no kind
+     does. So the kind is said in words, and is looked at when the tool is
+     called, as it always is."
     schemaWithNames: aText = ( | shape all |
         shape := json parse: aText.
         all := shape at: 'properties'.
@@ -125,11 +128,17 @@ traits shelf _AddSlots: (|
             one := all at: each.
             kind := one isJsonObject ifTrue: [ one at: 'type' ] ifFalse: [ nil ].
             (kind isNil or: [ kind = 'string' ]) ifFalse: [
-                all at: each put: (json object: { 'anyOf'. {
-                    one. json object: {
-                        'type'. 'string'.
-                        'description'. 'The name of something kept, as kept:1' } } }) ] ].
+                all at: each put: (json object: { 'description'. self said: one of: kind }) ] ].
         ^ json write: shape ).
+    said: one of: kind = ( | text |
+        text := one at: 'description'.
+        text := text isString ifTrue: [ text , '. ' ] ifFalse: [ '' ].
+        "What says more than its kind (what is in a list, what it may be) is
+         given as it stands."
+        text := text , (one keys size > ((one includesKey: 'description') ifTrue: [ 2 ] ifFalse: [ 1 ])
+            ifTrue: [ json write: one ]
+            ifFalse: [ 'Of type ' , (kind isString ifTrue: [ kind ] ifFalse: [ json write: kind ]) ]).
+        ^ text , ', or the name of something kept, as kept:1' ).
     "A model takes the kinds of a tool's arguments at their word."
     hint = ': give a tool that name in place of the thing, whatever kind it asks for'.
 

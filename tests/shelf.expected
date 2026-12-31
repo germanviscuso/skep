@@ -81,8 +81,8 @@ tool note: note was given {"what":["the person Ada","the person Bo"]}
 what is said of an argument once there is something to give by name:
 pay_to {"type":"object","properties":{"aNumber":{"type":"number"},"aString":{"type":"string"}},"required":["aNumber","aString"]}
 answer {"type":"object","properties":{"answer":{"type":"integer"},"problem":{"type":"string","description":"In place of the answer, only if there can be none: why"}}}
-pay_to {"type":"object","properties":{"aNumber":{"anyOf":[{"type":"number"},{"type":"string","description":"The name of something kept, as kept:1"}]},"aString":{"type":"string"}},"required":["aNumber","aString"]}
-answer {"type":"object","properties":{"answer":{"anyOf":[{"type":"integer"},{"type":"string","description":"The name of something kept, as kept:1"}]},"problem":{"type":"string","description":"In place of the answer, only if there can be none: why"}}}
+pay_to {"type":"object","properties":{"aNumber":{"description":"Of type number, or the name of something kept, as kept:1"},"aString":{"type":"string"}},"required":["aNumber","aString"]}
+answer {"type":"object","properties":{"answer":{"description":"Of type integer, or the name of something kept, as kept:1"},"problem":{"type":"string","description":"In place of the answer, only if there can be none: why"}}}
 2177
 2177
 false

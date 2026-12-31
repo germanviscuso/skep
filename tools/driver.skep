@@ -197,7 +197,7 @@ Examples:
     half: n = ( n // 2 )
 '.
 
-carry := 'curl -sS --max-time 120 -H "Content-Type: application/json" ${SKEP_MODEL_KEY:+-H "Authorization: Bearer $SKEP_MODEL_KEY"} --data-binary @- -w "\\n%{http_code}" "${SKEP_MODEL_URL%/}/chat/completions" 2>&1'.
+carry := 'curl -sS --max-time 300 -H "Content-Type: application/json" ${SKEP_MODEL_KEY:+-H "Authorization: Bearer $SKEP_MODEL_KEY"} --data-binary @- -w "\\n%{http_code}" "${SKEP_MODEL_URL%/}/chat/completions" 2>&1'.
 
 "What the shell has under a name, or an empty string."
 env := [ :name | (processes run: 'printf %s "$' , name , '"') output ].
@@ -259,12 +259,24 @@ squeeze := [ :text | | out gap c |
 
 unreachable := 'the model could not be reached: '.
 
+"How many seconds to wait before each further try, when the endpoint says
+ that it has too much to do."
+waits := (env value: 'SKEP_MODEL_WAITS').
+waits := (waits isEmpty ifTrue: [ '5 10 20 40 60' ] ifFalse: [ waits ]) copyReplaceAll: ' ' with: '\n'.
+waits := waits lines collect: [ :each | each asInteger ].
+busy := #('429' '502' '503' '504' '529').
+
 "Give the endpoint a body to answer. Answers { 'message'. what the model
  said, as the endpoint puts it. the name of the model that said it. how
  many tokens it took, or nil } or { 'error'. why }."
-carried := [ :place :payload | | sent all status said |
-    sent := processes run: place command input: (json write: payload).
-    all := sent lines.
+carried := [ :place :payload | | sent all status said tries again |
+    tries := 0.
+    [ sent := processes run: place command input: (json write: payload).
+      all := sent lines.
+      again := sent succeeded and: [ all notEmpty and: [ busy includes: all last ] ].
+      again and: [ tries < waits size ] ] whileTrue: [
+        tries := tries + 1.
+        processes run: 'sleep ' , (waits at: tries) printString ].
     (sent succeeded not or: [ all isEmpty ])
         ifTrue: [ { 'error'. unreachable , (squeeze value: sent output) } ]
         ifFalse: [
@@ -287,6 +299,20 @@ carried := [ :place :payload | | sent all status said |
                               (answer at: 'usage') isJsonObject ifTrue: [ (answer at: 'usage') at: 'total_tokens' ] ifFalse: [ nil ] } ] ]
                         onError: [ :e | { 'error'. unreachable , e message } ] ] ] ].
 
+"The same, and asked again if what came back says nothing at all: no text,
+ and no tool to call. Models do that now and then, and not twice."
+heard := [ :place :payload | | got tries |
+    tries := 0.
+    [ got := carried value: place value: payload.
+      tries := tries + 1.
+      tries < 3 and: [ (got at: 1) = 'message' and: [ isNothing value: (got at: 2) ] ] ] whileTrue: [ ].
+    got ].
+isNothing := [ :message | | text calls |
+    text := [ message at: 'content' ] onError: [ :e | nil ].
+    calls := [ message at: 'tool_calls' ] onError: [ :e | nil ].
+    (text isNil or: [ text isString and: [ text trimmed isEmpty ] ])
+        and: [ calls isNil or: [ calls isArray and: [ calls isEmpty ] ] ] ].
+
 "A body for the endpoint, with its messages still to come."
 payloadFor := [ :place | | body |
     body := json object: { 'model'. place name }.
@@ -301,7 +327,7 @@ complete := [ :place :request | | payload got text |
     payload at: 'messages' put: {
         json object: { 'role'. 'system'. 'content'. primer }.
         json object: { 'role'. 'user'. 'content'. request } }.
-    got := carried value: place value: payload.
+    got := heard value: place value: payload.
     (got at: 1) = 'error'
         ifTrue: [ got ]
         ifFalse: [
@@ -364,7 +390,7 @@ converse := [ :place :request | | asked tools payload got |
                     'name'. each at: 'name'.
                     'description'. each at: 'description'.
                     'parameters'. each at: 'schema' } } ]) ].
-    got := carried value: place value: payload.
+    got := heard value: place value: payload.
     (got at: 1) = 'error'
         ifTrue: [ got ]
         ifFalse: [

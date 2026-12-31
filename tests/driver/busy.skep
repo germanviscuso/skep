@@ -1,0 +1,11 @@
+"In place of an endpoint: one that is busy at first, then says nothing at
+ all, and then answers. Which time it is, is in the file it is told of;
+ what it says depends on nothing else."
+place := console arguments first.
+n := (files isFile: place) ifTrue: [ (files read: place) size ] ifFalse: [ 0 ].
+files write: (n = 0 ifTrue: [ 'x' ] ifFalse: [ (files read: place) , 'x' ]) to: place.
+[ console readLine notNil ] whileTrue: [ ].
+n < 2 ifTrue: [ '{"detail":"throttled"}\n429' show. image leave ].
+n = 2 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"","tool_calls":[]}}]}\n200' show. image leave ].
+n = 3 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"here I am"}}]}\n200' show. image leave ].
+'{"detail":"throttled"}\n429' show.

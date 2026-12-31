@@ -520,7 +520,10 @@ chat route. It is a Skep program run by a second `skep`: it reads the
 frames with `console`, makes and reads the endpoint's JSON with
 `lib/json.skep`, and has `curl` carry the request, run through
 `processes`. The address and the key are named in the command line and
-filled in by the shell, so the key is never in an image or a journal. The VM itself contains no network code and no knowledge of
+filled in by the shell, so the key is never in an image or a journal. An
+endpoint that says it has too much to do (429, 503) is asked again after 5,
+10, 20, 40 and 60 seconds (`SKEP_MODEL_WAITS`), and a model that answers
+with nothing at all is asked again at once, twice at most. The VM itself contains no network code and no knowledge of
 models.
 
 ## 7. Synthesised methods (implemented)

@@ -1,0 +1,6 @@
+"An endpoint that has too much to do is asked again, and so is a model that
+ says nothing (tools/driver.skep, with busy.skep in place of an endpoint).
+ One that stays busy is an error in the end."
+one := (| parent* = traits agent. model = model. tools = {} |).
+(one ask: 'Are you there?') printLine.
+([ one ask: 'And now?' ] onError: [ :e | e message ]) printLine.

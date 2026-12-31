@@ -369,6 +369,15 @@ places := 'export SKEP_MODEL_URL=http://first/v1 SKEP_MODEL_KEY=first-key SKEP_T
             (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
             (quoted value: dir , '/driver/models.skep'))
         value: dir , '/driver/' , (how at: 3) , '.expected' ].
+"An endpoint that is busy, and a model that says nothing. It is asked eight
+ times: four until there is an answer, and four until it is given up."
+clean value.
+check value: 'the driver in Skep (patience)'
+    value: (run value: 'export SKEP_MODEL_NAME=stand-in SKEP_MODEL_WAITS="0 0 0" SKEP_MODEL_COMMAND=' ,
+        (quoted value: skep , ' ' , (quoted value: dir , '/driver/busy.skep') , ' ' , (quoted value: tmp , '/skep-test.times')) , '; ' ,
+        skep , ' --keep-going --driver ' , (quoted value: skep , ' ' , (quoted value: dir , '/../tools/driver.skep')) , ' ' ,
+        (quoted value: dir , '/driver/patience.skep') , '; wc -c < ' , (quoted value: tmp , '/skep-test.times') , ' | tr -d " "')
+    value: dir , '/driver/patience.expected'.
 "Which models `make live` takes of those an endpoint says it has, and that
  it takes none where that may cost money. Nothing is asked of a model."
 lives := 'export LITELLM_ENDPOINT=http://first/v1 LITELLM_MASTER_KEY=k SKEP_LIVE_MODELS= SKEP_ENV_FILE=/none SKEP_LIST_COMMAND=' ,
