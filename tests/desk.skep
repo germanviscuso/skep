@@ -1,0 +1,172 @@
+"The editor in a browser (lib/editor.skep), without the browser: its desk is
+ here, a reader keeps what a page would have been sent, and what is pressed is
+ found in that by what is written on it. What a site lets in is asked over a
+ socket."
+"(What it has mirrors do is tried at every allocation by outline.skep.)"
+traits vat current spare: true.
+given := lobby slotNames.
+shop := nil.
+page := (|
+    parts := nil.
+    gone := false.
+    dictionaries = traits dictionary.
+    new = ( | d | d := dictionaries new. ^ (| parent* = self. parts := d. gone := false |) ).
+    event: it named: aName = ( parts at: (it at: 'id') put: (it at: 'html'). ^ (true <- yourself) ).
+    close = ( gone := true ).
+|).
+pressing := (|
+    parent* = traits testCase.
+    name = 'pressing'.
+    desks = traits editorDesk.
+    evaluators = traits evaluator.
+    mirrors = traits mirror.
+    vats = traits vat.
+    json = traits json.
+    top = lobby.
+    given = given.
+    pages = page.
+    port = clockPort.
+    desk := nil.
+    seen := nil.
+    setUp = (
+        top shop: (|
+            left := 7.
+            name = 'Tea & <b>'.
+            sell: n = ? 'Take so many' example: (sell: 0) = 7 ( left := left - n. ^ left ).
+            viewOn: v = ( v row: 'Left' is: left. v button: 'Sell one' sends: #sellOne ).
+            sellOne = ( ^ self sell: 1 ).
+        |).
+        desk := desks new.
+        desk main: vats current evaluator: (evaluators on: top) lobby: top given: given mirror: (mirrors on: top) clock: port.
+        seen := pages new.
+        desk welcome: seen ).
+    "A promise for when a block answers true."
+    until: aBlock = ( ^ self until: aBlock left: 5000 ).
+    until: aBlock left: n = (
+        aBlock value ifTrue: [ ^ self ].
+        n = 0 ifTrue: [ ^ self error: 'it did not come to that' ].
+        ^ self <- until: aBlock left: n - 1 ).
+    part: aName = ( ^ seen parts at: aName ifAbsent: [ '' ] ).
+    shows: aString in: aName = ( ^ self until: [ (self part: aName) includesSubstring: aString ] ).
+    "Press the button with this on it, the first after a mark."
+    press: label in: aName after: aMark with: fields = ( | html from at to |
+        html := self part: aName.
+        from := html indexOf: aMark.
+        from = 0 ifTrue: [ ^ self error: 'no ' , aMark , ' in ' , html ].
+        at := html indexOf: '>' , label , '<' from: from.
+        at = 0 ifTrue: [ ^ self error: 'no button ' , label , ' in ' , html ].
+        [ (html copyFrom: at to: at + 9) = 'data-act="' ] whileFalse: [ at := at - 1 ].
+        to := html indexOf: '"' from: at + 10.
+        desk do: (json object: { 'act'. html copyFrom: at + 10 to: to - 1. 'fields'. json object: fields }) ).
+    press: label in: aName after: aMark = ( self press: label in: aName after: aMark with: {} ).
+    "The outline of the shop, a promise for it."
+    openShop = (
+        ^ (self shows: '>shop<' in: 'panes') whenResolved: [ :x |
+            self press: 'shop' in: 'panes' after: 'slot-shop'.
+            (self shows: 'openslot-shop' in: 'panes') whenResolved: [ :y |
+                self press: 'Look at it' in: 'panes' after: 'openslot-shop'.
+                self shows: '<b>shop</b>' in: 'panes' ] ] ).
+
+    testTopLevel = (
+        ^ (self shows: '>shop<' in: 'panes') whenResolved: [ :x |
+            self deny: ((self part: 'panes') includesSubstring: '>processes<').
+            self press: 'Show ' , given size printString , ' that were there from the start' in: 'panes' after: 'given'.
+            self shows: '>processes<' in: 'panes' ] ).
+    testNoMarkup = ? 'What objects are made of is never taken for HTML' (
+        ^ self openShop whenResolved: [ :x |
+            self assert: ((self part: 'panes') includesSubstring: '''Tea &amp; &lt;b&gt;''').
+            self deny: ((self part: 'panes') includesSubstring: 'Tea & <b>') ] ).
+    testMethodIsSaved = (
+        ^ self openShop whenResolved: [ :x |
+            self press: '-' in: 'panes' after: 'slot-shop'.
+            self assert: ((self part: 'panes') includesSubstring: '1 example').
+            desk panes do: [ :each | each toggle: #sell: ].
+            desk show: 'panes'.
+            self assert: ((self part: 'panes') includesSubstring: '>sell: n = ? ''Take so many''').
+            self press: 'Save' in: 'panes' after: 'openslot-sell:' with: { 'source'. 'sell: n = ( ^ ''sold'' )' }.
+            (self shows: '>shop<' in: 'changes') whenResolved: [ :y |
+                self assert: (top shop sell: 3) equals: 'sold'.
+                self assert: (desk changes last copyFrom: 2 to: 5)
+                    equals: { 'shop'. 'sell:'. 'sell: n = ? ''Take so many'' example: (sell: 0) = 7 ( left := left - n. ^ left )'. 'sell: n = ( ^ ''sold'' )' }.
+                self press: '+' in: 'changes' after: 'change1'.
+                self press: 'Put back what was there' in: 'changes' after: 'openchange1'.
+                (self until: [ desk changes size = 2 ]) whenResolved: [ :z |
+                    self assert: (top shop sell: 3) equals: 4 ] ] ] ).
+    testWrongIsSaid = (
+        ^ self openShop whenResolved: [ :x |
+            self press: 'Add a slot' in: 'panes' after: '<b>shop</b>'.
+            self press: 'Save' in: 'panes' after: 'data-key="add"' with: { 'source'. 'b = ( 1' }.
+            (self shows: 'class="bad"' in: 'panes') whenResolved: [ :y |
+                self assert: desk changes size equals: 0.
+                self assert: ((self part: 'panes') includesSubstring: 'data-key="add"') ] ] ).
+    testSaid = ? 'The buttons an object gives itself' (
+        ^ self openShop whenResolved: [ :x |
+            self press: 'Sell one' in: 'panes' after: '<b>shop</b>'.
+            (self until: [ top shop left = 6 ]) whenResolved: [ :y | self shows: '>6<' in: 'panes' ] ] ).
+    testHere = (
+        ^ self openShop whenResolved: [ :x |
+            self press: 'Do it' in: 'panes' after: '<b>shop</b>' with: { 'here'. 'self sell: 5. left' }.
+            self shows: '<pre>2</pre>' in: 'panes' ] ).
+    testWorkspace = (
+        self press: 'Do it' in: 'work' after: 'Workspace' with: { 'text'. 'shop left: 3. shop left + 1'. 'chosen'. '' }.
+        ^ (self shows: '\n4\n</pre>' in: 'work') whenResolved: [ :x |
+            self press: 'Do it' in: 'work' after: 'Workspace' with: { 'text'. 'shop zork. 5'. 'chosen'. 'shop zork' }.
+            (self shows: '<pre class="bad">error: ''zork'' is not understood by an object' in: 'work') whenResolved: [ :y |
+                self press: 'Look at it' in: 'work' after: 'Workspace' with: { 'text'. '{ 1. #b }' }.
+                self shows: '<b>{ 1. #b }</b>' in: 'panes' ] ] ).
+    testOldButton = ? 'What is pressed on a page that has changed since is not done' ( | html |
+        ^ self openShop whenResolved: [ :x |
+            html := self part: 'panes'.
+            top shop left: 5.
+            desk look.
+            (self shows: '>5<' in: 'panes') whenResolved: [ :y |
+                seen parts at: 'panes' put: html.
+                self press: 'Close' in: 'panes' after: '<b>shop</b>'.
+                self assert: desk panes size equals: 2 ] ] ).
+    testNonsense = (
+        { 'x'. 'panes'. 'panes 1'. 'panes 1 0'. 'panes 1 999'. 'nothing 1 1'. 'panes x y' } do: [ :each |
+            desk do: (json object: { 'act'. each }) ].
+        desk do: 3.
+        desk do: json object.
+        self assert: desk panes size equals: 1 ).
+    testVats = ( | v |
+        v := vats start: (| n := 1. printString = ( 'a thing far off' ) |).
+        ^ (self until: [ desk lookAtVats. (self part: 'vats') includesSubstring: 'a thing far off' ]) whenResolved: [ :x |
+            self press: 'a thing far off' in: 'vats' after: 'vat' , v id printString.
+            (self shows: '>n<' in: 'panes') whenResolved: [ :y |
+                desk panes first toggle: #n.
+                desk show: 'panes'.
+                self press: 'Save' in: 'panes' after: 'openslot-n' with: { 'source'. 'n := 2' }.
+                (self until: [ desk changes size = 1 ]) whenResolved: [ :z |
+                    ((v root <- n) whenResolved: [ :n | v end. self assert: n equals: 2 ]) ] ] ] ).
+|).
+
+"Over a socket: who has the key, and who has not."
+let := (|
+    parent* = traits testCase.
+    name = 'let in'.
+    desks = traits editorDesk.
+    vats = traits vat.
+    port = sockets port.
+    web = http promised.
+    at: anAddress with: headers = ( ^ (web with: headers) get: anAddress ).
+    testKey = ( | desk |
+        desk := vats spawn: desks new.
+        ^ (desk <- listenOn: 0 key: 'open sesame' sockets: port) whenResolved: [ :address | | place cookie |
+            place := address copyFrom: 1 to: (address indexOf: '?') - 1.
+            cookie := 'skep-' , (address copyFrom: 18 to: (address indexOf: '/' from: 9) - 1) , '='.
+            self assert: address equals: place , '?key=open sesame'.
+            self promise: ((self at: place with: {}) whenResolved: [ :a | a status ]) equals: 403.
+            self promise: ((self at: place , '?key=wrong' with: {}) whenResolved: [ :a | a status ]) equals: 403.
+            self promise: ((self at: place with: { { 'Cookie'. cookie , 'wrong' } }) whenResolved: [ :a | a status ]) equals: 403.
+            self promise: ((self at: place , 'script.js?key=open%20sesame' with: {}) whenResolved: [ :a | a status ]) equals: 403.
+            (self at: place with: { { 'Cookie'. 'a=b; ' , cookie , 'open sesame' } }) whenResolved: [ :a |
+                self assert: a status equals: 200.
+                self assert: (a body startsWith: '<!doctype html>').
+                self assert: ((a header: 'content-security-policy') startsWith: 'default-src ''none''').
+                (web post: place , 'do' text: '{"act":"look"}' type: 'application/json') whenResolved: [ :b |
+                    self assert: b status equals: 403.
+                    (desk <- close) whenResolved: [ :x | nil ] ] ] ] ).
+|).
+r := (traits testSuite of: { pressing. let }) run.
+r check.

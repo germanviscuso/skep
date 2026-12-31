@@ -76,6 +76,11 @@ lib/net.skep    sockets: listeners and connections, through a port of
 lib/random.skep what nobody can guess, from a port of the host's
 lib/wire.skep   values as text, for another image: doubted when read
 lib/noise.skep  the handshake two images begin with (Noise, NK)
+lib/view.skep   an object as data for whoever is to show it, and what is
+                changed in it as text: mirrors, also from another vat
+lib/editor.skep the editor in a browser: the desk, a vat that has what is
+                on the page, makes it and does what is pressed
+lib/editpage.skep  its page: HTML, style, and the script a browser runs
 lib/links.skep  images that talk to each other: doors, addresses, and the
                 vats at each end of a connection. Last of the libraries,
                 since it passes on every message `traits object` has
@@ -377,7 +382,10 @@ A new tool or script is written in Skep and run by `build/skep`, with
 the tool needs, that is the thing to build. No Python is added. What is
 not Skep yet is listed in `ROADMAP.md` ("Tools in Skep") and is to move.
 The Python, Lua and JavaScript files in `bench/` are not tools: they are what Skep is
-timed against. No shell script is left; one Python file is,
+timed against. The script in `lib/editpage.skep` is JavaScript because a
+browser runs nothing else: it is kept small, uses no library, and decides
+nothing that the image could. After a change to it, look at the page in a
+browser. No shell script is left; one Python file is,
 `tests/repl/keys.py`, until Skep can hold a terminal for another program.
 
 ## Git

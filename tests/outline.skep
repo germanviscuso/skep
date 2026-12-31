@@ -1,0 +1,147 @@
+"What a mirror says of an object as data, and what is changed through it as
+ text (lib/view.skep), here and in another vat."
+make := [ (|
+    parent* = traits collection.
+    left := 7.
+    items := traits list withAll: { 'tea'. { 1. 'two' } }.
+    name = 'x\ny'.
+    sell: n = ? 'Take so many' example: (sell: 0) = 7 ( left := left - n. ^ left ).
+    zork = ? 'Not written yet'.
+    viewOn: v = ( v heading: 'Stock'. v row: 'Left' is: left. v button: 'Sell' sends: #sellOne ).
+    sellOne = ( left := left - 1 ).
+|) ].
+outlines := (|
+    parent* = traits testCase.
+    name = 'outlines'.
+    mirrors = traits mirror.
+    make = make.
+    dictionaries = traits dictionary.
+    lists = traits list.
+    shop := nil.
+    m := nil.
+    setUp = ( shop := (self valueOf: #make) value. m := mirrors on: shop ).
+    valueOf: aName = ( ^ (mirrors on: self) valueOf: aName ).
+    entry: place = ( ^ (m outline at: 4) detect: [ :each | (each at: 1) == place ] ).
+
+    testWhatItIs = ( | it |
+        it := m outline.
+        self assert: (it at: 1) == #outline.
+        self assert: (it at: 2) == #object.
+        self assert: ((it at: 4) collect: [ :each | each at: 1 ])
+            equals: #(#parent #left #items #name #sell: #zork #viewOn: #sellOne) ).
+    testSlots = (
+        self assert: (self entry: #parent) equals: { #parent. #parent. 'parent'. 'parent* = traits collection'. false }.
+        self assert: (self entry: #left) equals: { #left. #assignable. 'left'. 'left := 7'. true }.
+        self assert: (self entry: #name) equals: { #name. #constant. 'name'. 'name = ''x\ny'''. true }.
+        self assert: (self entry: #items) equals: { #items. #assignable. 'items'. 'items := list {''tea''. {1. ''two''}}'. false }.
+        self assert: (self entry: #zork) equals: { #zork. #unwritten. 'zork'. 'zork = ? ''Not written yet'''. true. { 'Not written yet'. nil. nil. {} } } ).
+    testMethod = ( | it |
+        it := self entry: #sell:.
+        self assert: (it at: 3) equals: 'sell: n'.
+        self assert: ((it at: 4) startsWith: 'sell: n = ? ''Take so many''').
+        self assert: (it at: 6) equals: { 'Take so many'. nil. nil. { '(sell: 0) = 7' } } ).
+    testThings = ( | it |
+        it := (m mirrorAt: #items) outline.
+        self assert: (it at: 5) equals: { { 1. #thing. '1'. '''tea'''. false }. { 2. #thing. '2'. '{1. ''two''}'. false } }.
+        self assert: (it at: 6) equals: 2.
+        self assert: (((m mirrorAt: #items) mirrorAt: 2) mirrorAt: 2) title equals: '''two'''.
+        it := (mirrors on: (dictionaries new at: 'k' put: 3; yourself)) outline.
+        self assert: (it at: 5) equals: { { 1. #thing. '''k'''. '3'. false } }.
+        it := (mirrors on: ({} new: 101)) outline.
+        self assert: { (it at: 5) size. it at: 6 } equals: { 100. 101 } ).
+    testNoThings = (
+        self assert: ((mirrors on: 3) outline at: 6) equals: nil.
+        self assert: ((mirrors on: 'abc') outline at: 6) equals: nil ).
+    testNoPlace = (
+        self should: [ m mirrorAt: #nothing ] raise: #missing.
+        self should: [ (m mirrorAt: #items) mirrorAt: 3 ] raise: #missing ).
+    testSaid = ( | it |
+        it := m outline at: 7.
+        self assert: (it at: 1) equals: { #heading. 'Stock' }.
+        self assert: ((it at: 2) copyFrom: 1 to: 3) equals: { #row. 'Left'. '7' }.
+        self assert: ((it at: 2) at: 4) title equals: '7'.
+        self assert: (it at: 3) equals: { #button. 'Sell'. #sellOne }.
+        m press: #sellOne.
+        self assert: shop left equals: 6 ).
+    testNobodyIsAsked = ? 'An object that passes on whatever it is sent, or fails at it, is shown all the same' ( | it |
+        it := (mirrors on: (| == other = ( self error: 'no' ). understands: a = ( self error: 'no' ). printString = 3. notUnderstood: s with: a = ( ^ 4 ) |)) outline.
+        self assert: (it at: 3) equals: '(| ==. understands:. printString. notUnderstood:with: |)'.
+        it := (mirrors on: (| printString = ( self error: 'no' ). a = 1 |)) outline.
+        self assert: (it at: 3) equals: '(| printString. a |)'.
+        it := (mirrors on: (| viewOn: v = ( self error: 'no' ) |)) outline.
+        self assert: ((it at: 7) at: 1) equals: { #text. 'viewOn: went wrong: no' } ).
+
+    testDefine = ( | it |
+        it := m define: 'left := 9. right = 3 + left. sell: n = ( ^ n )'.
+        self assert: (it at: 1) equals: { #left. 'left := 7'. 'left := 9' }.
+        self assert: (it at: 2) equals: { #right. nil. 'right = 10' }.
+        self assert: (((it at: 3) at: 2) startsWith: 'sell: n = ?').
+        self assert: ((it at: 3) at: 3) equals: 'sell: n = ( ^ n )'.
+        self assert: { shop left. shop right. shop sell: 3 } equals: { 9. 10. 3 } ).
+    testWhatIsAtHand = (
+        m define: 'more := traits list new'.
+        self assert: shop more size equals: 0.
+        m define: 'both = { left. there }' in: (| there = 4 |).
+        self assert: shop both equals: { 7. 4 } ).
+    testWrittenIsReadAgain = ? 'What is said to be written as it is shown makes the same slot again' ( | texts |
+        texts := { '1'. '-3'. '2.5'. '''it''''s\\\\ ñ'''. '{1. nil. {true}}'. '''00ff'' fromHex'. '12345678901234567890' }.
+        texts do: [ :each | | was |
+            m define: 'it = ' , each.
+            was := shop it.
+            self assert: (self entry: #it) last.
+            m define: ((self entry: #it) at: 4).
+            self assert: shop it equals: was ].
+        m define: 'it = #a'.
+        self deny: (self entry: #it) last ).
+    testNotDefined = (
+        self should: [ m define: 'a = 1 |). (| b = 2' ] raise: #syntax.
+        self should: [ m define: 'a = ( 1' ] raise: #syntax.
+        self should: [ m define: '' ] raise: #syntax.
+        self should: [ m define: 'a = ( _Clone )' ] raise: #error.
+        self should: [ (mirrors on: 3) define: 'a = 1' ] raise: #argument.
+        self assert: (shop understands: #a) equals: false ).
+    testDrop = (
+        self assert: (m drop: #left) equals: { #left. 'left := 7'. nil }.
+        self assert: (shop understands: #left) equals: false.
+        self should: [ m drop: #left ] raise: #missing ).
+    testEvaluate = ( | it |
+        it := m evaluate: 'self sell: 3. left'.
+        self assert: (it copyFrom: 1 to: 2) equals: { true. '4' }.
+        self assert: (it at: 3) kind == #integer.
+        self assert: (m evaluate: 'self nope') equals: { false. '''nope'' is not understood by an object\n'. nil }.
+        self assert: (m evaluate: '3 +') equals: { false. 'line 1: expected an expression'. nil } ).
+    testExamples = (
+        self assert: m triedExamples equals: {}.
+        shop left: 6.
+        self assert: m triedExamples equals: { { #sell:. { '(sell: 0) = 7' } } } ).
+|).
+
+"The same from outside: what a vat holds is reached through its `traits`."
+away := (|
+    parent* = traits testCase.
+    name = 'away'.
+    vats = traits vat.
+    images = traits image.
+    kinds = traits.
+    vat := nil.
+    setUp = ( vat := vats start: (| left := 7. there = ( ^ self ). printString = ( 'the one there' ) |) ).
+    tearDown = ( vat end ).
+    mirror = ( ^ (vat traits <- mirror) whenResolved: [ :m | m <- on: vat root ] ).
+    testOutline = (
+        self promise: ((self mirror <- outline) whenResolved: [ :it | { it at: 3. ((it at: 4) at: 1) } ])
+            equals: { 'the one there'. { #left. #assignable. 'left'. 'left := 7'. true } } ).
+    testDefine = ( | m |
+        m := self mirror.
+        self promise: ((m <- define: 'left := 8') whenResolved: [ :it | (vat root <- left) whenResolved: [ :n | { it. n } ] ])
+            equals: { { { #left. 'left := 7'. 'left := 8' } }. 8 } ).
+    testBuiltIn = ? 'What every vat shares is changed in none that may not have its own' (
+        self promise: ((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- title ]) equals: 'traits'.
+        self promise: (((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- mirrorAt: #integer ]) <- define: 'one = 1') breaks: #shared ).
+    testOwn = ( self assert: vats current traits == kinds ).
+    testMain = ( self promise: (((images vats at: 1) traits <- mirror) <- isNil) equals: false ).
+    testEnded = (
+        vat end.
+        self promise: (vat traits <- mirror) breaks: #ended ).
+|).
+r := (traits testSuite of: { outlines. away }) run.
+r check.

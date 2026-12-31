@@ -166,12 +166,13 @@ traits string addSlots: (|
      or an exponent or neither, and a minus sign before them if any."
     asFloat = ( _StrAsFloat ).
     asSymbol = ( _StrAsSymbol ).
-    "As it is written in a program: in quotes, and each quote in it twice."
+    "As it is written in a program: in quotes, and each quote in it twice,
+     and each backslash."
     printString = ( | out from at |
         out := ''''.
         from := 1.
         [ at := self past: noQuote from: from. at <= self size ] whileTrue: [
-            out := out , (self copyFrom: from to: at) , ''''.
+            out := out , (self copyFrom: from to: at) , (self at: at).
             from := at + 1 ].
         ^ out , (self copyFrom: from to: self size) , '''' ).
     "The bytes in hexadecimal, and the bytes that hexadecimal spells: nil for
@@ -269,7 +270,7 @@ traits symbol addSlots: (|
             ifFalse: [ '_' ] ).
 |).
 traits string addSlots: (|
-    noQuote = traits string setWithout: ''''.
+    noQuote = traits string setWithout: '''\\'.
     inLine = traits string setWithout: '\n'.
     hexDigits = traits string setOf: '0123456789abcdefABCDEF'.
     hexOut = #('0' '1' '2' '3' '4' '5' '6' '7' '8' '9' 'a' 'b' 'c' 'd' 'e' 'f').

@@ -818,9 +818,7 @@ static void drain(Vat *v)
             args->f[0] = ST(1);
             args->f[1] = ST(0);
             POPN(2);
-            PUSH(m->target >= 1 && m->target <= v->nexports
-                     ? OBJ(v->exports)->f[m->target - 1]
-                     : V_NIL);
+            PUSH(vat_exported(v, m->target));
             PUSH(v->wk[WK_SYM_FAILED]);
             PUSH(VAL(args));
             PUSH(V_NIL);
@@ -828,9 +826,7 @@ static void drain(Vat *v)
         } else if (m->kind == MSG_ENDED) {
             /* For a supervisor here, if it has something to say about it:
              * one that does not answer ended: is not asked. */
-            Value target = m->target >= 1 && m->target <= v->nexports
-                               ? OBJ(v->exports)->f[m->target - 1]
-                               : V_NIL;
+            Value target = vat_exported(v, m->target);
             Lookup lk;
             if (vat_lookup(v, target, v->wk[WK_SYM_ENDED], &lk)) {
                 PUSH(target);
@@ -846,9 +842,7 @@ static void drain(Vat *v)
                 queue_push(v, Q_SEND, SUPERVISING, -1);
             }
         } else if (m->kind == MSG_SEND) {
-            Value target = m->target >= 1 && m->target <= v->nexports
-                               ? OBJ(v->exports)->f[m->target - 1]
-                               : V_NIL;
+            Value target = vat_exported(v, m->target);
             Obj *pair = OBJ(x);
             PUSH(target);
             PUSH(pair->f[0]);
@@ -2970,8 +2964,7 @@ int vat_fork_prim(Vat *v, Value *res)
     } else if (t != v) {
         int64_t id = INT_VAL(OBJ(at)->f[FAR_ID]);
         if (INT_VAL(OBJ(at)->f[FAR_VAT]) != t->id || id < 1 ||
-            id > t->nexports ||
-            (start = OBJ(t->exports)->f[id - 1]) == V_NIL ||
+            (start = vat_exported(t, id)) == V_NIL ||
             (!is_type(start, T_SLOTS) && !is_type(start, T_BLOCK))) {
             vat_error(v, "the copy of another vat starts from a far "
                          "reference to an object or a block of that vat");
@@ -3077,6 +3070,19 @@ int vat_root_prim(Vat *v, Value *res)
     } else {
         *res = far_make(v, t->id, 1, 0); /* its first export is never given up */
     }
+    return PRIM_OK;
+}
+
+/* `aVat _VatTraits`: the object named traits there, which leads to all that
+ * is built in: a reference under number 0, which every vat answers to and
+ * no table holds. Whoever has the vat may look into it and change it (it
+ * could end it, or copy it and look at the copy). */
+int vat_traits_prim(Vat *v, Value *res)
+{
+    Vat *t = vat_of(v, P_RECV);
+    if (!t)
+        return PRIM_FAIL;
+    *res = t == v ? v->wk[WK_TRAITS] : far_make(v, t->id, 0, 0);
     return PRIM_OK;
 }
 

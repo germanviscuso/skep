@@ -1,6 +1,6 @@
 "A mirror shows the structure of another object: its slots, what kind each
- one is, and the source of its methods. It never shows what a data slot
- holds, only what kind of value is there.
+ one is, and the source of its methods. `describe` never shows what a data
+ slot holds, only what kind of value is there: it is what a model is told.
 
      (traits mirror on: anObject) describe"
 traits addSlots: (| mirror = (| |) |).
@@ -14,10 +14,20 @@ traits mirror addSlots: (|
      object made of slots is its own; a built-in value has the object in
      traits for its kind. This is the nearest thing to asking for a class."
     behaviour = ( subject _Behavior ).
+    "Whether the subject is this very object, whatever it has `==` for."
+    isOn: anObject = ( subject _Eq: anObject ).
     "The object whose slot answers a message for it, or nil."
     holderOf: selector = ( subject _HolderOf: selector ).
     names = ( self kind == #object ifTrue: [ subject _SlotNames ] ifFalse: [ {} ] ).
     kindOf: name = ( subject _SlotKind: name ).
+    "What a slot holds, a method as well as anything else: nil if there is
+     no such slot."
+    valueOf: name = ( subject _SlotAt: name ).
+    "Give it every slot of another object. (An object may have an `addSlots:`
+     of its own for something else.)"
+    give: anObject = ( subject _AddSlots: anObject. ^ self ).
+    "Take a slot out. Answers whether there was one."
+    removeSlot: name = ( subject _RemoveSlot: name ).
     method: name = ( | m |
         m := subject _SlotAt: name.
         (self typeOf: m) == #method ifFalse: [
@@ -75,7 +85,7 @@ traits mirror addSlots: (|
         list := (self method: name) _MethodExamples.
         list isNil ifTrue: [ ^ {} ].
         ^ (list select: [ :each |
-            (([ each _RunOn: self trial ] onError: [ :e | false ]) == true) not ])
+            (([ self run: each on: self trial ] onError: [ :e | false ]) == true) not ])
                 collect: [ :each | each _MethodSource ] ).
     "A copy of the subject to try something on, so that trying changes
      nothing. A provisional method that fails for the copy fails, and is
@@ -167,6 +177,9 @@ traits mirror addSlots: (|
     partsOf: name = ( (self method: name) _MethodParts ).
     methodFrom: parts = ( _MethodFrom: parts ).
     install: aMethod as: name = ( subject _SlotAt: name Put: aMethod. ^ self ).
+    "Run a method that takes no arguments with an object as self, whether
+     or not it has it."
+    run: aMethod on: anObject = ( aMethod _RunOn: anObject ).
     "The code of a method, an instruction to a line, in the VM's own words:
      where it starts, its name, its operands, and after a semicolon the
      literal it uses or the place it jumps to."

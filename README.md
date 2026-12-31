@@ -49,6 +49,11 @@ The prompt is a Skep program in the image it speaks to
 the terminal and another is spoken to, so an image saved from the prompt
 goes on at the prompt it had. The host hands over keys and nothing more.
 
+`editor open.` answers an address for your browser: outlines of the objects
+in every vat of the image, methods changed where they stand, a workspace,
+and a list of changes that can be put back. It is written in Skep and part
+of the image (section 19 of [the tutorial](docs/LANGUAGE.md)).
+
 `addSlot:` adds one slot to an object that already exists. What follows it
 is the slot as it would be written inside an object, so a method goes in as
 it stands:

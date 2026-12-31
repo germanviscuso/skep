@@ -57,6 +57,12 @@ traits vat addSlots: (|
     current = ( _VatCurrent ).
 
     root = ( _VatRoot ).
+    "The object that is called `traits` there, from which all that is built
+     in can be reached: `aVat traits <- mirror` is that vat's mirrors, and a
+     mirror shows whatever the vat holds. Who has a vat has everything in
+     it, which is why a vat is not handed to whoever is to talk to one of
+     its objects."
+    traits = ( _VatTraits ).
     id = ( self info: #id ).
     state = ( self info: #state ).
     doing = ( self info: #doing ).

@@ -383,6 +383,7 @@ int vat_resume_prim(Vat *v, Value *res);
 int vat_end_prim(Vat *v, Value *res);
 int vat_supervisor_prim(Vat *v, Value *res);
 int vat_root_prim(Vat *v, Value *res);
+int vat_traits_prim(Vat *v, Value *res);
 int vat_halts_prim(Vat *v, Value *res);
 int vat_spare_prim(Vat *v, Value *res);
 int vat_halted_prim(Vat *v, Value *res);
@@ -991,6 +992,7 @@ Value wire_decode(Vat *v, const uint8_t *p, size_t len, uint32_t memo);
 /* The id other vats use for an object of this one. May allocate. Expects
  * the object at ST(0), which stays there. */
 int64_t vat_export(Vat *v);
+Value vat_exported(const Vat *v, int64_t id);
 /* Expects ST(0) = method and ST(1) = self; returns NULL with an error set. */
 Obj *vat_new_context(Vat *v);
 

@@ -1,0 +1,251 @@
+"What the editor (lib/editor.skep) has a browser run: how its page looks, and
+ the little it needs of JavaScript. All that is shown is made in Skep and
+ comes as HTML; what is here puts it into the page, tells the image what was
+ pressed, and is an editor for text.
+
+ The script is in quotes, so it has no single quote and no backslash in it."
+traits addSlots: (| editorPage = (| |) |).
+
+traits editorPage addSlots: (|
+    "The page itself, which is empty until the image has said what is in it."
+    page = '<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Skep</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/script.js" defer></script>
+</head>
+<body>
+<header id="top"></header>
+<main>
+<nav id="vats"></nav>
+<section id="panes"></section>
+<aside><section id="work"></section><section id="changes"></section></aside>
+</main>
+<p id="gone" hidden>The image does not answer. This page goes on when it does.</p>
+</body>
+</html>
+'.
+
+    script = '"use strict";
+
+/* What comes from the image: a part of the page, with its name. What is the
+   same stays as it is, so that a cursor and what is being typed do too. */
+const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName &&
+  (a.nodeType !== 1 || (a.dataset.key || "") === (b.dataset.key || ""));
+
+function become(old, now) {
+  if (old.nodeType === 3) {
+    if (old.data !== now.data) old.data = now.data;
+    return;
+  }
+  /* A text that is being written stays, unless it was saved. */
+  const typed = old.dataset.name !== undefined, kept = old.dataset.saved === now.dataset.saved;
+  if (typed && kept && (old.dataset.rev === now.dataset.rev || old.dataset.typed !== undefined)) return;
+  if (typed) delete old.dataset.typed;
+  for (const a of [...old.attributes]) if (!now.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of now.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  if (typed) {
+    if (old.textContent !== now.textContent) old.textContent = now.textContent;
+    colour(old);
+    return;
+  }
+  let at = old.firstChild;
+  for (const child of [...now.childNodes]) {
+    let found = at;
+    while (found && !same(found, child)) found = found.nextSibling;
+    if (!found) {
+      old.insertBefore(child, at);
+      fresh(child);
+      continue;
+    }
+    if (found !== at) {
+      if (child.dataset && child.dataset.key) while (at !== found) { const next = at.nextSibling; at.remove(); at = next; }
+      else old.insertBefore(found, at);
+    }
+    become(found, child);
+    at = found.nextSibling;
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+}
+
+function fresh(node) {
+  if (node.nodeType !== 1) return;
+  for (const each of node.matches("[data-name]") ? [node] : node.querySelectorAll("[data-name]")) colour(each);
+  const first = node.matches("[data-look]") ? node : node.querySelector("[data-look]");
+  if (first) first.scrollIntoView({ block: "nearest" });
+}
+
+const events = new EventSource("/events");
+const gone = document.getElementById("gone");
+events.addEventListener("part", (e) => {
+  const it = JSON.parse(e.data);
+  const old = document.getElementById(it.id);
+  const now = old.cloneNode(false);
+  now.innerHTML = it.html;
+  become(old, now);
+});
+events.onopen = () => { gone.hidden = true; };
+events.onerror = () => { gone.hidden = false; };
+
+/* What goes to it: the number of what was pressed, and all that is written in
+   the form around it. */
+const newline = String.fromCharCode(10);
+function fields(from) {
+  const form = from.closest("[data-form]"), said = {};
+  if (form) for (const each of form.querySelectorAll("[data-name]")) {
+    said[each.dataset.name] = textOf(each);
+    const chosen = selectionIn(each);
+    if (chosen) said.chosen = chosen;
+  }
+  return said;
+}
+/* (A browser may put a line in an element of its own, or end it with one.) */
+function textOf(node) {
+  let text = "";
+  for (const each of node.childNodes) {
+    if (each.nodeType === 3) text += each.data;
+    else if (each.nodeName === "BR") text += newline;
+    else text += (text && !text.endsWith(newline) ? newline : "") + textOf(each);
+  }
+  return text;
+}
+function selectionIn(editor) {
+  const s = getSelection();
+  return s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.toString() : "";
+}
+function tell(what, more) {
+  return fetch("/do", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ act: what, fields: more || {} }) }).catch(() => {});
+}
+function press(button) { tell(button.dataset.act, fields(button)); }
+addEventListener("mousedown", (e) => {
+  /* A button does not take the selection away from the text it is about. */
+  if (e.target.closest("button")) e.preventDefault();
+});
+addEventListener("click", (e) => {
+  const button = e.target.closest("[data-act]");
+  if (button) press(button);
+});
+
+/* The keys: with Ctrl or Cmd, S and Enter press the first button of the form
+   and P the second. */
+addEventListener("keydown", (e) => {
+  const editor = e.target.closest && e.target.closest("[data-name]");
+  if (!editor) return;
+  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    document.execCommand("insertText", false, "    ");
+    return;
+  }
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const which = { s: 0, Enter: 0, p: 1 }[e.key];
+  if (which === undefined) return;
+  const button = editor.closest("[data-form]").querySelectorAll("[data-act]:not([data-aside])")[which];
+  if (!button) return;
+  e.preventDefault();
+  press(button);
+});
+addEventListener("input", (e) => {
+  const editor = e.target.closest("[data-name]");
+  if (!editor) return;
+  editor.dataset.typed = "";
+  colour(editor);
+});
+
+/* Colours: ranges the browser is told of, so that the text stays a text. */
+const quote = String.fromCharCode(39);
+const words = new RegExp([
+  "(?<comment>[" + String.fromCharCode(34) + "][^" + String.fromCharCode(34) + "]*[" + String.fromCharCode(34) + "]?)",
+  "(?<string>" + quote + "(?:[^" + quote + "]|" + quote + quote + ")*" + quote + "?)",
+  "(?<symbol>#[A-Za-z_][A-Za-z0-9_:]*|#[-+*/=<>~,&%@|]+)",
+  "(?<number>[0-9]+(?:[.][0-9]+)?(?:e-?[0-9]+)?)",
+  "(?<known>self|nil|true|false)(?![A-Za-z0-9_:])",
+  "(?<keyword>[A-Za-z_][A-Za-z0-9_]*:(?!=))",
+  "(?<assign>:=)",
+  "[A-Za-z_][A-Za-z0-9_]*"
+].join("|"), "g");
+const kinds = ["comment", "string", "symbol", "number", "known", "keyword", "assign"];
+const spans = new Map();
+function colour(editor) {
+  if (!CSS.highlights || editor.dataset.plain !== undefined) return;
+  const found = [];
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  editor.normalize();
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    for (const m of node.data.matchAll(words)) {
+      const kind = kinds.find((k) => m.groups[k] !== undefined);
+      if (!kind) continue;
+      const r = new Range();
+      r.setStart(node, m.index);
+      r.setEnd(node, m.index + m[0].length);
+      found.push([kind, r]);
+    }
+  spans.set(editor, found);
+  for (const each of spans.keys()) if (!each.isConnected) spans.delete(each);
+  for (const kind of kinds)
+    CSS.highlights.set(kind, new Highlight(...[...spans.values()].flat().filter((x) => x[0] === kind).map((x) => x[1])));
+}
+
+/* While somebody looks, the image is asked now and then whether what is shown
+   is still so. */
+setInterval(() => { if (!document.hidden && gone.hidden) tell("look"); }, 2000);
+'.
+
+    style = ':root {
+  color-scheme: light dark;
+  --back: light-dark(#f6f5f2, #1b1b1a); --card: light-dark(#fff, #242423); --line: light-dark(#dcdad3, #3a3a38);
+  --text: light-dark(#23221f, #e6e4de); --dim: light-dark(#6b6962, #a09e96); --mark: light-dark(#0b5cad, #7db8f5);
+  --good: light-dark(#2b6b1f, #8fce7f); --care: light-dark(#8a5a00, #e6b85c); --bad: light-dark(#a32222, #ff9c94);
+  --code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+header { display: flex; gap: 16px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+header b { font-weight: 600; }
+main { display: grid; grid-template-columns: 200px minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; padding: 16px; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
+aside { display: grid; gap: 16px; min-width: 0; align-content: start; }
+@media (min-width: 901px) { nav, aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; min-width: 0; }
+.head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
+.head b { font-weight: 600; overflow-wrap: anywhere; }
+.head .end { margin-left: auto; display: flex; gap: 4px; }
+.dim { color: var(--dim); }
+.good { color: var(--good); } .care { color: var(--care); } .bad { color: var(--bad); }
+.title, .value, pre { font: 12.5px/1.5 var(--code); }
+.title { color: var(--dim); overflow-wrap: anywhere; margin: 0 0 6px; }
+pre { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button:focus-visible, [data-name]:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+button.bare { border: 0; padding: 0 4px; color: var(--dim); }
+button.bare:hover { color: var(--text); }
+button.row { display: grid; grid-template-columns: 14px 19ch minmax(0, 1fr) max-content; gap: 8px; width: 100%; text-align: left;
+  border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 4px 0; font: 12.5px/1.5 var(--code); }
+button.row span { overflow-wrap: anywhere; }
+button.row:hover { color: var(--mark); }
+button.row .value b { font-weight: 400; color: var(--text); }
+button.row .value { white-space: pre; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+button.row.code { grid-template-columns: 14px minmax(0, 1fr) max-content; }
+button.row.vat { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.open { padding: 4px 0 8px 22px; }
+.acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; align-items: baseline; }
+.edit { font: 12.5px/1.55 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--back); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; min-height: 32px; tab-size: 4; }
+.edit.tall { min-height: 110px; }
+.edit[data-typed] { border-color: var(--care); }
+.edit:empty::before { content: attr(data-hint); color: var(--dim); }
+#gone { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); margin: 0; padding: 6px 14px; background: var(--card);
+  border: 1px solid var(--bad); border-radius: 8px; }
+#gone[hidden] { display: none; }
+::highlight(comment) { color: var(--dim); }
+::highlight(string) { color: var(--good); }
+::highlight(symbol), ::highlight(number), ::highlight(known) { color: var(--care); }
+::highlight(keyword) { color: var(--mark); }
+::highlight(assign) { color: var(--dim); }
+'.
+|).

@@ -203,7 +203,8 @@ What Skep code can see of the running system, and what it cannot yet.
 - [x] Compiling at run time; `perform:with:`; the hooks for messages that
       are not understood or not yet written
 - [x] Errors as objects: message, summary, trace as text
-- [ ] Defining and removing methods through a mirror, from source
+- [x] Defining and removing slots through a mirror, from source (`define:`,
+      `drop:`), also in another vat (`aVat traits`)
 - [x] A failed turn as its contexts: receiver, selector, source, variables
       (`aVat halted`, `traits context`)
 - [x] Going on from one: `retry`, `proceed:`, `restart:`, `return:from:`,
@@ -644,8 +645,17 @@ other kind. The steps, each of which leaves something that can be used:
       it has learned to compile a statement
 - [ ] Work written out as source: an object's methods to a file, and
       back. The kernel's files stay its definition
-- [ ] The tools in the image, in Skep, on mirrors: an inspector, a
-      browser of who understands and who sends, the debugger's views
+- [x] The editor, in Skep, in a browser: outlines of objects in every
+      vat, methods changed where they stand, a workspace, and a list of
+      changes that can be put back (`editor open`; `SPEC.md`, "The
+      editor")
+- [ ] Next for it, in this order: the debugger's views (halted turns of
+      every vat, their contexts, stepping); who understands and who sends a
+      message; writing out as source what was changed, which is also what
+      packages need
+- [ ] And after: an outline of an image over a link; the same outlines at
+      the terminal, and in a chat (MCP Apps); names completed as they are
+      typed; more than one person
 
 ### L2: the world outside as objects
 
@@ -1015,7 +1025,6 @@ Looked at and not planned:
 - Constant slots in maps
 - A compiled tier. `RESEARCH.md` sets out the candidates
 - Contexts on a stack, made into heap objects only when captured
-- A web or terminal front end to a served image, beside the editor's
 - The C core as WebAssembly, with a host in JavaScript (see "On other
   virtual machines")
 - Optional type checking

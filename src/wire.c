@@ -221,6 +221,15 @@ int64_t vat_export(Vat *v)
     }
 }
 
+/* What a number stands for that others have for something here: an export,
+ * nil if it was given up, and for 0 what every vat has (vat_traits_prim). */
+Value vat_exported(const Vat *v, int64_t id)
+{
+    if (id == 0)
+        return v->wk[WK_TRAITS];
+    return id >= 1 && id <= v->nexports ? OBJ(v->exports)->f[id - 1] : V_NIL;
+}
+
 int64_t exports_live(const Vat *v)
 {
     int64_t n = 0;
@@ -673,10 +682,9 @@ static Value dec(Reader *r)
              * reference fewer is out. That is noted in order with what
              * the other vats say, not at once: the vat that passed it
              * here may have said "one more" and not yet been heard. */
-            if (id < 1 || id > v->nexports)
-                return V_NIL;
-            refs_post(v, v->id, id, -1);
-            return OBJ(v->exports)->f[id - 1];
+            if (id >= 1 && id <= v->nexports)
+                refs_post(v, v->id, id, -1);
+            return vat_exported(v, id);
         }
         return far_make(v, vat, id, 1);
     }

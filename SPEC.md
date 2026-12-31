@@ -1371,6 +1371,7 @@ v := traits vat start: proto.       the vat; spawn: answers v root instead
 v root                              a far reference to its first object
 traits vat current                  the vat this code is running in
 traits image vats                   every vat in the image that has not ended
+v traits                            a far reference to the object `traits` there
 ```
 
 | Message | Answers |
@@ -1398,6 +1399,13 @@ do. Every promise that was waiting on it, and the promise for any message
 sent to it afterwards, is broken with `the vat that was asked has ended`.
 A vat that ends itself stops at that point: the rest of the turn does not
 run. The main vat cannot be ended.
+
+`v traits` leads to all that is built in there, a mirror among it, and so to
+all the vat holds: whoever has a vat can look into it and change it. That is
+not more than was so before, since who has a vat can end it, copy it and look
+at the copy; and it is why nobody gets the vat with a far reference. For the
+VM it is the reference with number 0, which every vat answers to without its
+table of exports knowing of it: nothing to count, to save or to give up.
 
 `traits image` is the whole image: whoever holds it holds every vat. Like
 `traits vat`, it can be named only where `traits` can, which is at the top
@@ -3765,6 +3773,58 @@ beside a full system. It is not a way to define the kernel.
   vat is then between turns or waiting. With several threads the asker
   will wait until nobody holds the other vat (section 8, Threads).
 
+
+### The editor
+
+An environment in the manner of Smalltalk's and Self's, in Skep, for the
+image it is part of (`lib/view.skep`, `lib/editor.skep`,
+`lib/editpage.skep`). Decided 31 December 2026:
+
+- *A browser shows it.* The image serves the page with its own web server.
+  The other choices were a window of the host's, which is a graphics library
+  for each system and a great deal of C or of primitives, and the terminal.
+  A browser is on every machine, also when the image is on a board without a
+  screen.
+- *The page is made in Skep.* What is shown is HTML made by the desk and sent
+  as events; what is pressed comes back as the number of a block. The script
+  in the browser (about 150 lines, `lib/editpage.skep`) puts HTML into the
+  page without disturbing what is being typed, reports what was pressed,
+  and colours text. It knows nothing of objects. No library is used.
+  Webside, an editor in React for several Smalltalks, asks for some hundred
+  addresses, most of them about classes, and would have been an editor that is
+  not in the image.
+- *Outlines, not a browser of classes.* There are no classes. Self's
+  outliner shows an object by its slots, which is what an object here is.
+- *The image is what holds the program.* What is changed is written down
+  from the first change on, before and after, so that nothing is lost while
+  there is no way yet to write the changes out as files.
+
+**Who does what.** An object does not leave its vat, so what is shown of it
+is made there: `aMirror outline` answers it as data, and `define:`, `drop:`
+and `evaluate:` take text. Mirrors cross as far references and so are what
+the desk holds, one for each outline. The desk is a vat of its own: while a
+statement runs, the page answers. It holds the vats (`v traits` for a mirror
+in each), and nothing of the VM is known to it that is not in an answer. As
+all of it is said with `<-`, an editor could be in another image over a link;
+that is not made.
+
+**What a button is.** Painting a part of the page makes HTML and a list of
+blocks, and the page sends back the part, its version and a number. The
+version goes up when the HTML changes, and what was pressed on an older one is
+not done: the same number may be another button by then. A part is painted
+again whenever something may have changed, and sent only if it differs.
+
+**Who gets in.** The page has every power of the top level, so: it listens on
+this machine alone; a key of 128 bits, made at each `open`, is told once in
+the address and then kept as a cookie that scripts cannot read and that other
+sites' pages do not send; the web server refuses names that are not this
+machine's (a page elsewhere whose name is made to lead here) and what the
+pages of other sites post. The page may load nothing from elsewhere and run
+no script but its own, and what comes from objects is escaped where it is
+painted, which is in one method.
+
+Not there: a debugger on the page (the workspace has `debug` as the prompt
+has), who sends and who understands a message, writing out as source.
 
 ## Libraries from elsewhere
 

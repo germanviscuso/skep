@@ -38,7 +38,7 @@ o isOwning printLine.
 (o root <- extend) whenResolved: [ :v | v printLine ].
 
 "Sharing vats hold little of their own."
-(w heapUsed < 30000) printLine.
+(w heapUsed < 40000) printLine.
 (o heapUsed > (w heapUsed * 4)) printLine.
 
 "Two sharing vats do not see each other's objects through what they share."

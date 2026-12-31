@@ -4196,7 +4196,7 @@ changed while it runs, and a debugger that keeps the failed computation.
 | `Smalltalk snapshot: true andQuit: false` | `image save: 'file'`, which answers the same way: `true` in the image that was started from the file (section 15) |
 | Characters: `$a` | None. A one-character string |
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
-| Method categories, a browser | `traits mirror`; an environment is planned |
+| Method categories, a browser | `editor open` (section 19); no categories |
 
 ### The wrappers
 
@@ -4333,7 +4333,7 @@ error: 'bye' is not understood by an object
   handler. There is `onError:`, and the debugger's `retry`.
 - `deepCopy`. Between vats the system already decides what is copied and
   what is referred to (section 12).
-- `class`, `isKindOf:`, `inspect`.
+- `class`, `isKindOf:`. For `inspect` there is the editor (section 19).
 - `perform:with:` with one argument that is not an array.
 
 ## 17. What the built-in values understand
@@ -4856,3 +4856,119 @@ takes the place of what was under a key, `removeKey:` takes it away, and
 `keys`, `includesKey:` and `size` are as with a dictionary. The index
 keeps the words and not the texts: have those under the same keys. An
 agent's memory (section 13) finds its notes with one.
+
+## 19. The editor
+
+The image can be looked at and changed in a browser while it runs. Ask for
+the page at the prompt, or in a program that stays up:
+
+```
+skep> shop := (| left := 7. sell: n = ( left := left - n. ^ left ) |).
+skep> editor open.
+the editor is at http://localhost:8017/?key=c8e7b406c52502b420c0eec8c71e217f
+```
+
+Open that address. `editor openOn: 9000` takes another port and `editor
+openOn: 0` any that is free; `editor close` ends it, and `editor open` in an
+image that was saved with an editor in it goes on with what was on the page.
+
+**Outlines.** An object is shown as its slots, one to a line. Click one to
+open it: a method shows its text, which is changed and saved where it
+stands; a data slot shows what it holds, with *Look at it* for an outline of
+that. An array, a list or a dictionary shows what it holds as well. *Add a
+slot* takes slots as they are written in an object, several if you like:
+
+```
+total := 0.
+sellAll = ( self sell: left. ^ total )
+```
+
+What is saved is in the object at once, for whoever uses it. At the bottom
+of an outline statements are run with the object as `self`.
+
+The outline named *the top level* has what you gave a name; *What is built
+in* is `traits`, where every kind of value has its behaviour. On the left
+are the image's vats. Click one for its first object. Everything can be
+looked at and changed there as in the first vat, but for what vats share
+(section 12), which a vat changes only if it was started with
+`startOwning:`. An outline of a far reference has *Go where it leads*.
+
+**The workspace** runs statements at the top level, all of what is written
+there or what is selected, and shows what the prompt would have shown. *Look
+at it* opens an outline of what the last one answered.
+
+**Changes** lists all that was done from the page, statements too, the
+newest first. A change to a slot shows how it was written before and after,
+and can be put back. `editor changes` answers a promise for the same as
+data: for each `{ when. where. the slot. before. after }`, when being
+microseconds since 1970. The image is what holds your program. Save it
+(section 15), or the changes are gone when it ends.
+
+In a text, Ctrl or Cmd with `S` or Enter presses the first button beneath
+it, and with `P` the second. Tab puts in four spaces.
+
+Things to know:
+
+- Whoever has the page has all that the top level has, the machine's files
+  and commands among it. The page can be opened on this machine alone, by
+  who has the key; the browser keeps it as a cookie until the next `open`,
+  which makes a new one.
+- What is shown is asked for again every two seconds while the page is in
+  view, and `printString` is run for it. A vat that is busy is waited for,
+  and the rest of the page goes on.
+- Code that is saved from the page is like all code that arrives while the
+  image runs: it can name no primitive.
+- It needs a browser from 2025 or later.
+
+### What an object says of itself
+
+An object that understands `viewOn:` is asked for what it wants shown above
+its slots:
+
+```
+shop := (|
+    left := 7.
+    items := traits list new.
+    sell: n = ( left := left - n. ^ left ).
+    sellOne = ( ^ self sell: 1 ).
+    viewOn: v = (
+        v heading: 'Stock'.
+        v row: 'Left' is: left.
+        v row: 'What there is' is: items.
+        v button: 'Sell one' sends: #sellOne ).
+|).
+```
+
+`heading:` and `text:` take a string, `row:is:` a name and any value, which
+can be looked at, and `button:sends:` a message without arguments for the
+object.
+
+### The same from a program
+
+What the page shows it has from mirrors, and a program can ask them the
+same. `outline` answers an object as data, and `define:`, `drop:` and
+`evaluate:` do what the buttons do:
+
+```
+skep> m := traits mirror on: shop.
+skep> (m outline at: 4) at: 1
+{#left. #assignable. 'left'. 'left := 7'. true}
+skep> m define: 'left := 9. half = ( ^ left // 2 )'
+{{#left. 'left := 7'. 'left := 9'}. {#half. nil. 'half = ( ^ left // 2 )'}}
+skep> m evaluate: 'self half'
+{true. '4'. a mirror on integer}
+skep> m drop: #half
+{#half. 'half = ( ^ left // 2 )'. nil}
+```
+
+A mirror stays in the vat of its object, and all it answers here is data
+that crosses. So the same works from another vat, for whoever has the vat:
+`aVat traits` is a far reference to what is built in there, `mirror` among
+it.
+
+```
+skep> v := traits vat start: (| n := 1 |).
+skep> m := (v traits <- mirror) whenResolved: [ :x | x <- on: v root ].
+skep> (m <- define: 'n := 5') whenResolved: [ :x | v root <- n ]
+a promise for 5
+```

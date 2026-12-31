@@ -1,0 +1,216 @@
+"What an object is, as data, and what is changed in it as text: all that an
+ editor needs of the vat that has the object.
+
+     m := traits mirror on: shop.
+     m outline                         what it is and what it has
+     m define: 'left := 7'             a slot, as it is written in an object
+     m drop: #left                     and gone
+     m evaluate: 'self sell: 3'        run with the object as self
+     m mirrorAt: #left                 a mirror on what is there
+
+ An object never leaves its vat, and neither does a mirror on it. But what a
+ mirror answers here is made of texts, numbers and arrays, which cross as
+ copies, and of other mirrors, which cross as references. So an editor in
+ another vat, or in an image on another machine, does all of this with `<-`
+ and has no object of its own to show:
+
+     ((aVat traits <- mirror) <- on: aVat root) <- outline
+
+ (`aVat traits` is for who has the vat; see kernel/vat.skep.)
+
+ An object can say itself what there is to see of it. If it understands
+ `viewOn:` it is handed a view and puts into it what it likes:
+
+     viewOn: v = (
+         v heading: 'Stock'.
+         v row: 'Left' is: left.
+         v text: 'Closed on Mondays'.
+         v button: 'Sell one' sends: #sellOne )."
+traits addSlots: (| view = (| |) |).
+
+traits mirror addSlots: (|
+    "The object that is called `traits` everywhere, for the text of a slot:
+     `items := traits list new`."
+    kinds = traits.
+    streams = traits writeStream.
+    views = traits view.
+    "How many things of a collection are shown, and how long a text may be."
+    mostThings = 100.
+    mostText = 200.
+
+    "{ #outline. its kind. what it prints as. its slots. what it holds. how
+       many it holds. what it says of itself }
+
+     The slots and the things it holds are entries:
+
+     { its place. what kind. its label. its text. is that how it is written }
+
+     The place is for `mirrorAt:`: the name of a slot, or a number. The kind
+     is that of the slot (#method, #unwritten, #parent, #constant,
+     #assignable), or #thing. The label of a method is how it is called. A
+     method has a sixth, `notesOf:`."
+    outline = ( | things |
+        things := self things.
+        ^ { #outline. self kind. self title. self slotEntries. things at: 1. things at: 2. self said } ).
+    title = ( self shown: subject most: mostText ).
+    "What a value is shown as on one line: its name, if it is one of what
+     is built in, or what it prints as. Never an error."
+    shown: value most: n = (
+        ^ (self known: value) ifNil: [ (self printed: value most: n) copyReplaceAll: '\n' with: ' ' ] ).
+    printed: value most: n = ( | text |
+        text := [ value printString ] onError: [ :e | (self on: value) plain ].
+        text isString ifFalse: [ text := (self on: value) plain ].
+        text := text asText.
+        ^ text size > n ifTrue: [ (text copyFrom: 1 to: n) , '...' ] ifFalse: [ text ] ).
+    "`traits list` for that object, and nil for what is not in traits."
+    known: value = ( | all it |
+        (self typeOf: value) == #object ifFalse: [ ^ nil ].
+        all := self on: kinds.
+        (all isOn: value) ifTrue: [ ^ 'traits' ].
+        it := self on: value.
+        all names do: [ :name | (it isOn: (all valueOf: name)) ifTrue: [ ^ 'traits ' , name asString ] ].
+        ^ nil ).
+    slotEntries = ( self names collect: [ :name | self entryOf: name ] ).
+    entryOf: name = ( | how value |
+        how := self kindOf: name.
+        value := self valueOf: name.
+        (how == #method or: [ how == #unwritten ]) ifTrue: [
+            ^ { name. how. self signatureOf: name. value _MethodSource. true. self notesOf: name } ].
+        ^ { name. how. name asString. self textOf: name. how == #parent ifTrue: [ false ] ifFalse: [ self isWritten: value depth: 0 ] } ).
+    "{ why it is there. where it came from. its status. its examples }"
+    notesOf: name = ( { self intentOf: name. self originOf: name. self statusOf: name. self examplesOf: name } ).
+    "A slot as it would be written in an object. What it holds is what that
+     prints as, which is not always how it is written: `isWritten:depth:`."
+    textOf: name = ( | how value |
+        how := self kindOf: name.
+        value := self valueOf: name.
+        (how == #method or: [ how == #unwritten ]) ifTrue: [ ^ value _MethodSource ].
+        ^ name asString ,
+            (how == #parent ifTrue: [ '* = ' ] ifFalse: [ how == #assignable ifTrue: [ ' := ' ] ifFalse: [ ' = ' ] ]) ,
+            ((self isWritten: value depth: 0)
+                ifTrue: [ self printed: value most: 1000000 ]
+                ifFalse: [ self shown: value most: mostText ]) ).
+    "Whether what a value prints as is an expression that makes it again."
+    isWritten: value depth: depth = ( | what |
+        what := self typeOf: value.
+        what == #array ifTrue: [
+            (depth = 4 or: [ value size > mostThings ]) ifTrue: [ ^ false ].
+            ^ value allSatisfy: [ :each | self isWritten: each depth: depth + 1 ] ].
+        ^ #(#integer #float #string #bytes #nil #boolean) includes: what ).
+    "{ the first entries. how many there are }, or no entries and nil for
+     what holds nothing that has places."
+    things = ( | out n all |
+        self isCollection ifFalse: [ ^ { {}. nil } ].
+        ^ [ all := subject size.
+            out := {} new: (all min: mostThings).
+            n := 0.
+            self thingsDo: [ :label :each |
+                n := n + 1.
+                n > out size ifFalse: [ out at: n put: { n. #thing. label. self shown: each most: mostText. false } ].
+                n < out size ].
+            { out. all } ] onError: [ :e | { {}. nil } ] ).
+    isCollection = (
+        self kind == #array ifTrue: [ ^ true ].
+        self kind == #object ifFalse: [ ^ false ].
+        "One that is a collection, and not what collections inherit from."
+        ^ (self holderOf: #inject:into:) notNil and: [
+            [ subject size isInteger ] onError: [ :e | false ] ] ).
+    "Hand each thing and its label to a block for as long as that answers
+     true."
+    thingsDo: aBlock = ( | n |
+        (self holderOf: #keysAndValuesDo:) isNil ifFalse: [
+            subject keysAndValuesDo: [ :key :each | (aBlock value: (self shown: key most: 60) value: each) ifFalse: [ ^ self ] ].
+            ^ self ].
+        n := 0.
+        subject do: [ :each |
+            n := n + 1.
+            (aBlock value: n printString value: each) ifFalse: [ ^ self ] ] ).
+    "A mirror on what is at a place: in a slot, or the so-manieth thing."
+    mirrorAt: place = ( | n |
+        place isInteger ifFalse: [
+            ((self names) includes: place) ifFalse: [ ^ self error: 'there is no slot ' , place asString kind: #missing ].
+            ^ self on: (self valueOf: place) ].
+        n := 0.
+        self thingsDo: [ :label :each |
+            n := n + 1.
+            n = place ifTrue: [ ^ self on: each ].
+            true ].
+        ^ self error: 'there is no thing ' , place printString kind: #missing ).
+    "Of the first object of a vat: { what it is. whether it is one of the
+     system's own, which says so with `isBackstage` }."
+    cardOf: anObject = ( | m |
+        m := self on: anObject.
+        ^ { m title. m kind == #object and: [ (m holderOf: #isBackstage) notNil ] } ).
+    "What the object puts into a view, or nil if it has nothing to say."
+    said = ( | v |
+        (self kind == #object and: [ (self holderOf: #viewOn:) notNil ]) ifFalse: [ ^ nil ].
+        v := views for: self.
+        ^ [ subject viewOn: v. v rows ] onError: [ :e | { { #text. 'viewOn: went wrong: ' , e message } } ] ).
+    "What a button of its view does."
+    press: selector = ( subject perform: selector with: {}. ^ nil ).
+
+    "Give the subject the slots that a text has, written as between (| and
+     |). Answers what became of each: { its name. how it was written, or nil
+     if there was none. how it is now }. What a data slot is to hold is
+     worked out with `traits` and the subject's own slots at hand; code
+     that comes this way can name no primitive."
+    define: aText = ( self define: aText in: (| |) ).
+    "The same, with the slots of another object at hand too: the top
+     level's, for one."
+    define: aText in: aPlace = ( | whole parts made names before |
+        self kind == #object ifFalse: [
+            ^ self error: 'only an object made of slots can be given one, and this is ' , self title kind: #argument ].
+        whole := '(|' , aText , '\n|)'.
+        parts := compilers statement: whole from: 0.
+        (parts at: 2) = whole size ifFalse: [ ^ self error: 'that is more than slots' kind: #syntax ].
+        made := self run: (self methodFrom: (parts at: 1)) on: (| place* = aPlace. subject* = subject. traits = kinds |).
+        (self typeOf: made) == #object ifFalse: [ ^ self error: 'those are no slots' kind: #syntax ].
+        names := (self on: made) names.
+        names isEmpty ifTrue: [ ^ self error: 'there is no slot in that' kind: #syntax ].
+        before := names collect: [ :each | self writtenOf: each ].
+        "(Not `subject addSlots:`, which it may have for something else.)"
+        self give: made.
+        1 to: names size do: [ :i |
+            before at: i put: { names at: i. before at: i. self writtenOf: (names at: i) } ].
+        ^ before ).
+    writtenOf: name = ( (self names includes: name) ifFalse: [ ^ nil ]. ^ self textOf: name ).
+    "Take a slot out: { its name. how it was written. nil }."
+    drop: name = ( | was |
+        was := self writtenOf: name.
+        was isNil ifTrue: [ ^ self error: 'there is no slot ' , name asString kind: #missing ].
+        self removeSlot: name.
+        ^ { name. was. nil } ).
+    "Run statements with the subject as self: what its methods see is what
+     they see. Answers { true. what the last one answered prints as. a mirror
+     on that }, or { false. what went wrong. nil }."
+    evaluate: aText = ( | from made answer |
+        from := 0.
+        answer := { nil }.
+        ^ [ [ made := compilers statement: aText from: from. made notNil ] whileTrue: [
+                answer := { self run: (self methodFrom: (made at: 1)) on: subject }.
+                from := made at: 2 ].
+            { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ]
+                onError: [ :e | { false. (e is: #syntax) ifTrue: [ e message ] ifFalse: [ e message , '\n' , (self upToTop: e trace) ]. nil } ] ).
+    upToTop: aTrace = ( | out |
+        out := ''.
+        aTrace lines do: [ :line |
+            line = '  in <top>' ifTrue: [ ^ out ].
+            out := out , line , '\n' ].
+        ^ out ).
+    "The examples that do not hold, for each method that has any."
+    triedExamples = ( self failing collect: [ :name | { name. self failingOf: name } ] ).
+|).
+
+"What an object says of itself: an array for each thing in it."
+traits view addSlots: (|
+    proto = traits view.
+    for: aMirror = ( (| parent* = proto. mirror = aMirror. rows := {} |) ).
+    add: row = ( rows := rows , { row }. ^ self ).
+    heading: aString = ( self add: { #heading. aString asString asText } ).
+    text: aString = ( self add: { #text. aString asString asText } ).
+    "A value under a name: it can be looked into."
+    row: label is: value = ( self add: { #row. label asString asText. mirror shown: value most: mirror mostText. mirror on: value } ).
+    "A button that sends the object a message without arguments."
+    button: label sends: selector = ( self add: { #button. label asString asText. selector } ).
+    printString = ( 'a view' ).
+|).

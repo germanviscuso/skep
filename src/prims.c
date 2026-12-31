@@ -1393,6 +1393,7 @@ const PrimDef skep_prims[] = {
     {"_ImageVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},
+    {"_VatTraits", 0, vat_traits_prim},
     {"_VatStop", 0, outside_vat_stop_prim},
     {"_VatCollect", 0, outside_vat_collect_prim},
     {"_VatLimit:To:", 2, outside_vat_limit_prim},

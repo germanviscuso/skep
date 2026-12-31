@@ -49,7 +49,7 @@ traits evaluator addSlots: (|
         (| parent* = proto. lobby = aLobby. first := nil. last := nil. busy := false.
            text := ''. pos := 0. ok := true. out := nil. old := nil. resolver := nil.
            method := nil. held := nil. done := false. seen := {}.
-           capturing := true. settler := nil. keepsAll := true |) ).
+           capturing := true. settler := nil. keepsAll := true. answer := nil |) ).
     "(`method` holds the statement's method inside an array, and `held`
      what the statement answered: a method that is itself in a slot is
      run when the slot is read.)"
@@ -119,6 +119,7 @@ traits evaluator addSlots: (|
         first := asked next.
         first isNil ifTrue: [ last := nil ].
         busy := true.
+        answer := nil.
         text := asked text.
         resolver := asked resolver.
         out := streams new.
@@ -235,9 +236,13 @@ traits evaluator addSlots: (|
     echo = ( | value shown |
         held isNil ifTrue: [ ^ nil ].
         value := held at: 1.
+        answer := held.
         held := nil.
         shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
         shown isString ifTrue: [ (shown , '\n') print ] ).
+    "A mirror on what the last statement answered, for who wants to look
+     further than at what it prints as; nil if there is none."
+    answered = ( ^ answer isNil ifTrue: [ nil ] ifFalse: [ mirrors on: (answer at: 1) ] ).
     makeRoom = ( | turns |
         turns := vats current halted.
         1 to: turns size - most do: [ :i | (turns at: i) terminate ] ).
@@ -303,6 +308,7 @@ traits server addSlots: (|
 
 "The vat that waits at the door, and gives each who comes a vat."
 traits serverDoor addSlots: (|
+    isBackstage = ( true ).
     listeners = traits listener.
     askers = traits serverAsker.
     vats = traits vat.
@@ -319,6 +325,7 @@ traits serverDoor addSlots: (|
  answered in another, when the evaluator has answered: in between this
  vat waits for nothing, and when it reads it waits alone."
 traits serverAsker addSlots: (|
+    isBackstage = ( true ).
     connections = traits connection.
     vats = traits vat.
     most = 16777216.

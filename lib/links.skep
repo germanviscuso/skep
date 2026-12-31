@@ -239,6 +239,7 @@ traits linkKeeper addSlots: (|
 "Waits at the socket and starts a link for each who comes, for as long as
  it is open."
 traits linkPorter addSlots: (|
+    isBackstage = ( true ).
     vats = traits vat.
     ends = traits link.
     listeners = traits listener.
@@ -574,6 +575,7 @@ traits link addSlots: (|
 
 "Waits for what comes and hands it to the link, whole."
 traits linkReader addSlots: (|
+    isBackstage = ( true ).
     vats = traits vat.
     connections = traits connection.
     version = 'skep link 3'.

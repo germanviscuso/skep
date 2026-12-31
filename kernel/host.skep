@@ -43,6 +43,11 @@ traits host addSlots: (|
             and: [ aLobby understands: #sockets ] ]) ifTrue: [
                 aLobby addSlots: (| web := nil |).
                 aLobby web: (kinds web on: aLobby sockets) ].
+        "And of all of them, for the editor."
+        ((kinds understands: #editor) and: [ (aLobby understands: #editor) not
+            and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
+                aLobby addSlots: (| editor := nil |).
+                aLobby editor: (kinds editor on: aLobby) ].
         ^ nil ).
     give: name port: port slot: aSlot to: aLobby = (
         (aLobby understands: port) ifFalse: [ ^ nil ].

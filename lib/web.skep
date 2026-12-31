@@ -437,6 +437,7 @@ traits webStream addSlots: (|
 
 "The vat that waits at the door. In between it hears who has left."
 traits siteDoor addSlots: (|
+    isBackstage = ( true ).
     proto = traits siteDoor.
     listeners = traits listener.
     connections = traits connection.
@@ -476,6 +477,7 @@ traits siteDoor addSlots: (|
 "The vat of one connection. It reads a request in one turn and answers it in
  another, when the site has said what."
 traits sitePorter addSlots: (|
+    isBackstage = ( true ).
     proto = traits sitePorter.
     connections = traits connection.
     heads = traits webHead.
