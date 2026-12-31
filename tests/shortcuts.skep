@@ -13,7 +13,7 @@ text := '  two  words '.
 ('' past: word from: 1) printLine.
 [ text past: spaces from: 15 ] onError: [ :e | e kind printLine ].
 [ text past: spaces from: 0 ] onError: [ :e | e kind printLine ].
-[ text past: #(true) from: 1 ] onError: [ :e | e message printLine ].
+[ text past: 'abc' from: 1 ] onError: [ :e | e message printLine ].
 
 (#(1 2 3) sized: 5) printLine.
 (#(1 2 3) sized: 2) printLine.

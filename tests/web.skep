@@ -19,6 +19,9 @@ s get: '/files/*' do: [ :r | r rest ].
 s get: '/say' do: [ :r | { r query: 'q'. r query: 'n'. r query: 'none' } ].
 s post: '/form' do: [ :r | r forms ].
 s post: '/size' do: [ :r | r body size printString ].
+s post: '/same' do: [ :r | r bytes: r bytes type: 'application/octet-stream' ].
+s get: '/dónde' do: [ :r | r text: 'aquí, ' , (r query: 'q') ].
+s get: '/año' do: [ :r | | e | e := r events. e event: 'ñ'; close ].
 s get: '/half/:n' do: [ :r | helper <- half: (r at: 'n') asInteger ].
 s get: '/fail' do: [ :r | helper <- fail ].
 s get: '/wrong' do: [ :r | self zork ].
@@ -270,6 +273,14 @@ byClient := (|
             self assert: a status equals: 201.
             self assert: (held at: '7') equals: { 1. nil. 'ü' }.
             self promise: ((web get: '/things/7') whenResolved: [ :b | b json ]) equals: { 1. nil. 'ü' } ] ).
+    testBytes = ? 'A body is taken and given as it is, and as a text it has characters' (
+        self promise: ((web post: '/same' text: 'ñ' , 255 asByte type: 'x/y') whenResolved: [ :a | { a bytes. a body } ])
+            equals: { 'ñ' , 255 asByte. 'ñ' , 65533 asCharacter }.
+        self promise: ((web post: '/size' text: 'año' type: 'text/plain') whenResolved: [ :a | a body ]) equals: '3' ).
+    testLettersInAddresses = (
+        self promise: ((web get: '/d%C3%B3nde?q=%C3%B1') whenResolved: [ :a | { a body. a header: 'content-length' } ])
+            equals: { 'aquí, ñ'. '9' }.
+        self promise: ((web get: '/a%C3%B1o') whenResolved: [ :a | a body ]) equals: 'data: ñ\n\n' ).
     testCookies = (
         self promise: ((web get: '/cookies') whenResolved: [ :a | a header: 'set-cookie' ]) equals: 'a=1, b=2' ).
     testAway = ( self promise: ((web get: '/away') whenResolved: [ :a | a body ]) equals: 'Hello' ).

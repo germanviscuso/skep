@@ -1,0 +1,52 @@
+4
+{97. 252. 26085. 128512}
+{'ü'. '😀'. 'ü日'. ''}
+bounds
+10
+{97. 195. 188}
+{#string. #bytes. false. true. true. true. true}
+{true. true. true. false. true. true}
+{'aü日😀' asBytes. 'ü' asBytes. 'c3' fromHex. '' asBytes. 'it''s
+' asBytes. '0041' fromHex}
+aü日😀
+2
+{'aü日😀aü日😀x' asBytes. '78ff' fromHex}
+3
+{1. 1. true}
+{1. 1. true}
+{1. 2. true}
+{1. 2. true}
+{1. 3. true}
+{1. 3. true}
+{1. 4. true}
+{1. 4. true}
+no character has that number
+no character has that number
+no character has that number
+no character has that number
+a byte is an integer from 0 to 255
+{65533}
+{97. 65533}
+{65533. 97}
+{65533. 65533}
+{65533. 65533}
+{65533. 65533. 65533}
+{65533. 65533. 65533}
+{65533}
+{65533. 97. 128512}
+{65533. 65533. 65533. 65533}
+{8364. 65533}
+200
+0
+0
+{3. 4. 3. true. true. true}
+{'aue日😀'. 'aue日😀' asBytes}
+{'ä'. 'ö'. ''. 'ü'}
+ñ
+{4. 3. 1. 3. 11}
+{true. false. true}
+{'61c3bce697a5f09f9880'. 'ü'. true. nil. nil. nil. '' asBytes}
+line 1: unexpected character 'ü'
+line 1: unexpected character '日'
+{'aü日😀'. false. 4}
+{'aü日😀' asBytes. true. 10}

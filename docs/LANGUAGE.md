@@ -154,7 +154,9 @@ skep> 'hello' copyFrom: 2 to: 4
 'ell'
 ```
 
-There is no character type: `'hello' at: 1` is the string `'h'`.
+There is no character type: `'hello' at: 1` is the string `'h'`. A string
+holds characters and not bytes, so `'año' size` is 3 ("Texts and bytes" in
+section 14 has the rest).
 
 **An integer is as large as it has to be.** There is no size at which one
 stops, and nothing to ask for:
@@ -2794,10 +2796,85 @@ Things to know:
 language itself reads as a number: `'42' asFloat` is `42.0` and
 `'1e3' asFloat` is `1000.0`.
 
-### Strings as bytes
+### Texts and bytes
 
-A string is bytes, whatever they are, and some of what bytes are used for
-is there to be had:
+A string is one of two kinds. What is in quotes in a program is a **text**:
+characters, whatever they take in memory. `at:`, `size`, `copyFrom:to:` and
+the rest count characters, and `codeAt:` answers the number a character has
+in Unicode:
+
+```
+skep> 'año' size
+3
+skep> 'año' at: 2
+'ñ'
+skep> 'ñ' codeAt: 1
+241
+skep> 8364 asCharacter
+'€'
+skep> 'ñandú' asUppercase
+'ÑANDÚ'
+```
+
+The other kind is **bytes**, numbers from 0 to 255: what a socket carries,
+what is in a file that is a picture, what a hash or a key is. Bytes
+understand what a text understands and count bytes. `asBytes` answers the
+bytes a text is written in, which are UTF-8, and `asText` the text that
+bytes are:
+
+```
+skep> 'año' asBytes size
+4
+skep> 'año' asBytes copyFrom: 1 to: 2
+'61c3' fromHex
+skep> traits bytes withAll: #(195 177)
+'ñ' asBytes
+skep> (traits bytes withAll: #(195 177)) = 'ñ'
+true
+skep> (traits bytes withAll: #(97 255)) asText
+'a�'
+skep> (traits bytes withAll: #(97 255)) isText
+false
+```
+
+- A text is always one. Bytes that are no character become the character
+  65533 when a text is made of them, which is how the last but one came
+  about; `isText` says beforehand whether that would happen.
+- A text and bytes that are written the same are equal, and are one key in a
+  dictionary. A text joined with bytes is bytes.
+- Looked for in a text, bytes are taken as a text, and the other way round:
+  `bytes indexOf: 'ñ'` works, and answers a place counted in bytes.
+- `isString` is true of both, `isBytes` of bytes, and `traits mirror typeOf:`
+  answers `#string` or `#bytes`. `asByte` makes a byte of an integer as
+  `asCharacter` makes a character.
+- Bytes print as `'...' asBytes` if a text shows what they are, and in
+  hexadecimal if not. Either is an expression that answers them again.
+- A character is one number of Unicode. What a reader takes for one can be
+  several: a thumb with a colour of skin is two, and an `é` can be written
+  as an `e` and an accent. They are not put together, and such an `é` is not
+  equal to the one that is a single character.
+- `asLowercase` and `asUppercase` know the Latin letters of Europe, the Greek
+  and the Cyrillic; a letter that would become two (`ß`) stays.
+- A character far into a text that is not all ASCII is found by a table of
+  every 32nd that the text has, so `at:` in a loop is not slow.
+
+Where a text comes in and where bytes do:
+
+| Text | Bytes |
+|---|---|
+| `files read:`, an error of the kind `#syntax` for a file that is none | `files readBytes:` |
+| `output` of a command | its `bytes` |
+| `readLine` of a connection | its `read`, `read:` and `upToEnd` |
+| `body` of a request and of an answer | `bytes` |
+| `console readLine` | `console keys` |
+| | `random bytes:`, `sha256`, `fromHex`, `fromBase64` |
+
+What is written, sent or hashed may be either, and a text goes out as UTF-8.
+Whoever writes a protocol by hand and says how long something is says
+`text asBytes size`.
+
+Some of what bytes are used for is there to be had. A text is taken as the
+bytes it is written in:
 
 ```
 skep> 'hello' asHex
@@ -2805,13 +2882,13 @@ skep> 'hello' asHex
 skep> 'hello' asBase64
 'aGVsbG8='
 skep> 'aGVsbG8=' fromBase64
-'hello'
+'hello' asBytes
 skep> 'hello' sha256 asHex
 '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
 skep> 'hello' asUnsigned
 448378203247
 skep> 448378203247 asBytes: 5
-'hello'
+'hello' asBytes
 ```
 
 `asBase64Url` is the kind for web addresses and file names, and
@@ -2899,8 +2976,8 @@ a rerun does not run it again.
 
 ### Files
 
-The top level holds `files`. A file is read and written whole, as a
-string, which in Skep is bytes:
+The top level holds `files`. A file is read and written whole, as a text
+(`readBytes:` reads one that is none):
 
 ```
 skep> files write: 'milk\n' to: '/tmp/work/list.txt'.
@@ -3067,7 +3144,8 @@ Things to know:
   hold many, since without one each is compared in turn.
 - Arrays and lists are put in order with `sorted` (a new one) and lists
   also with `sort` (in place): smallest first by `<=`, or as a block
-  says. Strings now have an order, by their bytes.
+  says. Strings now have an order, by the numbers of
+  their characters.
 
 ```
 skep> { 'pear'. 'apple'. 'fig' } sorted
@@ -3178,7 +3256,8 @@ listen at, for a server that other machines are to reach. `listenAt:`
 takes a path instead, a socket only programs on this machine can open,
 and `connectAt:` connects to one. A connection understands `readLine`
 (nil at the end), `read` (what has come, as soon as anything has),
-`read:` (that many bytes), `write:`, `writeLine:` and `close`.
+`read:` (that many bytes), `write:`, `writeLine:` and `close`. A line is a
+text, and what the other two answer is bytes.
 
 A vat that reads or accepts and finds nothing waits, and only that vat:
 the others run. That is what happened above. The greeter waited at
@@ -3268,8 +3347,8 @@ skep> json parse: '[1, 2' ifBad: [ :e | e message ]
 'not JSON: an array without an end at 6'
 ```
 
-Strings are bytes in Skep, so text is taken to be UTF-8 and passed
-through as it is; a `\u` escape is written out as UTF-8.
+A `\u` escape is the character it stands for, and is written as that
+character and not as an escape.
 
 ### MCP: tools for a model's program
 
@@ -3694,7 +3773,7 @@ the same through `console`:
 | `console isTerminal` | whether a line can be edited here: input and output are a terminal |
 | `console width` | how many columns it has |
 | `console raw`, `console cooked` | keys are handed over as they are pressed, unechoed; and the terminal as it was |
-| `console keys`, `console rawKeys` | what has been typed, at least one byte, or nil at the end of input |
+| `console keys`, `console rawKeys` | what has been typed, as bytes, at least one; nil at the end of input |
 | `console typedLine` | the next line typed, or nil |
 | `console write: aString` | the text, with no line end added |
 | `console complain: aString` | the text on standard error |
@@ -3897,7 +3976,7 @@ rather than for little many times.
 ### What nobody can guess
 
 `random` is the machine's source of it: `random hex: 16` is sixteen bytes
-as hexadecimal digits, `random bytes:` the same as a string, and `random
+as hexadecimal digits, `random bytes:` the same as bytes, and `random
 below: 6` a whole number from 0 to 5. It is handed out as the clock is,
 and what it answered is in a journal, so a rerun is the same run.
 
@@ -4174,8 +4253,7 @@ has, under the name Smalltalk gives the combination:
 - Every value: `~~` `ifNil:ifNotNil:` `ifNotNil:ifNil:` `assert:`.
 - Numbers and booleans: `isZero` `squared` `asInteger` `xor:`.
 - Blocks: `whileFalse`.
-- Strings: `first` `last` `notEmpty` `asLowercase` `asUppercase` (the
-  letters of ASCII).
+- Strings: `first` `last` `notEmpty` `asLowercase` `asUppercase`.
 
 Collections have Smalltalk's names to begin with, and its shape: `traits
 collection` holds what follows from `do:` and `size` (`inject:into:`
@@ -4275,13 +4353,13 @@ are in section 16.
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
 `to:do:` `to:by:do:` `timesRepeat:` `bitAnd:` `bitOr:` `bitXor:` `bitNot`
-`bitShift:` `bitAt:` `bitLength` `printBase:` `asBytes:`. Floats also:
+`bitShift:` `bitAt:` `bitLength` `printBase:` `asBytes:` `asCharacter` `asByte`. Floats also:
 `truncated`.
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
 Dates, dateTimes and the clock: section 14. `processes`: `run:` and
-`run:input:`, which answer an outcome: `status` `succeeded` `output`
+`run:input:`, which answer an outcome: `status` `succeeded` `output` `bytes`
 `lines` `text` `micros`; `quote:`; `start:`, which answers a connection
 that also understands `stop`. `console`: `readLine` `arguments` `program` `folder`.
 `files`: `read:` `write:to:` `append:to:` `list:` `exists:` `isFile:`
@@ -4321,8 +4399,11 @@ string first is, or 0) `includesSubstring:` `copyReplaceAll:with:`
 `lines` (without their ends) `trimmed` (without
 the spaces and line ends at its two ends) `asSymbol` `asInteger`
 `asInteger:` (in another base) `asFloat` `asHex` `fromHex` `asBase64`
-`asBase64Url` `fromBase64` `sha256` `asUnsigned`. An integer from 0 to 255 understands `asCharacter`: the string
-of the one byte with that code, which `codeAt:` undoes. A symbol understands
+`asBase64Url` `fromBase64` `sha256` `asUnsigned` `asBytes` `asText` `isBytes`
+`isText` `is:in:` (whether the character at a place is in a set). Bytes
+understand the same, and `traits bytes withAll: #(1 2)` makes some. An
+integer understands `asCharacter`, the text of the one character with that
+number, which `codeAt:` undoes, and `asByte`. A symbol understands
 `spelledWith:`: `#at:put: spelledWith: { #index. #value }` is
 `'at: index put: value'`.
 
@@ -4544,7 +4625,7 @@ skep> http get: 'https://pypi.org/nothing/here'
 404 Not Found
 ```
 
-An answer understands `status` `ok` `reason` `body` `json` `type` and
+An answer understands `status` `ok` `reason` `body` `bytes` `json` `type` and
 `header:`. That something is not found is an answer and no error. A server
 that cannot be reached (`#port`), that says nothing for a minute (`#late`,
 `http patience: 5000` for another time) or what is no HTTP (`#syntax`) is.
@@ -4639,7 +4720,7 @@ part, and `r at:` has what it was; `*` at the end is all that follows, and
 `r rest` has it. The first path that fits is taken. A block given for one
 again takes the place of the one before, while the site is up.
 
-The request understands `method` `path` `header:` `type` `body` `json`,
+The request understands `method` `path` `header:` `type` `body` `bytes` `json`,
 `query: 'q'` for what follows the `?` and `form: 'name'` for what a form
 sent. The block may answer
 

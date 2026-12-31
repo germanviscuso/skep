@@ -157,7 +157,7 @@ Booleans: not, & other.
 Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
   asSymbol. Positions start at 1. There is no character type: `text at: i`
   answers the one-character string at position i, and `text codeAt: i` its
-  code as an integer. Strings are compared with = and ~= only. A number
+  number in Unicode. Strings are compared with = and ~= only. A number
   becomes a string with printString.
 An array is written `{ a. b + 1 }`, with full stops between expressions, or
 `#(1 2 3)` when every element is a literal.

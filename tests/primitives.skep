@@ -30,7 +30,7 @@ survey := (|
         ((found at: n) includes: where) ifFalse: [ (found at: n) add: where ] ).
 |).
 survey begin.
-#(#number #integer #float #string #symbol #collection #sequence #array #block #boolean #true #false #nil #promise #far #port #list #dictionary #set)
+#(#number #integer #float #string #bytes #symbol #collection #sequence #array #block #boolean #true #false #nil #promise #far #port #list #dictionary #set)
     do: [ :each | survey look: (traits perform: each with: {}) named: each asString ].
 survey primitives doWithIndex: [ :each :i | | where |
     where := survey found at: i.

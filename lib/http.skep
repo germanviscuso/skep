@@ -3,7 +3,7 @@
      r := http get: 'https://example.com/things'.
      r status        200
      r ok            whether that is one of 200 to 299
-     r body          what came, a string
+     r body          what came, as a text; r bytes, as it came
      r json          the same, read as JSON
      r header: 'content-type'
 
@@ -118,32 +118,32 @@ traits http addSlots: (|
 
     "What comes before a path or what follows a ?."
     inHost = traits string setWithout: '/?'.
-    "Text as part of an address: all but letters, digits and -._~ is a %
-     and two digits."
+    "Text as part of an address: what is not a letter, a digit or one of
+     -._~ is, for each of its bytes, a % and two digits."
     plain = traits string setOf: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'.
-    encode: aString = ( | out |
+    encode: aString = ( | out bytes |
         out := ''.
-        1 to: aString size do: [ :i | | c |
-            c := aString codeAt: i.
-            out := out , ((plain at: c + 1) isNil
-                ifTrue: [ '%' , (c asBytes: 1) asHex asUppercase ]
-                ifFalse: [ aString at: i ]) ].
+        bytes := aString asBytes.
+        1 to: bytes size do: [ :i |
+            out := out , ((bytes is: i in: plain)
+                ifTrue: [ (bytes at: i) asText ]
+                ifFalse: [ '%' , (bytes at: i) asHex asUppercase ]) ].
         ^ out ).
     "And back. A % that begins nothing is left as it is."
     decode: aString = ( | out from i n |
         i := aString indexOf: '%'.
         i = 0 ifTrue: [ ^ aString ].
-        out := ''.
+        out := '' asBytes.
         from := 1.
         [ i > 0 ] whileTrue: [
             n := (i + 2 <= aString size and: [ (aString past: hexDigits from: i + 1) > (i + 2) ])
                 ifTrue: [ (aString copyFrom: i + 1 to: i + 2) asInteger: 16 ] ifFalse: [ nil ].
             n isNil ifFalse: [
-                out := out , (aString copyFrom: from to: i - 1) , n asCharacter.
+                out := out , (aString copyFrom: from to: i - 1) , n asByte.
                 from := i + 3 ].
             i := aString indexOf: '%' from: i + 1 ].
-        ^ out , (aString copyFrom: from to: aString size) ).
-    hexDigits = traits string setOf: '0123456789abcdefABCDEF'.
+        ^ (out , (aString copyFrom: from to: aString size)) asText ).
+    hexDigits = traits string hexDigits.
     "{ { 'q'. 'a b' }. { 'n'. 3 } } as q=a%20b&n=3."
     query: pairs = (
         ^ pairs inject: '' into: [ :out :each |
@@ -294,7 +294,7 @@ traits httpRequest addSlots: (|
     send = ( | answer |
         web promises ifTrue: [ ^ self sendApart ].
         answer := self open.
-        answer body.
+        answer bytes.
         ^ answer ).
     "The same by a vat of its own, which hands over what an answer is made
      of: a promise for the answer."
@@ -353,7 +353,7 @@ traits httpRequest addSlots: (|
         head := method , ' ' , (place at: 4) , (place at: 5) , ' HTTP/1.1\r\nHost: ' , (web hostOf: place) , '\r\nConnection: close\r\n'.
         self allHeaders do: [ :each | head := head , (each at: 1) , ': ' , (each at: 2) , '\r\n' ].
         (body notNil or: [ #('POST' 'PUT' 'PATCH') includes: method ]) ifTrue: [
-            head := head , 'Content-Length: ' , (body isNil ifTrue: [ 0 ] ifFalse: [ body size ]) printString , '\r\n' ].
+            head := head , 'Content-Length: ' , (body isNil ifTrue: [ 0 ] ifFalse: [ body asBytes size ]) printString , '\r\n' ].
         [ c write: head , '\r\n' , (body isNil ifTrue: [ '' ] ifFalse: [ body ]) ] onError: [ :e |
             "It may have answered before it had read it all, and closed." nil ].
         ^ c ).
@@ -374,7 +374,7 @@ traits httpSender addSlots: (|
     run = ( | answer |
         self <- end.
         answer := request send.
-        ^ { answer status. answer reason. answer headers. answer body } ).
+        ^ { answer status. answer reason. answer headers. answer bytes } ).
     end = ( vats current end ).
 |).
 
@@ -401,7 +401,7 @@ traits carried addSlots: (|
         "The shell takes the configuration off the front of its input, a byte
          at a time so as to take no more, and gives it to curl by a pipe of
          its own; what is left is the body."
-        p := web processes start: 'exec 5<&0 3>&1; h=$(dd bs=1 count=' , config size printString , ' 2>/dev/null); '
+        p := web processes start: 'exec 5<&0 3>&1; h=$(dd bs=1 count=' , config asBytes size printString , ' 2>/dev/null); '
             , 'm=$(printf ''%s\\n'' "$h" | ' , self command , ' -q -K /dev/fd/4 4<&0 0<&5 5<&- 2>&1 >&3 3>&-); '
             , 'printf ''\\0skep %s %s'' "$?" "$m"'.
         c := (| parent* = proto. program = p. held := ''. ended := false. patience := web patience.
@@ -445,7 +445,7 @@ traits carried addSlots: (|
         (kept startsWith: mark) ifFalse: [ status := -1. said := 'the shell was stopped'. ^ text ].
         space := kept indexOf: ' ' from: 7.
         status := (kept copyFrom: 7 to: space - 1) asInteger.
-        said := (kept copyFrom: space + 1 to: kept size) trimmed.
+        said := (kept copyFrom: space + 1 to: kept size) asText trimmed.
         (said startsWith: 'curl: (') ifTrue: [ said := said copyFrom: (said indexOf: ')') + 2 to: said size ].
         status = 127 ifTrue: [ said := 'curl is not on this machine, and https needs it' ].
         kept := ''.
@@ -528,8 +528,10 @@ traits httpAnswer addSlots: (|
         i := text indexOf: ';'.
         ^ (i > 0 ifTrue: [ text copyFrom: 1 to: i - 1 ] ifFalse: [ text ]) trimmed asLowercase ).
 
-    "All of the body, or of what is left of it."
-    body = ( | pieces piece size out |
+    "All of the body, or of what is left of it: as a text, and as the bytes
+     that came."
+    body = ( ^ self bytes asText ).
+    bytes = ( | pieces piece size out |
         whole notNil ifTrue: [ ^ whole ].
         pieces := {}.
         size := 0.
@@ -546,7 +548,7 @@ traits httpAnswer addSlots: (|
                 out at: i put: (2 * i <= pieces size
                     ifTrue: [ (pieces at: 2 * i - 1) , (pieces at: 2 * i) ] ifFalse: [ pieces at: 2 * i - 1 ]) ].
             pieces := out ].
-        whole := pieces isEmpty ifTrue: [ '' ] ifFalse: [ pieces at: 1 ].
+        whole := pieces isEmpty ifTrue: [ '' asBytes ] ifFalse: [ pieces at: 1 ].
         ^ whole ).
     json = ( ^ jsons parse: self body ).
     "As a connection is read."

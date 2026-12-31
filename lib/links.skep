@@ -267,7 +267,7 @@ traits linkPorter addSlots: (|
      { #gone. n. times }                    I let go of your n, which I had
                                             been handed so many times
 
- Before the first, each end says `skep link 2` and a line's end, and then,
+ Before the first, each end says `skep link 3` and a line's end, and then,
  in a frame too, its half of the handshake (lib/noise.skep), the one who
  comes first. Everything after that is sealed: the count is that of the
  sealed bytes, 16 more than there are inside."
@@ -284,7 +284,7 @@ traits link addSlots: (|
     connections = traits connection.
     standIns = traits standIn.
     noise = traits noise.
-    version = 'skep link 2'.
+    version = 'skep link 3'.
     "How the other end is written to, and what it is waited for: see weigh."
     out := nil.
     level := nil.
@@ -576,7 +576,7 @@ traits link addSlots: (|
 traits linkReader addSlots: (|
     vats = traits vat.
     connections = traits connection.
-    version = 'skep link 2'.
+    version = 'skep link 3'.
     run: aPort at: aNumber for: aLink = ( | from most line n text |
         from := connections on: aPort id: aNumber.
         [ "Who has shown nothing yet has little to say."

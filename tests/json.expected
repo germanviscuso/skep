@@ -2,7 +2,7 @@ a JSON object of 3
 {'a'. 'b'. 'd'}
 {1. 2.5. 'x
 y'. nil. true. false. -3. 1000.0}
-9
+5
 nil
 true
 {"a":[1,2.5,"x\ny",null,true,false,-3,1000.0],"b":{"c":"é😀\"\\/"},"d":[]}
@@ -25,6 +25,6 @@ false
 {}
 A
 233
-error: asCharacter needs an integer from 0 to 255
+error: no character has that number
   in asCharacter
   in <top>

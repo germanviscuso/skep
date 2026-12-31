@@ -40,7 +40,7 @@ traits noiseCipher addSlots: (|
         n := count.
         s := zeros.
         8 timesRepeat: [
-            s := s , (n bitAnd: 255) asCharacter.
+            s := s , (n bitAnd: 255) asByte.
             n := n bitShift: -8 ].
         count := count + 1.
         ^ s ).
@@ -56,7 +56,7 @@ traits noise addSlots: (|
     name = 'Noise_NK_25519_ChaChaPoly_BLAKE2b'.
     prologue = ''.
     "The point every public key is made from."
-    nine = '' , (9 asBytes: 1) , (0 asBytes: 31).
+    nine = 9 asByte , (0 asBytes: 31).
     publicOf: aSecretKey = ( ^ aSecretKey _X25519: nine ).
     calling: aPublicKey with: fresh = ( self calling: aPublicKey with: fresh prologue: '' ).
     answering: aSecretKey with: fresh = ( self answering: aSecretKey with: fresh prologue: '' ).
@@ -141,8 +141,8 @@ traits noise addSlots: (|
     inner = '6666666666666666666666666666666666666666666666666666666666666666'.
     outer = '\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\'.
     each: aKey with: byte = ( | s |
-        s := ''.
-        1 to: 64 do: [ :i | s := s , ((aKey codeAt: i) bitXor: byte) asCharacter ].
+        s := '' asBytes.
+        1 to: 64 do: [ :i | s := s , ((aKey codeAt: i) bitXor: byte) asByte ].
         ^ s ).
     printString = ( 'a handshake' ).
 |).

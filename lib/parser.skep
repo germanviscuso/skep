@@ -161,15 +161,16 @@ traits parser addSlots: (|
     noneOf: aString = ( self set: (sets setWithout: aString) named: 'anything but one of ' , aString printString ).
     from: one to: other = (
         self set: (self range: one to: other in: (sets setOf: '')) named: one printString , ' to ' , other printString ).
-    range: one to: other in: aSet = (
-        (one codeAt: 1) to: (other codeAt: 1) do: [ :c | aSet at: c + 1 put: true ].
-        ^ aSet ).
-    "`set` has true for each byte that will do, at its code and one."
+    range: one to: other in: aSet = ( | set |
+        set := aSet.
+        (one codeAt: 1) to: (other codeAt: 1) do: [ :c | set := sets set: set at: c put: true ].
+        ^ set ).
+    "One of the characters in a set (`traits string setOf:`)."
     set: aSet named: aName = (
         ^ (| parent* = proto. set = aSet. said = aName.
             from: in = ( | i |
                 i := in at + 1.
-                (i <= in size and: [ (set at: (in text codeAt: i) + 1) notNil ]) ifFalse: [ in miss: said. ^ none ].
+                (i <= in size and: [ in text is: i in: set ]) ifFalse: [ in miss: said. ^ none ].
                 in at: i.
                 ^ in text at: i ).
             "A row of them as text is read in one step."

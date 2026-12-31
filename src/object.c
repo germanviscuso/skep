@@ -15,13 +15,210 @@ Obj *bytes_alloc(Vat *v, int type, size_t len)
     Obj *o = vat_alloc(v, type, words);
     memset(o->f, 0, words * 8);
     o->f[0] = (Value)len;
+    o->f[1] = (Value)len;
     return o;
 }
 
-/* `s` must not point into the heap: the allocation may move it. */
+/* ------------------------------------------------------------------ text */
+
+/*
+ * How many bytes the character at `s` takes, of `n` that are there. If
+ * there is none (bytes that are not UTF-8) `*bad` is set, and the answer is
+ * how many of them are given up together: those that could have begun one,
+ * as every decoder of the web does it.
+ */
+static size_t utf8_step(const unsigned char *s, size_t n, int *bad)
+{
+    unsigned c = s[0], lo = 0x80, hi = 0xBF;
+    size_t more, i;
+    *bad = 0;
+    if (c < 0x80)
+        return 1;
+    if (c >= 0xC2 && c <= 0xDF) {
+        more = 1;
+    } else if (c >= 0xE0 && c <= 0xEF) {
+        more = 2;
+        if (c == 0xE0)
+            lo = 0xA0; /* or it could have been shorter */
+        if (c == 0xED)
+            hi = 0x9F; /* the halves of UTF-16 are no characters */
+    } else if (c >= 0xF0 && c <= 0xF4) {
+        more = 3;
+        if (c == 0xF0)
+            lo = 0x90;
+        if (c == 0xF4)
+            hi = 0x8F; /* the last there is, 10FFFF */
+    } else {
+        *bad = 1;
+        return 1;
+    }
+    for (i = 1; i <= more; i++) {
+        if (i >= n || s[i] < lo || s[i] > hi) {
+            *bad = 1;
+            return i;
+        }
+        lo = 0x80;
+        hi = 0xBF;
+    }
+    return i;
+}
+
+/* How many of the first bytes are ASCII. */
+static size_t ascii_run(const char *s, size_t len)
+{
+    size_t i = 0;
+    for (; i + 8 <= len; i += 8) {
+        uint64_t w;
+        memcpy(&w, s + i, 8);
+        if (w & 0x8080808080808080u)
+            break;
+    }
+    while (i < len && !((unsigned char)s[i] & 0x80))
+        i++;
+    return i;
+}
+
+/* The characters in bytes that are known to be UTF-8. */
+size_t utf8_count(const char *s, size_t len)
+{
+    size_t n = 0;
+    for (size_t i = 0; i < len; i++)
+        n += ((unsigned char)s[i] & 0xC0) != 0x80;
+    return n;
+}
+
+/* `len`, or less where that would cut a character in two. */
+size_t utf8_whole(const char *s, size_t len)
+{
+    size_t i = len;
+    while (i > 0 && len - i < 3 && ((unsigned char)s[i - 1] & 0xC0) == 0x80)
+        i--;
+    if (i > 0 && (unsigned char)s[i - 1] >= 0xC0) {
+        int bad;
+        size_t n = utf8_step((const unsigned char *)s + i - 1, len - i + 1, &bad);
+        if (bad && n == len - i + 1)
+            return i - 1;
+    }
+    return len;
+}
+
+/* The number of the character at `s`, and in `*n` its bytes. */
+long utf8_code(const char *s, size_t *n)
+{
+    const unsigned char *u = (const unsigned char *)s;
+    if (u[0] < 0x80) {
+        *n = 1;
+        return u[0];
+    }
+    *n = u[0] < 0xE0 ? 2 : u[0] < 0xF0 ? 3 : 4;
+    long c = u[0] & (0xFF >> (*n + 1));
+    for (size_t i = 1; i < *n; i++)
+        c = (c << 6) | (u[i] & 0x3F);
+    return c;
+}
+
+/*
+ * A text is asked for its characters by their places, and in UTF-8 those
+ * are not where a multiplication says. For one that is all ASCII they are,
+ * and it is known by having as many characters as bytes. Any other of more
+ * than PLACES characters has a table after its bytes: where each PLACES-th
+ * character begins. So finding one is looking at PLACES characters at most.
+ * The table is made with the text, which never changes; nothing is ever
+ * remembered in it later, since vats on several threads share texts.
+ */
+#define PLACES 32
+
+static size_t table_size(size_t len, size_t chars)
+{
+    return chars == len || !chars ? 0 : (chars - 1) / PLACES;
+}
+
+static Value *table_of(const Obj *o)
+{
+    return (Value *)&o->f[2 + (bytes_len(o) + 1 + 7) / 8];
+}
+
+/* Room for a text of so many bytes and characters. When the bytes are in
+ * it, str_filled has to be called, before anything else is done. */
+Obj *str_alloc(Vat *v, size_t len, size_t chars)
+{
+    size_t words = 2 + (len + 1 + 7) / 8 + table_size(len, chars);
+    Obj *o = vat_alloc(v, T_STRING, words);
+    memset(o->f, 0, words * 8);
+    o->f[0] = (Value)len;
+    o->f[1] = (Value)chars;
+    return o;
+}
+
+void str_filled(Obj *o)
+{
+    size_t n = table_size(bytes_len(o), str_places(o)), i = 0, k = 0;
+    const char *s = bytes_ptr(o);
+    Value *table = table_of(o);
+    if (!n)
+        return;
+    for (size_t t = 0; t < n; i++) {
+        if (((unsigned char)s[i] & 0xC0) == 0x80)
+            continue;
+        if (k++ == (t + 1) * PLACES)
+            table[t++] = (Value)i;
+    }
+}
+
+/* Where the character begins that has `i` before it, in bytes; the end, if
+ * there are no more than that. Of bytes, and of ASCII, it is `i`. */
+size_t str_place(const Obj *o, size_t i)
+{
+    size_t len = bytes_len(o);
+    if (str_places(o) == len)
+        return i;
+    if (i >= str_places(o))
+        return len;
+    size_t at = i / PLACES ? (size_t)table_of(o)[i / PLACES - 1] : 0;
+    const char *s = (const char *)&o->f[2];
+    for (i %= PLACES; i > 0; i--) {
+        at++;
+        while (((unsigned char)s[at] & 0xC0) == 0x80)
+            at++;
+    }
+    return at;
+}
+
+/*
+ * A text of these bytes. What is not UTF-8 in them becomes U+FFFD, the
+ * character for what could not be read, so that a text is always one.
+ * `s` must not point into the heap: the allocation may move it.
+ */
 Value str_new(Vat *v, const char *s, size_t len)
 {
-    Obj *o = bytes_alloc(v, T_STRING, len);
+    size_t start = ascii_run(s, len), chars = start, size = start, n;
+    int bad;
+    for (size_t i = start; i < len; i += n) {
+        n = utf8_step((const unsigned char *)s + i, len - i, &bad);
+        size += bad ? 3 : n;
+        chars++;
+    }
+    Obj *o = str_alloc(v, size, chars);
+    char *to = bytes_ptr(o);
+    memcpy(to, s, start);
+    to += start;
+    for (size_t i = start; i < len; i += n) {
+        n = utf8_step((const unsigned char *)s + i, len - i, &bad);
+        if (bad) {
+            memcpy(to, "\xEF\xBF\xBD", 3);
+            to += 3;
+        } else {
+            memcpy(to, s + i, n);
+            to += n;
+        }
+    }
+    str_filled(o);
+    return VAL(o);
+}
+
+Value bytes_new(Vat *v, const char *s, size_t len)
+{
+    Obj *o = bytes_alloc(v, T_BYTES, len);
     memcpy(bytes_ptr(o), s, len);
     return VAL(o);
 }
@@ -262,6 +459,8 @@ Value vat_behavior(Vat *v, Value x)
         return v->wk[WK_LARGE];
     case T_STRING:
         return v->wk[WK_STRING];
+    case T_BYTES:
+        return v->wk[WK_BYTES];
     case T_SYMBOL:
         return v->wk[WK_SYMBOL];
     case T_ARRAY:
@@ -355,13 +554,17 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
             unsigned char ch = (unsigned char)bytes_ptr(o)[k];
             text[k] = ch < 32 ? '?' : (char)ch;
         }
-        text[k] = 0;
+        text[utf8_whole(text, k)] = 0;
         if (obj_type(o) == T_STRING)
             snprintf(buf, n, "\001a string\002the string '%s'\003", text);
         else
             snprintf(buf, n, "\001a symbol\002the symbol #%s\003", text);
         break;
     }
+    case T_BYTES:
+        snprintf(buf, n, "\001bytes\002%lu bytes\003",
+                 (unsigned long)bytes_len(o));
+        break;
     case T_FLOAT:
         snprintf(buf, n, "\001a float\002the float %g\003", float_val(x));
         break;

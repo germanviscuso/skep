@@ -39,7 +39,7 @@ static void bootstrap(Vat *v)
         {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
         {"promise", WK_PROMISE}, {"vat", WK_VAT},       {"image", WK_IMAGE},
         {"context", WK_CONTEXT}, {"halt", WK_HALT},
-        {"largeInteger", WK_LARGE},
+        {"largeInteger", WK_LARGE}, {"bytes", WK_BYTES},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -125,7 +125,7 @@ static Vat *vat_register(Image *img, Vat *v, Vat *by)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 4
+#define BOOT_FORMAT 5
 
 uint64_t boot_stamp(void)
 {
@@ -443,14 +443,17 @@ static void note_answer(Vat *v, int kind, const char *text, size_t len)
                  journal_sum(bytes_ptr(asked), bytes_len(asked)), text, len);
 }
 
-/* The send that asked left nil on the stack where its answer belongs. */
+/* The send that asked left nil on the stack where its answer belongs, or
+ * false if the answer is wanted as bytes and not as a text. */
 void skep_reply(SkepVat *v, const char *text, size_t len)
 {
     if (!v->waiting)
         return;
     note_answer(v, J_REPLY, text, len);
-    Value s = str_new(v, text, len);
     Obj *ctx = OBJ(v->ctx);
+    int raw = ctx->f[INT_VAL(ctx->f[C_SP]) - 1] == V_FALSE;
+    Value s = raw ? bytes_new(v, text, len) : str_new(v, text, len);
+    ctx = OBJ(v->ctx);
     ctx->f[INT_VAL(ctx->f[C_SP]) - 1] = s;
     v->waiting = 0;
     v->wait_request = V_NIL;

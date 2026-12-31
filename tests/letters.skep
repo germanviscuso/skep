@@ -1,0 +1,74 @@
+"What libraries do with texts that are more than ASCII, and with bytes."
+letters := (|
+    parent* = traits testCase.
+    name = 'letters'.
+    machine = processes.
+    disk = files.
+    json = traits json.
+    streams = traits readStream.
+    parser = traits parser.
+    testCapitals = (
+        self assert: 'Ñandú, ÇA et Łódź' asLowercase equals: 'ñandú, ça et łódź'.
+        self assert: 'ñandú, ça et łódź' asUppercase equals: 'ÑANDÚ, ÇA ET ŁÓDŹ'.
+        self assert: 'ΟΔΥΣΣΕΎΣ' asLowercase equals: 'οδυσσεύσ'.
+        self assert: 'οδυσσεύς' asUppercase equals: 'ΟΔΥΣΣΕΎΣ'.
+        self assert: 'Ёлка' asUppercase equals: 'ЁЛКА'.
+        self assert: 'ЁЛКА' asLowercase equals: 'ёлка' ).
+    testNoCapitals = (
+        self assert: 'ß × ÷ 日本 😀' asUppercase equals: 'ß × ÷ 日本 😀'.
+        self assert: 'ß × ÷ 日本 😀' asLowercase equals: 'ß × ÷ 日本 😀' ).
+    testThereAndBack = ? 'Every letter that has a capital is what its capital has' ( | n |
+        n := 0.
+        97 to: 1200 do: [ :c | | small capital |
+            small := c asCharacter.
+            capital := small asUppercase.
+            capital = small ifFalse: [
+                n := n + 1.
+                "(The two of the Greek that share one.)"
+                c = 962 ifFalse: [ self assert: capital asLowercase equals: small ] ] ].
+        "26 of ASCII, 30 of Latin-1 and its last, 60 and more beyond."
+        self assert: n > 150 ).
+    testBytesHaveOnlyThoseOfAscii = (
+        self assert: ('A' , 200 asByte) asLowercase equals: 'a' , 200 asByte ).
+    testOrder = (
+        self assert: 'a' < 'ñ'.
+        self assert: 'ñ' < '日'.
+        self assert: '日' < '😀' ).
+    testCommand = ( | r |
+        r := machine run: 'printf "a\\303\\261\\377"'.
+        self assert: r output size equals: 3.
+        self assert: r output equals: 'añ' , 65533 asCharacter.
+        self assert: r bytes equals: 'añ' , 255 asByte.
+        self assert: (machine run: 'wc -c' input: 'año') text trimmed equals: '4' ).
+    testCharacterInTwoPieces = ? 'What a connection has read is bytes, and a line of it a text' ( | c |
+        c := machine start: 'cat'.
+        c write: 'ma' , 195 asByte.
+        self assert: (c read: 3) equals: 'ma' , 195 asByte.
+        c write: 177 asByte , 'ana\n日本\n' , 255 asByte.
+        c end.
+        self assert: c readLine equals: 177 asByte asText , 'ana'.
+        self assert: c readLine equals: '日本'.
+        self assert: c upToEnd equals: 255 asByte.
+        c close ).
+    testFile = ( | path |
+        path := (machine run: 'mktemp /tmp/skep-text.XXXXXX') text.
+        disk write: 'año\n' to: path.
+        self assert: (disk read: path) size equals: 4.
+        self assert: (disk size: path) equals: 5.
+        disk append: 255 asByte to: path.
+        self should: [ disk read: path ] raise: #syntax.
+        self assert: (disk readBytes: path) equals: 'año\n' , 255 asByte.
+        disk remove: path ).
+    testJson = (
+        self assert: (json parse: '"\\u00f1 \\ud83d\\ude00"') equals: 'ñ 😀'.
+        self assert: (json write: 'ñ\n😀' asBytes) equals: '"ñ\\n😀"'.
+        self should: [ json parse: '"\\udc00"' ] raise: #syntax ).
+    testStream = ( | in |
+        in := streams on: 'uno ñu'.
+        self assert: (in upTo: ' ') equals: 'uno'.
+        self assert: in next equals: 'ñ' ).
+    testParser = (
+        self assert: ((parser from: 'à' to: 'ÿ') plus flat parse: 'ñé') equals: 'ñé' ).
+|).
+r := (traits testSuite of: { letters }) run.
+r check.

@@ -25,7 +25,9 @@ traits integer addSlots: (|
     % n = ( _IntMod: n ).
     \\ n = ( self % n ).
     asFloat = ( _IntAsFloat ).
+    "The character with this number, as a text of one; and the byte."
     asCharacter = ( _IntAsCharacter ).
+    asByte = ( _IntAsByte ).
     isEven = ( (self % 2) = 0 ).
     printString = ( _IntPrintString ).
     to: end do: aBlock = ( | i |

@@ -860,7 +860,11 @@ take one from somebody else.
       can be a stream, and with it MCP servers at a web address (done,
       `lib/http.skep`, `lib/mcpweb.skep`); searching texts, so that an
       agent finds notes by likeness (done, `lib/search.skep`)
-- [ ] Strings that are text and not bytes
+- [x] Strings that are text and not bytes: two kinds, texts, which count
+      characters, and bytes, for sockets, files, hashes and keys (SPEC,
+      "Texts and bytes"). Not there: characters that are written with
+      several numbers taken as one, texts brought to one form (NFC), and
+      names in a program with letters beyond ASCII
 - [ ] Ports of what exists, where the licence allows and with its
       notice kept: from other Smalltalks (collections, streams, a test
       framework), and from Python where a library is mostly logic

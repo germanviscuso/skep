@@ -28,8 +28,10 @@ traits addSlots: (| sockets = (| |). listener = (| |). connection = (| |) |).
 
 traits connection addSlots: (|
     proto = traits connection.
+    inLine = traits string inLine.
     port = nil.
     id = 0.
+    "What has been read and not yet been asked for: bytes."
     held = ''.
     ended = false.
     "How many thousandths of a second a read waits for something to come
@@ -41,7 +43,7 @@ traits connection addSlots: (|
     "What the socket has, waiting for it if it has nothing: nil at the end."
     more = ( | reply |
         ended ifTrue: [ ^ nil ].
-        reply := port ask: 'read ' , id printString , ' 65536' ,
+        reply := port askBytes: 'read ' , id printString , ' 65536' ,
             (patience isNil ifTrue: [ '' ] ifFalse: [ ' ' , patience printString ]).
         (reply codeAt: 1) = 48 ifTrue: [ ended := true. ^ nil ].
         (reply codeAt: 1) = 50 ifTrue: [
@@ -60,6 +62,7 @@ traits connection addSlots: (|
         out := held copyFrom: 1 to: n.
         held := held copyFrom: n + 1 to: held size.
         ^ out ).
+    "The next line as a text, without its end."
     readLine = ( self lineWithin: nil ).
     "The same, and an error of the kind #limit when the line has more bytes
      than that: for one who may be sent anything."
@@ -69,7 +72,7 @@ traits connection addSlots: (|
             more := self more.
             more isNil ifTrue: [
                 held size = 0 ifTrue: [ ^ nil ].
-                line := held.
+                line := held asText.
                 held := ''.
                 ^ line ].
             "What was held has no end of a line in it."
@@ -80,11 +83,12 @@ traits connection addSlots: (|
         (most notNil and: [ i - 1 > most ]) ifTrue: [ ^ self tooLong: most ].
         line := held copyFrom: 1 to: i - 1.
         held := held copyFrom: i + 1 to: held size.
-        ^ line ).
+        ^ line asText ).
     tooLong: most = ( ^ self error: 'a line of more than ' , most printString , ' bytes' kind: #limit ).
-    lineEndFrom: first = (
-        first to: held size do: [ :i | (held codeAt: i) = 10 ifTrue: [ ^ i ] ].
-        ^ 0 ).
+    lineEndFrom: first = ( | at |
+        at := held past: inLine from: first.
+        ^ at > held size ifTrue: [ 0 ] ifFalse: [ at ] ).
+    "A text, which goes out as UTF-8, or bytes."
     write: aString = (
         port ask: 'write ' , id printString , '\n' , aString.
         ^ self ).

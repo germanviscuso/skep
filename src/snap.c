@@ -34,7 +34,7 @@
 #define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
 /* Raise this when the file is laid out differently or vat_record changes:
  * the stamp below sees the kernel and the primitives, not this file. */
-#define SNAP_FORMAT 10
+#define SNAP_FORMAT 11
 #define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
 #define AT_OWN ((uint64_t)1 << 40)
 

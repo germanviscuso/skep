@@ -69,9 +69,12 @@ enum {
     T_SLOTS = 1, /* f[0] = map, f[1..] = slot values                      */
     T_MAP,       /* f[0] = slot count, then (name, setter, flags) triples */
     T_ARRAY,     /* f[0..] = elements                                     */
-    T_STRING,    /* raw: f[0] = byte length, f[1] = hash, then bytes      */
-    T_SYMBOL,    /* raw, same layout as T_STRING; interned                */
-    T_BYTES,     /* raw, same layout; holds bytecode                      */
+    T_STRING,    /* raw: f[0] = length in bytes, f[1] = how many
+                    characters that is, then the bytes, which are UTF-8
+                    and never anything else, then see str_place (object.c) */
+    T_SYMBOL,    /* raw: f[0] = length, f[1] = hash, the bytes; interned  */
+    T_BYTES,     /* raw: f[0] = f[1] = length, then the bytes, which may
+                    be any. Also what holds bytecode                      */
     T_FLOAT,     /* raw: f[0] = the bits of a double                      */
     T_METHOD,    /* see M_* below                                         */
     T_BLOCK,     /* see B_* below                                         */
@@ -98,6 +101,13 @@ static inline int is_type(Value v, int t)
 /* Raw byte objects. */
 static inline size_t bytes_len(const Obj *o) { return (size_t)o->f[0]; }
 static inline char *bytes_ptr(Obj *o) { return (char *)&o->f[2]; }
+/* Either kind of string: text or bytes. */
+static inline int is_str(Value v)
+{
+    return is_type(v, T_STRING) || is_type(v, T_BYTES);
+}
+/* How many places it has: characters of a text, bytes of bytes. */
+static inline size_t str_places(const Obj *o) { return (size_t)o->f[1]; }
 
 /* Maps: the shape shared by every object cloned from the same literal. */
 enum { SLOT_PARENT = 1, SLOT_ASSIGNABLE = 2 };
@@ -452,6 +462,7 @@ enum {
     WK_SYM_PROVISIONAL,        /* #provisional, a method's status */
     WK_SYM_PROVISIONAL_FAILED, /* provisional:failedWith:because: */
     WK_LARGE,
+    WK_BYTES,
     WK_COUNT
 };
 
@@ -790,6 +801,13 @@ void template_free(Template *t);
 /* object.c */
 Obj *bytes_alloc(Vat *v, int type, size_t len);
 Value str_new(Vat *v, const char *s, size_t len);
+Value bytes_new(Vat *v, const char *s, size_t len);
+Obj *str_alloc(Vat *v, size_t len, size_t chars);
+void str_filled(Obj *o);
+size_t str_place(const Obj *o, size_t i);
+size_t utf8_count(const char *s, size_t len);
+size_t utf8_whole(const char *s, size_t len);
+long utf8_code(const char *s, size_t *n);
 void symtab_settle(Vat *v);
 Value sym_intern(Vat *v, const char *s, size_t len);
 Value float_new(Vat *v, double d);

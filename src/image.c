@@ -520,7 +520,7 @@ static void copy_text(char *dst, size_t cap, Value s, const char *otherwise)
 {
     const char *p = otherwise;
     size_t n = strlen(otherwise);
-    if (is_type(s, T_STRING) || is_type(s, T_SYMBOL)) {
+    if (is_str(s) || is_type(s, T_SYMBOL)) {
         p = bytes_ptr(OBJ(s));
         n = bytes_len(OBJ(s));
     }
@@ -1488,7 +1488,7 @@ int attempt_undo_prim(Vat *v, Value *res)
     Value why = P_ARG(0);
     const char *text = "the attempt was undone";
     size_t n = strlen(text);
-    if (is_type(why, T_STRING)) {
+    if (is_str(why)) {
         text = bytes_ptr(OBJ(why));
         n = bytes_len(OBJ(why));
     }
@@ -2699,7 +2699,7 @@ int resolver_settle_prim(Vat *v, Value *res)
             *res = P_RECV;
             return PRIM_OK;
         }
-        if (!is_type(P_ARG(2), T_STRING)) {
+        if (!is_str(P_ARG(2))) {
             vat_error(v, KIND("argument") "a promise is broken with a string that says why, "
                          "or with an error");
             return PRIM_FAIL;

@@ -15,7 +15,7 @@
  one text counts less than the first, and a short text says more with a
  word than a long one (that is BM25, which search engines have used since
  the nineties). A word is found also where it is not quite the same:
- `apple` and `apples`, `colour` and `color`, `Müller` and `muller`, `berry`
+ `apple` and `apples`, `colour` and `color`, `Muller` with two dots on its u and `muller`, `berry`
  in `strawberry`. Words are alike when enough of the threes of letters in
  them are the same, which goes for any language written with letters.
 
@@ -139,21 +139,16 @@ traits searchIndex addSlots: (|
         ^ out ).
     "The letters of ASCII as small ones, and those of Western Europe as what
      they are without what is on them. Others stay as they are."
-    plain: aText = ( | text out from i c |
+    plain: aText = ( | text out from i |
         text := aText asLowercase.
         i := text past: simple from: 1.
         i > text size ifTrue: [ ^ text ].
         out := streams new.
         from := 1.
         [ i <= text size ] whileTrue: [
-            c := i < text size ifTrue: [ text codeAt: i + 1 ] ifFalse: [ 0 ].
-            ((text codeAt: i) = 195 and: [ c between: 128 and: 191 ])
-                ifTrue: [
-                    out nextPutAll: (text copyFrom: from to: i - 1); nextPutAll: (bare at: c - 127).
-                    from := i + 2.
-                    i := from ]
-                ifFalse: [ i := i + 1 ].
-            i := text past: simple from: i ].
+            out nextPutAll: (text copyFrom: from to: i - 1); nextPutAll: (bare at: (text codeAt: i) - 191).
+            from := i + 1.
+            i := text past: simple from: from ].
         out nextPutAll: (text copyFrom: from to: text size).
         ^ out contents ).
     streams = traits writeStream.
@@ -182,15 +177,15 @@ traits searchIndex addSlots: (|
         ^ 'an index of ' , texts size printString , ' texts' ).
 |).
 
-"What a word is made of, a byte at a time: letters, digits, and whatever is
- beyond ASCII; what is between words is all the rest; and what `plain:` need
- not look at is ASCII."
+"What a word is made of: letters, digits, and whatever is beyond ASCII; what
+ is between words is all the rest; and what `plain:` leaves as it is."
 traits searchIndex addSlots: (|
     inWord = traits string setOf: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
     between = traits string setWithout: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
     simple = traits string setWithout: ''.
 |).
-128 to: 255 do: [ :c |
-    traits searchIndex inWord at: c + 1 put: true.
-    traits searchIndex between at: c + 1 put: nil.
-    traits searchIndex simple at: c + 1 put: nil ].
+"(The last place in a set is for all that have none.)"
+129 to: 257 do: [ :i |
+    traits searchIndex inWord at: i put: true.
+    traits searchIndex between at: i put: nil ].
+192 to: 255 do: [ :c | traits string set: traits searchIndex simple at: c put: nil ].

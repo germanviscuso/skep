@@ -17,6 +17,7 @@ _IntLimbs: integer asLimbs
 _LimbsAsInteger:: array limbsAsInteger:
 _IntPrintString: integer printString
 _IntAsCharacter: integer asCharacter
+_IntAsByte: integer asByte
 _IntAsFloat: integer asFloat
 _FloatPrintString: float printString
 _FloatTruncated: float truncated
@@ -29,6 +30,8 @@ _StrAt:: string at:
 _StrCodeAt:: string codeAt:
 _StrFrom:To:: string copyFrom:to:
 _StrPast:From:: string past:from:
+_StrAsText: bytes asText
+_StrAsBytes: string asBytes
 _StrAsSymbol: string asSymbol
 _StrAsFloat: string asFloat
 _StrPrint: string show
@@ -53,6 +56,7 @@ _PromiseState: promise state
 _PromiseValue: promise outcome
 _FarEq:: far ==
 _PortCall:: port ask:
+_PortBytes:: port askBytes:
 _PortName: port name
 abcde
 3

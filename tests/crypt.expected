@@ -13,7 +13,7 @@ nil
 nil
 nil
 nil
-''
+'' asBytes
 what is no key:
 a key is a string of 32 bytes
 to seal or open takes a string, a key of 32 bytes, a number used once of 12, and a string that goes with it

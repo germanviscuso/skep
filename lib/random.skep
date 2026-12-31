@@ -1,7 +1,7 @@
 "What nobody can guess, from the machine's own source of it.
 
      random hex: 16           sixteen bytes as 32 hexadecimal digits
-     random bytes: 16         the same as a string of bytes
+     random bytes: 16         the same as bytes
      random below: 6          a whole number from 0 to 5, each as likely
 
  It is a port the host hands to the top level and to nobody else, like
@@ -13,7 +13,7 @@ traits random addSlots: (|
     proto = traits random.
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
-    bytes: n = ( port ask: n printString ).
+    bytes: n = ( port askBytes: n printString ).
     hex: n = ( (self bytes: n) asHex ).
     "Numbers at the top that would make some answers likelier than others
      are thrown away."

@@ -8,4 +8,4 @@ bytes := [ :text | | all |
     all trimmed ].
 { 'printf "a\n"'. 'printf "\n\na\n\n"'. 'printf "\n"'. 'printf ""'. 'printf "a\r\n"'.
   'printf ".\n..\n."'. 'printf "a\\000b\\n\\377"' } do: [ :each |
-    (bytes value: (processes run: each) output) printLine ].
+    (bytes value: (processes run: each) bytes) printLine ].

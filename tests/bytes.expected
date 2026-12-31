@@ -1,6 +1,6 @@
 68656c6c6f
 hello
-{nil. nil. nil. ''}
+{nil. nil. nil. '' asBytes}
 {''. ''. true. true}
 {'Zg=='. 'Zg'. true. true}
 {'Zm8='. 'Zm8'. true. true}

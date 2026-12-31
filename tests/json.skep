@@ -39,4 +39,4 @@ b
 '' lines printLine.
 65 asCharacter printLine.
 (233 asCharacter codeAt: 1) printLine.
-256 asCharacter.
+55296 asCharacter.

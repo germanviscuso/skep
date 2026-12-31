@@ -25,6 +25,11 @@ texts := names collect: [ :each | files read: each ].
 text := traits writeStream new.
 texts do: [ :each | text nextPutAll: each ].
 text := text contents.
+"A method is told where its source is by counting characters, and the VM
+ counts bytes."
+text asBytes size = text size ifFalse: [
+    console complain: 'the kernel and the libraries are written in ASCII, and there is something else in one of the files\n'.
+    image leave: 1 ].
 
 writer := (|
     out = traits writeStream new.
@@ -64,7 +69,7 @@ writer := (|
         x isFloat ifTrue: [ ^ out nextPutAll: ' d'; nextPutAll: x printString ].
         self each: x do: [ :one | self value: one ] ).
     text: s as: tag = (
-        out nextPutAll: tag; nextPutAll: s size printString; nextPutAll: ':'; nextPutAll: s ).
+        out nextPutAll: tag; nextPutAll: s asBytes size printString; nextPutAll: ':'; nextPutAll: s ).
 |).
 
 "Code names primitives and instructions by number: here are the names."

@@ -4,6 +4,8 @@ traits port addSlots: (|
     isPort = ( true ).
     hasSlots = ( false ).
     ask: text = ( _PortCall: text ).
+    "The same, with the answer as the bytes it came in and not as a text."
+    askBytes: text = ( _PortBytes: text ).
     name = ( _PortName ).
     printString = ( 'a port' ).
 |).

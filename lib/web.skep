@@ -255,7 +255,9 @@ traits webRequest addSlots: (|
     parts = nil.
     queryText = ''.
     headers = {}.
+    "What was sent with it, as a text and as it came."
     body = ''.
+    bytes = '' asBytes.
     answers = traits webAnswer.
     streams = traits webStream.
     jsons = traits json.
@@ -267,7 +269,7 @@ traits webRequest addSlots: (|
         p := i > 0 ifTrue: [ aTarget copyFrom: 1 to: i - 1 ] ifFalse: [ aTarget ].
         (p startsWith: '/') ifTrue: [ p := helper steps: p ].
         ^ (| parent* = proto. site = aSite. method = aMethod. target = aTarget. path = p. queryText = q.
-             headers = pairs. body = aString. parts := {} |) ).
+             headers = pairs. bytes = aString asBytes. body = aString asText. parts := {} |) ).
     isBad = ( ^ ((path startsWith: '/') or: [ path = '*' ]) not ).
     header: aName = ( ^ heads header: aName in: headers ).
     header: aName ifAbsent: aString = ( | it | it := self header: aName. ^ it isNil ifTrue: [ aString ] ifFalse: [ it ] ).
@@ -528,7 +530,7 @@ traits sitePorter addSlots: (|
         vats current end ).
     say: status with: headers body: body = ( | text |
         text := self lineOf: status with: headers.
-        (status = 204 or: [ status = 304 ]) ifFalse: [ text := text , 'Content-Length: ' , body size printString , '\r\n' ].
+        (status = 204 or: [ status = 304 ]) ifFalse: [ text := text , 'Content-Length: ' , body asBytes size printString , '\r\n' ].
         text := text , '\r\n'.
         (head method = 'HEAD' or: [ status = 204 or: [ status = 304 ] ]) ifFalse: [ text := text , body ].
         [ c write: text ] onError: [ :e | gone := true ] ).
@@ -549,7 +551,7 @@ traits sitePorter addSlots: (|
     piece: aString = (
         gone ifTrue: [ ^ false ].
         (aString isEmpty or: [ head method = 'HEAD' ]) ifTrue: [ ^ true ].
-        [ c write: (head isOld ifTrue: [ aString ] ifFalse: [ (self hex: aString size) , '\r\n' , aString , '\r\n' ]) ]
+        [ c write: (head isOld ifTrue: [ aString ] ifFalse: [ (self hex: aString asBytes size) , '\r\n' , aString , '\r\n' ]) ]
             onError: [ :e | gone := true ].
         ^ gone not ).
     over = ( | went |
@@ -662,7 +664,7 @@ traits webHead addSlots: (|
             isOld ifFalse: [ from write: 'HTTP/1.1 100 Continue\r\n\r\n' ] ].
         size := 0.
         stream := bodies of: self on: from.
-        text := [ self body ] onError: [ :e | e kind == #limit ifTrue: [ self tooMuch ]. ^ e pass ].
+        text := [ self bytes ] onError: [ :e | e kind == #limit ifTrue: [ self tooMuch ]. ^ e pass ].
         "What may be said after the last piece."
         how isNil ifFalse: [ [ self line isEmpty ] whileFalse: [ nil ] ].
         ^ text ).

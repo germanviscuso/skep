@@ -12,6 +12,7 @@ true
 {'a'. 'b'. 'note.txt'. 'sub'}
 {'b'. 'c'. 'note.txt'. 'sub'}
 true
+true
 {'one'. 'two'}
 {'b'. 'bytes'. 'c'. 'note.txt'. 'sub'}
 {'empty'}

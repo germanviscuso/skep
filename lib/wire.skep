@@ -4,7 +4,7 @@
      traits wire read: text with: aTable
 
  Data is written out and arrives as a copy: integers, floats, strings,
- symbols, nil, true, false, and arrays of these. Anything else stays
+ bytes, symbols, nil, true, false, and arrays of these. Anything else stays
  where it is and is written as a number the table gives it, which is what
  makes a reference of it. The table understands
 
@@ -20,7 +20,8 @@
      i-12;          a whole number
      d2.5;          a float, as Skep prints it; d+; d-; d?; for the two
                     infinities and for what is no number
-     s5:hello       a string and how many bytes it has; y5:hello a symbol
+     s5:hello       a text and how many bytes it has; y5:hello a symbol
+     b5:hello       bytes, and how many
      a3:...         an array of three, and the three
      o7;            the writer's own 7
      u7;            the reader's own 7
@@ -41,20 +42,20 @@ traits wire addSlots: (|
     "Reading digits takes time that grows with the square of their number,
      so there is an end to how many are read, and so to how many are said."
     mostBits = 16384.
+    "The bytes that say it."
     write: value with: aTable = ( | out |
         out := streams new.
         self put: value on: out with: aTable depth: 0.
-        ^ out contents ).
+        ^ out contents asBytes ).
     put: value on: out with: aTable depth: depth = ( | kind said |
         kind := value _Kind.
         kind == #integer ifTrue: [
             value bitLength > mostBits ifTrue: [
                 ^ self error: 'an integer of more than 16384 bits cannot leave its image' kind: #crossing ].
             ^ out nextPutAll: 'i'; nextPutAll: value printString; nextPutAll: ';' ].
-        kind == #string ifTrue: [ ^ self put: value size printString as: 's' text: value on: out ].
-        kind == #symbol ifTrue: [ | text |
-            text := value asString.
-            ^ self put: text size printString as: 'y' text: text on: out ].
+        kind == #string ifTrue: [ ^ self put: value as: 's' on: out ].
+        kind == #bytes ifTrue: [ ^ self put: value as: 'b' on: out ].
+        kind == #symbol ifTrue: [ ^ self put: value asString as: 'y' on: out ].
         kind == #array ifTrue: [
             depth = deepest ifTrue: [
                 ^ self error: 'an array nested this deeply, or in itself, cannot leave its image' kind: #crossing ].
@@ -69,8 +70,8 @@ traits wire addSlots: (|
         said := aTable refer: value.
         out nextPutAll: ((said at: 1) ifTrue: [ 'o' ] ifFalse: [ 'u' ]);
             nextPutAll: (said at: 2) printString; nextPutAll: ';' ).
-    put: count as: letter text: text on: out = (
-        out nextPutAll: letter; nextPutAll: count; nextPutAll: ':'; nextPutAll: text ).
+    put: aString as: letter on: out = (
+        out nextPutAll: letter; nextPutAll: aString asBytes size printString; nextPutAll: ':'; nextPutAll: aString ).
     said: aFloat = (
         aFloat = aFloat ifFalse: [ ^ '?' ].
         aFloat - aFloat = 0.0 ifTrue: [ ^ aFloat printString ].
@@ -84,7 +85,7 @@ traits wireReader addSlots: (|
     text = ''.
     table = nil.
     at = 1.
-    on: aString with: aTable = ( (| parent* = proto. text = aString. table = aTable. at := 1 |) ).
+    on: aString with: aTable = ( (| parent* = proto. text = aString asBytes. table = aTable. at := 1 |) ).
     wrong: what = ( ^ self error: 'what came is no value: ' , what , ' at ' , at printString kind: #syntax ).
     all = ( | value |
         value := { self valueAt: 0 }.
@@ -99,7 +100,7 @@ traits wireReader addSlots: (|
         [ at <= to and: [ ((text codeAt: at) = mark) not ] ] whileTrue: [ at := at + 1 ].
         at > to ifTrue: [ at := from. ^ self wrong: 'a number with no end' ].
         at := at + 1.
-        ^ text copyFrom: from to: at - 2 ).
+        ^ (text copyFrom: from to: at - 2) asText ).
     wholeUpTo: mark = ( self whole: (self upTo: mark) ).
     whole: said = ( | n |
         n := said asInteger.
@@ -114,13 +115,19 @@ traits wireReader addSlots: (|
         n := self count.
         at := at + n.
         ^ text copyFrom: at - n to: at - 1 ).
+    readText = ( | bytes said |
+        bytes := self bytes.
+        said := bytes asText.
+        said = bytes ifFalse: [ ^ self wrong: 'a text that is none' ].
+        ^ said ).
     valueAt: depth = ( | letter out |
         at > text size ifTrue: [ ^ self wrong: 'an end too soon' ].
         letter := text codeAt: at.
         at := at + 1.
         letter = 105 ifTrue: [ ^ self whole: (self upTo: 59 most: 4934) ].
-        letter = 115 ifTrue: [ ^ self bytes ].
-        letter = 121 ifTrue: [ ^ self bytes asSymbol ].
+        letter = 115 ifTrue: [ ^ self readText ].
+        letter = 98 ifTrue: [ ^ self bytes ].
+        letter = 121 ifTrue: [ ^ self readText asSymbol ].
         letter = 97 ifTrue: [ | n |
             depth = deepest ifTrue: [ ^ self wrong: 'arrays too deep' ].
             n := self count.

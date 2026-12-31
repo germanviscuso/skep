@@ -24,9 +24,10 @@ files rename: dir , '/a' to: dir , '/c'.
 (files list: dir) printLine.
 
 "Bytes of every kind come back as they went."
-all := 0 asCharacter , 255 asCharacter , '\n' , 13 asCharacter.
+all := traits bytes withAll: #(0 255 10 13).
 files write: all to: dir , '/bytes'.
-((files read: dir , '/bytes') = all) printLine.
+((files readBytes: dir , '/bytes') = all) printLine.
+[ files read: dir , '/bytes' ] onError: [ :e | (e kind == #syntax) printLine ].
 
 "The directory, and nothing that is not under it."
 work := files in: dir.

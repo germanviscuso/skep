@@ -55,7 +55,8 @@ searching := (|
     testOtherLetters = (
         index at: 4 put: 'Привет, мир'.
         index at: 5 put: '日本 語'.
-        self assert: (index wordsOf: 'Привет, мир') asArray equals: { 'Привет'. 'мир' }.
+        self assert: (index wordsOf: 'Привет, мир') asArray equals: { 'привет'. 'мир' }.
+        self assert: (self keysOf: 'ПРИВЕТ') equals: { 4 }.
         self assert: (self keysOf: 'мир') equals: { 4 }.
         self assert: (self keysOf: '日本') equals: { 5 } ).
     testPutAgain = (

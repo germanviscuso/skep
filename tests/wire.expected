@@ -23,4 +23,7 @@ false
 {#crossing. 'a port is of its own image, and cannot leave it'}
 true
 {#crossing. 'an integer of more than 16384 bits cannot leave its image'}
+'61333a73343a61c3b16f62343a61c3b16f62313aff' fromHex
+{'año'. 'año' asBytes. 'ff' fromHex}
+{#syntax. 'what came is no value: a text that is none at 6'}
 {#syntax. 'what came is no value: a number with no end at 2'}

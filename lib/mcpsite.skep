@@ -108,6 +108,6 @@ traits mcpEndpoint addSlots: (|
     plain: value = (
         value isNil ifTrue: [ ^ nil ].
         ((value startsWith: '=?base64?') and: [ value endsWith: '?=' ]) ifFalse: [ ^ value ].
-        ^ [ (value copyFrom: 10 to: value size - 2) fromBase64 ] onError: [ :e | nil ] ).
+        ^ [ (value copyFrom: 10 to: value size - 2) fromBase64 asText ] onError: [ :e | nil ] ).
     printString = ( ^ 'the web address of ' , server printString ).
 |).

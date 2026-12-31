@@ -198,7 +198,7 @@ traits compiler addSlots: (|
     statement: text from: start = ( self clone statementIn: text from: start ).
 
     statementIn: text from: start = ( | top |
-        src := text.
+        src := text asText.
         len := src size.
         pos := start.
         runtime := false.
@@ -226,7 +226,7 @@ traits compiler addSlots: (|
         ^ aLobby doIt ).
 
     object: text runtime: flag = ( | top |
-        src := '(|' , text , '|)'.
+        src := '(|' , text asText , '|)'.
         len := src size.
         pos := 0.
         runtime := flag.
@@ -341,6 +341,7 @@ traits compiler addSlots: (|
         tokLen := 0.
         len < p ifTrue: [ tokType := #eof. ^ self ].
         ch := src codeAt: p.
+        ch > 255 ifTrue: [ pos := p. ^ self stray ].
         class := classes at: ch + 1.
         class = 4 ifTrue: [ ^ self readWord ].
         class = 3 ifTrue: [ ^ self readNumber ].
@@ -363,7 +364,8 @@ traits compiler addSlots: (|
             tokLen := pos - tokStart.
             tokValue := (src copyFrom: p to: pos) asSymbol.
             ^ self ].
-        ^ self fail: 'unexpected character ''' , (src copyFrom: pos to: pos) , '''' ).
+        ^ self stray ).
+    stray = ( self fail: 'unexpected character ''' , (src copyFrom: pos to: pos) , '''' ).
 
     readWord = ( | from p |
         from := pos + 1.

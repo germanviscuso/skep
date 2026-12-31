@@ -127,10 +127,10 @@ try := [ :said | | k |
 frame := [ :text | text size printString , '\n' , text ].
 try value: 'GET / HTTP/1.1\r\n'.
 try value: 'skep link 1\n'.
-try value: 'skep link 2\nmany\n'.
-try value: 'skep link 2\n5000\n'.
-try value: 'skep link 2\n' , (frame value: 'a3:y4:openi1;s4:none').
-try value: 'skep link 2\n' , (frame value: 'no handshake, though it is long enough to be one').
+try value: 'skep link 3\nmany\n'.
+try value: 'skep link 3\n5000\n'.
+try value: 'skep link 3\n' , (frame value: 'a3:y4:openi1;s4:none').
+try value: 'skep link 3\n' , (frame value: 'no handshake, though it is long enough to be one').
 
 'who does, and has something else in mind:' printLine.
 "Shakes hands as an end does, says some things, and shows what it is told.
@@ -138,8 +138,8 @@ try value: 'skep link 2\n' , (frame value: 'no handshake, though it is long enou
 talk := [ :known :block | | k me text n |
     k := sockets connectAt: path.
     k patience: 10000.
-    me := traits noise calling: door name fromBase64 with: (random bytes: 32) prologue: 'skep link 2'.
-    k write: 'skep link 2\n' , (frame value: me hello).
+    me := traits noise calling: door name fromBase64 with: (random bytes: 32) prologue: 'skep link 3'.
+    k write: 'skep link 3\n' , (frame value: me hello).
     k readLine printLine.
     (me heard: (k read: k readLine asInteger)) printLine.
     say := [ :what | k write: (frame value: (me sends seal: what)) ].
@@ -181,7 +181,7 @@ l := sockets listenAt: path , '.other'.
     k readLine printLine.
     "It is told nothing by then that has the secret in it."
     ((k read: 48) includesSubstring: secret) printLine.
-    k write: 'skep link 2\n' , (frame value: (random bytes: 48)).
+    k write: 'skep link 3\n' , (frame value: (random bytes: 48)).
     k readLine printLine.
     k close ] value.
 l close.

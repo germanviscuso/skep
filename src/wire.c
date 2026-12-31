@@ -452,6 +452,9 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
     case T_STRING:
         wire_text(w, 's', bytes_ptr(o), bytes_len(o));
         return 0;
+    case T_BYTES:
+        wire_text(w, 'B', bytes_ptr(o), bytes_len(o));
+        return 0;
     case T_SYMBOL:
         wire_text(w, 'y', bytes_ptr(o), bytes_len(o));
         return 0;
@@ -531,9 +534,6 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
                 return r;
             }
         }
-        return 0;
-    case T_BYTES:
-        wire_text(w, 'B', bytes_ptr(o), bytes_len(o));
         return 0;
     default: /* blocks, promises, contexts */
         return put_far(v, w, x);

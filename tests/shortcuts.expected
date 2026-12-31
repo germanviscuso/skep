@@ -5,7 +5,7 @@
 1
 bounds
 bounds
-a table of characters has 256 places
+a set of characters is an array
 {1. 2. 3. nil. nil}
 {1. 2}
 {}

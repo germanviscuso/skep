@@ -17,4 +17,9 @@ big := (1 bitShift: 16384) - 1.
 said := traits wire write: { big. 0 - big. 4611686018427387904 } with: nil.
 ((traits wire read: said with: nil) = { big. 0 - big. 4611686018427387904 }) printLine.
 ([ traits wire write: big + 1 with: nil ] onError: [ :e | { e kind. e message } ]) printLine.
+"A text and bytes are two kinds, and how long they are is said in bytes."
+said := traits wire write: { 'año'. 'año' asBytes. 255 asByte } with: nil.
+said printString printLine.
+(traits wire read: said with: nil) printLine.
+([ traits wire read: 's2:a' , 255 asByte with: nil ] onError: [ :e | { e kind. e message } ]) printLine.
 ([ traits wire read: 'i' , (big * 100) printString , ';' with: nil ] onError: [ :e | { e kind. e message } ]) printLine.

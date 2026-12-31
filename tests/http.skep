@@ -59,7 +59,7 @@ webServer := (|
         (path startsWith: '/echo') ifTrue: [
             ^ self say: (json write: (json object: { 'method'. words at: 1. 'path'. path. 'port'. n. 'headers'. headers. 'body'. body })) to: c ].
         ^ self say: 'what?' to: c ).
-    say: text to: c = ( c write: 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ' , text size printString , '\r\n\r\n' , text ).
+    say: text to: c = ( c write: 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ' , text asBytes size printString , '\r\n\r\n' , text ).
     send: status on: address to: c = ( c write: 'HTTP/1.1 ' , status , '\r\nLocation: ' , address , '\r\nContent-Length: 2\r\n\r\nno' ).
 |).
 

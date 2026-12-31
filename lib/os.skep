@@ -7,7 +7,7 @@
 
      r := processes run: 'ls src'.
      r status        0 if the command ended well, as it says itself
-     r output        what it wrote, as a string
+     r output        what it wrote, as a text; r bytes, as it came
      r lines         the same, a line at a time
      r micros        how long it took, in microseconds
 
@@ -23,7 +23,8 @@
      console program     that file, `tool.skep`; console folder, the
                          directory it is in
 
-     files read: 'notes.txt'               the whole file, a string
+     files read: 'notes.txt'               the whole file, a text
+     files readBytes: 'photo.png'          the same for what is no text
      files write: 'text' to: 'notes.txt'   made, or what it had replaced
      files append: 'more' to: 'notes.txt'
      files exists: 'notes.txt'             files isDirectory: 'src'
@@ -46,6 +47,7 @@ traits outcome addSlots: (|
     status = 0.
     micros = 0.
     output = ''.
+    bytes = '' asBytes.
     succeeded = ( status = 0 ).
     lines = ( output lines ).
     "What it wrote without the line ends at its end, which is what a
@@ -64,11 +66,11 @@ traits processes addSlots: (|
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     "Have the machine's shell run a command line, and wait for it."
-    run: aString = ( self outcomeOf: (port ask: 'run ' , aString) ).
+    run: aString = ( self outcomeOf: (port askBytes: 'run ' , aString) ).
     "The same, with a text for the command to read."
     run: aString input: aText = (
         self outcomeOf:
-            (port ask: 'feed ' , aString size printString , '\n' , aString , aText) ).
+            (port askBytes: 'feed ' , aString asBytes size printString , '\n' , aString , aText) ).
     "Have the shell run a command line and go on: answers a connection
      (lib/net.skep) to it. What is written to it the command reads, what
      it writes is read from it, and a vat that reads and finds nothing
@@ -87,7 +89,7 @@ traits processes addSlots: (|
         how := (reply copyFrom: 1 to: i - 1) asInteger.
         took := (reply copyFrom: i + 1 to: j - 1) asInteger.
         said := reply copyFrom: j + 1 to: reply size.
-        ^ (| parent* = outcomes. status = how. micros = took. output = said |) ).
+        ^ (| parent* = outcomes. status = how. micros = took. bytes = said. output = said asText |) ).
     printString = ( 'the machine''s processes' ).
 |).
 
@@ -145,7 +147,7 @@ traits console addSlots: (|
      gives the terminal back as it was."
     raw = ( port ask: 'raw'. ^ self ).
     cooked = ( port ask: 'cooked'. ^ self ).
-    "What has been typed: at least one byte, and as many as are there;
+    "What has been typed, as bytes: at least one, and as many as are there;
      nil when there is no more input. The vat waits for it alone."
     keys = ( self keysAsked: 'keys' ).
     "The same, with the terminal handing keys over as `raw` has it:
@@ -155,9 +157,11 @@ traits console addSlots: (|
     "A line that is typed, when its end has come: what `readLine`
      answers, but always what is typed now, whatever else the program
      has been told to replay."
-    typedLine = ( self keysAsked: 'keys line' ).
+    typedLine = ( | line |
+        line := self keysAsked: 'keys line'.
+        ^ line isNil ifTrue: [ nil ] ifFalse: [ line asText ] ).
     keysAsked: how = ( | reply |
-        reply := port ask: how.
+        reply := port askBytes: how.
         (reply codeAt: 1) = 48 ifTrue: [ ^ nil ].
         ^ reply copyFrom: 2 to: reply size ).
     "Wait until this program is a prompt: it is at once in one that was
@@ -169,13 +173,15 @@ traits console addSlots: (|
     "Text for whoever runs the program and not for what reads its
      output: it goes to standard error."
     complain: aString = (
-        port ask: 'error ' , aString size printString , '\n' , aString.
+        port ask: 'error ' , aString asBytes size printString , '\n' , aString.
         ^ self ).
     printString = ( 'the console' ).
 |).
 
-"The machine's files. A file is read and written whole, as a string,
- which in Skep is bytes. What goes wrong is an error that says what and
+"The machine's files. A file is read and written whole. `read:` answers a
+ text, and is an error for a file that is none (UTF-8 is what a text is
+ written in); `readBytes:` answers what is there, whatever it is. What is
+ written is a text or bytes. What goes wrong is an error that says what and
  with which path.
 
  `in:` answers files that are a directory and what is under it: paths
@@ -191,11 +197,17 @@ traits files addSlots: (|
         p := port.
         r := self path: aPath.
         ^ (| parent* = proto. port = p. root = r |) ).
-    read: aPath = ( self ask: 'read ' , (self path: aPath) about: aPath ).
+    read: aPath = ( | bytes text |
+        bytes := self readBytes: aPath.
+        text := bytes asText.
+        text = bytes ifFalse: [
+            ^ self error: 'that is not a text, and readBytes: reads what is: ' , aPath kind: #syntax ].
+        ^ text ).
+    readBytes: aPath = ( self ask: 'read ' , (self path: aPath) about: aPath ).
     write: aText to: aPath = ( self put: 'write' text: aText at: aPath ).
     append: aText to: aPath = ( self put: 'append' text: aText at: aPath ).
     "The names in a directory, in the order of their bytes."
-    list: aPath = ( (self ask: 'list ' , (self path: aPath) about: aPath) lines ).
+    list: aPath = ( (self ask: 'list ' , (self path: aPath) about: aPath) asText lines ).
     exists: aPath = ( (self kind: aPath) ~= 'none' ).
     isDirectory: aPath = ( (self kind: aPath) = 'directory' ).
     isFile: aPath = ( (self kind: aPath) = 'file' ).
@@ -208,18 +220,18 @@ traits files addSlots: (|
     remove: aPath = ( self ask: 'remove ' , (self path: aPath) about: aPath. ^ nil ).
     rename: aPath to: another = ( | from |
         from := self path: aPath.
-        self ask: 'rename ' , from size printString , '\n' , from , (self path: another) about: aPath.
+        self ask: 'rename ' , from asBytes size printString , '\n' , from , (self path: another) about: aPath.
         ^ nil ).
     makeDirectory: aPath = ( self ask: 'mkdir ' , (self path: aPath) about: aPath. ^ nil ).
 
     put: how text: aText at: aPath = ( | p |
         aText isString ifFalse: [ ^ self error: 'what is written to a file is a string' ].
         p := self path: aPath.
-        self ask: how , ' ' , p size printString , '\n' , p , aText about: aPath.
+        self ask: how , ' ' , p asBytes size printString , '\n' , p , aText about: aPath.
         ^ aText ).
     "What the machine says of a path, in words: `none`, `directory`,
      `other`, or `file` with its size and when it was changed."
-    stat: aPath = ( (self ask: 'stat ' , (self path: aPath) about: aPath) ).
+    stat: aPath = ( (self ask: 'stat ' , (self path: aPath) about: aPath) asText ).
     kind: aPath = ( | said |
         said := self stat: aPath.
         (said startsWith: 'file ') ifTrue: [ ^ 'file' ].
@@ -232,7 +244,7 @@ traits files addSlots: (|
         ^ { 'file'. (said copyFrom: 6 to: space - 1) asInteger.
             (said copyFrom: space + 1 to: said size) asInteger } ).
     ask: request about: aPath = (
-        ^ [ port ask: request ] onError: [ :e |
+        ^ [ port askBytes: request ] onError: [ :e |
             self error: e message , ': ' , aPath
                  kind: ((e message startsWith: 'there is no such file') ifTrue: [ #missing ] ifFalse: [ e kind ]) ] ).
     "The path the machine is asked about."

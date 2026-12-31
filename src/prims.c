@@ -340,10 +340,27 @@ static int prim_int_print_string(Vat *v, Value *res)
  * bytes it has worked out (a JSON escape, a UTF-8 sequence). */
 static int prim_int_as_character(Vat *v, Value *res)
 {
+    long long c = IS_INT(P_RECV) ? (long long)INT_VAL(P_RECV) : -1;
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF))
+        return fail(v, "no character has that number");
+    char b[4];
+    size_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (n == 1)
+        b[0] = (char)c;
+    else
+        for (size_t i = n; i > 0; i--, c >>= 6)
+            b[i - 1] = (char)(i > 1 ? 0x80 | (c & 0x3F)
+                                    : ((0xF00 >> n) & 0xFF) | c);
+    *res = str_new(v, b, n);
+    return PRIM_OK;
+}
+
+static int prim_int_as_byte(Vat *v, Value *res)
+{
     if (!IS_INT(P_RECV) || INT_VAL(P_RECV) < 0 || INT_VAL(P_RECV) > 255)
-        return fail(v, "asCharacter needs an integer from 0 to 255");
+        return fail(v, "a byte is an integer from 0 to 255");
     char byte = (char)(unsigned char)INT_VAL(P_RECV);
-    *res = str_new(v, &byte, 1);
+    *res = bytes_new(v, &byte, 1);
     return PRIM_OK;
 }
 
@@ -407,7 +424,7 @@ static int prim_float_sqrt(Vat *v, Value *res)
  * and a string of the same letters have the same one. */
 static int prim_str_hash(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING) && !is_type(P_RECV, T_SYMBOL))
+    if (!is_str(P_RECV) && !is_type(P_RECV, T_SYMBOL))
         return fail(v, "not a string");
     Obj *o = OBJ(P_RECV);
     uint64_t h = 1469598103934665603ull;
@@ -423,20 +440,30 @@ static int prim_str_hash(Vat *v, Value *res)
 
 static int prim_str_size(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING) && !is_type(P_RECV, T_SYMBOL))
+    if (is_str(P_RECV))
+        *res = MK_INT((int64_t)str_places(OBJ(P_RECV)));
+    else if (is_type(P_RECV, T_SYMBOL))
+        *res = MK_INT((int64_t)utf8_count(bytes_ptr(OBJ(P_RECV)),
+                                          bytes_len(OBJ(P_RECV))));
+    else
         return fail(v, "not a string");
-    *res = MK_INT((int64_t)bytes_len(OBJ(P_RECV)));
     return PRIM_OK;
 }
 
+/* Two texts are a text. Bytes with anything are bytes. */
 static int prim_str_concat(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING) || !is_type(P_ARG(0), T_STRING))
+    if (!is_str(P_RECV) || !is_str(P_ARG(0)))
         return fail(v, "',' needs two strings");
     size_t la = bytes_len(OBJ(P_RECV)), lb = bytes_len(OBJ(P_ARG(0)));
-    Obj *o = bytes_alloc(v, T_STRING, la + lb);
+    int text = is_type(P_RECV, T_STRING) && is_type(P_ARG(0), T_STRING);
+    Obj *o = text ? str_alloc(v, la + lb, str_places(OBJ(P_RECV)) +
+                                              str_places(OBJ(P_ARG(0))))
+                  : bytes_alloc(v, T_BYTES, la + lb);
     memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)), la);
     memcpy(bytes_ptr(o) + la, bytes_ptr(OBJ(P_ARG(0))), lb);
+    if (text)
+        str_filled(o);
     *res = VAL(o);
     return PRIM_OK;
 }
@@ -444,7 +471,7 @@ static int prim_str_concat(Vat *v, Value *res)
 static int prim_str_eq(Vat *v, Value *res)
 {
     Value a = P_RECV, b = P_ARG(0);
-    if (!is_type(a, T_STRING) || !is_type(b, T_STRING)) {
+    if (!is_str(a) || !is_str(b)) {
         *res = V_FALSE;
         return PRIM_OK;
     }
@@ -454,16 +481,31 @@ static int prim_str_eq(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+static char *copy_out(Vat *v, Value x, size_t *len);
+
+/* The places from `a` up to but not with `b`, counted from 0, as a string of
+ * the same kind. */
+static Value str_slice(Vat *v, size_t a, size_t b)
+{
+    size_t from = str_place(OBJ(P_RECV), a), to = str_place(OBJ(P_RECV), b);
+    Obj *o = is_type(P_RECV, T_STRING) ? str_alloc(v, to - from, b - a)
+                                       : bytes_alloc(v, T_BYTES, to - from);
+    memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)) + from, to - from);
+    if (is_type(P_RECV, T_STRING))
+        str_filled(o);
+    return VAL(o);
+}
+
 /*
- * There is no character type. `at:` answers the one-character string at a
- * position and `codeAt:` the byte there as an integer.
+ * There is no character type. `at:` answers the string of one character (or
+ * one byte) at a place, and `codeAt:` its number.
  */
 static int str_index(Vat *v, int64_t *i)
 {
-    if (!is_type(P_RECV, T_STRING) || !IS_INT(P_ARG(0)))
+    if (!is_str(P_RECV) || !IS_INT(P_ARG(0)))
         return fail(v, "a string is indexed with an integer");
     *i = INT_VAL(P_ARG(0));
-    if (*i < 1 || (uint64_t)*i > bytes_len(OBJ(P_RECV)))
+    if (*i < 1 || (uint64_t)*i > str_places(OBJ(P_RECV)))
         return fail(v, KIND("bounds") "string index out of bounds");
     return PRIM_OK;
 }
@@ -473,31 +515,43 @@ static int prim_str_at(Vat *v, Value *res)
     int64_t i;
     if (str_index(v, &i) != PRIM_OK)
         return PRIM_FAIL;
-    Obj *o = bytes_alloc(v, T_STRING, 1);
-    bytes_ptr(o)[0] = bytes_ptr(OBJ(P_RECV))[i - 1];
-    *res = VAL(o);
+    *res = str_slice(v, (size_t)i - 1, (size_t)i);
     return PRIM_OK;
 }
 
-/* `aString _StrPast: table From: start`: the first place from start on
- * whose byte is not one for which the table, an array of 256, holds true;
- * one more than the size if there is none. */
+/*
+ * The first place from `start` on whose character is not in `aSet`, one
+ * past the end if there is none. A set is an array that has true at the
+ * places of the characters in it, 0 being the first; its last place goes
+ * for every character that has no place of its own.
+ */
 static int prim_str_past(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING))
+    if (!is_str(P_RECV))
         return fail(v, "not a string");
-    if (!is_type(P_ARG(0), T_ARRAY) || obj_size(OBJ(P_ARG(0))) != 256)
-        return fail(v, "a table of characters has 256 places");
+    if (!is_type(P_ARG(0), T_ARRAY) || obj_size(OBJ(P_ARG(0))) == 0)
+        return fail(v, "a set of characters is an array");
     Obj *s = OBJ(P_RECV);
-    const unsigned char *b = (const unsigned char *)bytes_ptr(s);
+    const char *b = bytes_ptr(s);
     const Value *in = OBJ(P_ARG(0))->f;
-    int64_t n = (int64_t)bytes_len(s);
+    size_t last = obj_size(OBJ(P_ARG(0))) - 1, c;
+    int64_t n = (int64_t)str_places(s);
     if (!IS_INT(P_ARG(1)) || INT_VAL(P_ARG(1)) < 1 ||
         INT_VAL(P_ARG(1)) > n + 1)
         return fail(v, KIND("bounds") "a place in a string is from 1 to one past its end");
     int64_t i = INT_VAL(P_ARG(1)) - 1;
-    while (i < n && in[b[i]] == V_TRUE)
-        i++;
+    if (bytes_len(s) == (size_t)n) {
+        while (i < n && (c = (unsigned char)b[i],
+                         in[c < last ? c : last] == V_TRUE))
+            i++;
+    } else {
+        size_t at = str_place(s, (size_t)i), size;
+        for (; i < n; i++, at += size) {
+            c = (size_t)utf8_code(b + at, &size);
+            if (in[c < last ? c : last] != V_TRUE)
+                break;
+        }
+    }
     *res = MK_INT(i + 1);
     return PRIM_OK;
 }
@@ -507,23 +561,56 @@ static int prim_str_code_at(Vat *v, Value *res)
     int64_t i;
     if (str_index(v, &i) != PRIM_OK)
         return PRIM_FAIL;
-    *res = MK_INT((unsigned char)bytes_ptr(OBJ(P_RECV))[i - 1]);
+    Obj *o = OBJ(P_RECV);
+    size_t n;
+    if (bytes_len(o) == str_places(o))
+        *res = MK_INT((unsigned char)bytes_ptr(o)[i - 1]);
+    else
+        *res = MK_INT(utf8_code(bytes_ptr(o) + str_place(o, (size_t)i - 1), &n));
     return PRIM_OK;
 }
 
 static int prim_str_from_to(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING) || !IS_INT(P_ARG(0)) || !IS_INT(P_ARG(1)))
+    if (!is_str(P_RECV) || !IS_INT(P_ARG(0)) || !IS_INT(P_ARG(1)))
         return fail(v, "copyFrom:to: needs a string and two integers");
     int64_t a = INT_VAL(P_ARG(0)), b = INT_VAL(P_ARG(1));
-    int64_t len = (int64_t)bytes_len(OBJ(P_RECV));
-    if (a < 1 || b > len || a > b + 1)
+    if (a < 1 || b > (int64_t)str_places(OBJ(P_RECV)) || a > b + 1)
         return fail(v, KIND("bounds") "string range out of bounds");
-    size_t n = (size_t)(b - a + 1);
-    Obj *o = bytes_alloc(v, T_STRING, n);
-    memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)) + (a - 1), n);
-    *res = VAL(o);
+    *res = str_slice(v, (size_t)a - 1, (size_t)b);
     return PRIM_OK;
+}
+
+/* A text as the bytes it is written in, and bytes as the text they are. */
+static int prim_str_as(Vat *v, Value *res, int type)
+{
+    if (!is_str(P_RECV))
+        return fail(v, "not a string");
+    *res = P_RECV;
+    if (is_type(P_RECV, type))
+        return PRIM_OK;
+    if (type == T_BYTES) {
+        size_t n = bytes_len(OBJ(P_RECV));
+        Obj *o = bytes_alloc(v, T_BYTES, n);
+        memcpy(bytes_ptr(o), bytes_ptr(OBJ(P_RECV)), n);
+        *res = VAL(o);
+        return PRIM_OK;
+    }
+    size_t len;
+    char *tmp = copy_out(v, P_RECV, &len);
+    *res = str_new(v, tmp, len);
+    free(tmp);
+    return PRIM_OK;
+}
+
+static int prim_str_as_text(Vat *v, Value *res)
+{
+    return prim_str_as(v, res, T_STRING);
+}
+
+static int prim_str_as_bytes(Vat *v, Value *res)
+{
+    return prim_str_as(v, res, T_BYTES);
 }
 
 /* Copy a heap string out so that it can be passed to an allocator. */
@@ -558,7 +645,7 @@ static int prim_str_as_symbol(Vat *v, Value *res)
  */
 static int prim_str_as_float(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING))
+    if (!is_str(P_RECV))
         return fail(v, "not a string");
     char buf[64];
     size_t n = bytes_len(OBJ(P_RECV)), i = 0, digits = 0;
@@ -610,7 +697,7 @@ static int prim_sym_as_string(Vat *v, Value *res)
 
 static int prim_str_print(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING))
+    if (!is_str(P_RECV))
         return fail(v, "only a string can be printed directly");
     Obj *s = OBJ(P_RECV);
     if (v->host.write) {
@@ -797,14 +884,14 @@ static int raise(Vat *v, int shown)
 {
     char text[401];
     size_t n = 0;
-    if (is_type(P_ARG(0), T_STRING)) {
+    if (is_str(P_ARG(0))) {
         const char *s = bytes_ptr(OBJ(P_ARG(0)));
         size_t len = bytes_len(OBJ(P_ARG(0)));
         for (; n < len && n < sizeof text - 1; n++)
             text[n] = s[n] >= 1 && s[n] <= 5 ? '?' : s[n];
     }
-    text[n] = 0;
-    if (!is_type(P_ARG(0), T_STRING))
+    text[utf8_whole(text, n)] = 0;
+    if (!is_str(P_ARG(0)))
         vat_error(v, "error");
     else if (shown)
         vat_error(v, "%s", text);
@@ -873,6 +960,7 @@ static int prim_kind(Vat *v, Value *res)
         case T_FLOAT: k = "float"; break;
         case T_LARGE: k = "integer"; break;
         case T_STRING: k = "string"; break;
+        case T_BYTES: k = "bytes"; break;
         case T_SYMBOL: k = "symbol"; break;
         case T_ARRAY: k = "array"; break;
         case T_BLOCK: k = "block"; break;
@@ -1064,7 +1152,7 @@ static int prim_port_call(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_PORT))
         return fail(v, "only a port can be asked");
-    if (!is_type(P_ARG(0), T_STRING))
+    if (!is_str(P_ARG(0)))
         return fail(v, "a port is asked with a string");
     if (!attempt_allows(v, P_RECV))
         return fail(v, KIND("attempt") "this port may not be asked inside the attempt: "
@@ -1076,6 +1164,16 @@ static int prim_port_call(Vat *v, Value *res)
     v->shown = 0;
     *res = V_NIL;
     return PRIM_OK;
+}
+
+/* The same, for an answer that is wanted as bytes. What is left on the stack
+ * for the answer to replace says so (skep_reply). */
+static int prim_port_bytes(Vat *v, Value *res)
+{
+    int done = prim_port_call(v, res);
+    if (done == PRIM_OK)
+        *res = V_FALSE;
+    return done;
 }
 
 static int prim_port_name(Vat *v, Value *res)
@@ -1214,6 +1312,7 @@ const PrimDef skep_prims[] = {
     {"_LimbsAsInteger:", 1, prim_limbs_as_int},
     {"_IntPrintString", 0, prim_int_print_string},
     {"_IntAsCharacter", 0, prim_int_as_character},
+    {"_IntAsByte", 0, prim_int_as_byte},
     {"_IntAsFloat", 0, prim_int_as_float},
     {"_FloatPrintString", 0, prim_float_print_string},
     {"_FloatTruncated", 0, prim_float_truncated},
@@ -1230,6 +1329,8 @@ const PrimDef skep_prims[] = {
     {"_StrCodeAt:", 1, prim_str_code_at},
     {"_StrFrom:To:", 2, prim_str_from_to},
     {"_StrPast:From:", 2, prim_str_past},
+    {"_StrAsText", 0, prim_str_as_text},
+    {"_StrAsBytes", 0, prim_str_as_bytes},
     {"_StrAsSymbol", 0, prim_str_as_symbol},
     {"_StrAsFloat", 0, prim_str_as_float},
     {"_StrPrint", 0, prim_str_print},
@@ -1335,6 +1436,7 @@ const PrimDef skep_prims[] = {
     {"_Primitives", 0, primitives_prim},
     {"_HaltArm:", 1, outside_halt_arm_prim},
     {"_PortCall:", 1, prim_port_call},
+    {"_PortBytes:", 1, prim_port_bytes},
     {"_PortName", 0, prim_port_name},
 };
 

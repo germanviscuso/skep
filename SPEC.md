@@ -80,6 +80,46 @@ both were rounded before they were divided, and goes the exact way now.
 large ones. A number below zero is what it is in two's complement with its
 sign going on for ever.
 
+### Texts and bytes
+
+There are two kinds of string, and they are two kinds of object for the VM.
+A *text* (`T_STRING`) is UTF-8 and never anything else: whoever makes one of
+bytes that are not, whether that is the host with an answer or Skep code with
+`asText`, gets U+FFFD in the place of what is no character, by the rule web
+browsers have for how many bytes one stands for. *Bytes* (`T_BYTES`) are
+whatever they are. `traits bytes` inherits from `traits string`, and what
+differs is a dozen methods.
+
+- *Places are characters.* `size`, `at:`, `codeAt:`, `copyFrom:to:` and
+  `past:from:` count code points in a text and bytes in bytes, by the same
+  primitives.
+- *Finding one.* A text knows how many characters it has. If that is how many
+  bytes it has it is ASCII, and a place is found by adding. Any other of more
+  than 32 characters has a table behind its bytes, where every 32nd begins.
+  Both are made with the text, in one pass over what was copied anyway.
+  Nothing is remembered later (where the last one was found, say): vats on
+  several threads share texts, and a run may not depend on it.
+- *Why not wider characters in memory*, as Python has them and Smalltalk: a
+  text would be written anew each time it goes in or out, and nearly all of
+  them do; one emoji would make a text four times as large.
+- *Equality and hash are of the bytes*, whichever kind the two are, so that
+  what came from a socket can be compared with what a program has in quotes.
+- *Ports.* The host is given bytes and gives them. Which kind an answer is to
+  be is the asker's to say, `ask:` or `askBytes:`; a request that waits says
+  so in its own frame, by what the answer will replace on the stack (nil or
+  false), so there is nothing new in a vat's record or a journal.
+- *Messages.* Both kinds cross to other vats as copies, and to other images.
+- *Sets of characters* are arrays (`traits string setOf:`), whose last place
+  is for all characters beyond them.
+
+Why not one kind that is both, as before: `at:` answered a third of a
+character for whoever wrote in anything but English, a text cut to a length
+could end in half of one, and that went into the JSON for a model.
+
+The kernel and the libraries are written in ASCII (tools/kernel.skep sees to
+it), since a method is told where its source is by the VM in bytes and by the
+compiler in characters.
+
 ### Lookup
 
 Sending `foo` to an object looks for a slot named `foo`:
@@ -193,8 +233,8 @@ Rules worth knowing:
 - Strings accept `''` for a quote and the escapes `\n`, `\t`, `\r`, `\\`.
 - Indexing is 1-based.
 - There is no character type. `'hello' at: 1` is the string `'h'`;
-  `codeAt:` answers the byte as an integer. Strings are bytes, so a
-  character outside ASCII takes more than one position.
+  `codeAt:` answers the number of the character. Strings are texts, which
+  are characters, or bytes ("Texts and bytes", section 2).
 - `selector = ? 'what it should do'` declares a method without writing it
   (section 7). Write a space between `=` and `?`. Examples may follow the
   description: `example: (double: 3) = 6`.
@@ -2512,8 +2552,8 @@ speak to another program, which is what a driver does.
 
 For JSON and for anything else that works a string out a byte at a time
 there is one new primitive, `_IntAsCharacter` (`65 asCharacter`): the
-string of one byte. Skep code could read a string's bytes (`codeAt:`) but
-had no way to make a string of bytes that were not in its source. The
+string of one character. Skep code could read what a string is made of
+(`codeAt:`) but had no way to make a string that was not in its source. The
 JSON reader and writer themselves are Skep code (`lib/json.skep`).
 
 It is the widest authority a program can be given, and it is given the
@@ -2694,7 +2734,7 @@ What every object understands would be answered by the stand-in itself, so
 it has a method for each such message that passes it on. They are made from
 `traits object` when the program is built.
 
-**What is said.** Each end first says `skep link 2` and ends the line;
+**What is said.** Each end first says `skep link 3` and ends the line;
 another version is another first line. Then come frames, a count and so
 many bytes. The first from each end is its half of the handshake (below),
 and every later one is sealed. Inside each is one array:
@@ -3563,7 +3603,8 @@ What made the rest of the difference is not about compiling, and is there
 for every program:
 
 - *`past:from:` on a string*: the first place whose character is not in a
-  set, by a primitive (`_StrPast:From:`). A set is an array of 256, made
+  set, by a primitive (`_StrPast:From:`). A set is an array with a place for
+  each character up to the last that matters and one for all others, made
   once with `setOf:` or `setWithout:`. Spaces, comments, names, digits and
   strings are each one send where they were six or eight for a character.
 - *`sized:` on an array* (`_ArrayFrom:Size:`): its first n elements with
@@ -4014,7 +4055,9 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - Contexts are always heap-allocated.
 - At most 255 literals per method and 64 arguments plus temporaries.
 - Symbols are never collected.
-- Strings are bytes; there is no Unicode awareness.
+- A character is one number of Unicode: what is written with several is not
+  put together, and texts are not brought to one form before they are
+  compared. Names in a program are written with the letters of ASCII.
 - No radix literals, no character literals.
 - Constant slot values live in each object rather than in the shared map.
   The caches above made this cheap enough to leave alone for now.

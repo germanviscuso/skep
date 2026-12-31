@@ -2,14 +2,15 @@
  one: what it answers for what is typed, key by key as a terminal sends
  them. Each line it answers is shown between brackets."
 fake := (|
-    script := ''.
+    "Bytes, as a terminal has them."
+    script := '' asBytes.
     shown := ''.
     cols := 80.
     piece := 0.
     "What is typed is handed over all at once, or `piece` bytes at a time."
     rawKeys = ( | all |
         script size = 0 ifTrue: [ ^ nil ].
-        piece = 0 ifTrue: [ all := script. script := ''. ^ all ].
+        piece = 0 ifTrue: [ all := script. script := '' asBytes. ^ all ].
         all := script copyFrom: 1 to: (piece min: script size).
         script := script copyFrom: all size + 1 to: script size.
         ^ all ).
@@ -39,7 +40,7 @@ show := [ :line |
                 ifTrue: [ 'abandoned' printLine ]
                 ifFalse: [ ('[' , line , ']') printLine ] ] ].
 type := [ :keys | | line |
-    fake script: keys.
+    fake script: keys asBytes.
     fake shown: ''.
     line := ed readLine: 'skep> '.
     (line notNil and: [ (line == #cancel) not ]) ifTrue: [ ed remember: line ].

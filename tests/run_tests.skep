@@ -467,7 +467,7 @@ there value: '--keep-going ' , (quoted value: idir , '/world.skep').
 
 "What is not an image, an image cut short, and one from another program
  are each refused, and say why."
-whole := files read: tmp , '/skep-test.image'.
+whole := files readBytes: tmp , '/skep-test.image'.
 files write: 'not an image at all' to: tmp , '/skep-test.text'.
 files write: (whole copyFrom: 1 to: 5000) to: tmp , '/skep-test.short'.
 files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole size) to: tmp , '/skep-test.other'.
@@ -575,7 +575,7 @@ alike := [ :a :b :what |
 "A journal cut short, as when the program stops while writing it: the
  same command goes on from the last whole entry, and what it leaves is a
  journal that can be rerun."
-whole := files read: tmp , '/skep-test.journal'.
+whole := files readBytes: tmp , '/skep-test.journal'.
 { 200. whole size // 3. whole size // 2. whole size - 100. whole size - 1 } do: [ :cut |
     count := count + 1.
     files write: (whole copyFrom: 1 to: cut) to: tmp , '/skep-test.cut'.
@@ -601,7 +601,7 @@ count := count + 1.
 "One word of what the model was told is changed, in each line the first."
 changed := traits writeStream new.
 first := true.
-(pieces value: (files read: tmp , '/skep-test.journal')) do: [ :line | | at |
+(pieces value: (files readBytes: tmp , '/skep-test.journal')) do: [ :line | | at |
     first ifFalse: [ changed nextPutAll: '\n' ].
     first := false.
     at := find value: 'go north' value: line value: 1.

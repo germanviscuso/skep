@@ -17,9 +17,9 @@
 
  It needs a console that hands over keys (`raw`, `rawKeys`, `cooked`), says
  how wide it is (`width`) and takes text (`write:`), and a handful of
- escape sequences every terminal emulator understands. Text is UTF-8: a
- character starts at any byte that is not 10xxxxxx, and the cursor moves
- by characters.
+ escape sequences every terminal emulator understands. What is
+ typed comes as bytes, those of a character one after another, and what is
+ edited is a text: the cursor moves by characters.
 
  Pasted text is taken whole. The terminal is asked to mark a paste
  (bracketed paste; `console raw` asks). A paste is read up to the mark
@@ -31,7 +31,7 @@ traits addSlots: (| lineEditor = (| |) |).
 
 traits lineEditor addSlots: (|
     proto = traits lineEditor.
-    "How many bytes a line may have."
+    "How many characters a line may have."
     most = 16383.
     on: aConsole = ( | e |
         e := (| parent* = proto. console = aConsole.
@@ -44,7 +44,7 @@ traits lineEditor addSlots: (|
     esc = ( 27 asCharacter ).
     cr = ( 13 asCharacter ).
 
-    "Read one line, without its end. `pos` is how many bytes of `buf`
+    "Read one line, without its end. `pos` is how many characters of `buf`
      are before the cursor; `at` is which earlier line is on show, and
      `count` there is the new one."
     readLine: aPrompt = ( | result |
@@ -146,7 +146,8 @@ traits lineEditor addSlots: (|
         ^ nil ).
 
     "What a key does. Answers nil to go on, or how the line ended."
-    act: key byte: ch = ( | to from next prev |
+    act: key byte: byte = ( | ch to from next prev |
+        ch := byte.
         (key == #up or: [ key == #down ]) ifTrue: [
             to := key == #up ifTrue: [ at - 1 ] ifFalse: [ at + 1 ].
             (to < 0 or: [ to > count ]) ifTrue: [ ^ nil ].
@@ -188,54 +189,50 @@ traits lineEditor addSlots: (|
         ch = 12 ifTrue: [ console write: self esc , '[H' , self esc , '[2J'. ^ self redraw ].
         (ch >= 32 or: [ ch = 9 ]) ifTrue: [
             buf size < most ifFalse: [ ^ nil ].
-            self insert: (ch = 9 ifTrue: [ ' ' ] ifFalse: [ ch asCharacter ]).
+            ch := ch = 9 ifTrue: [ ' ' ] ifFalse: [ self characterFrom: ch ].
+            ch isNil ifTrue: [ ^ nil ].
+            self insert: ch.
             ^ self redraw ].
         ^ nil ).
 
+    "The character that begins with this byte, once the rest of it has come:
+     nil for what begins none. A byte that does not go on with it is left to
+     be the next."
+    characterFrom: byte = ( | bytes more next text |
+        bytes := byte asByte.
+        more := byte < 192 ifTrue: [ 0 ] ifFalse: [
+            byte < 224 ifTrue: [ 1 ] ifFalse: [ byte < 240 ifTrue: [ 2 ] ifFalse: [ 3 ] ] ].
+        [ more > 0 ] whileTrue: [
+            next := self nextByte.
+            next isNil ifTrue: [ ^ nil ].
+            (next between: 128 and: 191) ifFalse: [ aheadAt := aheadAt - 1. ^ nil ].
+            bytes := bytes , next asByte.
+            more := more - 1 ].
+        text := bytes asText.
+        ^ text = bytes ifTrue: [ text ] ifFalse: [ nil ] ).
     insert: aString = (
         buf := (buf copyFrom: 1 to: pos) , aString , (buf copyFrom: pos + 1 to: buf size).
         pos := pos + aString size ).
 
-    "Where a character starts, one to the left and one to the right of
-     a place in the line."
-    isPart: index = ( ((buf codeAt: index) // 64) = 2 ).
-    leftOf: place = ( | p |
-        place = 0 ifTrue: [ ^ 0 ].
-        p := place - 1.
-        [ p > 0 and: [ self isPart: p + 1 ] ] whileTrue: [ p := p - 1 ].
-        ^ p ).
-    rightOf: place = ( | p |
-        place >= buf size ifTrue: [ ^ buf size ].
-        p := place + 1.
-        [ p < buf size and: [ self isPart: p + 1 ] ] whileTrue: [ p := p + 1 ].
-        ^ p ).
+    "One place to the left and to the right, as far as the line goes."
+    leftOf: place = ( place - 1 max: 0 ).
+    rightOf: place = ( place + 1 min: buf size ).
     wordBefore: place = ( | p |
         p := place.
         [ p > 0 and: [ (buf codeAt: p) = 32 ] ] whileTrue: [ p := p - 1 ].
         [ p > 0 and: [ ((buf codeAt: p) = 32) not ] ] whileTrue: [ p := p - 1 ].
         ^ p ).
-    "How many characters lie between two places."
-    charsFrom: from to: to = ( | n |
-        n := 0.
-        from + 1 to: to do: [ :i | (self isPart: i) ifFalse: [ n := n + 1 ] ].
-        ^ n ).
-
     "Draw the line again with the cursor in place. A line wider than
      the terminal is shown as a window that keeps the cursor in view.
      Answers nil, which is what a key that goes on answers."
-    redraw = ( | plen room start end shown |
+    redraw = ( | plen room start end |
         plen := prompt size.
         room := console width.
         room := room > (plen + 2) ifTrue: [ room - plen - 1 ] ifFalse: [ 1 ].
-        start := 0.
-        [ (self charsFrom: start to: pos) > room ] whileTrue: [ start := self rightOf: start ].
-        end := start.
-        shown := 0.
-        [ end < buf size and: [ shown < room ] ] whileTrue: [
-            end := self rightOf: end.
-            shown := shown + 1 ].
+        start := pos - room max: 0.
+        end := start + room min: buf size.
         console write: self cr , prompt , (buf copyFrom: start + 1 to: end) , self esc , '[0K' , self cr ,
-            self esc , '[' , (plen + (self charsFrom: start to: pos)) printString , 'C'.
+            self esc , '[' , (plen + pos - start) printString , 'C'.
         ^ nil ).
 
     "Is there pasted text that has not been entered yet?"
@@ -271,7 +268,8 @@ traits lineEditor addSlots: (|
             (code = 10) or: [ (code = 32) or: [ code = 9 ] ] ] ] whileTrue: [
                 code = 10 ifTrue: [ ended := true ].
                 n := n - 1 ].
-        paste := ended ifTrue: [ (raw copyFrom: 1 to: n) , '\n' ] ifFalse: [ raw copyFrom: 1 to: n ].
+        raw := (raw copyFrom: 1 to: n) asText.
+        paste := ended ifTrue: [ raw , '\n' ] ifFalse: [ raw ].
         pasteAt := 0 ).
     "Enter what was pasted, up to the end of its next line. What is in
      it goes in where the cursor is; a tab goes in as a space, and

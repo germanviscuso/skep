@@ -1,8 +1,30 @@
+"Strings are texts or bytes.
+
+ A text is characters, and each has its number in Unicode: a text of two
+ Chinese ones has the size 2. What a program has in quotes is a text, and so is everything that is
+ read as one. Bytes are numbers from 0 to 255: what a socket carries, what is
+ in a file, what is hashed and encrypted. They understand what a text does,
+ and count bytes where it counts characters.
+
+     text asBytes                    the bytes it is written in (UTF-8)
+     bytes asText                    the text they are
+     bytes isText                    whether they are one
+     traits bytes withAll: #(195 177)
+
+ `asText` answers a text for any bytes: what is no character in them becomes
+ the one numbered 65533, which stands for that. A text and bytes that are
+ written the same are equal, and the two joined are bytes."
 traits string addSlots: (|
     isString = ( true ).
+    isBytes = ( false ).
+    isText = ( true ).
     hasSlots = ( false ).
     size = ( _StrSize ).
     isEmpty = ( self size = 0 ).
+    asText = ( self ).
+    asBytes = ( _StrAsBytes ).
+    "Another string as one of this kind, to be looked for in this one."
+    matching: other = ( other asText ).
     , other = ( _StrConcat: other asString ).
     = other = ( _StrEQ: other ).
     "There is no character type: at: answers a string of one character."
@@ -12,17 +34,33 @@ traits string addSlots: (|
     "Reading a text: `text past: spaces from: 1` answers where the first
      character is that is not in the set `spaces`, one past the end if
      there is none. A set is made once, from the characters in it, and
-     used many times: `spaces := traits string setOf: ' \t\n'`."
+     used many times: `spaces := traits string setOf: ' \t\n'`.
+
+     It is an array that has true at the places of the characters in it, the
+     one numbered 0 being the first. Its last place goes for all characters
+     that have no place of their own."
     past: aSet from: start = ( _StrPast: aSet From: start ).
-    setOf: characters = ( | set |
-        set := {} new: 256.
-        1 to: characters size do: [ :i | set at: (characters codeAt: i) + 1 put: true ].
-        ^ set ).
+    "Whether the character at a place is in a set."
+    is: index in: aSet = ( (self past: aSet from: index) > index ).
+    setOf: characters = ( self set: ({} new: 257) with: characters put: true ).
     "All but these."
     setWithout: characters = ( | set |
-        set := {} new: 256.
-        1 to: 256 do: [ :i | set at: i put: true ].
-        1 to: characters size do: [ :i | set at: (characters codeAt: i) + 1 put: nil ].
+        set := {} new: 257.
+        1 to: 257 do: [ :i | set at: i put: true ].
+        ^ self set: set with: characters put: nil ).
+    set: aSet with: characters put: isIn = ( | set |
+        set := aSet.
+        1 to: characters size do: [ :i |
+            set := self set: set at: (characters codeAt: i) put: isIn ].
+        ^ set ).
+    "Put one character into a set, or take it out with nil. Answers the set,
+     which is another one if it had to be made longer."
+    set: aSet at: code put: isIn = ( | set |
+        set := aSet.
+        code + 1 < set size ifFalse: [
+            set := set sized: (code + 2 max: set size * 2).
+            aSet size to: set size do: [ :i | set at: i put: aSet last ] ].
+        set at: code + 1 put: isIn.
         ^ set ).
     asString = ( self ).
     "Write the text itself to where this vat's printing goes: the host's
@@ -33,18 +71,19 @@ traits string addSlots: (|
         out isNil ifTrue: [ ^ self _StrPrint ].
         out nextPutAll: self.
         ^ self ).
-    startsWith: other = (
-        other size > self size ifTrue: [ ^ false ].
-        ^ (self copyFrom: 1 to: other size) = other ).
-    endsWith: other = (
-        other size > self size ifTrue: [ ^ false ].
-        ^ (self copyFrom: self size - other size + 1 to: self size) = other ).
-    "Its lines, without their ends. An end after the last line makes no
-     empty line after it."
+    startsWith: other = ( | part |
+        part := self matching: other.
+        part size > self size ifTrue: [ ^ false ].
+        ^ (self copyFrom: 1 to: part size) = part ).
+    endsWith: other = ( | part |
+        part := self matching: other.
+        part size > self size ifTrue: [ ^ false ].
+        ^ (self copyFrom: self size - part size + 1 to: self size) = part ).
     "Where another string first is in this one, from a place on: its
      position, or 0 if it is nowhere."
     indexOf: part = ( self indexOf: part from: 1 ).
-    indexOf: part from: start = ( | first last |
+    indexOf: other from: start = ( | part first last |
+        part := self matching: other.
         part size = 0 ifTrue: [ ^ start ].
         first := part codeAt: 1.
         last := self size - part size + 1.
@@ -54,27 +93,29 @@ traits string addSlots: (|
         ^ 0 ).
     includesSubstring: part = ( (self indexOf: part from: 1) > 0 ).
     "This string with every `part` made `other`."
-    copyReplaceAll: part with: other = ( | out from at |
+    copyReplaceAll: aString with: other = ( | part out from at |
+        part := self matching: aString.
         part size = 0 ifTrue: [ ^ self ].
-        out := ''.
+        out := self copyFrom: 1 to: 0.
         from := 1.
         [ at := self indexOf: part from: from. at > 0 ] whileTrue: [
             out := out , (self copyFrom: from to: at - 1) , other.
             from := at + part size ].
         ^ out , (self copyFrom: from to: self size) ).
-    lines = ( | all from n |
-        n := 0.
-        1 to: self size do: [ :i | (self codeAt: i) = 10 ifTrue: [ n := n + 1 ] ].
-        ((self size > 0) and: [ (self codeAt: self size) ~= 10 ]) ifTrue: [ n := n + 1 ].
-        all := {} new: n.
+    "Its lines, without their ends. An end after the last line makes no
+     empty line after it."
+    lines = ( | all from to n |
         n := 0.
         from := 1.
-        1 to: self size do: [ :i |
-            (self codeAt: i) = 10 ifTrue: [
-                n := n + 1.
-                all at: n put: (self copyFrom: from to: i - 1).
-                from := i + 1 ] ].
-        from <= self size ifTrue: [ all at: n + 1 put: (self copyFrom: from to: self size) ].
+        [ from <= self size ] whileTrue: [
+            n := n + 1.
+            from := (self past: inLine from: from) + 1 ].
+        all := {} new: n.
+        from := 1.
+        1 to: n do: [ :i |
+            to := self past: inLine from: from.
+            all at: i put: (self copyFrom: from to: to - 1).
+            from := to + 1 ].
         ^ all ).
     "Without the spaces, tabs and ends of lines at its two ends."
     trimmed = ( | from to |
@@ -133,6 +174,60 @@ traits string addSlots: (|
             out := out , (self copyFrom: from to: at) , ''''.
             from := at + 1 ].
         ^ out , (self copyFrom: from to: self size) , '''' ).
+    "The bytes in hexadecimal, and the bytes that hexadecimal spells: nil for
+     a string that is not what it should be."
+    asHex = ( | bytes |
+        bytes := self asBytes.
+        ^ bytes hexFrom: 1 to: bytes size ).
+    fromHex = (
+        (self size % 2 = 0 and: [ (self past: hexDigits from: 1) > self size ]) ifFalse: [ ^ nil ].
+        ^ self unhexFrom: 1 to: self size ).
+    "By halves, so that a long one is not copied over and over."
+    hexFrom: from to: to = ( | out half code |
+        to - from > 15 ifTrue: [
+            half := (from + to) // 2.
+            ^ (self hexFrom: from to: half) , (self hexFrom: half + 1 to: to) ].
+        out := ''.
+        from to: to do: [ :i |
+            code := self codeAt: i.
+            out := out , (hexOut at: code // 16 + 1) , (hexOut at: code % 16 + 1) ].
+        ^ out ).
+    unhexFrom: from to: to = ( | out half |
+        to - from > 31 ifTrue: [
+            half := from + ((to - from + 1) // 4 * 2) - 1.
+            ^ (self unhexFrom: from to: half) , (self unhexFrom: half + 1 to: to) ].
+        out := '' asBytes.
+        from to: to by: 2 do: [ :i |
+            out := out , ((self copyFrom: i to: i + 1) asInteger: 16) asByte ].
+        ^ out ).
+|).
+
+"What differs in bytes."
+traits bytes addSlots: (|
+    parent* = traits string.
+    isBytes = ( true ).
+    isText = ( self asText = self ).
+    asText = ( _StrAsText ).
+    asBytes = ( self ).
+    asSymbol = ( self asText asSymbol ).
+    matching: other = ( other asBytes ).
+    "The bytes with these numbers: an array of them, or whatever else can be
+     gone through with do:."
+    withAll: numbers = ( | out some |
+        out := '' asBytes.
+        some := out.
+        numbers do: [ :each |
+            some := some , each asByte.
+            some size = 256 ifTrue: [
+                out := out , some.
+                some := '' asBytes ] ].
+        ^ out , some ).
+    "As they are written in a program: as a text if that shows what they are,
+     and in hexadecimal if it does not."
+    printString = ( | text |
+        text := self asText.
+        (text = self and: [ (text past: shown from: 1) > text size ]) ifTrue: [ ^ text printString , ' asBytes' ].
+        ^ self asHex printString , ' fromHex' ).
 |).
 
 traits symbol addSlots: (|
@@ -141,6 +236,8 @@ traits symbol addSlots: (|
     hasSlots = ( false ).
     size = ( _StrSize ).
     asString = ( _SymAsString ).
+    asText = ( self asString ).
+    asBytes = ( self asString asBytes ).
     asSymbol = ( self ).
     printString = ( '#' , self asString ).
     "A selector as a message is written with it, given names for the
@@ -171,4 +268,14 @@ traits symbol addSlots: (|
             ifTrue: [ (names at: k) asString ]
             ifFalse: [ '_' ] ).
 |).
-traits string addSlots: (| noQuote = traits string setWithout: '''' |).
+traits string addSlots: (|
+    noQuote = traits string setWithout: ''''.
+    inLine = traits string setWithout: '\n'.
+    hexDigits = traits string setOf: '0123456789abcdefABCDEF'.
+    hexOut = #('0' '1' '2' '3' '4' '5' '6' '7' '8' '9' 'a' 'b' 'c' 'd' 'e' 'f').
+|).
+"What a text shows of itself: all but what is below a space, line ends and
+ tabs apart."
+traits bytes addSlots: (| shown = traits string setWithout: 127 asCharacter |).
+0 to: 31 do: [ :c |
+    (c = 9 or: [ c = 10 or: [ c = 13 ] ]) ifFalse: [ traits string set: traits bytes shown at: c put: nil ] ].

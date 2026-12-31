@@ -13,17 +13,17 @@ b := '5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb' fromHex.
 'abc' _Blake2b asHex printLine.
 "A text of 1000 bytes, more than one block of anything."
 text := ''.
-0 to: 999 do: [ :i | text := text , (i * 7 + (i // 256) % 256) asCharacter ].
+0 to: 999 do: [ :i | text := text , (i * 7 + (i // 256) % 256) asByte ].
 text _Blake2b asHex printLine.
-key := ''. 0 to: 31 do: [ :i | key := key , i asCharacter ].
-once := ''. 40 to: 51 do: [ :i | once := once , i asCharacter ].
+key := ''. 0 to: 31 do: [ :i | key := key , i asByte ].
+once := ''. 40 to: 51 do: [ :i | once := once , i asByte ].
 sealed := text _Seal: key Nonce: once With: 'seen by all'.
 sealed size printLine.
 sealed sha256 asHex printLine.
 (sealed copyFrom: 1001 to: 1016) asHex printLine.
 ((sealed _Open: key Nonce: once With: 'seen by all') = text) printLine.
 'one bit of it, or of what goes with it, is another:' printLine.
-(((sealed copyFrom: 1 to: 999) , ((sealed codeAt: 1000) bitXor: 1) asCharacter , (sealed copyFrom: 1001 to: 1016))
+(((sealed copyFrom: 1 to: 999) , ((sealed codeAt: 1000) bitXor: 1) asByte , (sealed copyFrom: 1001 to: 1016))
     _Open: key Nonce: once With: 'seen by all') printLine.
 (sealed _Open: key Nonce: once With: 'seen by alm') printLine.
 (sealed _Open: key Nonce: (once copyFrom: 1 to: 11) , 'x' With: 'seen by all') printLine.

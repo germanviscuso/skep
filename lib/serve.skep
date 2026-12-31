@@ -341,7 +341,7 @@ traits serverAsker addSlots: (|
         body := [ c read: count ] onError: [ :e | '' ].
         body size < count ifTrue: [ ^ self done ].
         word = 'eval' ifTrue: [
-            ^ (evaluator <- evaluateInTurns: body)
+            ^ (evaluator <- evaluateInTurns: body asText)
                 whenResolved: [ :r |
                     self answer: ((r at: 1) ifTrue: [ 'ok' ] ifFalse: [ 'error' ]) with: (r at: 2).
                     self next ]
@@ -355,7 +355,7 @@ traits serverAsker addSlots: (|
         self answer: 'error' with: 'a server is asked to eval or to stop\n'.
         ^ self next ).
     answer: word with: text = (
-        ^ [ c write: word , ' ' , text size printString , '\n' , text ]
+        ^ [ c write: word , ' ' , text asBytes size printString , '\n' , text ]
             onError: [ :e | nil ] ).
     "The asker has gone, and this vat was only for it."
     done = (
@@ -384,7 +384,7 @@ traits asker addSlots: (|
         c close.
         ^ answer ).
     ask: aWord with: aText over: c = ( | head space count body |
-        c write: aWord , ' ' , aText size printString , '\n' , aText.
+        c write: aWord , ' ' , aText asBytes size printString , '\n' , aText.
         head := c readLine.
         head isNil ifTrue: [ ^ self error: 'the image at ' , path , ' went away before it answered' kind: #ended ].
         space := 0.
@@ -397,7 +397,7 @@ traits asker addSlots: (|
         body := c read: count.
         body size < count
             ifTrue: [ ^ self error: 'the image at ' , path , ' went away in the middle of its answer' kind: #ended ].
-        ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body } ).
+        ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body asText } ).
     printString = ( 'an asker of the image at ' , path ).
 |).
 

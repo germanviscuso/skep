@@ -31,7 +31,7 @@ static int fail(Vat *v, const char *msg)
 
 static int is_bytes(Value x, size_t n)
 {
-    return is_type(x, T_STRING) && bytes_len(OBJ(x)) == n;
+    return is_str(x) && bytes_len(OBJ(x)) == n;
 }
 
 /* `aSecretKey _X25519: aPublicKey`: what both have in common, 32 bytes.
@@ -42,7 +42,7 @@ int crypt_x25519_prim(Vat *v, Value *res)
         return fail(v, "a key is a string of 32 bytes");
     uint8_t out[32];
     crypto_x25519(out, BYTES(P_RECV), BYTES(P_ARG(0)));
-    *res = str_new(v, (char *)out, sizeof out);
+    *res = bytes_new(v, (char *)out, sizeof out);
     crypto_wipe(out, sizeof out);
     return PRIM_OK;
 }
@@ -50,18 +50,18 @@ int crypt_x25519_prim(Vat *v, Value *res)
 /* `aString _Blake2b`: its hash, 64 bytes. */
 int crypt_blake2b_prim(Vat *v, Value *res)
 {
-    if (!is_type(P_RECV, T_STRING))
+    if (!is_str(P_RECV))
         return fail(v, "not a string");
     uint8_t out[64];
     crypto_blake2b(out, sizeof out, BYTES(P_RECV), bytes_len(OBJ(P_RECV)));
-    *res = str_new(v, (char *)out, sizeof out);
+    *res = bytes_new(v, (char *)out, sizeof out);
     return PRIM_OK;
 }
 
 static int sealing(Vat *v)
 {
-    if (!is_type(P_RECV, T_STRING) || !is_bytes(P_ARG(0), 32) ||
-        !is_bytes(P_ARG(1), 12) || !is_type(P_ARG(2), T_STRING)) {
+    if (!is_str(P_RECV) || !is_bytes(P_ARG(0), 32) ||
+        !is_bytes(P_ARG(1), 12) || !is_str(P_ARG(2))) {
         fail(v, "to seal or open takes a string, a key of 32 bytes, a number "
                 "used once of 12, and a string that goes with it");
         return 0;
@@ -77,7 +77,7 @@ int crypt_seal_prim(Vat *v, Value *res)
     if (!sealing(v))
         return PRIM_FAIL;
     size_t n = bytes_len(OBJ(P_RECV));
-    Obj *o = bytes_alloc(v, T_STRING, n + TAG);
+    Obj *o = bytes_alloc(v, T_BYTES, n + TAG);
     uint8_t *to = (uint8_t *)bytes_ptr(o);
     crypto_aead_ctx c;
     crypto_aead_init_ietf(&c, BYTES(P_ARG(0)), BYTES(P_ARG(1)));
@@ -99,7 +99,7 @@ int crypt_open_prim(Vat *v, Value *res)
     if (n < TAG)
         return PRIM_OK;
     n -= TAG;
-    Obj *o = bytes_alloc(v, T_STRING, n);
+    Obj *o = bytes_alloc(v, T_BYTES, n);
     crypto_aead_ctx c;
     crypto_aead_init_ietf(&c, BYTES(P_ARG(0)), BYTES(P_ARG(1)));
     int wrong = crypto_aead_read(&c, (uint8_t *)bytes_ptr(o), BYTES(P_RECV) + n,

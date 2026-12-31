@@ -1,0 +1,88 @@
+"Texts are characters and bytes are bytes: how many, where they are, and how
+ one becomes the other."
+s := 'aü日😀'.
+s size printLine.
+{ s codeAt: 1. s codeAt: 2. s codeAt: 3. s codeAt: 4 } printLine.
+{ s at: 2. s at: 4. s copyFrom: 2 to: 3. s copyFrom: 5 to: 4 } printLine.
+[ s at: 5 ] onError: [ :e | e kind printLine ].
+b := s asBytes.
+b size printLine.
+{ b codeAt: 1. b codeAt: 2. b codeAt: 3 } printLine.
+{ (traits mirror typeOf: s). (traits mirror typeOf: b). s isBytes. b isBytes. b isString. b isText. s isText } printLine.
+{ b asText = s. s = b. b = s. b asText == b. s asText == s. b asBytes == b } printLine.
+{ b. (b copyFrom: 2 to: 3). (b copyFrom: 2 to: 2). '' asBytes. 'it''s\n' asBytes. (traits bytes withAll: #(0 65)) } printLine.
+b asSymbol printLine.
+'aü' asSymbol size printLine.
+
+"What is joined with bytes is bytes."
+{ s , s asBytes , 'x'. 'x' , 255 asByte } printLine.
+('a' , 'ü' , 'b') size printLine.
+
+"Characters have a number up to 1114111, and the halves of UTF-16 have none."
+{ 0. 127. 128. 2047. 2048. 65535. 65536. 1114111 } do: [ :n |
+    { n asCharacter size. n asCharacter asBytes size. (n asCharacter codeAt: 1) = n } printLine ].
+#(-1 55296 57343 1114112) do: [ :n | [ n asCharacter ] onError: [ :e | e message printLine ] ].
+[ 256 asByte ] onError: [ :e | e message printLine ].
+
+"Bytes that are no text: each piece that could have begun a character, or
+ cannot stand where it is, becomes one 65533."
+codes := [ :numbers | | t out |
+    t := (traits bytes withAll: numbers) asText.
+    out := {} new: t size.
+    1 to: t size do: [ :i | out at: i put: (t codeAt: i) ].
+    out printLine ].
+codes value: #(255).
+codes value: #(97 195).
+codes value: #(195 97).
+codes value: #(128 128).
+codes value: #(192 175).
+codes value: #(224 159 191).
+codes value: #(237 160 128).
+codes value: #(240 159 152).
+codes value: #(240 159 152 97 240 159 152 128).
+codes value: #(244 144 128 128).
+codes value: #(226 130 172 226 130).
+
+"In a long text, wherever a character is looked for."
+kinds := { 'a'. 'ü'. '日'. '😀'. 'z' }.
+all := {} new: 200.
+long := ''.
+1 to: 200 do: [ :i | all at: i put: (kinds at: i * i // 3 % 5 + 1). long := long , (all at: i) ].
+long size printLine.
+wrong := 0.
+1 to: 200 do: [ :i |
+    (long at: i) = (all at: i) ifFalse: [ wrong := wrong + 1 ].
+    (long codeAt: i) = ((all at: i) codeAt: 1) ifFalse: [ wrong := wrong + 1 ].
+    ((long copyFrom: 1 to: i - 1) , (long copyFrom: i to: 200)) = long ifFalse: [ wrong := wrong + 1 ].
+    ((long copyFrom: i to: 200) at: 1) = (all at: i) ifFalse: [ wrong := wrong + 1 ] ].
+wrong printLine.
+"The same at every length about where the places begin to be written down."
+30 to: 100 do: [ :n | | t |
+    t := 'ü' , (long copyFrom: 1 to: n).
+    (t at: n + 1) = (all at: n) ifFalse: [ wrong := wrong + 1 ].
+    t asBytes asText = t ifFalse: [ wrong := wrong + 1 ] ].
+wrong printLine.
+
+"Looking for things."
+{ s indexOf: '日'. b indexOf: '日'. s indexOf: '日' asBytes. s startsWith: 'aü'. b startsWith: 'aü'. b endsWith: '😀' } printLine.
+{ s copyReplaceAll: 'ü' with: 'ue'. (b copyReplaceAll: 'ü' with: 'ue') } printLine.
+'ä\nö\n\nü' lines printLine.
+' ñ\t' trimmed printLine.
+
+"Sets of characters, whatever their number."
+some := traits string setOf: 'aü日'.
+others := traits string setWithout: '日'.
+{ s past: some from: 1. s past: others from: 1. '日' past: others from: 1. 'ü😀日' past: others from: 1. b past: others from: 1 } printLine.
+{ s is: 3 in: some. s is: 4 in: some. s is: 4 in: others } printLine.
+
+"Hexadecimal."
+{ s asHex. 'c3bc' fromHex asText. 'C3BC' fromHex = 'ü'. 'c3b' fromHex. 'zz' fromHex. '-1' fromHex. '' fromHex } printLine.
+
+"Names in a program are written with the letters of ASCII."
+[ traits compiler clone statementIn: 'x := ü' from: 0 ] onError: [ :e | e message printLine ].
+[ traits compiler clone statementIn: 'x := 日' from: 0 ] onError: [ :e | e message printLine ].
+
+"To another vat and back."
+v := traits vat spawn: (| turn: x = ( { x. x isBytes. x size } ) |).
+(v <- turn: s) whenResolved: [ :x | x printLine ].
+(v <- turn: b) whenResolved: [ :x | x printLine ].

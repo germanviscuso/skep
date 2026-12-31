@@ -86,7 +86,7 @@ webServer := (|
         "It asks whether anyone is there before it answers."
         ^ self say: '200 OK' type: 'text/event-stream' body: 'id: 1\ndata:\n\ndata: {"jsonrpc":"2.0","id":"p","method":"ping"}\n\ndata: ' , (offered answer: (json write: message)) , '\n\n' to: c ).
     say: status type: type body: text to: c = (
-        c write: 'HTTP/1.1 ' , status , '\r\nContent-Type: ' , type , '\r\nContent-Length: ' , text size printString , '\r\n\r\n' , text ).
+        c write: 'HTTP/1.1 ' , status , '\r\nContent-Type: ' , type , '\r\nContent-Length: ' , text asBytes size printString , '\r\n\r\n' , text ).
 |).
 shop := (|
     left := 10.

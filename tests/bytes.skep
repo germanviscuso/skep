@@ -6,7 +6,7 @@
 #('' 'f' 'fo' 'foo' 'foob' 'fooba' 'foobar') do: [ :each |
     { each asBase64. each asBase64Url. each asBase64 fromBase64 = each. each asBase64Url fromBase64 = each } printLine ].
 all := ''.
-0 to: 255 do: [ :i | all := all , i asCharacter ].
+0 to: 255 do: [ :i | all := all , i asByte ].
 { all asHex fromHex = all. all asBase64 fromBase64 = all. all asBase64Url fromBase64 = all } printLine.
 (all copyFrom: 252 to: 256) asBase64 printLine.
 (all copyFrom: 252 to: 256) asBase64Url printLine.

@@ -80,7 +80,7 @@ lib/links.skep  images that talk to each other: doors, addresses, and the
                 vats at each end of a connection. Last of the libraries,
                 since it passes on every message `traits object` has
 lib/stream.skep streams to write to and to read from
-lib/bytes.skep  strings as bytes: hexadecimal, base64, SHA-256
+lib/bytes.skep  what is done with bytes: base64, SHA-256, integers
 lib/test.skep   tests: cases, suites and what became of them (SUnit). A
                 new library's tests are written with it
 lib/parser.skep parsers made of parts, grammars, and operators
@@ -304,6 +304,10 @@ then check that the VM agrees; do not accept whatever the VM prints.
 A change to how the language behaves, or to what the built-in objects
 understand, goes into `docs/LANGUAGE.md` in the same commit. Its examples
 show real output: run each one you add or touch.
+
+The kernel and the libraries are written in ASCII (`tools/kernel.skep`
+refuses anything else): the compiler says where a method's source is in
+characters, and the VM finds it in bytes.
 
 `kernel/compiler.skep` compiles every program and the kernel, so a
 mistake in it is a mistake in everything, and in the next compiler. The

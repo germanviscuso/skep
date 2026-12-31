@@ -58,3 +58,4 @@ web
 mcp_site
 silent
 primitives
+letters
