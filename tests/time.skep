@@ -56,6 +56,7 @@ traits dateTime fromString: '2026-12-26T25:00:00Z'.
 
 "A string as a whole number."
 { '42' asInteger. '-7' asInteger. '4x' asInteger. '' asInteger. '-' asInteger } printLine.
+{ '4611686018427387903' asInteger. '-4611686018427387904' asInteger. '-0' asInteger } printLine.
 
 "The clock. Here the recording answers it."
 now := clock now.

@@ -1,0 +1,14 @@
+"Values as text (lib/wire.skep), and what is no such text."
+wire := traits wire.
+t := (| refer: x = ( { true. 7 } ). theirs: n = ( { #theirs. n } ). ours: n = ( { #ours. n } ) |).
+all := { 1. -5. 0. 4611686018427387903. 0.1. -0.0. 1.0e300 * 1.0e300. 1.5e-300. 'a:b;\n'. ''. #at:put:. nil. true. false. {}. { { 1 }. {} }. [ 3 ] }.
+text := wire write: all with: t.
+text printLine.
+(wire read: text with: t) printLine.
+nan := (wire read: (wire write: (1.0e300 * 1.0e300) - (1.0e300 * 1.0e300) with: t) with: t).
+(nan = nan) printLine.
+#('' 'x' 'i12' 'i;' 'i+1;' 'i01;' 's5:abc' 's-1:' 'a3:nn' 'a9999999999999:' 'nn' 'dx;' 'o;' 'i99999999999999999999;' 's:' 'a1:a1:') do: [ :each |
+    ([ wire read: each with: t ] onError: [ :e | { e kind. e message } ]) printLine ].
+loop := { 1. 2 }. loop at: 2 put: loop.
+([ wire write: loop with: t ] onError: [ :e | { e kind. e message } ]) printLine.
+([ wire write: { clockPort } with: t ] onError: [ :e | { e kind. e message } ]) printLine.

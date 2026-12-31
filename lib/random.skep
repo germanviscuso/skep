@@ -1,0 +1,37 @@
+"What nobody can guess, from the machine's own source of it.
+
+     random hex: 16           sixteen bytes as 32 hexadecimal digits
+     random bytes: 16         the same as a string of bytes
+     random below: 6          a whole number from 0 to 5, each as likely
+
+ It is a port the host hands to the top level and to nobody else, like
+ the clock: a program that has not been given one always does the same.
+ What it answered is in the journal, so a rerun is given it again."
+traits _AddSlots: (| random = (| |) |).
+
+traits random _AddSlots: (|
+    proto = traits random.
+    port = nil.
+    digits = '0123456789abcdef'.
+    on: aPort = ( (| parent* = proto. port = aPort |) ).
+    bytes: n = ( port ask: n printString ).
+    hex: n = ( | from out c |
+        from := self bytes: n.
+        out := ''.
+        1 to: n do: [ :i |
+            c := from codeAt: i.
+            out := out , (digits at: c // 16 + 1) , (digits at: c \\ 16 + 1) ].
+        ^ out ).
+    "Numbers at the top that would make some answers likelier than others
+     are thrown away."
+    below: n = ( | all most from |
+        (n isInteger and: [ n between: 1 and: 281474976710656 ]) ifFalse: [
+            ^ self error: 'random below: takes a whole number from 1 to 2 ** 48' kind: #argument ].
+        most := 281474976710656 - (281474976710656 \\ n).
+        [ from := self bytes: 6.
+          all := 0.
+          1 to: 6 do: [ :i | all := all * 256 + (from codeAt: i) ].
+          all >= most ] whileTrue: [ ].
+        ^ all \\ n ).
+    printString = ( 'the machine''s random numbers' ).
+|).

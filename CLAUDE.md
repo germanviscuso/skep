@@ -65,6 +65,11 @@ lib/crew.skep   agents side by side in vats of their own under one
                 supervisor, and budgets for what they ask of models
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
+lib/random.skep what nobody can guess, from a port of the host's
+lib/wire.skep   values as text, for another image: doubted when read
+lib/links.skep  images that talk to each other: doors, addresses, and the
+                vats at each end of a connection. Last of the libraries,
+                since it passes on every message `traits object` has
 lib/stream.skep streams to write to and to read from
 lib/serve.skep  an image served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker
@@ -108,8 +113,8 @@ tests/threads/  programs whose output does not depend on the order of
                 tests/journal/race, whose output does depend on it
 tests/serve/    an image kept up with --serve and asked with --ask, by
                 tests/run_serve.skep
-tests/net/      a server program that tests/server.skep starts as a
-                process of its own
+tests/net/      programs that other tests start as processes of their own:
+                a server, a shop with a door (tests/links_apart.skep)
 tests/mcp/      MCP servers that tests/mcp_client.skep starts
 tests/tool/     a program told its arguments, which leaves with a status
 bench/          benchmarks, each with a Python, a Lua and a JavaScript

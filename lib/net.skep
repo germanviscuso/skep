@@ -86,6 +86,12 @@ traits connection _AddSlots: (|
     "Nothing more will be written: the other end finds the end of what it
      reads, and can still write."
     end = ( port ask: 'end ' , id printString. ^ self ).
+    "What it means that a read finds nothing: 0, nobody is waiting for
+     what comes; 1, the program goes on for it, as it does unless
+     something is said; 2, a statement is not over before it has come."
+    waited: level = ( port ask: 'wait ' , id printString , ' ' , level printString. ^ self ).
+    "2 for so many thousandths of a second, and then 1."
+    waitedFor: millis = ( port ask: 'wait ' , id printString , ' 2 ' , millis printString. ^ self ).
     close = (
         ended := true.
         port ask: 'close ' , id printString.

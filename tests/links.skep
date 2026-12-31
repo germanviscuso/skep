@@ -1,0 +1,164 @@
+"Images that talk to each other (lib/links.skep), here one that talks to
+ itself: what it sends goes out at a socket and comes in at another, and
+ passes two vats on the way that know nothing of each other but that.
+ tests/links_apart.skep has images that are apart."
+path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
+shop := (|
+    left := 10.
+    sell: n = ? 'Take so many, and answer how many are left' (
+        n > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' kind: #soldOut ].
+        left := left - n.
+        ^ left ).
+    counter = ( ^ (| n := 0. add: k = ( n := n + k. ^ n ) |) ).
+    same: x as: y = ( ^ x == y ).
+    itself: x = ( ^ x ).
+    each: aBlock = ( ^ (aBlock <- value: left) whenResolved: [ :said | { 'said'. said } ] ).
+    ticks = ( ^ port ). port = clockPort.
+    + other = ( ^ left + other ).
+|).
+door := links listenAt: path.
+address := door offer: shop.
+(address startsWith: 'skep://' , path , '/') printLine.
+(address size - path size) printLine.
+show := [ :p | p whenResolved: [ :v | v printLine ] whenBroken: [ :e | { e kind. e message } printLine ] ].
+s := nil.
+(links open: address) whenResolved: [ :x | s := x ].
+s printLine.
+
+'values:' printLine.
+all := { 1. -7. 4611686018427387903. -4611686018427387904. 0.1. 1.0e300 * 1.0e300. 'a\nb;:'. #at:put:. nil. true. false. {}. { { 1 } } }.
+show value: (s <- itself: all).
+(s <- itself: all) whenResolved: [ :x | (x = all) printLine ].
+show value: (s <- sell: 3).
+show value: (s <- + 1).
+
+'references:' printLine.
+c := nil.
+(s <- counter) whenResolved: [ :x | c := x ].
+show value: (c <- add: 5).
+show value: (c <- add: 6).
+show value: (s <- same: s as: s).
+show value: (s <- same: c as: s).
+mine := (| name = 'mine' |).
+(s <- itself: mine) whenResolved: [ :x | (x == mine) printLine ].
+(s <- itself: c) whenResolved: [ :x | (x == c) printLine ].
+(s <- each: [ :n | n * 2 ]) whenResolved: [ :x | x printLine ].
+"A message to a promise goes to what it comes to."
+show value: ((s <- counter) <- add: 1).
+"A third vat is handed one, and uses it as it would any other."
+v := traits vat spawn: (| use: x = ( ^ x <- sell: 1 ) |).
+show value: (v <- use: s).
+
+'what every object understands is asked over there:' printLine.
+show value: (s <- printString).
+show value: (s <- isNil).
+(s <- offers) whenResolved: [ :list | (list anySatisfy: [ :each | (each at: 1) == #sell: ]) printLine ].
+
+'what goes wrong:' printLine.
+show value: (s <- sell: 100).
+(s <- sell: 100) whenBroken: [ :e | e trace print ].
+show value: (s <- nope: 1 at: 2).
+show value: (s <- ticks).
+show value: (s <- itself: clockPort).
+show value: (s <- itself: traits vat current).
+loop := { 1 }. loop at: 1 put: loop.
+show value: (s <- itself: loop).
+show value: (s <- sell: 0).
+
+'addresses:' printLine.
+show value: (links open: (door place , '/00000000000000000000000000000000')).
+show value: (links open: 'http://somewhere/').
+show value: (links open: 'skep://').
+show value: (links open: 'skep:///tmp/none.there/00000000000000000000000000000000').
+([ door offer: 1 as: 'short' ] onError: [ :e | e message ]) printLine.
+known := door offer: 42 as: 'what a program keeps for itself'.
+show value: (links open: known).
+door withdraw: known.
+show value: (links open: known).
+show value: (s <- sell: 0).
+
+'over a connection that is there already, as a tunnel is:' printLine.
+show value: (links open: address over: (sockets connectAt: path)).
+"The address says where it is at the other end, and here only what for."
+show value: (links open: 'skep://far.away:7000/' , (address copyFrom: address size - 31 to: address size)
+    over: (sockets connectAt: path)).
+"One that leads nowhere."
+show value: (links open: address over: (processes start: 'true')).
+show value: (links open: address over: (processes start: 'echo hello; cat > /dev/null')).
+
+'what is let go of:' printLine.
+count := [ :name | (door links) whenResolved: [ :list |
+    "The one that came first is this one's own."
+    ((list at: 1) detect: [ :each | (each at: 1) == name ]) printLine ] ].
+all := {}.
+traits vat current collectGarbage.
+1 to: 30 do: [ :i | s <- sell: 0 ].
+1 to: 20 do: [ :i | (s <- counter) whenResolved: [ :x | all := all , { x } ] ].
+count value: #offered.
+all := nil.
+traits vat current collectGarbage.
+"Some traffic, for the link to come to think of it."
+1 to: 30 do: [ :i | s <- sell: 0 ].
+count value: #offered.
+
+'who does not speak as a link:' printLine.
+try := [ :said | | k line |
+    k := sockets connectAt: path.
+    k patience: 10000.
+    k readLine printLine.
+    k write: said.
+    [ line := k readLine. line notNil ] whileTrue: [ line printLine ].
+    k close ].
+frame := [ :text | text size printString , '\n' , text ].
+try value: 'GET / HTTP/1.1\r\n'.
+try value: 'skep link 2\n'.
+try value: 'skep link 1\nmany\n'.
+try value: 'skep link 1\n5000\n'.
+try value: 'skep link 1\n' , (frame value: 'a5:y4:sendi1;i1;y4:lefta0:').
+try value: 'skep link 1\n' , (frame value: 'a3:y4:openi1;s4:none').
+try value: 'skep link 1\n' , (frame value: 'a3:y4:openi1;i7;').
+try value: 'skep link 1\n' , (frame value: 'garbage').
+"One who knew the address can name only what it was given: here 1."
+secret := address copyFrom: address size - 31 to: address size.
+knows := [ :said | | k line |
+    k := sockets connectAt: path.
+    k patience: 10000.
+    k readLine printLine.
+    k write: 'skep link 1\n' , (frame value: 'a3:y4:openi1;s32:' , secret).
+    k readLine printLine.
+    (k read: 14) printLine.
+    k write: said.
+    [ line := k readLine. line notNil ] whileTrue: [ line printLine ].
+    k close ].
+knows value: (frame value: 'a5:y4:sendi2;i1;y7:itself:a1:i5;') , (frame value: 'a5:y4:sendi3;i2;y4:lefta0:').
+knows value: (frame value: 'a5:y4:sendi2;i1;y7:itself:a1:u9;').
+knows value: (frame value: 'a3:y4:gonei9;i1;').
+knows value: (frame value: 'a3:y6:answeri1;n').
+show value: (s <- sell: 0).
+
+'the end of a link:' printLine.
+"Only a test has the means to do this: a primitive, and so the link itself."
+traits vat current collectGarbage.
+"Those over a connection are of no use to anybody by now, and this finds it out."
+links opened whenResolved: [ :list | nil ].
+links opened whenResolved: [ :list | nil ].
+cut := [ (links _SlotAt: #known) do: [ :each | (each at: 2) <- ended: 'it was cut' ] ].
+[ show value: (s <- each: [ :n | traits resolver new promise ]). cut value ] value.
+show value: (s <- sell: 0).
+show value: (c <- add: 1).
+(links open: address) whenResolved: [ :x | s := x ].
+show value: (s <- sell: 0).
+door close.
+show value: (s <- sell: 1).
+door reopen.
+(links open: address) whenResolved: [ :x | (x == s) printLine ].
+door close.
+"When neither end holds anything of the other's the link closes, and
+ nothing is waited for any more: the program ends without being told."
+s := nil. c := nil. known := nil.
+traits vat current collectGarbage.
+links opened whenResolved: [ :list | list do: [ :each |
+    ((each at: 2) detect: [ :fact | (fact at: 1) == #held ]) printLine ] ].
+links opened whenResolved: [ :list | nil ].
+links opened whenResolved: [ :list | list printLine ].
+processes run: 'rm -f ' , path.

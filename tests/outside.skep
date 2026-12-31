@@ -1,0 +1,24 @@
+"How many references other vats have to an object of this one."
+mirrors := traits mirror.
+o := (| name = 'o' |).
+count := [ (mirrors on: o) outsideReferences ].
+count value printLine.
+v := traits vat start: (|
+    held := nil.
+    mirrors = traits mirror.
+    keep: x = ( held := x. ^ nil ).
+    mine = ( ^ (mirrors on: self) outsideReferences ).
+|).
+v root <- keep: o.
+count value printLine.
+"Sent again it is one more, though it is the same reference over there."
+v root <- keep: { o. o }.
+count value printLine.
+"What comes home is one fewer, and what is let go of tells of all its times."
+(v root <- held) whenResolved: [ :x | ((x at: 1) == o) printLine ].
+v root <- keep: nil.
+v collectGarbage.
+count value printLine.
+"The first object of a vat is never given up, and is not counted."
+(v root <- mine) whenResolved: [ :n | n printLine ].
+(mirrors on: 3) outsideReferences printLine.

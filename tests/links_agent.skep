@@ -1,0 +1,21 @@
+"An agent whose tool is an object in another image: it is handed over as an
+ object in another vat would be, and nothing is written for it. The model
+ is an object that says what it was told to."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+one := processes start: skep , ' ' , tests , '/net/shop.skep 10'.
+shop := nil.
+(links open: one readLine) whenResolved: [ :x | shop := x ].
+script := (|
+    at := 0. rounds = 10. words = traits message. json = traits json.
+    call: name with: text = ( ^ words assistant: nil calls: { json object: { 'id'. '1'. 'name'. name. 'arguments'. json parse: text } } ).
+    answer: talk with: tools = (
+        at := at + 1.
+        at = 1 ifTrue: [ (tools collect: [ :t | t name ]) printLine. ^ self call: 'shop_sell' with: '{"n":4}' ].
+        at = 2 ifTrue: [ ^ self call: 'shop_sell' with: '{"n":40}' ].
+        ^ words assistant: 'Four are sold, and forty there are not.' calls: {} ).
+|).
+keeper := (| parent* = traits agent. model = script. tools = { #shop -> shop } |).
+t := keeper task: 'Sell four, then forty.'.
+t run whenResolved: [ :x | x printLine. (t conversation messages do: [ :m | m role = 'tool' ifTrue: [ m printLine ] ]) ].
+one stop.

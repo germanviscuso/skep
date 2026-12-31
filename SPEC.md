@@ -485,6 +485,9 @@ played back with its line ends as they were (`tests/driver/exact.skep`).
 `--journal FILE`, `--rerun FILE`, `--until N` and `--show-journal FILE`
 keep, apply and list a journal (section 8).
 
+It offers `randomPort`, and `random` that asks it: bytes from the machine's
+own source that nobody can guess (`lib/random.skep`).
+
 It always offers the port `imagePort` too, and at the top level an object
 `image` that asks it. Asked `save FILE`, the host writes the whole image to
 that file and answers `saved`; anything else is an error. This is the one
@@ -1319,10 +1322,8 @@ what slots hold; what every value understands; a name hidden by a
 nearer slot; the parent slots themselves. Parents are followed nearest
 first, eight deep, each once however it is reached.
 
-Across images there is nothing more to it yet than this and an image
-that stays up: `--ask PATH -e "shop offers"`, or the MCP tool `eval`.
-An image that holds a far reference into another image (L3 in
-`ROADMAP.md`) will ask the same message the same way.
+An image that holds a far reference into another image asks the same
+message the same way (Links between images).
 
 **Used by the synthesiser.** `aSynthesiser learn: aFarReference` asks
 the object and keeps what it said; a request then shows it under each
@@ -1612,8 +1613,8 @@ the same answers, which nothing checks yet.
 vat's journal is the entries with its number. Messages between vats of
 the image are not entries, because with one thread their order follows.
 With several threads it will not (decided above), and one more entry, the
-order of turns, restores it; a message from a vat on another machine will
-be an entry like an answer of a port.
+order of turns, restores it. A message from another image is
+what a socket answered, and so an entry like any answer of a port.
 
 **Cost.** Starting and leaving takes 1.3 ms; starting from a saved image of
 136 KB, 2.1 ms; from one of 918 KB with 20 000 objects, 2.5 ms. Loading
@@ -2551,8 +2552,8 @@ watch them while it waits for a line, which is a gap.
 down with the vat it was for, so a rerun gives each vat what it was
 given, in the order it came, and opens nothing. Sockets are not in a
 saved image and are not opened again when an image goes on from its
-journal: a number that was a socket is then an error to use. Whether an
-image should take up its listening again is a question for L3.
+journal: a number that was a socket is then an error to use. To take up
+listening again is the program's to do (`door reopen`, for links).
 
 **Authority.** The port can connect anywhere, and every listener and
 connection holds the port in a slot, which whoever holds the object can
@@ -2562,9 +2563,24 @@ be used and not looked into, which is the facet that `freeze` is to
 bring (see the roadmap); until then a connection is given only to code
 that may have the port.
 
-Not built: reading the console, running a command and writing to a
-socket still stop the whole image while they last (only `accept` and
-`read` wait by themselves); there is no TLS, which C99 without
+**What a wait means.** A statement is over when nothing can go on but
+vats that wait for sockets, and a program when nothing waits. That is a
+guess of the host's, and the code at the socket may know better, so it can
+say (`wait N 0|1|2`): nobody waits for what may come here; the program
+goes on for it; a statement is not over before it has come, or not before
+so many milliseconds. A link (below) says the last while an answer is
+owed.
+
+**Writing.** What does not fit in what the machine holds for a socket is
+written as the other end reads. The vat that asked waits, as one that
+reads does, and the host goes on where it was. It used to stop the whole
+image, which with an image at each end is a way for two machines to wait
+for each other for ever. What two vats write to one socket is never
+mixed.
+
+Not built: reading the console's lines without a terminal and running a
+command (`processes run:`) still stop the whole image while they last;
+there is no TLS, which C99 without
 dependencies cannot have, so HTTPS stays with `curl`; and the host's
 table of open sockets is not an object Skep code can look at.
 
@@ -2575,6 +2591,109 @@ closed, and neither is to find itself reading somebody else's
 connection.
 
 The first thing built on this is the serving of an image (below).
+
+### Links between images
+
+An object of another image, on this machine or another, is an ordinary far
+reference, and everything said of far references holds: `<-`, promises,
+what crosses (Vats, What crosses). It is a library, `lib/links.skep`, and
+the VM knows nothing of it.
+
+**How.** For each connection there is a vat, a *link*, at each end. For an
+object of the other image the link has a *stand-in*, an object of its own
+that passes on whatever it is sent. What a program holds is a far
+reference to the stand-in, which the VM treats as any other. So nothing
+had to be added for a reference to be handed from vat to vat, to be `=` to
+itself, to be let go of or to be saved, and the scheduler, the journal and
+the wire between vats are as they were. The other way, a far reference
+that names an image as well as a vat, would have put connections, their
+loss and the protocol into C.
+
+A second vat at each end waits at the socket and hands over what comes,
+whole, since a vat that waits hears nothing else.
+
+What every object understands would be answered by the stand-in itself, so
+it has a method for each such message that passes it on. They are made from
+`traits object` when the program is built.
+
+**What is said.** Each end first says `skep link 1` and ends the line;
+another version is another first line. Then come frames, a count and so
+many bytes, and each is one array:
+
+| Frame | |
+|---|---|
+| `{ #open. q. secret }` | what is offered under this? |
+| `{ #send. q. n. selector. arguments }` | send this to your object n |
+| `{ #answer. q. value }` | what came of question q |
+| `{ #broken. q. kind. message. trace }` | or what went wrong |
+| `{ #gone. n. times }` | I have let go of your n, which I was sent so many times |
+
+Values are text in a grammar of their own (`lib/wire.skep`), the same for
+any machine and any build. The format vats of one image use
+(`src/wire.c`) is neither: it has the machine's byte order and the
+kernel's objects by their place, and trusts what it reads.
+
+**What is read is doubted.** Every length, number and letter is looked at
+before anything is made of it, a frame has a limit (4 KB until the other
+has shown a good secret, 64 MB after), and names of things never given are
+errors. A link with an end that does not speak as it should is over; that
+is all that can come of it (`tests/links.skep`, `tests/wire.skep`).
+
+**Rights.** An address is where, and a secret of 128 bits from the
+machine's own source (`randomPort`): holding it is the right. References
+within a link are small numbers, and need not be hard to guess: they are
+looked up in a table of what this end was given over this very connection,
+so there is nothing to be had by guessing. An offer can be withdrawn; what
+was handed out under it is not called back, which is what a facet would be
+for.
+
+**Not encrypted.** TLS cannot be had in C99 without dependencies, and a
+cipher of our own making is what nobody should trust. So a door is at this
+machine's own address unless it is told otherwise, and `open:over:` takes
+any connection: a command's, which is how `ssh -W` carries a link. (It was
+tried with `nc` in the place of `ssh`, which does the same and encrypts
+nothing.)
+
+**Letting go.** A link counts how often it was sent each reference and
+says so when it lets go, so one that is on its way when the other lets go
+is not lost: the count does not come out even. When nobody in this image
+holds the stand-in any more is something only the VM knew; a mirror
+answers it now (`outsideReferences`). It is asked each time something
+comes over the link or somebody looks at it. Over a link where nothing is
+said, what was let go of last is held until something is. A ring through
+two images is never let go of, as between two vats.
+
+**The end.** An end that opened a link and has nothing of the other's,
+has given nothing and waits for nothing closes it. If the connection goes,
+at either end, every promise that waited is broken with `#lost`, and so is
+what is sent later. The host has the machine look whether the other is
+still there (TCP keepalive, about a minute), so one that was switched off
+is found out. No message is sent again: one that was sent and not
+answered may or may not have been done, and only the program can say what
+to do about it. An address outlasts all this.
+
+**A question may never be answered**, and there is no limit on that, as
+there is none between vats. Only the wait of a statement has one (five
+seconds), so that a prompt comes back.
+
+**The journal** needed nothing. What comes from another image comes from a
+port. The run of an image that talked to two others is rerun alone, to the
+same file (`tests/links_apart.skep`).
+
+**What it costs** (31 December 2026, on the Linux machine, both ends in
+one image over a path): 0.10 ms from asking to answer, where another vat
+answers in about 0.001; 4 microseconds for a number in an array, there and
+read; a string of a megabyte in 7 ms. Most of it is Skep code that writes
+and reads text.
+
+**Not there.** A message to a promise waits here until the promise is
+settled and only then goes over, so `(maker <- make) <- use` is two round
+trips; the other end could be told to send it on (promise pipelining, as
+in E). Two images that a third introduced to each other go on talking
+through it. An array that holds itself does not cross, and one that is in
+a message twice arrives as two. A link is not opened again by itself. Code
+does not cross: an object is always a reference, and to send one is what
+packages are to do.
 
 ### An image that stays up
 
@@ -2700,8 +2819,8 @@ asker waited the 0.85 s.
 
 **Where.** A socket of this machine's, in the file system, made for its
 owner alone. Who may open the file may speak to the image, and nothing
-is reachable from another machine. That is L3, where a reference will
-have to be something that cannot be guessed.
+is reachable from another machine. What is for others is offered at a door
+(Links between images).
 
 **The journal needs nothing new.** What an asker sends reaches the image
 as what a socket answered, which the journal writes down like any

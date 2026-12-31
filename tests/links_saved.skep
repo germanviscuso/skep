@@ -1,0 +1,8 @@
+"An image that is saved with a door and a link in it, and another process
+ that goes on from the file (tests/net/saved_door.skep and .next)."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+file := (processes run: 'mktemp /tmp/skep-saved.XXXXXX') output trimmed.
+(processes run: skep , ' --keep-going ' , tests , '/net/saved_door.skep ' , file , ' 2>&1') output print.
+(processes run: skep , ' --keep-going --load ' , file , ' ' , tests , '/net/saved_door.next 2>&1') output print.
+processes run: 'rm -f ' , file.

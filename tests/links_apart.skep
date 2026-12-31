@@ -1,0 +1,40 @@
+"Three images: this one and two shops, each a process of its own
+ (tests/net/shop.skep), over TCP. The two shops know of each other only
+ what this one hands them. tests/run_tests.skep says where skep and the
+ tests are."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+one := processes start: skep , ' ' , tests , '/net/shop.skep 10'.
+two := processes start: skep , ' ' , tests , '/net/shop.skep 100'.
+here := one readLine. there := two readLine.
+near := nil. far := nil.
+(links open: here) whenResolved: [ :x | near := x ].
+(links open: there) whenResolved: [ :x | far := x ].
+near printLine.
+(near <- sell: 3) whenResolved: [ :x | x printLine ].
+(near <- sell: 30) whenBroken: [ :e | { e kind. e message } printLine. e trace print ].
+"The first is told to get some from the second. The two have no link."
+(near <- order: 5 from: far) whenResolved: [ :x | x printLine ].
+(far <- sell: 0) whenResolved: [ :x | x printLine ].
+basket := nil.
+(near <- basket) whenResolved: [ :b | basket := b ].
+mine := (| name = 'mine' |).
+basket <- put: mine. basket <- put: far. basket <- put: basket. basket <- put: { 1.5. 'a\nb'. #c. nil. { true } }.
+(basket <- at: 1) whenResolved: [ :x | (x == mine) printLine ].
+(basket <- at: 2) whenResolved: [ :x | (x == far) printLine ].
+(basket <- at: 3) whenResolved: [ :x | (x == basket) printLine ].
+(basket <- at: 4) whenResolved: [ :x | x printLine ].
+ear := (| sum := 0. told: i = ( sum := sum + i ) |).
+(near <- tell: ear times: 50) whenResolved: [ :x | x printLine ].
+near <- sell: 0.
+ear sum printLine.
+"One of them goes, with a question not answered and one promise for it."
+p := [ | q | q := near <- never. one stop. q ] value whenBroken: [ :e | { e kind. e message } printLine ].
+(near <- sell: 1) whenBroken: [ :e | { e kind. e message } printLine ].
+"While it is ending somebody may still be let in, for as long as that takes."
+(links open: here) whenBroken: [ :e | ((e is: #port) or: [ e is: #lost ]) printLine ].
+"The other is still there."
+(far <- sell: 1) whenResolved: [ :x | x printLine ].
+two stop.
+(far <- sell: 1) whenBroken: [ :e | { e kind. e message } printLine ].
+one close. two close.

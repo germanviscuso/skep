@@ -1,0 +1,23 @@
+a17:i1;i-5;i0;i4611686018427387903;d0.1;d-0.0;d+;d1.5e-300;s5:a:b;
+s0:y7:at:put:ntfa0:a2:a1:i1;a0:o7;
+{1. -5. 0. 4611686018427387903. 0.1. -0.0. inf. 1.5e-300. 'a:b;
+'. ''. #at:put:. nil. true. false. {}. {{1}. {}}. {#theirs. 7}}
+false
+{#syntax. 'what came is no value: an end too soon at 1'}
+{#syntax. 'what came is no value: a letter that says nothing at 1'}
+{#syntax. 'what came is no value: a number with no end at 2'}
+{#syntax. 'what came is no value: a number that is none at 3'}
+{#syntax. 'what came is no value: a number that is none at 5'}
+{#syntax. 'what came is no value: a number that is none at 5'}
+{#syntax. 'what came is no value: a length beyond the end at 4'}
+{#syntax. 'what came is no value: a length beyond the end at 5'}
+{#syntax. 'what came is no value: a length beyond the end at 4'}
+{#syntax. 'what came is no value: a length beyond the end at 16'}
+{#syntax. 'what came is no value: more than one at 2'}
+{#syntax. 'what came is no value: a float that is none at 4'}
+{#syntax. 'what came is no value: a number that is none at 3'}
+{#arithmetic. 'integer overflow'}
+{#syntax. 'what came is no value: a number that is none at 3'}
+{#syntax. 'what came is no value: a length beyond the end at 7'}
+{#crossing. 'an array nested this deeply, or in itself, cannot leave its image'}
+{#crossing. 'a port is of its own image, and cannot leave it'}

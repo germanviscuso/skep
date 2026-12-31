@@ -1,0 +1,29 @@
+"Links on several threads: each of four vats opens one to a door of this
+ image, and has its own answers. What one prints does not depend on the
+ others; the top level prints it all once they are done."
+path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
+bank := (|
+    open = ( ^ (| sum := 0. add: n = ( sum := sum + n. ^ sum ). sum: x = ( sum := x ) |) ).
+|).
+door := links listenAt: path.
+address := door offer: bank.
+"The sums live in this vat; who adds is elsewhere, over a link of its own."
+saver := (|
+    add: n to: account times: k = ( | last |
+        1 to: k do: [ :i | last := account <- add: n ].
+        ^ last ).
+|).
+totals := {}.
+1 to: 4 do: [ :i | | way v |
+    way := links open: address over: (sockets connectAt: path).
+    v := traits vat start: saver.
+    ((way <- open) whenResolved: [ :account | v root <- add: i to: account times: 5 ])
+        whenResolved: [ :sum | v end. totals := totals , { sum } ] ].
+totals sorted printLine.
+door close.
+"Nobody holds anything of the other end's: the links end, and so does this."
+traits vat current collectGarbage.
+links opened whenResolved: [ :list | nil ].
+links opened whenResolved: [ :list | nil ].
+links opened whenResolved: [ :list | list printLine ].
+processes run: 'rm -f ' , path.

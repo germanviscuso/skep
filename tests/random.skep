@@ -1,0 +1,14 @@
+"The machine's random numbers (lib/random.skep): what can be said of them
+ without knowing them."
+(random bytes: 16) size printLine.
+a := random hex: 16.
+a size printLine.
+1 to: 32 do: [ :i | ('0123456789abcdef' includesSubstring: (a at: i)) ifFalse: [ 'not hexadecimal' printLine ] ].
+(a = (random hex: 16)) printLine.
+seen := traits set new.
+1 to: 300 do: [ :i | seen add: (random below: 6) ].
+seen asArray sorted printLine.
+(random below: 1) printLine.
+#(0 -1 'x' 281474976710657) do: [ :each |
+    ([ random below: each ] onError: [ :e | { e kind. e message } ]) printLine ].
+([ random bytes: 5000 ] onError: [ :e | { e kind. e message } ]) printLine.

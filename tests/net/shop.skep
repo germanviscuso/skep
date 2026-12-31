@@ -1,0 +1,29 @@
+"An image with a shop in it, for tests/links_apart.skep, which starts it as
+ a process of its own, reads the address it prints and ends it."
+stock := console arguments first asInteger.
+shop := (|
+    left := stock.
+    asked := {}.
+    sell: n = ? 'Take so many from stock, and answer how many are left' (
+        n > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' kind: #soldOut ].
+        left := left - n.
+        ^ left ).
+    basket = ? 'Something to put things into' ( ^ (|
+        things := {}.
+        put: x = ( things := things , { x }. ^ things size ).
+        at: n = ( ^ things at: n )
+    |) ).
+    "Orders from another shop, which may be in an image this one has never
+     heard of: it is handed a reference and uses it."
+    order: n from: other = ( ^ (other <- sell: n) whenResolved: [ :rest |
+        left := left + n.
+        { left. rest } ] ).
+    tell: anObject times: n = (
+        1 to: n do: [ :i | anObject <- told: i ].
+        ^ 'told' ).
+    is: x whatYouGave: y = ( ^ x = y ).
+    never = ( ^ (traits1 at: 1) new promise ).
+    traits1 = { traits resolver }.
+|).
+door := links listenOn: 0.
+(door offer: shop) printLine.

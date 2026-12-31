@@ -1,0 +1,11 @@
+"The door is one of another process. The link finds out that its sockets
+ are gone, and the offers are still there."
+(s <- sell: 1) whenBroken: [ :e | { e kind. e message } printLine ].
+door reopen.
+(links open: address) whenResolved: [ :x | s := x ].
+(s <- sell: 1) whenResolved: [ :x | x printLine ].
+door close.
+s := nil.
+traits vat current collectGarbage.
+links opened whenResolved: [ :list | nil ].
+processes run: 'rm -f ' , path.

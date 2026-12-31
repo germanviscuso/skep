@@ -834,6 +834,7 @@ void vat_said(Vat *v);
 void vat_looked(Vat *v);
 void refs_apply(Vat *v);
 int64_t exports_live(const Vat *v);
+int vat_outside_refs_prim(Vat *v, Value *res);
 int vat_collect_prim(Vat *v, Value *res);
 int vat_keeps_turn(Vat *v);
 int vat_over_memory(Vat *v);

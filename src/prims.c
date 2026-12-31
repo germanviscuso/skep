@@ -1182,6 +1182,7 @@ const PrimDef skep_prims[] = {
     {"_AttemptKeep", 0, attempt_keep_prim},
     {"_VatHalts:", 1, outside_vat_halts_prim},
     {"_VatSpare:", 1, outside_vat_spare_prim},
+    {"_OutsideRefs", 0, vat_outside_refs_prim},
     {"_VatHalted", 0, vat_halted_prim},
     {"_Halt", 0, outside_halt_request_prim},
     {"_Pause", 0, outside_pause_prim},

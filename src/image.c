@@ -3273,6 +3273,23 @@ int vat_info_prim(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* `anObject _OutsideRefs`: how many references other vats have to it or
+ * are being sent; 0 for none, nil if they are not counted (the first object
+ * of a vat, a supervisor), which is one that is never given up. What a
+ * vat does when an object of its own is of use to nobody outside is up to
+ * Skep code. */
+int vat_outside_refs_prim(Vat *v, Value *res)
+{
+    *res = MK_INT(0);
+    for (int64_t i = 0; i < v->nexports; i++)
+        if (OBJ(v->exports)->f[i] == P_RECV && P_RECV != V_NIL) {
+            Value n = OBJ(v->export_refs)->f[i];
+            *res = IS_INT(n) && INT_VAL(n) < 0 ? V_NIL : n;
+            break;
+        }
+    return PRIM_OK;
+}
+
 /* `aVat _VatLimit: #turn To: n`, or #memory: a whole number above zero, or
  * nil for no limit. */
 int vat_limit_prim(Vat *v, Value *res)

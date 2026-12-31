@@ -1,0 +1,545 @@
+"Links: images that talk to each other, on one machine or across machines.
+
+ In the image that has something to offer:
+
+     door := links listenOn: 7000.
+     door offer: shop                  'skep://127.0.0.1:7000/5f0c...'
+
+ and in the one that is given that address:
+
+     shop := links open: 'skep://127.0.0.1:7000/5f0c...'.
+     (shop <- sell: 3) whenResolved: [ :left | left printLine ].
+
+ `open:` answers a promise for a far reference, and from there on nothing
+ is different from an object in another vat: it is sent to with `<-`,
+ what it answers is a promise, data is copied, an object or a block that
+ is handed over arrives as a far reference, which leads back here, and
+ can be handed on to any vat. `aFarReference <- offers` says what can be
+ asked of it.
+
+ Who may. An address ends in a secret of 128 bits, and holding it is the
+ right to use what is behind it; a reference is good for whoever was
+ handed it and for nobody else, since each link has numbers of its own.
+ `door withdraw: address` ends an offer for those who have not come yet.
+
+ What goes over a link is not encrypted, the secret included. So
+ `listenOn:` can be reached from this machine alone, and the way between
+ machines is something that does encrypt:
+
+     links open: address over: (processes start: 'ssh -W 127.0.0.1:7000 mac')
+
+ where the address is as it is over there. `listenOn:host:` listens where
+ it is told to, for a network that is trusted.
+
+ When a link is lost (the other image ended, the network went) what was
+ waited for over it is broken with an error of the kind #lost, and so is
+ all that is sent over it later. An address outlasts that: open it again.
+
+ How it is made. A link is a vat at each end (`traits link`), and another
+ that waits for what comes and hands it over. For an object of the other
+ image it has a stand-in, and what programs hold is a plain far reference
+ to that. Whatever a stand-in is sent it passes on. The VM knows nothing
+ of links. SPEC.md has what is said over one (Links)."
+traits _AddSlots: (|
+    links = (| |). linkDoor = (| |). linkKeeper = (| |). linkPorter = (| |).
+    link = (| |). linkReader = (| |). standIn = (| |).
+|).
+
+traits links _AddSlots: (|
+    proto = traits links.
+    vats = traits vat.
+    doors = traits linkDoor.
+    keepers = traits linkKeeper.
+    ends = traits link.
+    lists = traits list.
+    resolvers = traits resolver.
+    promises = traits promise.
+    sockets = nil.
+    random = nil.
+    "The links that were opened from here: { place. the link }."
+    known = nil.
+    on: theSockets random: theRandom = ( | none |
+        none := lists new.
+        ^ (| parent* = proto. sockets = theSockets. random = theRandom. known := none |) ).
+    "Doors: where others can come in."
+    listenOn: aNumber = ( self listenOn: aNumber host: '127.0.0.1' ).
+    listenOn: aNumber host: aHost = ( | made |
+        made := doors for: self at: [ :number | sockets listenOn: number host: aHost ] number: aNumber.
+        made place: 'skep://' , aHost , ':' , made number printString.
+        ^ made ).
+    listenAt: aPath = ( | made |
+        made := doors for: self at: [ :none | sockets listenAt: aPath ] number: nil.
+        made place: 'skep://' , aPath.
+        ^ made ).
+    "What an address leads to: a promise for it, broken if there is no way
+     there, or if nothing is offered under it."
+    open: address = ( | parts |
+        parts := [ self parted: address ] onError: [ :e | ^ self broken: e ].
+        known do: [ :each |
+            (each at: 1) = (parts at: 1) ifTrue: [
+                "A link that has had its day ends by itself: then a new one."
+                ^ ((each at: 2) <- open: (parts at: 2)) whenBroken: [ :e |
+                    ((e is: #lost) or: [ e is: #ended ])
+                        ifTrue: [ known remove: each ifAbsent: [ nil ]. self openNew: parts ]
+                        ifFalse: [ self broken: e ] ] ] ].
+        ^ self openNew: parts ).
+    openNew: parts = ( | c v |
+        c := [ self connect: (parts at: 1) ] onError: [ :e | ^ self broken: e ].
+        v := self start: c.
+        known add: { parts at: 1. v }.
+        ^ v <- open: (parts at: 2) ).
+    "The same over a connection there is already: a command's that leads to
+     where the address is, a tunnel. It is that link's from then on."
+    open: address over: aConnection = ( | parts v |
+        parts := [ self parted: address ] onError: [ :e | ^ self broken: e ].
+        "Listed with the others, and not taken for the place itself: what is
+         called 127.0.0.1 over there is not what is called so here."
+        v := self start: aConnection.
+        known add: { (parts at: 1) , ' over a connection'. v }.
+        ^ v <- open: (parts at: 2) ).
+    start: aConnection = ( | v |
+        v := vats spawn: ends new.
+        v <- take: aConnection port at: aConnection id door: nil.
+        ^ v ).
+    broken: anError = ( | r |
+        r := resolvers new.
+        r break: anError.
+        ^ r promise ).
+    "An address as { where. the secret }."
+    parted: address = ( | at |
+        (address isString and: [ address startsWith: 'skep://' ]) ifFalse: [
+            ^ self error: 'an address begins with skep://' kind: #syntax ].
+        at := address size.
+        [ (address codeAt: at) = 47 ] whileFalse: [ at := at - 1 ].
+        at > 8 ifFalse: [ ^ self error: 'an address ends in / and what it was given by door offer:' kind: #syntax ].
+        ^ { address copyFrom: 1 to: at - 1. address copyFrom: at + 1 to: address size } ).
+    connect: place = ( | rest at |
+        rest := place copyFrom: 8 to: place size.
+        (rest startsWith: '/') ifTrue: [ ^ sockets connectAt: rest ].
+        at := rest size.
+        [ at > 0 and: [ ((rest codeAt: at) = 58) not ] ] whileTrue: [ at := at - 1 ].
+        at < 2 ifTrue: [ ^ self error: 'an address says where: skep://host:port/ or skep:///a/path/' kind: #syntax ].
+        ^ sockets connectTo: (rest copyFrom: 1 to: at - 1)
+            port: ((rest copyFrom: at + 1 to: rest size) asInteger
+                ifNil: [ self error: 'a port is a number' kind: #syntax ]) ).
+    "How the links that were opened from here stand, a promise for an array
+     of { place. facts }: see facts. One that is over is gone from it."
+    opened = (
+        ^ promises all: (known asArray collect: [ :each |
+            ((each at: 2) <- facts)
+                whenResolved: [ :facts | { each at: 1. facts } ]
+                whenBroken: [ :e | known remove: each ifAbsent: [ nil ]. { each at: 1. { { #lost. e message } } } ] ]) ).
+    secret = ( random hex: 16 ).
+    printString = ( 'the links to other images' ).
+|).
+
+"A place where others come in, and what is offered there. The offers are
+ with a keeper in a vat of its own, and a porter in another waits at the
+ socket."
+traits linkDoor _AddSlots: (|
+    proto = traits linkDoor.
+    vats = traits vat.
+    keepers = traits linkKeeper.
+    maker = nil.
+    opener = nil.
+    keeper = nil.
+    listener := nil.
+    number := nil.
+    place := nil.
+    for: links at: aBlock number: aNumber = ( | it |
+        it := (|
+            parent* = proto. maker = links. opener = { aBlock }. keeper := nil.
+            listener := nil. number := aNumber. place := nil.
+        |).
+        it keeper: (vats spawn: keepers new).
+        ^ it reopen ).
+    "Listen again after a close, at the same place and with the same
+     offers: also in an image that was saved, or that went on from its
+     journal, whose sockets are gone."
+    reopen = (
+        listener isNil ifFalse: [ self close ].
+        listener := (opener at: 1) value: number.
+        number isNil ifFalse: [ number := listener number ].
+        keeper <- openAt: listener port id: listener id.
+        ^ self ).
+    "Nobody new comes in. Who is in stays."
+    close = (
+        listener isNil ifFalse: [ [ listener close ] onError: [ :e | nil ] ].
+        listener := nil.
+        ^ self ).
+    "Let whoever has the address this answers send messages to an object
+     (or be given a value): the object, a far reference or a promise."
+    offer: anObject = ( self offer: anObject as: maker secret ).
+    "The same with a secret of one's own, for an address that is to be the
+     same when the program is run again."
+    offer: anObject as: aSecret = (
+        (aSecret isString and: [ aSecret size >= 16 and: [ (aSecret includesSubstring: '/') not ] ]) ifFalse: [
+            ^ self error: 'a secret has 16 characters or more, and no /' kind: #argument ].
+        keeper <- keep: anObject as: aSecret.
+        ^ place , '/' , aSecret ).
+    withdraw: address = (
+        keeper <- drop: ((maker parted: address) at: 2).
+        ^ self ).
+    "A promise for how the links that came in here stand: see facts."
+    links = ( ^ keeper <- links ).
+    printString = ( 'a door at ' , place printString ).
+|).
+
+traits linkKeeper _AddSlots: (|
+    proto = traits linkKeeper.
+    vats = traits vat.
+    porters = traits linkPorter.
+    dictionaries = traits dictionary.
+    lists = traits list.
+    promises = traits promise.
+    offers = nil.
+    inside = nil.
+    new = ( | none nobody |
+        none := dictionaries new.
+        nobody := lists new.
+        ^ (| parent* = proto. offers := none. inside := nobody |) ).
+    openAt: aPort id: aNumber = ( (vats spawn: porters) <- run: aPort at: aNumber for: self. ^ nil ).
+    keep: anObject as: aSecret = ( offers at: aSecret put: { anObject }. ^ nil ).
+    drop: aSecret = ( offers removeKey: aSecret ifAbsent: [ nil ]. ^ nil ).
+    "{ it }, or nil if nothing is offered under that."
+    find: aSecret = ( ^ offers at: aSecret ifAbsent: [ nil ] ).
+    came: aVat = ( inside add: aVat. ^ nil ).
+    links = (
+        inside := inside select: [ :each | each isEnded not ].
+        ^ promises all: (inside asArray collect: [ :each | each root <- facts ]) ).
+|).
+
+"Waits at the socket and starts a link for each who comes, for as long as
+ it is open."
+traits linkPorter _AddSlots: (|
+    vats = traits vat.
+    ends = traits link.
+    listeners = traits listener.
+    run: aPort at: aNumber for: aKeeper = ( | door v id |
+        door := listeners on: aPort id: aNumber.
+        [ [ true ] whileTrue: [
+            id := door acceptId.
+            v := vats start: ends new.
+            aKeeper <- came: v.
+            v root <- take: aPort at: id door: aKeeper ] ] onError: [ :e | nil ].
+        vats current end ).
+|).
+
+"One end of a link. The two ends are alike, but that the one that came in
+ at a door asks first for what is offered.
+
+ A frame is a count, a line's end and so many bytes, which are one array
+ (lib/wire.skep):
+
+     { #open. q. secret }                   what is offered under this?
+     { #send. q. n. selector. arguments }   send this to your n
+     { #answer. q. value }                  what came of q
+     { #broken. q. kind. message. trace }   or what went wrong
+     { #gone. n. times }                    I let go of your n, which I had
+                                            been handed so many times
+
+ Before the first, each end says `skep link 1` and a line's end."
+traits link _AddSlots: (|
+    proto = traits link.
+    vats = traits vat.
+    wires = traits wire.
+    mirrors = traits mirror.
+    errors = traits error.
+    resolvers = traits resolver.
+    dictionaries = traits dictionary.
+    lists = traits list.
+    readers = traits linkReader.
+    connections = traits connection.
+    standIns = traits standIn.
+    version = 'skep link 1'.
+    "How the other end is written to, and what it is waited for: see weigh."
+    out := nil.
+    level := nil.
+    "Who has the offers, at an end that was come in by; and whether the
+     other has shown that it knew of one."
+    door := nil.
+    isOpen := false.
+    "Why there is no link any more, or nil while there is one."
+    lost := nil.
+    "What was asked and is not answered: the number of each, and its
+     resolver in an array."
+    asked = nil.
+    lastAsked := 0.
+    "What the other end can refer to: { it. how many times it was sent }
+     under its number; and what was named in the text being written."
+    ours = nil.
+    lastOurs := 0.
+    named = nil.
+    "The other end's objects: a stand-in for each, under its number, as
+     (| it. times. held |): how often it was sent, and how many answers
+     with it in them are on their way to whoever asked."
+    others = nil.
+    arrived = nil.
+    since := 0.
+    new = ( | a b c d e |
+        a := dictionaries new.
+        b := dictionaries new.
+        c := dictionaries new.
+        d := lists new.
+        e := lists new.
+        ^ (|
+            parent* = proto. out := nil. level := nil. door := nil. isOpen := false. lost := nil.
+            asked = a. lastAsked := 0. ours = b. lastOurs := 0. named = d.
+            others = c. arrived = e. since := 0.
+        |) ).
+    take: aPort at: aNumber door: aKeeper = ( | v |
+        out := connections on: aPort id: aNumber.
+        door := aKeeper.
+        self weigh.
+        [ out writeLine: version ] onError: [ :e | ^ self lose: 'the other end is gone' ].
+        v := vats start: readers supervisor: self.
+        v memoryLimit: 200000000.
+        v root <- run: aPort at: aNumber for: self.
+        ^ nil ).
+
+    "What programs ask of it, through a stand-in or `links open:`."
+    open: aSecret = (
+        ^ self ask: [ :q | { #open. q. aSecret } ] ).
+    ask: number say: selector with: arguments = (
+        ^ self ask: [ :q | { #send. q. number. selector. arguments } ] ).
+    ask: aBlock = ( | q r text |
+        lost isNil ifFalse: [
+            self sweep.
+            ^ self error: 'the link is lost: ' , lost kind: #lost ].
+        q := lastAsked + 1.
+        text := self written: (aBlock value: q).
+        lastAsked := q.
+        r := resolvers new.
+        asked at: q put: { r }.
+        level := nil. "each question is waited for from when it is asked"
+        self weigh.
+        self say: text.
+        ^ r promise ).
+    "What is there now, for whoever wants to look: arrays, which cross.
+     What nobody holds any more is let go of first."
+    facts = (
+        self sweep.
+        ^ { { #lost. lost }. { #waiting. asked size }. { #offered. ours size }. { #held. others size } } ).
+
+    "Writing. References are counted once the whole text is made: it may
+     turn out that something in it cannot leave."
+    written: message = ( | text |
+        named removeAll.
+        text := wires write: message with: self.
+        named do: [ :each | each at: 2 put: (each at: 2) + 1 ].
+        ^ text ).
+    say: text = (
+        [ out write: text size printString , '\n' , text ]
+            onError: [ :e | self lose: 'the other end is gone' ].
+        ^ self ).
+    refer: value = ( | entry |
+        (value _Kind == #object and: [ value _Understands: #standInNumber ])
+            ifTrue: [ ^ { false. value standInNumber } ].
+        ours keysAndValuesDo: [ :n :each |
+            ((each at: 1) _Eq: value) ifTrue: [ named add: each. ^ { true. n } ] ].
+        lastOurs := lastOurs + 1.
+        entry := { value. 0 }.
+        ours at: lastOurs put: entry.
+        named add: entry.
+        ^ { true. lastOurs } ).
+
+    "Reading."
+    ours: n = (
+        ^ (ours at: n ifAbsent: [ self error: 'the other end named something it was never given' kind: #syntax ]) at: 1 ).
+    theirs: n = ( | entry made |
+        entry := others at: n ifAbsent: [ nil ].
+        entry isNil ifTrue: [
+            made := standIns for: n on: self.
+            entry := (| it = made. times := 0. held := 0 |).
+            others at: n put: entry ].
+        entry times: entry times + 1.
+        arrived add: entry.
+        ^ entry it ).
+    heard: text = ( | message what |
+        lost isNil ifFalse: [ ^ nil ].
+        arrived removeAll.
+        "Nothing the other end sends is an error here: a link with one that
+         does not speak as it should is over."
+        [ message := wires read: text with: self.
+          (message isArray and: [ message size between: 3 and: 5 ]) ifFalse: [ self unclear ].
+          what := message at: 1.
+          (message at: 2) isInteger ifFalse: [ self unclear ].
+          what == #answer ifTrue: [ self answer: message ] ifFalse: [
+          what == #broken ifTrue: [ self broken: message ] ifFalse: [
+          what == #open ifTrue: [ self opened: message ] ifFalse: [
+          isOpen ifFalse: [ self unclear ].
+          what == #send ifTrue: [ self sent: message ] ifFalse: [
+          what == #gone ifTrue: [ self gone: message ] ifFalse: [ self unclear ] ] ] ] ].
+          self weigh ]
+            onError: [ :e | self lose: 'what the other end said is not understood: ' , e message ].
+        since := since + 1.
+        since > others size ifTrue: [ self sweep ].
+        ^ nil ).
+    unclear = ( ^ self error: 'no such message' kind: #syntax ).
+    taken: message size: n = ( | r |
+        message size = n ifFalse: [ self unclear ].
+        r := asked removeKey: (message at: 2) ifAbsent: [ self unclear ].
+        ^ r at: 1 ).
+    "An answer may hold stand-ins nobody outside this vat refers to until
+     whoever asked has it. The promise serves those who wait in their order,
+     and this comes last."
+    answer: message = ( | r mine |
+        r := self taken: message size: 3.
+        isOpen := true.
+        mine := arrived asArray.
+        mine do: [ :each | each held: each held + 1 ].
+        r resolve: (message at: 3).
+        r promise whenResolved: [ :v | mine do: [ :each | each held: each held - 1 ]. nil ] ).
+    broken: message = ( | r k m t |
+        r := self taken: message size: 5.
+        k := message at: 3.
+        m := message at: 4.
+        t := message at: 5.
+        (k _Kind == #symbol and: [ m _Kind == #string and: [ t _Kind == #string ] ]) ifFalse: [ self unclear ].
+        r break: (self errorOf: k saying: m trace: t) ).
+    "An error as the VM makes them: these slots in this order."
+    errorOf: k saying: m trace: t = (
+        ^ (| parent* = errors. message = m. wholeTrace = t. summary = m. kind = k |) ).
+    opened: message = ( | q |
+        (message size = 3 and: [ (message at: 3) isString ]) ifFalse: [ self unclear ].
+        door isNil ifTrue: [ self unclear ].
+        q := message at: 2.
+        (door <- find: (message at: 3))
+            whenResolved: [ :found |
+                found isNil
+                    ifTrue: [
+                        self say: { #broken. q. #missing. 'nothing is offered under that address'. '' } about: q.
+                        isOpen ifFalse: [ self lose: 'the address was not good' ] ]
+                    ifFalse: [
+                        isOpen := true.
+                        self finish: (found at: 1) for: q ] ]
+            whenBroken: [ :e | self tell: e for: q ] ).
+    sent: message = ( | q to selector arguments |
+        message size = 5 ifFalse: [ self unclear ].
+        q := message at: 2.
+        selector := message at: 4.
+        arguments := message at: 5.
+        ((message at: 3) isInteger and: [ selector _Kind == #symbol and: [ arguments isArray ] ]) ifFalse: [ self unclear ].
+        to := self ours: (message at: 3).
+        self finish: ([ to _EventualSend: selector With: arguments ] onError: [ :e | ^ self tell: e for: q ]) for: q ).
+    "Answer q with what a value or a promise comes to."
+    finish: value for: q = (
+        value _Kind == #promise ifFalse: [ self say: { #answer. q. value } about: q. ^ nil ].
+        value whenResolved: [ :v | self say: { #answer. q. v } about: q. nil ]
+              whenBroken: [ :e | self tell: e for: q. nil ].
+        ^ nil ).
+    tell: anError for: q = (
+        self say: { #broken. q. anError kind. anError message. anError wholeTrace } about: q ).
+    say: message about: q = ( | text |
+        lost isNil ifFalse: [ ^ nil ].
+        text := [ self written: message ] onError: [ :e |
+            self written: { #broken. q. e kind. e message. '' } ].
+        self say: text.
+        self weigh ).
+    gone: message = ( | entry n |
+        (message size = 3 and: [ (message at: 3) isInteger and: [ (message at: 3) > 0 ] ]) ifFalse: [ self unclear ].
+        n := message at: 2.
+        entry := ours at: n ifAbsent: [ self unclear ].
+        entry at: 2 put: (entry at: 2) - (message at: 3).
+        (entry at: 2) > 0 ifFalse: [ ours removeKey: n ] ).
+
+    "Let go of the objects over there that nobody here can reach any more."
+    sweep = ( | over |
+        since := 0.
+        over := lists new.
+        others keysAndValuesDo: [ :n :each |
+            (each held = 0 and: [ (mirrors on: each it) outsideReferences = 0 ])
+                ifTrue: [ over add: { n. each times } ] ].
+        over do: [ :each |
+            others removeKey: (each at: 1).
+            lost isNil ifTrue: [ self say: (self written: { #gone. each at: 1. each at: 2 }) ] ].
+        "An end that opened the link and has no more use for it ends it."
+        (others isEmpty and: [ ours isEmpty and: [ asked isEmpty ] ]) ifTrue: [
+            lost isNil
+                ifTrue: [ (door isNil and: [ isOpen ]) ifTrue: [ self lose: 'it was of no more use' ] ]
+                ifFalse: [ self <- leave: 2 ] ] ).
+    "Once what is queued before this has been seen to."
+    leave: n = (
+        n > 0 ifTrue: [ self <- leave: n - 1. ^ nil ].
+        (others isEmpty and: [ asked isEmpty ]) ifTrue: [ vats current end ] ).
+    "How long a statement, at a prompt or in a file, waits for an answer
+     from the other end before the next is run. The answer may still come."
+    patience = 5000.
+    "What the host is to make of a wait for the other end: a statement is
+     not over while something was asked and not answered, for as long as
+     that; a program is not, while the other end has something of this
+     one's to send to; and otherwise nobody is waiting for anything."
+    weigh = ( | now |
+        lost isNil ifFalse: [ ^ nil ].
+        now := asked isEmpty ifFalse: [ 2 ] ifTrue: [ ours isEmpty ifFalse: [ 1 ] ifTrue: [ 0 ] ].
+        now = level ifFalse: [
+            level := now.
+            [ now = 2 ifTrue: [ out waitedFor: patience ] ifFalse: [ out waited: now ] ] onError: [ :e | nil ] ] ).
+    "The end of it, said once."
+    lose: why = ( | waiting |
+        lost isNil ifFalse: [ ^ nil ].
+        lost := why.
+        [ out close ] onError: [ :e | nil ].
+        waiting := asked values.
+        asked removeAll.
+        ours removeAll.
+        waiting do: [ :each |
+            (each at: 1) break: (self errorOf: #lost saying: 'the link is lost: ' , why trace: '') ].
+        self sweep.
+        ^ nil ).
+    ended: why = ( self lose: why ).
+    failed: anError in: aVat = ( self lose: anError message ).
+    printString = ( 'a link' ).
+|).
+
+"Waits for what comes and hands it to the link, whole."
+traits linkReader _AddSlots: (|
+    vats = traits vat.
+    connections = traits connection.
+    version = 'skep link 1'.
+    run: aPort at: aNumber for: aLink = ( | from most line n text |
+        from := connections on: aPort id: aNumber.
+        [ "Who has shown nothing yet has little to say."
+          most := 4096.
+          line := from readLine.
+          line = version ifFalse: [
+              aLink <- ended: (line isNil ifTrue: [ 'the other end is gone' ] ifFalse: [ 'the other end is no link of this version' ]).
+              vats current end ].
+          [ true ] whileTrue: [
+              line := from readLine.
+              line isNil ifTrue: [ aLink <- ended: 'the other end is gone'. vats current end ].
+              n := line asInteger.
+              (n notNil and: [ n between: 1 and: most ]) ifFalse: [
+                  aLink <- ended: 'the other end sent more than it may'. vats current end ].
+              text := from read: n.
+              text size < n ifTrue: [ aLink <- ended: 'the other end is gone'. vats current end ].
+              most := 67108864.
+              aLink <- heard: text ] ]
+            onError: [ :e | aLink <- ended: e message ].
+        vats current end ).
+|).
+
+"In the place of an object of another image. It passes on whatever it is
+ sent, also what every object understands: the methods for that are made
+ below, one for each such message. Its two slots are the only names it
+ has for itself."
+traits standIn _AddSlots: (|
+    proto = traits standIn.
+    for: n on: aLink = ( (| parent* = proto. standInNumber = n. standInLink = aLink |) ).
+|).
+traits standIn _AddSlots: ([ :names | | text |
+    text := traits writeStream new.
+    names do: [ :name | | arguments |
+        "As many as there are colons; one for a message like +."
+        arguments := #(#one #two #three #four #five #six #seven) copyFrom: 1
+            to: ((traits tool isWord: name)
+                ifTrue: [ name asString size - (name asString copyReplaceAll: ':' with: '') size ]
+                ifFalse: [ 1 ]).
+        name == #notUnderstood:with: ifFalse: [
+            text nextPutAll: (name spelledWith: arguments);
+                nextPutAll: ' = ( ^ standInLink ask: standInNumber say: ';
+                print: name; nextPutAll: ' with: {'.
+            arguments do: [ :each | text space; nextPutAll: each asString; nextPutAll: '.' ].
+            text nextPutAll: ' } ).\n' ] ].
+    text nextPutAll: 'notUnderstood: selector with: arguments = ( ^ standInLink ask: standInNumber say: selector with: arguments )'.
+    traits compiler parse: text contents ] value: (traits mirror on: traits object) names).

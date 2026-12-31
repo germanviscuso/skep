@@ -39,3 +39,10 @@ memory
 models
 crew
 slow_texts
+links
+links_apart
+wire
+random
+writing
+links_saved
+links_agent

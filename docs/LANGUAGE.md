@@ -1224,6 +1224,9 @@ it supervises ends.
 An object you hand to another vat is kept alive for it, and let go once
 no vat refers to it any more. `v exports` says how many a vat is keeping,
 and `v collectGarbage` collects its memory now.
+`(traits mirror on: anObject) outsideReferences` says how many references
+other vats have been sent to one of this vat's objects and have not let go
+of.
 
 ### A copy of a vat
 
@@ -3114,9 +3117,15 @@ it ends by itself.
 
 A program run from a file goes on for as long as one of its vats waits
 for a socket, so a server is a program that does not end. At the prompt
-such vats go on whenever a statement runs, and not while the prompt
-waits for you to type. In an image kept up with `--serve` they go on all
-the time.
+such vats go on while it waits for you to type, and in an image kept up
+with `--serve` they go on all the time. A vat can say otherwise of a
+connection: `waited: 0` when nobody waits for what may come, `waited: 1`
+when the program goes on for it, as it does unless something is said, and
+`waited: 2` when a statement is not over before it has come (`waitedFor:`
+with a number of milliseconds, for so long and then as with 1).
+
+A write that is more than the machine holds for a socket makes its vat
+wait until the other end has read, and that vat only.
 
 Whoever holds `sockets`, or a listener or connection made from it, can
 connect anywhere the machine can: it is handed out as `processes` is,
@@ -3424,7 +3433,7 @@ again, and an agent goes the way it went.
 
 ```
 $ build/skep --show-journal day.journal
-   1                       check           state bdc3aa6d86a094c9
+   1                       check           state b060fda60733a137
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
    4                       port     vat 0  imagePort is port 3
@@ -3432,20 +3441,21 @@ $ build/skep --show-journal day.journal
    6                       port     vat 0  consolePort is port 5
    7                       port     vat 0  filePort is port 6
    8                       port     vat 0  socketPort is port 7
-   9                       send     vat 0  begin: 
-  10  90 fuel, done        send     vat 0  run:how: 
-  11  45 fuel, wait        reply    vat 1  plan := model ask: 'What should I do first?'. plan printLine...
-  12  1303 fuel, wait      reply    vat 0  water the plants
-  13  16 fuel, wait        reply    vat 1  1
-  14  717 fuel, wait       reply    vat 1  1
-  15  1094 fuel, wait      reply    vat 0  1798668040931364 60
-  16  384 fuel, wait       reply    vat 1  1
+   9                       port     vat 0  randomPort is port 8
+  10                       send     vat 0  begin: 
+  11  123 fuel, done       send     vat 0  run:how: 
+  12  45 fuel, wait        reply    vat 1  plan := model ask: 'What should I do first?'. plan printLine...
+  13  1303 fuel, wait      reply    vat 0  water the plants
+  14  16 fuel, wait        reply    vat 1  1
+  15  717 fuel, wait       reply    vat 1  1
+  16  1293 fuel, wait      reply    vat 0  1798668040931364 60
+  17  384 fuel, wait       reply    vat 1  1
 ```
 
-Entries 2 to 9 are the host setting up `clock`, `image`, `processes`,
-`console`, `files` and `sockets`, and entry 10 is it asking for the file to
-be run, whose text comes in as entry 11. The second column says how far the
-image ran before the entry came in: at entry 12 it had read the first
+Entries 2 to 10 are the host setting up `clock`, `image`, `processes`,
+`console`, `files`, `sockets`, `random` and `links`, and entry 11 is it
+asking for the file to be run, whose text comes in as entry 12. The second column says how far the
+image ran before the entry came in: at entry 13 it had read the first
 statement, begun it and was waiting for the model. The replies of a single
 `1` say that a statement is over and the next may be read.
 
@@ -3457,12 +3467,12 @@ was then:
 $ build/skep --rerun day.journal -e "started"
 water the plants
 2026-12-30
-$ build/skep --rerun day.journal --until 12 -e "plan size"
+$ build/skep --rerun day.journal --until 13 -e "plan size"
 16
 ```
 
 The first prints what the run printed, and then the value asked for. The
-second stopped before entry 13, so nothing had been printed yet. Leave out
+second stopped before entry 14, so nothing had been printed yet. Leave out
 `-e` and you are at the prompt in that moment, with the debugger and
 everything else.
 
@@ -3676,6 +3686,112 @@ When an image that was saved in the middle of a file is loaded by a
 program that runs another, the statement that was saving comes to its
 end, and the rest of the old file is not run: its reader is told that
 the text is no longer this program's, and ends.
+
+### Images that talk to each other
+
+A far reference can lead into another image: another process, or another
+machine. One image opens a door and offers something there:
+
+```
+skep> shop := (|
+        left := 10.
+        sell: n = ? 'Take so many from stock, and answer how many are left' (
+            n > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' kind: #soldOut ].
+            left := left - n.
+            ^ left ).
+        tellMe: aBlock = ( aBlock <- value: left. ^ nil ).
+    |)
+(| left. sell:. tellMe: |)
+skep> door := links listenOn: 7001
+a door at 'skep://127.0.0.1:7001'
+skep> door offer: shop
+'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+```
+
+What `offer:` answers is an address. In the other image, which is given it
+in whatever way you like:
+
+```
+skep> shop := nil
+nil
+skep> (links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67') whenResolved: [ :it | shop := it ]
+a promise for a far reference
+skep> shop <- sell: 3
+a promise for 7
+skep> shop <- tellMe: [ :n | ('there are ' , n printString) printLine ]
+there are 7
+a promise for nil
+```
+
+That is all there is to learn. `shop` is a far reference like one into
+another vat (section 12): it is sent to with `<-`, answers are promises,
+data arrives as a copy, and an object or a block you hand over arrives as
+a far reference that leads back to yours. It can be put in a slot, handed
+to any vat, or handed on to a third image. `shop <- offers` says what can
+be asked of it, with the reasons, and so an object in another image is a
+tool for an agent like any other: `tools = { #shop -> shop }`.
+
+What does not cross is a port or a vat, and an array that holds itself: an
+error of the kind `#crossing`.
+
+**An error** over there breaks the promise here, with its message, its
+kind and the methods that were running. If the other image is at a prompt
+the turn is kept there instead, for `debug`, as any turn that fails at a
+prompt is, and its promise waits for what is done about it.
+
+**Waiting.** At a prompt or in a file a statement waits up to five seconds
+for an answer from another image, and then the next is run. The promise is
+settled whenever the answer comes, and a program goes on until it has.
+
+**Who may.** The end of an address is a secret of 128 bits, and having it
+is the right to use what is behind it: give it only to who is to have it.
+There is no other password. `door withdraw: address` ends an offer, for
+those who have not come yet. `offer:as:` takes a secret of your own, for a
+program that is to have the same address each time it is started. What the
+holder of a reference can do is what the object's methods do.
+
+**Between machines.** What goes over a link is not encrypted, and that
+includes the secret. So `listenOn:` can only be reached from its own
+machine, and what goes over the network is to go through something that
+does encrypt, such as `ssh`:
+
+```
+links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+    over: (processes start: 'ssh -W 127.0.0.1:7001 studio.local').
+```
+
+`open:over:` takes any connection that leads to the door, and the address
+is as it is over there. On a network you trust, `links listenOn: 7001 host:
+'192.168.1.20'` is a door that others can reach there. `links listenAt:
+'/tmp/shop'` is a door at a path, for images of one machine and one user.
+
+**When a link is lost**, because the other image ended or the network
+went, every promise that waited on it is broken with an error of the kind
+`#lost`, and so is every later message. An address is good for longer than
+a link: open it again. `door close` lets nobody new in, and `door reopen`
+listens again with the same offers.
+
+`links opened` and `door links` answer promises for how the links stand:
+
+```
+skep> links opened
+a promise for {{'skep://127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#offered. 1}. {#held. 1}}}}
+```
+
+One was opened; it is not lost, no answer is waited for, the other image
+can reach one object of this one, and this one holds one of the other's.
+When neither holds anything of the other's the link closes by itself.
+
+A message over a link takes about a tenth of a millisecond on one machine,
+where one to another vat takes a thousandth, so ask for much at once
+rather than for little many times.
+
+### What nobody can guess
+
+`random` is the machine's source of it: `random hex: 16` is sixteen bytes
+as hexadecimal digits, `random bytes:` the same as a string, and `random
+below: 6` a whole number from 0 to 5. It is handed out as the clock is,
+and what it answered is in a journal, so a rerun is the same run.
 
 ### An image that stays up
 

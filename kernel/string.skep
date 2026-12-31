@@ -91,9 +91,10 @@ traits string _AddSlots: (|
         [ i <= self size ] whileTrue: [
             code := self codeAt: i.
             (code between: 48 and: 57) ifFalse: [ ^ nil ].
-            n := (n * 10) + code - 48.
+            "With its sign from the start: there is one more below than above."
+            n := (n * 10) + (negative ifTrue: [ 48 - code ] ifFalse: [ code - 48 ]).
             i := i + 1 ].
-        ^ negative ifTrue: [ n negated ] ifFalse: [ n ] ).
+        ^ n ).
     "The number it spells, as a float, or nil: digits, with a fraction
      or an exponent or neither, and a minus sign before them if any."
     asFloat = ( _StrAsFloat ).

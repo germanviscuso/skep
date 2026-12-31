@@ -149,6 +149,12 @@ traits mirror _AddSlots: (|
     "Why the subject is there: what its slot `intent` holds, if it has
      one. An object says why it exists the way it says anything else."
     intent = ( (subject understands: #intent) ifTrue: [ subject intent ] ifFalse: [ nil ] ).
+    "How many references other vats have to the subject or are being sent:
+     0 when nobody outside can reach it, nil when they are not counted and
+     it is never given up (the first object of a vat, a supervisor). It
+     falls some time after they have let go, since they are asked for none
+     and tell of it when they collect."
+    outsideReferences = ( subject _OutsideRefs ).
     "A method as its parts: an array of its name, how many arguments and
      temporaries it has, its flags, its code as bytes, its literals, and
      the rest (the tutorial has the list). `methodFrom:` puts parts

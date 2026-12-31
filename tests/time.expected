@@ -66,6 +66,7 @@ error: there is no such time
   in fromString:
   in <top>
 {42. -7. nil. nil. nil}
+{4611686018427387903. -4611686018427387904. 0}
 --- request
 now
 ---

@@ -1,0 +1,4 @@
+{'shop_sell'. 'shop_basket'}
+Four are sold, and forty there are not.
+tool shop_sell: 6
+tool shop_sell: error: only 6 left

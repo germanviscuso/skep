@@ -585,10 +585,10 @@ stage value: 'journal asked, rerun' value: jdir , '/asked.expected'
     value: '--rerun skep-test.journal --save skep-test.end2 -e ""'.
 alike value: 'skep-test.end' value: 'skep-test.end2' value: 'journal asked, rerun: another file'.
 stage value: 'journal asked, until' value: jdir , '/asked.until.expected'
-    value: '--rerun skep-test.journal --until 15 -e "n"'.
+    value: '--rerun skep-test.journal --until 16 -e "n"'.
 count := count + 1.
-(there value: '--show-journal skep-test.journal') lines size = 18
-    ifFalse: [ fail value: 'journal asked: not 18 entries' ].
+(there value: '--show-journal skep-test.journal') lines size = 19
+    ifFalse: [ fail value: 'journal asked: not 19 entries' ].
 "One word of what the model was told is changed, in each line the first."
 changed := traits writeStream new.
 first := true.

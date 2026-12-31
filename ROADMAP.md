@@ -34,10 +34,12 @@ pieces that are each committed and measured.
    text, 0.9 of dense code, where it was 1.2. Left, if a slow board needs
    it: about 180 sends a token, most of them reads of its own slots. The
    JSON reader could read strings with `past:from:` as the compiler does.
-5. **Images that talk to each other.** Large: "L3". A wire format with a
-   version, far references that name an image, references that cannot be
-   guessed, and what a lost connection does to the promises that waited
-   on it. Sockets and the wire between vats are there to build on.
+5. **Images that talk to each other.** Done (31 December 2026): "L3" and
+   `SPEC.md` ("Links between images"). A library, with a port for random
+   numbers, a word to the host about what is waited for, and writes that
+   do not stop the image added for it. Left, under "L3": messages to
+   promises sent ahead, and two images introduced by a third talking
+   without it.
 6. **The last of the four pieces out of C.** Small. The text of traces
    and of the journal's listing, and primitives that are only
    conveniences. The other three are settled: two done, and promises
@@ -100,7 +102,7 @@ L3 and packages.
 
 And one to keep in mind:
 
-- [ ] For L3: bytes from another image are checked before they become
+- [x] For L3: bytes from another image are checked before they become
       objects, as Goose's `from_bytes` does: every length, tag and link.
 
 Not for Skep: Goose's memory without a heap (it needs static types and the
@@ -660,8 +662,6 @@ a journal records.
       `console folder`; `image leave: status`
 - [ ] The environment as something asked for (tools read it by running
       `printf`)
-- [ ] Sockets: listening, connecting, reading and writing as eventual
-      sends
 - [ ] Timers, and a clock that only counts forward
 - [x] A command of the machine's run and waited for: `processes run:`
       answers its status, its output and how long it took (`lib/os.skep`)
@@ -671,8 +671,10 @@ a journal records.
       vat that accepts or reads and finds nothing waits by itself and
       the others run (`lib/net.skep`; `SPEC.md`, "Sockets")
 - [ ] The rest that still stops the whole image while it lasts: the
-      console, a command that is running, a write to a slow reader
-- [ ] The prompt watching the image's sockets while it waits for a line
+      console read without a terminal, a command that is running, making a
+      connection
+- [x] A write to a slow reader stops only the vat that writes
+- [x] The prompt watching the image's sockets while it waits for a line
 - [ ] A listener or connection that can be used and not looked into: it
       holds the whole socket port in a slot (needs facets, with `freeze`)
 - [x] A command given a text to read (`processes run:input:`), and the
@@ -728,14 +730,30 @@ with `processes`. No Python is to be left but what Skep is timed against.
 The same far references and the same `<-`, between two images. Nothing
 new to write in a program.
 
-- [ ] A wire format with a version, that two builds can both read
-- [ ] A connection between two images over the socket port; a far
-      reference names an image as well as a vat
-- [ ] References that cannot be guessed: holding one is the right to use
-      it. Ones that outlast a connection, to come back to
-- [ ] A lost connection breaks the promises that were waiting on it,
-      where the program can see it
-- [ ] The journal's entries for what arrives from another image
+- [x] A wire format with a version, that two builds can both read
+      (`lib/wire.skep`; `skep link 1`)
+- [x] A connection between two images over the socket port. A far
+      reference does not name an image: it leads to a stand-in in the vat
+      that has the connection (`lib/links.skep`)
+- [x] References that cannot be guessed: an address ends in a secret, and
+      outlasts a connection; within one only what was given can be named
+- [x] A lost connection breaks the promises that were waiting on it
+      (`#lost`)
+- [x] The journal's entries for what arrives from another image: they are
+      a port's answers, as they were
+- [x] What comes from another image is checked before it becomes objects
+- [ ] A message to a promise sent ahead to where it will be settled
+      (pipelining), which saves a round trip for each. Medium
+- [ ] Two images introduced by a third talk without it. Medium: an
+      address made for the one that is to come
+- [ ] A link that is opened again by itself, for a reference that is to
+      last. Small, once it is decided what becomes of messages on their way
+- [ ] What was let go of over a link where nothing is said is held until
+      something is. Small: it wants a timer
+- [x] An agent in one image and its tools in another: it is handed the far
+      reference, and nothing had to be written (`tests/links_agent.skep`)
+- [ ] The same with a real model, in `tests/live`
+- [ ] Tried between two machines, with `ssh`
 
 ### L4: libraries
 

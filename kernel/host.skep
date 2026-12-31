@@ -27,6 +27,12 @@ traits host _AddSlots: (|
         self give: #console port: #consolePort slot: (| console := nil |) to: aLobby.
         self give: #files port: #filePort slot: (| files := nil |) to: aLobby.
         self give: #sockets port: #socketPort slot: (| sockets := nil |) to: aLobby.
+        self give: #random port: #randomPort slot: (| random := nil |) to: aLobby.
+        "Made of two of these, for the library that links images."
+        ((kinds understands: #links) and: [ (aLobby understands: #links) not
+            and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
+                aLobby _AddSlots: (| links := nil |).
+                aLobby links: (kinds links on: aLobby sockets random: aLobby random) ].
         ^ nil ).
     give: name port: port slot: aSlot to: aLobby = (
         (aLobby understands: port) ifFalse: [ ^ nil ].

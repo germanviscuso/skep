@@ -1,0 +1,10 @@
+16
+32
+false
+{0. 1. 2. 3. 4. 5}
+0
+{#argument. 'random below: takes a whole number from 1 to 2 ** 48'}
+{#argument. 'random below: takes a whole number from 1 to 2 ** 48'}
+{#argument. 'random below: takes a whole number from 1 to 2 ** 48'}
+{#argument. 'random below: takes a whole number from 1 to 2 ** 48'}
+{#port. 'it is asked for 1 to 4096 bytes'}

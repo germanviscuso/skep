@@ -1,0 +1,139 @@
+"Values as text, for an image elsewhere: another build, another machine.
+
+     text := traits wire write: { 3. 'a'. #b } with: aTable.
+     traits wire read: text with: aTable
+
+ Data is written out and arrives as a copy: integers, floats, strings,
+ symbols, nil, true, false, and arrays of these. Anything else stays
+ where it is and is written as a number the table gives it, which is what
+ makes a reference of it. The table understands
+
+     refer: anObject      { true. n } for one of its own that it lets
+                          the other side refer to as n, or { false. n } for
+                          what the other side knows as n already
+     theirs: n            what the other side calls its own n
+     ours: n              what this side let the other know as n
+
+ It is the same grammar whatever machine wrote it:
+
+     n t f          nil, true, false
+     i-12;          a whole number
+     d2.5;          a float, as Skep prints it; d+; d-; d?; for the two
+                    infinities and for what is no number
+     s5:hello       a string and how many bytes it has; y5:hello a symbol
+     a3:...         an array of three, and the three
+     o7;            the writer's own 7
+     u7;            the reader's own 7
+
+ (Inside an image vats use a format of the VM's, src/wire.c. This one is
+ for bytes that may come from anywhere, so what is read is doubted: every
+ length, every number and every letter, and an error of the kind #syntax
+ is all that can come of a text that is wrong.)
+
+ An array that holds itself cannot be written, and one that is there twice
+ arrives as two."
+traits _AddSlots: (| wire = (| |). wireReader = (| |) |).
+
+traits wire _AddSlots: (|
+    streams = traits writeStream.
+    readers = traits wireReader.
+    deepest = 500.
+    write: value with: aTable = ( | out |
+        out := streams new.
+        self put: value on: out with: aTable depth: 0.
+        ^ out contents ).
+    put: value on: out with: aTable depth: depth = ( | kind said |
+        kind := value _Kind.
+        kind == #integer ifTrue: [ ^ out nextPutAll: 'i'; nextPutAll: value printString; nextPutAll: ';' ].
+        kind == #string ifTrue: [ ^ self put: value size printString as: 's' text: value on: out ].
+        kind == #symbol ifTrue: [ | text |
+            text := value asString.
+            ^ self put: text size printString as: 'y' text: text on: out ].
+        kind == #array ifTrue: [
+            depth = deepest ifTrue: [
+                ^ self error: 'an array nested this deeply, or in itself, cannot leave its image' kind: #crossing ].
+            out nextPutAll: 'a'; nextPutAll: value size printString; nextPutAll: ':'.
+            1 to: value size do: [ :i | self put: (value at: i) on: out with: aTable depth: depth + 1 ].
+            ^ self ].
+        kind == #nil ifTrue: [ ^ out nextPutAll: 'n' ].
+        kind == #boolean ifTrue: [ ^ out nextPutAll: (value ifTrue: [ 't' ] ifFalse: [ 'f' ]) ].
+        kind == #float ifTrue: [ ^ out nextPutAll: 'd'; nextPutAll: (self said: value); nextPutAll: ';' ].
+        kind == #port ifTrue: [ ^ self error: 'a port is of its own image, and cannot leave it' kind: #crossing ].
+        kind == #vat ifTrue: [ ^ self error: 'a vat is of its own image, and cannot leave it' kind: #crossing ].
+        said := aTable refer: value.
+        out nextPutAll: ((said at: 1) ifTrue: [ 'o' ] ifFalse: [ 'u' ]);
+            nextPutAll: (said at: 2) printString; nextPutAll: ';' ).
+    put: count as: letter text: text on: out = (
+        out nextPutAll: letter; nextPutAll: count; nextPutAll: ':'; nextPutAll: text ).
+    said: aFloat = (
+        aFloat = aFloat ifFalse: [ ^ '?' ].
+        aFloat - aFloat = 0.0 ifTrue: [ ^ aFloat printString ].
+        ^ aFloat > 0.0 ifTrue: [ '+' ] ifFalse: [ '-' ] ).
+    read: text with: aTable = ( ^ (readers on: text with: aTable) all ).
+|).
+
+traits wireReader _AddSlots: (|
+    proto = traits wireReader.
+    deepest = 500.
+    text = ''.
+    table = nil.
+    at = 1.
+    on: aString with: aTable = ( (| parent* = proto. text = aString. table = aTable. at := 1 |) ).
+    wrong: what = ( ^ self error: 'what came is no value: ' , what , ' at ' , at printString kind: #syntax ).
+    all = ( | value |
+        value := { self valueAt: 0 }.
+        at = (text size + 1) ifFalse: [ ^ self wrong: 'more than one' ].
+        ^ value at: 1 ).
+    "The characters up to `mark`, which is taken too: few, since they are a
+     number."
+    upTo: mark = ( | from to |
+        from := at.
+        to := (from + 40) min: text size.
+        [ at <= to and: [ ((text codeAt: at) = mark) not ] ] whileTrue: [ at := at + 1 ].
+        at > to ifTrue: [ at := from. ^ self wrong: 'a number with no end' ].
+        at := at + 1.
+        ^ text copyFrom: from to: at - 2 ).
+    wholeUpTo: mark = ( | said n |
+        said := self upTo: mark.
+        n := said asInteger.
+        (n isNil or: [ (n printString = said) not ]) ifTrue: [ ^ self wrong: 'a number that is none' ].
+        ^ n ).
+    "A count of what is still to come, each of which takes a byte or more."
+    count = ( | n |
+        n := self wholeUpTo: 58.
+        (n between: 0 and: text size - at + 1) ifFalse: [ ^ self wrong: 'a length beyond the end' ].
+        ^ n ).
+    bytes = ( | n |
+        n := self count.
+        at := at + n.
+        ^ text copyFrom: at - n to: at - 1 ).
+    valueAt: depth = ( | letter out |
+        at > text size ifTrue: [ ^ self wrong: 'an end too soon' ].
+        letter := text codeAt: at.
+        at := at + 1.
+        letter = 105 ifTrue: [ ^ self wholeUpTo: 59 ].
+        letter = 115 ifTrue: [ ^ self bytes ].
+        letter = 121 ifTrue: [ ^ self bytes asSymbol ].
+        letter = 97 ifTrue: [ | n |
+            depth = deepest ifTrue: [ ^ self wrong: 'arrays too deep' ].
+            n := self count.
+            out := {} new: n.
+            1 to: n do: [ :i | out at: i put: (self valueAt: depth + 1) ].
+            ^ out ].
+        letter = 110 ifTrue: [ ^ nil ].
+        letter = 116 ifTrue: [ ^ true ].
+        letter = 102 ifTrue: [ ^ false ].
+        letter = 111 ifTrue: [ ^ table theirs: (self wholeUpTo: 59) ].
+        letter = 117 ifTrue: [ ^ table ours: (self wholeUpTo: 59) ].
+        letter = 100 ifTrue: [ ^ self float ].
+        at := at - 1.
+        ^ self wrong: 'a letter that says nothing' ).
+    float = ( | said value |
+        said := self upTo: 59.
+        said = '+' ifTrue: [ ^ 1.0e300 * 1.0e300 ].
+        said = '-' ifTrue: [ ^ -1.0e300 * 1.0e300 ].
+        said = '?' ifTrue: [ ^ (1.0e300 * 1.0e300) - (1.0e300 * 1.0e300) ].
+        value := said asFloat.
+        value isNil ifTrue: [ ^ self wrong: 'a float that is none' ].
+        ^ value ).
+|).
