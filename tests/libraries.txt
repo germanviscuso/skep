@@ -56,3 +56,4 @@ mcp_web
 search
 web
 mcp_site
+silent

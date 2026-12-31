@@ -1058,6 +1058,12 @@ puts it into the words of an OpenAI-compatible endpoint and back. A model
 is an object with `rounds` and `answer:with:`, so one can be made that
 asks no port at all, as `tests/task_vats.skep` does.
 
+**Nothing is no answer.** Some models end with an empty text and no
+call, most often when a tool has just told them all there was to know. That
+was once taken for the answer. The model is asked again, twice, with a line
+that says so; its silence is not put into the conversation, since not every
+endpoint takes an assistant's message that is empty.
+
 **A conversation that goes on.** A task begins anew unless it is given
 a conversation, in a slot of the agent's or with the question
 (`ask:in:`). It works on a copy. Its own part, from the question to the

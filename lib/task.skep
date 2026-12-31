@@ -360,6 +360,8 @@ traits task _AddSlots: (|
             begun := 0.
             tools := nil.
             rounds := 0.
+            silences := 0.
+            unsaid := 0.
             state := #new.
             answer := nil.
             shape := nil.
@@ -487,6 +489,19 @@ traits task _AddSlots: (|
             text := text , '\n\nWhat was said in this conversation before what follows, in short:\n' , talk gist ].
         ^ text ).
 
+    "Some models end with nothing at all, often after a tool has told them
+     what they wanted. That is no answer: they are asked for one, twice, and
+     what they did not say is not kept."
+    unanswered: said = (
+        silences >= 2 ifTrue: [
+            silences := 0.
+            ^ self error: 'the model answered nothing, and was asked three times' kind: #noAnswer ].
+        silences := silences + 1.
+        said tokens isNil ifFalse: [ unsaid := unsaid + said tokens ].
+        conversation user: (ending isNil
+            ifTrue: [ 'You answered nothing. Answer in plain text what you were asked, or go on with the tools.' ]
+            ifFalse: [ self giving ]).
+        ^ self ).
     giving = ( ^ 'Give the answer by calling the tool ' , ending name , '.' ).
 
     "Ask the model until it answers: without calling a tool, or by the
@@ -511,6 +526,7 @@ traits task _AddSlots: (|
      promise for it, or the task itself if the model is to be asked again."
     hear: said = ( | outcomes |
         state := #working.
+        (said calls isEmpty and: [ said text isNil or: [ said text trimmed isEmpty ] ]) ifTrue: [ ^ self unanswered: said ].
         conversation add: said.
         said calls isEmpty ifTrue: [
             ending isNil ifTrue: [ ^ self end: said text ].
@@ -545,7 +561,7 @@ traits task _AddSlots: (|
         ^ self ).
     "How many tokens the task has taken, as far as that was said."
     tokens = (
-        ^ conversation messages inject: 0 into: [ :sum :each |
+        ^ conversation messages inject: unsaid into: [ :sum :each |
             each tokens isNil ifTrue: [ sum ] ifFalse: [ sum + each tokens ] ] ).
     "A task that was stopped while its tools ran is taken up again
      with calls that nothing was said of. They are not made a second

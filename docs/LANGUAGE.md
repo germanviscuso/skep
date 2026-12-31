@@ -790,7 +790,7 @@ skep> [ shop sell: 9 ] on: #soldOut do: [ :e | e message ]
 | `#shared` | a change to an object that every vat shares |
 | `#attempt` | something an attempt could not undo |
 | `#crossing` | a value that cannot leave its vat |
-| `#noAnswer` | a model that says there is no answer |
+| `#noAnswer` | a model that says there is no answer, or three times nothing |
 
 An error keeps its kind on its way to another vat: `whenBroken:` and a
 supervisor get it with the rest.
@@ -2098,8 +2098,8 @@ The first message, left out here, is what the agent is for (its
 `intent`) and how to go about using tools. `t conversation transcript` is
 all of it as a text. A tool that fails is not an error of the program's:
 the model is told, as above, and so it is of a tool that does not exist
-or arguments that will not do. What stops a task is a model that
-cannot be reached, an answer that is none, or being asked `rounds` times
+or arguments that will not do. One that says nothing at all is asked
+again, twice. What stops a task is a model that cannot be reached, an answer that is none, or being asked `rounds` times
 (20) without an end. The task is then as it stood, and `run` goes on
 with it.
 

@@ -3,19 +3,19 @@
 shop := traits mcpClient
     on: processes
     run: (processes run: 'printf "%s %s" "$SKEP" "$SKEP_TESTS/mcp/server.skep"') output.
-buyer := (|
+seller := (|
     parent* = traits agent.
     model = model.
-    intent = 'Buys apples at a shop'.
+    intent = 'Sells the apples of a shop'.
     tools = { #shop -> shop }.
 |).
-said := buyer ask: 'Sell two apples at the shop, and answer with how many are left there, the number alone.'.
+said := seller ask: 'Sell two apples at the shop, and answer with how many are left there, the number alone.'.
 (said includesSubstring: '3') printLine.
 "What is left is what the server holds, and not what the agent thinks."
 ((shop callTool: 'sell' with: '{"anInteger":0}') at: 2) printLine.
 
 "More than there are: the server says so, and the agent has to find what
  can be done."
-buyer ask: 'A customer wants nine apples, or all there are if there are fewer. Sell them.'.
+seller ask: 'A customer wants nine apples, and will take however many there are if there are fewer. Sell them to the customer now, without asking back, and answer with how many were sold.'.
 ((shop callTool: 'sell' with: '{"anInteger":0}') at: 2) printLine.
 shop close.

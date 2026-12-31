@@ -1,0 +1,27 @@
+reply
+{"text":"","tokens":10,"calls":[{"id":"a","name":"left","arguments":{}}]}
+.
+reply
+{"text":"","tokens":20,"calls":[]}
+.
+reply
+{"text":"Three.","tokens":30,"calls":[]}
+.
+reply
+{"text":""}
+.
+reply
+{"text":" \n"}
+.
+reply
+{"text":""}
+.
+reply
+{"text":"Three, still."}
+.
+reply
+{"text":""}
+.
+reply
+{"calls":[{"id":"b","name":"answer","arguments":{"answer":3}}]}
+.

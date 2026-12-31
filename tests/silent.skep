@@ -1,0 +1,20 @@
+"A model that says nothing at all is asked again: that is no answer. The
+ model's part is in silent.replies."
+shop := (|
+    parent* = traits agent.
+    model = model.
+    left = ? 'How many are left' ( 3 ).
+|).
+"It calls the tool, says nothing, and answers when it is asked again."
+t := shop task: 'How many are left?'.
+t run printLine.
+t tokens printLine.
+t conversation transcript show.
+
+"Three times nothing is an error, and the task can be gone on with."
+t := shop task: 'And now?'.
+[ t run ] onError: [ :e | e kind printLine. e message printLine ].
+t run printLine.
+
+"The same where the answer is to be a value."
+(shop ask: 'How many are left?' as: #integer) printLine.
