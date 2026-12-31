@@ -193,7 +193,7 @@ san:
 tsan:
 	@$(MAKE) --no-print-directory BUILD=build-tsan \
 	    CFLAGS="-O1 -g -fsanitize=thread" build-tsan/skep > /dev/null
-	@build-tsan/skep tests/run_threads.skep build-tsan/skep 10
+	@build-tsan/skep tests/run_threads.skep build-tsan/skep $(THREAD_RUNS)
 
 # Run tests/live against a real model. See tests/run_live.skep.
 #   make live                      the newest of each kind the endpoint has

@@ -753,7 +753,9 @@ new to write in a program.
 - [x] An agent in one image and its tools in another: it is handed the far
       reference, and nothing had to be written (`tests/links_agent.skep`)
 - [ ] The same with a real model, in `tests/live`
-- [ ] Tried between two machines, with `ssh`
+- [x] Tried with a real `ssh`, both ways (`ssh -W` under `open:over:`, and
+      `ssh -L`), against a server on the same machine
+- [ ] Tried between two machines
 
 ### L4: libraries
 

@@ -2653,9 +2653,11 @@ for.
 **Not encrypted.** TLS cannot be had in C99 without dependencies, and a
 cipher of our own making is what nobody should trust. So a door is at this
 machine's own address unless it is told otherwise, and `open:over:` takes
-any connection: a command's, which is how `ssh -W` carries a link. (It was
-tried with `nc` in the place of `ssh`, which does the same and encrypts
-nothing.)
+any connection: a command's, which is how `ssh -W` carries a link. A
+tunnel that is there already (`ssh -L`) needs nothing: the address is then
+the tunnel's own end, with the same secret. Both were tried with OpenSSH
+over the loopback of one machine, where a round trip took half as long
+again as without.
 
 **Letting go.** A link counts how often it was sent each reference and
 says so when it lets go, so one that is on its way when the other lets go
