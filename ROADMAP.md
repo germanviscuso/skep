@@ -635,8 +635,7 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] An asker's vat ends when its asker has gone (an image kept one for
       each who had ever asked)
 - [ ] Over MCP: answers with more shape than text, made by an object in
-      the image; the tutorial as a resource; a call that can be stopped;
-      the image offering its tools itself, at a socket or over HTTP
+      the image; the tutorial as a resource; a call that can be stopped
 - [ ] The VS Code extension attaches: saving a method changes the object
       that is running; a statement is evaluated where the cursor is; a
       halted turn is shown with its contexts
@@ -688,7 +687,13 @@ a journal records.
 - [ ] The sockets that are open, and which vat waits for which: the host
       has a table, and Skep code has only the numbers it was given
 - [x] HTTP, in Skep, on the socket port: asking (`lib/http.skep`)
-- [ ] HTTP: serving it, and with it an image's tools at a web address
+- [x] HTTP: serving it (`lib/web.skep`), and with it an image's tools at a
+      web address (`lib/mcpsite.skep`). Left: files of a directory; the
+      tools of `tools/mcp.skep` (evaluating) at an address, which would
+      need a key
+- [ ] Looking up a machine's name (`getaddrinfo`) still holds up every vat.
+      Connecting does not any more. It needs a thread of the host's, or a
+      resolver in Skep on a socket for datagrams, which there is none of
 
 ### Tools in Skep
 

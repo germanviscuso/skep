@@ -54,3 +54,5 @@ parser
 http
 mcp_web
 search
+web
+mcp_site

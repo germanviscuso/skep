@@ -30,7 +30,10 @@
      [ e := r nextEvent. e notNil ] whileTrue: [ e data printLine ].
      r close.
 
- The vat that waits for an answer waits by itself, and the others run.
+ The vat that waits for an answer waits by itself, and the others run. It
+ can also go on, and be told later:
+
+     (http promised get: 'https://example.com/') whenResolved: [ :r | ... ]
 
  Whoever holds `http` can ask any server the machine can reach, those on
  the machine and beside it too. So hand on less:
@@ -45,14 +48,16 @@
  is an error, as anywhere, and the environment's proxy is used. Neither a
  header nor a body is in the command that is run, where others could see
  it."
-traits _AddSlots: (| http = (| |). httpRequest = (| |). httpAnswer = (| |). httpBody = (| |). carried = (| |) |).
+traits _AddSlots: (| http = (| |). httpRequest = (| |). httpSender = (| |). httpAnswer = (| |). httpBody = (| |). carried = (| |) |).
 
 traits http _AddSlots: (|
     proto = traits http.
     requests = traits httpRequest.
     sockets = nil.
     processes = nil.
-    "A block for each limit there is: is this address allowed?"
+    "What there is to keep to: { #under. an address, parted } or
+     { #only. names }. (No blocks: those stay behind when an object goes to
+     another vat.)"
     limits = {}.
     "What an address that says no server is added to, or nil."
     base = nil.
@@ -64,6 +69,7 @@ traits http _AddSlots: (|
     most = 100000000.
     "Whether curl carries what the sockets could."
     carries = false.
+    waited = false.
     on: someSockets processes: someProcesses = (
         ^ (| parent* = proto. sockets = someSockets. processes = someProcesses |) ).
     "The same with something else in it."
@@ -74,6 +80,10 @@ traits http _AddSlots: (|
     patience: millis = ( ^ self changed: (| patience = millis |) ).
     most: bytes = ( ^ self changed: (| most = bytes |) ).
     carried = ( ^ self changed: (| carries = true |) ).
+    "One that answers promises: what is asked is asked by a vat of its own,
+     and this one goes on."
+    promises = false.
+    promised = ( ^ self changed: (| promises = true |) ).
     with: pairs = ( | all |
         pairs do: [ :each | requests check: (each at: 1) is: (each at: 2) ].
         all := always , pairs.
@@ -84,22 +94,13 @@ traits http _AddSlots: (|
         "`v1` is not above `v10`."
         under := (place at: 4).
         (under endsWith: '/') ifFalse: [ under := under , '/' ].
-        ^ self limitedTo: [ :other |
-                (place at: 1) = (other at: 1) and: [ (place at: 2) = (other at: 2)
-                    and: [ (place at: 3) = (other at: 3) and: [
-                        ((other at: 4) startsWith: under) or: [ (other at: 4) , '/' = under ] ] ] ] ]
-            base: (self said: place upTo: 3) , under ).
+        place at: 4 put: under.
+        ^ self limitedTo: { #under. place } base: (self said: place upTo: 3) , under ).
     "Only these servers. '*.example.org' is every one below it."
-    only: names = ( | wanted |
-        wanted := names collect: [ :each | each asLowercase ].
-        ^ self limitedTo: [ :place |
-            wanted anySatisfy: [ :each |
-                (each startsWith: '*.')
-                    ifTrue: [ (place at: 2) endsWith: (each copyFrom: 2 to: each size) ]
-                    ifFalse: [ each = (place at: 2) ] ] ]
-            base: base ).
-    limitedTo: aBlock base: aString = ( | all |
-        all := limits , { { aBlock } }.
+    only: names = (
+        ^ self limitedTo: { #only. names asArray collect: [ :each | each asLowercase ] } base: base ).
+    limitedTo: aLimit base: aString = ( | all |
+        all := limits , { aLimit }.
         ^ self changed: (| limits = all. base = aString |) ).
 
     get: anAddress = ( ^ (self request: 'GET' to: anAddress) send ).
@@ -128,6 +129,21 @@ traits http _AddSlots: (|
                 ifTrue: [ '%' , (c asBytes: 1) asHex asUppercase ]
                 ifFalse: [ aString at: i ]) ].
         ^ out ).
+    "And back. A % that begins nothing is left as it is."
+    decode: aString = ( | out from i n |
+        i := aString indexOf: '%'.
+        i = 0 ifTrue: [ ^ aString ].
+        out := ''.
+        from := 1.
+        [ i > 0 ] whileTrue: [
+            n := (i + 2 <= aString size and: [ (aString past: hexDigits from: i + 1) > (i + 2) ])
+                ifTrue: [ (aString copyFrom: i + 1 to: i + 2) asInteger: 16 ] ifFalse: [ nil ].
+            n isNil ifFalse: [
+                out := out , (aString copyFrom: from to: i - 1) , n asCharacter.
+                from := i + 3 ].
+            i := aString indexOf: '%' from: i + 1 ].
+        ^ out , (aString copyFrom: from to: aString size) ).
+    hexDigits = traits string setOf: '0123456789abcdefABCDEF'.
     "{ { 'q'. 'a b' }. { 'n'. 3 } } as q=a%20b&n=3."
     query: pairs = (
         ^ pairs inject: '' into: [ :out :each |
@@ -223,9 +239,19 @@ traits http _AddSlots: (|
         ^ (self said: place upTo: 3) , (path copyFrom: 1 to: end) , address ).
     allow: place = (
         limits do: [ :each |
-            ((each at: 1) value: place) ifFalse: [
+            (((each at: 1) == #only)
+                ifTrue: [ self is: (place at: 2) among: (each at: 2) ]
+                ifFalse: [ self is: place under: (each at: 2) ]) ifFalse: [
                 ^ self error: 'this may not ask ' , (self said: place) kind: #refused ] ].
         ^ place ).
+    is: host among: names = (
+        ^ names anySatisfy: [ :each |
+            (each startsWith: '*.')
+                ifTrue: [ host endsWith: (each copyFrom: 2 to: each size) ]
+                ifFalse: [ each = host ] ] ).
+    is: other under: place = (
+        1 to: 3 do: [ :i | (place at: i) = (other at: i) ifFalse: [ ^ false ] ].
+        ^ ((other at: 4) startsWith: (place at: 4)) or: [ (other at: 4) , '/' = (place at: 4) ] ).
     printString = (
         base isNil ifFalse: [ ^ 'the web at ' , base ].
         ^ limits isEmpty ifTrue: [ 'the web' ] ifFalse: [ 'some of the web' ] ).
@@ -236,6 +262,8 @@ traits httpRequest _AddSlots: (|
     proto = traits httpRequest.
     answers = traits httpAnswer.
     carriers = traits carried.
+    senders = traits httpSender.
+    vats = traits vat.
     jsons = traits json.
     "What a name of a header is made of, and what a method is."
     names = traits string setOf: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&''*+-.^_`|~'.
@@ -264,13 +292,22 @@ traits httpRequest _AddSlots: (|
 
     "The answer, with all of it here."
     send = ( | answer |
+        web promises ifTrue: [ ^ self sendApart ].
         answer := self open.
         answer body.
         ^ answer ).
+    "The same by a vat of its own, which hands over what an answer is made
+     of: a promise for the answer."
+    sendApart = ( | me plain |
+        me := self copy.
+        plain := web changed: (| promises = false. waited = true |).
+        me addSlots: (| web = plain |).
+        ^ ((vats spawn: (senders for: me)) <- run) whenResolved: [ :it | answers of: self from: it ] ).
     "The answer as soon as it begins. Who opens one closes it."
     open = ( | answer to |
+        web promises ifTrue: [ ^ self error: 'an answer that is read as it comes cannot be promised' kind: #refused ].
         web allow: place.
-        answer := answers on: self connected for: self.
+        answer := answers on: (self heeded: self connected) for: self.
         answer begin.
         (#(301 302 303 307 308) indexOf: answer status) = 0 ifTrue: [ ^ answer ].
         to := answer header: 'location'.
@@ -320,9 +357,25 @@ traits httpRequest _AddSlots: (|
         [ c write: head , '\r\n' , (body isNil ifTrue: [ '' ] ifFalse: [ body ]) ] onError: [ :e |
             "It may have answered before it had read it all, and closed." nil ].
         ^ c ).
+    "What a statement waits for, if another vat asks for it."
+    heeded: c = (
+        web waited ifTrue: [ c waitedFor: web patience + 30000 ].
+        ^ c ).
     bare: host = ( ^ (host startsWith: '[') ifTrue: [ host copyFrom: 2 to: host size - 1 ] ifFalse: [ host ] ).
     unreachable: why = ( ^ self error: (web said: place upTo: 3) , ' could not be reached: ' , why kind: #port ).
     printString = ( ^ method , ' ' , (web said: place) ).
+|).
+
+"The vat that asks when an answer is promised."
+traits httpSender _AddSlots: (|
+    proto = traits httpSender.
+    vats = traits vat.
+    for: aRequest = ( ^ (| parent* = proto. request = aRequest |) ).
+    run = ( | answer |
+        self <- end.
+        answer := request send.
+        ^ { answer status. answer reason. answer headers. answer body } ).
+    end = ( vats current end ).
 |).
 
 "What comes from curl: all the server sends as it sends it, and at the very
@@ -417,6 +470,10 @@ traits httpAnswer _AddSlots: (|
     on: aConnection for: aRequest = (
         ^ (| parent* = proto. from = aConnection. request = aRequest.
              status := nil. reason := ''. headers := {}. stream := nil. whole := nil. closed := false |) ).
+    "One that is here already."
+    of: aRequest from: it = (
+        ^ (| parent* = proto. from = nil. request = aRequest. status := it at: 1. reason := it at: 2.
+             headers := it at: 3. stream := nil. whole := it at: 4. closed := true |) ).
     "Read up to where the body begins. What only says that the answer is
      still to come is read past."
     begin = (
@@ -457,15 +514,16 @@ traits httpAnswer _AddSlots: (|
     ok = ( status between: 200 and: 299 ).
     "The value of a header, whatever the capitals of its name: nil if it is
      not there, and all of them with commas between if it is there twice."
-    header: aName = ( | wanted found |
+    header: aName = ( ^ self header: aName in: headers ).
+    header: aName in: pairs = ( | wanted found |
         wanted := aName asLowercase.
-        headers do: [ :each |
+        pairs do: [ :each |
             (each at: 1) asLowercase = wanted ifTrue: [
                 found := found isNil ifTrue: [ each at: 2 ] ifFalse: [ found , ', ' , (each at: 2) ] ] ].
         ^ found ).
     "What kind of thing the body is, without what else is said of it."
-    type = ( | text i |
-        text := self header: 'content-type'.
+    type = ( ^ self typeIn: (self header: 'content-type') ).
+    typeIn: text = ( | i |
         text isNil ifTrue: [ ^ '' ].
         i := text indexOf: ';'.
         ^ (i > 0 ifTrue: [ text copyFrom: 1 to: i - 1 ] ifFalse: [ text ]) trimmed asLowercase ).

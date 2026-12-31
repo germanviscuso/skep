@@ -1,0 +1,113 @@
+"An MCP server at a web address: what a site (lib/web.skep) does with a
+ server (lib/mcp.skep).
+
+     site := web site.
+     shopTools := traits mcpServer named: 'shop' version: '1'.
+     shopTools offer: shop.
+     site tools: shopTools at: '/mcp'.
+     site listenOn: 8080.
+
+ and a client elsewhere is told `http://127.0.0.1:8080/mcp`. Another image
+ is one: `traits mcpClient at: address over: http` (lib/mcpweb.skep).
+
+ Each message is a request, and its answer is JSON. In the generation of
+ 2026-07-28 a request says in headers too what it is about, for those who
+ pass it on and look at no more; when the two do not agree it is refused,
+ or what one was allowed would not be what the other does. Those before it
+ may have a session, and this has none: nothing is remembered between two
+ requests, so a client can be answered by an image that was started since."
+traits _AddSlots: (| mcpEndpoint = (| |) |).
+
+traits site _AddSlots: (|
+    endpoints = traits mcpEndpoint.
+    tools: aServer at: aPath = ( | end |
+        end := endpoints for: aServer.
+        ^ self post: aPath do: [ :r | end answer: r ] ).
+|).
+
+traits mcpEndpoint _AddSlots: (|
+    proto = traits mcpEndpoint.
+    json = traits json.
+    marking = traits mcpWeb.
+    versionKey = traits mcpServer versionKey.
+    versionHeader = 'mcp-protocol-version'.
+    for: aServer = ( | it |
+        "An older client has said `initialize`, if not to this one."
+        it := (| parent* = aServer. opened := true |).
+        ^ (| parent* = proto. server = it |) ).
+    answer: r = ( | message problem reply |
+        "A page of another site can send without asking first, but not this."
+        r type = 'application/json' ifFalse: [ ^ r status: 415 text: 'a message is application/json' ].
+        message := json parse: r body ifBad: [ :e |
+            ^ self say: (server refuse: nil code: -32700 saying: 'Parse error: ' , e message) status: 400 to: r ].
+        (json isObject: message) ifFalse: [
+            ^ self say: (server refuse: nil code: -32600 saying: 'Invalid Request: a message is an object') status: 400 to: r ].
+        problem := self mismatch: message with: r.
+        problem isNil ifFalse: [
+            ^ self say: (server refuse: (message at: 'id') code: -32020 saying: 'Header mismatch: ' , problem) status: 400 to: r ].
+        reply := server answerMessage: message.
+        reply _Kind == #promise ifTrue: [ ^ reply whenResolved: [ :it | self said: it for: message to: r ] ].
+        ^ self said: reply for: message to: r ).
+    said: reply for: message to: r = ( | e code |
+        reply isNil ifTrue: [ ^ r status: 202 ].
+        e := reply at: 'error'.
+        code := e isNil ifFalse: [ e at: 'code' ].
+        "An older client reads what is in the body and knows no such status."
+        ^ self say: reply to: r status:
+            ((code = -32022 or: [ code = -32600 ]) ifTrue: [ 400 ] ifFalse: [
+                (code = -32601 and: [ (self statedIn: message) notNil ]) ifTrue: [ 404 ] ifFalse: [ 200 ] ]) ).
+    say: reply status: aNumber to: r = ( ^ self say: reply to: r status: aNumber ).
+    say: reply to: r status: aNumber = ( ^ (r json: reply) status: aNumber ).
+    "The version a message names itself."
+    statedIn: message = ( | params meta |
+        params := message at: 'params'.
+        meta := (json isObject: params) ifTrue: [ params at: '_meta' ].
+        ^ (json isObject: meta) ifTrue: [ meta at: versionKey ] ).
+    "What the headers say that the message does not, or nil."
+    mismatch: message with: r = ( | stated told params name |
+        stated := self statedIn: message.
+        told := r header: versionHeader.
+        "One of before. It says the version it settled on, or a very old one
+         nothing."
+        stated isNil ifTrue: [
+            ^ (told isNil or: [ server is: told among: server legacy ]) ifFalse: [
+                'MCP-Protocol-Version is ' , told , ', and the message names no version' ] ].
+        "(What is told and not asked has no headers of its own yet.)"
+        (message includesKey: 'id') ifFalse: [ ^ nil ].
+        told = stated ifFalse: [ ^ self differ: 'MCP-Protocol-Version' says: told ].
+        (server is: stated among: server modern) ifFalse: [ ^ nil ].
+        (r header: 'mcp-method') = (message at: 'method') ifFalse: [
+            ^ self differ: 'Mcp-Method' says: (r header: 'mcp-method') ].
+        (message at: 'method') = 'tools/call' ifFalse: [ ^ nil ].
+        params := message at: 'params'.
+        name := params at: 'name'.
+        name isString ifFalse: [ ^ nil ].
+        (self plain: (r header: 'mcp-name')) = name ifFalse: [
+            ^ self differ: 'Mcp-Name' says: (r header: 'mcp-name') ].
+        ^ self marksOf: name in: (params at: 'arguments') with: r ).
+    differ: aHeader says: value = (
+        ^ value isNil ifTrue: [ aHeader , ' is missing' ]
+                 ifFalse: [ aHeader , ' is ' , value , ', and the message says something else' ] ).
+    "A tool's schema may want arguments in headers too (`x-mcp-header`)."
+    marksOf: name in: arguments with: r = ( | schema marks said |
+        schema := server schemas at: name.
+        schema isNil ifTrue: [ ^ nil ].
+        marks := marking to: nil at: ''.
+        marks mark: (json object: { 'name'. name. 'inputSchema'. schema }).
+        (marks headersFor: name with: arguments) do: [ :each |
+            said := self plain: (r header: (each at: 1)).
+            (said notNil and: [ self is: said like: (self plain: (each at: 2)) ]) ifFalse: [
+                ^ self differ: (each at: 1) says: (r header: (each at: 1)) ] ].
+        ^ nil ).
+    "42.0 is 42."
+    is: a like: b = (
+        a = b ifTrue: [ ^ true ].
+        b asInteger isNil ifTrue: [ ^ false ].
+        ^ [ (json parse: a) = (json parse: b) ] onError: [ :e | false ] ).
+    "What a header says that may be in base64: nil if it is that wrongly."
+    plain: value = (
+        value isNil ifTrue: [ ^ nil ].
+        ((value startsWith: '=?base64?') and: [ value endsWith: '?=' ]) ifFalse: [ ^ value ].
+        ^ [ (value copyFrom: 10 to: value size - 2) fromBase64 ] onError: [ :e | nil ] ).
+    printString = ( ^ 'the web address of ' , server printString ).
+|).

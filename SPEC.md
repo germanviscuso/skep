@@ -2570,7 +2570,10 @@ already so. What is new is that the host may leave a request unanswered.
 `accept` and `read` on a socket with nothing there are not answered; the
 host notes the socket, goes past that vat to the next that waits
 (`skep_image_waiting_after`), and looks again when the socket has
-something (`poll`). So blocking is a vat's own business, as it is a
+something (`poll`). `connect` to another machine is the same: one that is
+not there takes minutes to be found out, and only the vat that asked waits
+for that (it was the whole program until there was a server to connect to
+twenty times at once). So blocking is a vat's own business, as it is a
 process's in Erlang or was a Process's in Smalltalk, and nothing in the
 language had to change: there are no callbacks and no second kind of
 read. The price is the one a turn always has: a vat in a loop that waits
@@ -2963,8 +2966,19 @@ Not there: resources and prompts (the tutorial would be a resource);
 answers with more shape than text; stopping a call that is under way
 (the notice that asks for it is taken and nothing is done); more than
 one request at a time, since the program is one vat that waits for each
-answer. And an image could offer its tools over HTTP at a port, with no
-program in between; so far Skep only asks (`lib/http.skep`).
+answer.
+
+*At a web address* (`lib/mcpsite.skep`), with no program in between, the
+same server is a path of a site. A request is answered with JSON and never
+with a row of events, since nothing is said before the answer. What the
+specification of 2026-07-28 wants in headers is compared with the message
+and refused with -32020 when they differ, those that a tool's schema asks
+for included; a method that is not there is 404, for a client of that
+generation. An older one gets no session: the specification lets a server
+have none, and then nothing is lost when the image is started again. A tool
+may answer a promise, here and on lines, so that tools in other vats can be
+offered. The clients of both generations were tried with it (the TypeScript
+SDK 1.32, and 2.6 held to 2026-07-28).
 
 **Using tools of other programs.** The other side of MCP is
 `lib/mcpclient.skep`, Skep code over a started command. What was decided:
@@ -3748,8 +3762,58 @@ also those one is sent on to. They go by names: what a name leads to is not
 known here, so `only:` does not keep a server of somebody else's from
 pointing at a machine inside. Give an agent `at:`.
 
+**Promised.** `http promised` hands each question to a vat of its own.
+An `http` holds no block for that reason: what it is limited to is kept as
+data, since a block that goes to another vat with an object stays behind
+as a far reference and cannot be asked there and then.
+
 Not there: connections used twice, compressed answers (none are asked for),
-cookies, HTTP/2, and serving.
+cookies and HTTP/2.
+
+### A web server (`lib/web.skep`)
+
+**Three kinds of vat**, as for a served image: the one that made the site
+and has its blocks, one that waits at the door, and one for each
+connection. A block is an object of its vat and cannot go elsewhere, and
+that is what makes the site simple to write: one request at a time, no
+locks, with the objects that are there. What crosses is data: the method,
+the address, the headers and the body one way, the status, the headers and
+the body the other. An answer that goes on is messages to the connection's
+vat, in the order they were sent.
+
+The door's vat waits in `accept` and hears nothing meanwhile. So it takes
+one a turn and seats it in the next: by then it has heard who left.
+
+**What is read is refused rather than guessed at.** A client takes what
+servers send, but two programs that read one request in two ways can be
+played off against each other, and there is usually another in front. So a
+length and pieces at once, two lengths that differ, a space before a colon, a
+header over two lines, no `Host` or two, are 400. A line is read with a
+limit from the start (`lineWithin:`), and so are the headers together, the
+body, and how long nobody says anything. There is no limit on how slowly
+something is said; that is for what stands in front.
+
+**The browser on the same machine** is how a server on `127.0.0.1` is
+reached by strangers. A page can post to it without asking (so the `Origin`
+is looked at, for all that may change something), and a name of the page's
+own can be made to lead to `127.0.0.1` (so the `Host` is looked at). Both
+are on unless they are turned off for somebody.
+
+**A path** is taken apart before the `%` in it is read, `..` first of all, so
+`%2F` is a character of a part and leads nowhere. For what `*` stands for,
+which may be used as the name of a file, a part with a slash in it is no
+fit.
+
+**An error is told to who has the site**, with its trace, and to who asked
+only that there was one.
+
+Not there: https (it takes certificates, and curl, which does it for the
+asking side, serves nobody), compression, HTTP/2, WebSockets, sending the
+files of a directory, and knowing who is connected (the host does not say).
+
+Measured on two cores with Node asking: 5000 requests over 20 connections
+that are used again in 0.9 s, 10000 with a connection each in 1.6 s; the
+image grows to 14 MB with the first and no more with 30000 after them.
 
 ### Searching (`lib/search.skep`)
 

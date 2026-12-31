@@ -1,0 +1,157 @@
+"An MCP server at a web address (lib/mcpsite.skep): what it makes of
+ requests, and Skep's own client asking it by a socket."
+shop := (|
+    left := 10.
+    sell: anInteger = ? 'Take so many, and answer how many are left' (
+        anInteger > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' ].
+        left := left - anInteger.
+        ^ left ).
+|).
+store := traits vat spawn: (|
+    stock = ? 'What there is' ( ^ 'apples' ).
+    burn = ? 'Lose it all' ( ^ self error: 'no matches' ).
+|).
+server := traits mcpServer named: 'shop' version: '1'.
+server offer: shop.
+server offer: store.
+server add: (|
+    name = 'where'.
+    description = 'Where it is.'.
+    schema = '{"type":"object","properties":{"region":{"type":"string","x-mcp-header":"Region"},"deep":{"type":"object","properties":{"many":{"type":"integer","x-mcp-header":"Many"}}}}}'.
+    call: arguments = ( ^ 'in ' , (arguments at: 'region') printString ) |).
+s := web site.
+s tools: server at: '/mcp'.
+s listenOn: 0.
+
+saying := (|
+    parent* = traits testCase.
+    name = 'saying'.
+    site = s.
+    goods = shop.
+    json = traits json.
+    setUp = ( goods left: 10 ).
+    modern = '"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'.
+    "What comes back, as { the status. the message, or what is no JSON }."
+    post: text with: headers = ( | a |
+        a := site ask: 'POST' at: '/mcp' headers: { { 'Content-Type'. 'application/json' } } , headers body: text.
+        ^ a _Kind == #promise ifTrue: [ a whenResolved: [ :it | self told: it ] ] ifFalse: [ self told: a ] ).
+    told: a = ( ^ { a status. (json parse: a body ifBad: [ :e | a body ]) } ).
+    ask: method params: more headers: headers = (
+        ^ self post: '{"jsonrpc":"2.0","id":1,"method":"' , method , '","params":{' , more , modern , '}}'
+               with: { { 'MCP-Protocol-Version'. '2026-07-28' }. { 'Mcp-Method'. method } } , headers ).
+    call: aTool with: arguments headers: headers = (
+        ^ self ask: 'tools/call' params: '"name":"' , aTool , '","arguments":' , arguments , ',' headers: { { 'Mcp-Name'. aTool } } , headers ).
+    textOf: it = ( ^ (((it at: 2) at: 'result') at: 'content') first at: 'text' ).
+    refused: it with: status code: aNumber saying: text = ( | e |
+        self assert: (it at: 1) equals: status.
+        e := (it at: 2) at: 'error'.
+        self assert: (e at: 'code') equals: aNumber.
+        self assert: (e at: 'message') equals: text ).
+
+    testAsked = ( | it |
+        it := self ask: 'server/discover' params: '' headers: {}.
+        self assert: (it at: 1) equals: 200.
+        self assert: (((it at: 2) at: 'result') at: 'supportedVersions') equals: { '2026-07-28' }.
+        it := self ask: 'tools/list' params: '' headers: {}.
+        self assert: ((((it at: 2) at: 'result') at: 'tools') collect: [ :each | each at: 'name' ]) equals: { 'sell'. 'stock'. 'burn'. 'where' } ).
+    testCalled = ( | it |
+        it := self call: 'sell' with: '{"anInteger":3}' headers: {}.
+        self assert: (self textOf: it) equals: '7'.
+        it := self call: 'sell' with: '{"anInteger":30}' headers: {}.
+        self assert: (it at: 1) equals: 200.
+        self assert: (((it at: 2) at: 'result') at: 'isError').
+        self assert: (self textOf: it) equals: 'error: only 7 left' ).
+    testElsewhere = ? 'A tool in another vat is waited for, and how it fared is told' (
+        self promise: ((self call: 'stock' with: '{}' headers: {}) whenResolved: [ :it | self textOf: it ]) equals: 'apples'.
+        self promise: ((self call: 'burn' with: '{}' headers: {}) whenResolved: [ :it |
+            { ((it at: 2) at: 'result') at: 'isError'. self textOf: it } ]) equals: { true. 'error: no matches' } ).
+    testHeaders = ? 'What the headers say has to be what the message says, and nothing is done if not' (
+        self refused: (self post: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{' , modern , '}}' with: { { 'Mcp-Method'. 'tools/list' } })
+            with: 400 code: -32020 saying: 'Header mismatch: MCP-Protocol-Version is missing'.
+        self refused: (self post: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{' , modern , '}}' with: { { 'MCP-Protocol-Version'. '2026-07-28' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Method is missing'.
+        self refused: (self ask: 'tools/list' params: '' headers: { { 'mcp-method'. 'tools/call' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Method is tools/list, tools/call, and the message says something else'.
+        self refused: (self ask: 'tools/call' params: '"name":"sell","arguments":{"anInteger":3},' headers: { { 'Mcp-Name'. 'stock' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Name is stock, and the message says something else'.
+        self refused: (self ask: 'tools/call' params: '"name":"sell","arguments":{"anInteger":3},' headers: {})
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Name is missing'.
+        self assert: goods left equals: 10 ).
+    testNameInBase64 = (
+        self assert: (self textOf: (self ask: 'tools/call' params: '"name":"sell","arguments":{"anInteger":1},'
+            headers: { { 'Mcp-Name'. '=?base64?' , 'sell' asBase64 , '?=' } })) equals: '9'.
+        self refused: (self ask: 'tools/call' params: '"name":"sell","arguments":{"anInteger":1},' headers: { { 'Mcp-Name'. '=?base64?*?=' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Name is =?base64?*?=, and the message says something else' ).
+    testMarks = ? 'Arguments that a tool wants in headers' (
+        self assert: (self textOf: (self call: 'where' with: '{"region":"us","deep":{"many":42}}' headers: { { 'Mcp-Param-Region'. 'us' }. { 'mcp-param-many'. '42.0' } }))
+            equals: 'in ''us'''.
+        self assert: (self textOf: (self call: 'where' with: '{"region":null}' headers: {})) equals: 'in nil'.
+        self assert: (self textOf: (self call: 'where' with: '{"region":"ü"}' headers: { { 'Mcp-Param-Region'. '=?base64?' , 'ü' asBase64 , '?=' } })) equals: 'in ''ü'''.
+        self refused: (self call: 'where' with: '{"region":"us"}' headers: {})
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Param-Region is missing'.
+        self refused: (self call: 'where' with: '{"region":"us"}' headers: { { 'Mcp-Param-Region'. 'eu' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Param-Region is eu, and the message says something else'.
+        self refused: (self call: 'where' with: '{"deep":{"many":42}}' headers: { { 'Mcp-Param-Many'. '43' } })
+            with: 400 code: -32020 saying: 'Header mismatch: Mcp-Param-Many is 43, and the message says something else' ).
+    testNotKnown = (
+        self refused: (self ask: 'resources/list' params: '' headers: {}) with: 404 code: -32601 saying: 'Method not found: resources/list'.
+        self refused: (self post: '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01"}}}'
+                with: { { 'MCP-Protocol-Version'. '1900-01-01' }. { 'Mcp-Method'. 'tools/list' } })
+            with: 400 code: -32022 saying: 'Unsupported protocol version' ).
+    testNoMessage = (
+        self refused: (self post: '{' with: {}) with: 400 code: -32700 saying: 'Parse error: not JSON: a name at 2'.
+        self refused: (self post: '[]' with: {}) with: 400 code: -32600 saying: 'Invalid Request: a message is an object'.
+        self assert: (site ask: 'POST' at: '/mcp' headers: { { 'Content-Type'. 'text/plain' } } body: '{}') status equals: 415.
+        self assert: (site ask: 'GET' at: '/mcp') status equals: 405.
+        self assert: (site ask: 'DELETE' at: '/mcp') status equals: 405 ).
+    testOlder = ? 'A client of before, which has said initialize to whoever was there then' ( | v |
+        v := { { 'MCP-Protocol-Version'. '2025-11-25' } }.
+        self assert: (((self post: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"sell","arguments":{"anInteger":2}}}' with: v) at: 2) at: 'result') isNil equals: false.
+        self assert: goods left equals: 8.
+        self assert: ((((self post: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' with: {}) at: 2) at: 'result') at: 'protocolVersion')
+            equals: '2025-06-18'.
+        self assert: (self post: '{"jsonrpc":"2.0","method":"notifications/initialized"}' with: v) equals: { 202. '' }.
+        self assert: ((self post: '{"jsonrpc":"2.0","id":1,"method":"resources/list"}' with: v) at: 1) equals: 200.
+        self refused: (self post: '{"jsonrpc":"2.0","id":1,"method":"ping"}' with: { { 'MCP-Protocol-Version'. '2026-07-28' } })
+            with: 400 code: -32020 saying: 'Header mismatch: MCP-Protocol-Version is 2026-07-28, and the message names no version' ).
+    testByLines = ? 'The same server on lines still wants to be opened, and waits for another vat' ( | text |
+        text := (streams at: 1) on: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"stock","arguments":{},' , modern
+            , '}}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sell","arguments":{"anInteger":1},' , modern , '}}\n'.
+        ^ self lines: text ).
+    streams = { traits readStream. traits writeStream }.
+    served = server.
+    lines: text = ( | out |
+        out := (streams at: 2) new.
+        served opened: false.
+        ^ (served serveFrom: text to: out) whenResolved: [ :x |
+            self assert: (out contents lines collect: [ :each | (json parse: each) at: 'id' ]) equals: { 1. 2. 3 }.
+            self assert: ((json parse: (out contents lines at: 1)) includesKey: 'error').
+            self assert: ((out contents lines at: 2) includesSubstring: 'apples') ] ).
+|).
+
+"The client reads and waits, so it is in a vat of its own."
+asker := (|
+    clients = traits mcpClient.
+    web = http.
+    address = s address , '/mcp'.
+    names = ( | c |
+        c := clients at: address over: web.
+        ^ c toolList collect: [ :each | each at: 1 ] ).
+    call: aTool with: arguments = ( ^ (clients at: address over: web) callTool: aTool with: arguments ).
+|).
+bySocket := (|
+    parent* = traits testCase.
+    name = 'by a socket'.
+    goods = shop.
+    client = traits vat spawn: asker.
+    setUp = ( goods left: 10 ).
+    testNames = ( self promise: (client <- names) equals: { 'sell'. 'stock'. 'burn'. 'where' } ).
+    testCalls = (
+        self promise: (client <- call: 'sell' with: '{"anInteger":4}') equals: { true. '6' }.
+        self promise: (client <- call: 'stock' with: '{}') equals: { true. 'apples' }.
+        self promise: (client <- call: 'burn' with: '{}') equals: { false. 'error: no matches' }.
+        self promise: (client <- call: 'where' with: '{"region":" north "}') equals: { true. 'in '' north ''' } ).
+|).
+r := (traits testSuite of: { saying. bySocket }) run.
+s close.
+r check.

@@ -86,6 +86,9 @@ lib/test.skep   tests: cases, suites and what became of them (SUnit). A
 lib/parser.skep parsers made of parts, grammars, and operators
                 (PetitParser)
 lib/http.skep   asking web servers: http by sockets, https by curl
+lib/web.skep    a web server: a site with paths, a vat for its door and one
+                for each connection
+lib/mcpsite.skep  an MCP server (lib/mcp.skep) at a path of a site
 lib/mcpweb.skep MCP servers at a web address, for lib/mcpclient.skep
 lib/serve.skep  an image served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker

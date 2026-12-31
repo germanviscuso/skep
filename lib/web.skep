@@ -1,0 +1,670 @@
+"The web, the other side: answering what is asked by HTTP.
+
+     site := web site.
+     site get: '/' do: [ :r | 'Hello' ].
+     site get: '/things/:id' do: [ :r | things at: (r at: 'id') asInteger ].
+     site post: '/things' do: [ :r | things add: r json. r status: 201 ].
+     site listenOn: 8080.
+
+ A block is given the request and answers what is to be sent: a string, as
+ plain text; anything JSON can say, as JSON; nil, which is nothing (204);
+ what the request makes (`r html: page`, `r json: v`, `r missing`,
+ `r status: 409 text: 'why'`), to which more can be said (`header:is:`); or
+ a promise for any of these, when another vat has to be asked. An error in
+ it is answered with 500 and told here, not there.
+
+ The blocks run in the vat that made the site, one request at a time, so
+ they can use its objects, and so what takes long belongs in another vat.
+ Each connection has a vat of its own that reads and writes it: one that
+ is slow holds up nobody else.
+
+ An answer that comes bit by bit is kept and written to:
+
+     site get: '/news' do: [ :r | reader := r events ].
+     reader event: 'it rains'.
+     reader close.
+
+ `site ask: 'GET' at: '/things/7'` is the same without a socket: what the
+ site would answer.
+
+ Who may ask. A site listens where only this machine can reach it unless it
+ is told otherwise, and then answers only to the names this machine has for
+ itself. That and what follows is for the browsers on it, which any page
+ can have ask anything: what a page of another site asks for is refused,
+ unless it only gets something, or its site was let in with `openTo:`.
+ `key:` has everybody say a key.
+
+ There is no https here. For more than one's own machine or network, put a
+ program that does it in front (caddy, nginx, a tunnel), and tell the site
+ what it is called out there with `names:`."
+traits _AddSlots: (|
+    web = (| |). site = (| |). siteDoor = (| |). sitePorter = (| |).
+    webHead = (| |). webRequest = (| |). webAnswer = (| |). webStream = (| |).
+|).
+
+"What the top level has under the name `web`."
+traits web _AddSlots: (|
+    proto = traits web.
+    sites = traits site.
+    sockets = nil.
+    on: someSockets = ( (| parent* = proto. sockets = someSockets |) ).
+    site = ( ^ sites over: sockets ).
+    printString = ( 'the web' ).
+|).
+
+traits site _AddSlots: (|
+    proto = traits site.
+    vats = traits vat.
+    doors = traits siteDoor.
+    requests = traits webRequest.
+    answers = traits webAnswer.
+    helper = traits http.
+    writers = traits json.
+    checker = traits httpRequest.
+    sockets = nil.
+    listener = nil.
+    place = nil.
+    "{ the method. the parts of the path. the block. the path }"
+    routes = {}.
+    "Blocks that are given each request first: what one answers, if it is
+     not nil, is the answer."
+    guards = {}.
+    "The names it answers to; nil for any."
+    known = nil.
+    "Other sites whose pages may ask."
+    friends = {}.
+    "How many bytes a request may bring, how many connections there may be,
+     and for how many thousandths of a second one may be silent in a
+     request and between two."
+    most = 10000000.
+    seats = 100.
+    patience = 30000.
+    idle = 15000.
+    trouble = {}.
+    over: someSockets = (
+        ^ (| parent* = proto. sockets = someSockets. listener := nil. place := nil.
+             routes := {}. guards := {}. known := nil. friends := {}. trouble := {}.
+             most := 10000000. seats := 100. patience := 30000. idle := 15000 |) ).
+    "One that nobody can reach but by `ask:at:`."
+    new = ( ^ self over: nil ).
+
+    get: aPath do: aBlock = ( ^ self on: 'GET' at: aPath do: aBlock ).
+    post: aPath do: aBlock = ( ^ self on: 'POST' at: aPath do: aBlock ).
+    put: aPath do: aBlock = ( ^ self on: 'PUT' at: aPath do: aBlock ).
+    delete: aPath do: aBlock = ( ^ self on: 'DELETE' at: aPath do: aBlock ).
+    "A path is found as it is written. A part of it that begins with a colon
+     is any part, and `r at:` has what it was; a * at the end is one or more
+     of them, and `r rest` has them. The first that fits is taken, in the
+     order they were given; the same again takes the place of the one
+     before."
+    on: aMethod at: aPath do: aBlock = ( | one i |
+        (aPath isString and: [ aPath startsWith: '/' ]) ifFalse: [
+            ^ self error: 'a path begins with / : ' , aPath printString kind: #argument ].
+        one := { aMethod. self split: aPath. aBlock. aPath }.
+        i := 1.
+        [ i <= routes size and: [ ((routes at: i) at: 1) ~= aMethod or: [ ((routes at: i) at: 4) ~= aPath ] ] ]
+            whileTrue: [ i := i + 1 ].
+        routes := (routes copyFrom: 1 to: i - 1) , { one } , (routes copyFrom: i + 1 to: routes size).
+        ^ self ).
+    forget: aMethod at: aPath = (
+        routes := routes select: [ :each | (each at: 1) ~= aMethod or: [ (each at: 4) ~= aPath ] ].
+        ^ self ).
+    split: aPath = ( ^ helper split: (aPath copyFrom: 2 to: aPath size) ).
+
+    "Who is let in."
+    guard: aBlock = ( guards := guards , { aBlock }. ^ self ).
+    "Whoever asks says it, as `Authorization: Bearer KEY`."
+    key: aString = ( | wanted |
+        "Compared by what they hash to: how long that takes tells nothing."
+        wanted := ('Bearer ' , aString) sha256.
+        ^ self guard: [ :r |
+            (r header: 'authorization' ifAbsent: '') sha256 = wanted ifFalse: [
+                (r status: 401 text: 'who are you?') header: 'WWW-Authenticate' is: 'Bearer' ] ] ).
+    names: some = ( known := some collect: [ :each | each asLowercase ]. ^ self ).
+    "Let the pages of another site ask: 'https://app.example.com'."
+    openTo: aSite = ( friends := friends , { aSite asLowercase }. ^ self ).
+    "A block for what goes wrong, given the error and the request. What is
+     done without one is to print it."
+    onTrouble: aBlock = ( trouble := { aBlock }. ^ self ).
+
+    "On this machine alone, or where it is told to: '0.0.0.0' is everywhere.
+     0 is any port that is free (`number`)."
+    listenOn: aNumber = ( ^ self listenOn: aNumber host: '127.0.0.1' ).
+    listenOn: aNumber host: aHost = (
+        sockets isNil ifTrue: [ ^ self error: 'a site that is to listen is made with `web site`' kind: #refused ].
+        self close.
+        listener := sockets listenOn: aNumber host: aHost.
+        place := { aHost. listener number }.
+        ((vats spawn: doors new) <- wait: listener port door: listener id site: self
+            within: { most. seats. patience. idle }) whenBroken: [ :e | nil ].
+        ^ self ).
+    "Again where it was, after a close or in an image that was saved."
+    reopen = (
+        place isNil ifTrue: [ ^ self error: 'the site has not listened yet' kind: #missing ].
+        ^ self listenOn: (place at: 2) host: (place at: 1) ).
+    number = ( ^ place isNil ifTrue: [ nil ] ifFalse: [ place at: 2 ] ).
+    address = ( | host |
+        place isNil ifTrue: [ ^ nil ].
+        host := place at: 1.
+        host = '0.0.0.0' ifTrue: [ host := 'localhost' ].
+        (host includesSubstring: ':') ifTrue: [ host := '[' , host , ']' ].
+        ^ 'http://' , host , ':' , (place at: 2) printString ).
+    "Nobody new comes in. What was asked is answered."
+    close = (
+        listener isNil ifFalse: [ [ listener close ] onError: [ :e | nil ] ].
+        listener := nil.
+        ^ self ).
+
+    "What it would answer, or a promise for that."
+    ask: aMethod at: anAddress = ( ^ self ask: aMethod at: anAddress headers: {} body: '' ).
+    ask: aMethod at: anAddress headers: pairs body: aString = (
+        ^ self answer: (requests for: self method: aMethod target: anAddress headers: pairs body: aString) ).
+
+    "From the vat of a connection: { the method. what it asks for. the
+     headers. the body }. Answers { the status. the headers. the body } or a
+     promise for it, or #stream when the pieces are sent there."
+    asked: it by: aPorter = ( | r out |
+        r := requests for: self method: (it at: 1) target: (it at: 2) headers: (it at: 3) body: (it at: 4).
+        out := (self stranger: r) ifNil: [ self answer: r ].
+        out _Kind == #promise ifTrue: [ ^ out whenResolved: [ :x | self send: x by: aPorter ] ].
+        ^ self send: out by: aPorter ).
+    send: anAnswer by: aPorter = (
+        anAnswer isStream ifTrue: [ anAnswer beginBy: aPorter. ^ #stream ].
+        ^ { anAnswer status. anAnswer headers. anAnswer body } ).
+    "What is answered to one who has no business here, or nil."
+    stranger: r = ( | wanted host origin |
+        host := r host.
+        wanted := known.
+        (wanted isNil and: [ #('127.0.0.1' '::1' 'localhost') includes: (place at: 1) ]) ifTrue: [
+            wanted := #('127.0.0.1' '[::1]' 'localhost') ].
+        (wanted isNil or: [ wanted includes: (r nameIn: host) ]) ifFalse: [
+            ^ r status: 421 text: 'this is not ' , host ].
+        origin := r header: 'origin'.
+        (origin isNil or: [ #('GET' 'HEAD' 'OPTIONS') includes: r method ]) ifTrue: [ ^ nil ].
+        ((self isFriend: origin) or: [ origin asLowercase endsWith: '://' , host ]) ifTrue: [ ^ nil ].
+        ^ r status: 403 text: 'not from a page of ' , origin ).
+    isFriend: origin = ( ^ friends includes: origin asLowercase ).
+
+    "What is answered to a request, whatever happens."
+    answer: r = ( | out |
+        out := [ self found: r ] onError: [ :e | self trouble: e with: r ].
+        out _Kind == #promise ifTrue: [
+            ^ out whenResolved: [ :x | self made: x for: r ]
+                  whenBroken: [ :e | self befriended: (self trouble: e with: r) for: r ] ].
+        ^ self made: out for: r ).
+    found: r = ( | asked allowed said parts |
+        r isBad ifTrue: [ ^ r status: 400 text: 'that is no address' ].
+        asked := r method.
+        asked = 'HEAD' ifTrue: [ asked := 'GET' ].
+        allowed := {}.
+        (asked = 'OPTIONS' and: [ (r header: 'access-control-request-method') notNil ]) ifFalse: [
+            guards do: [ :each | said := each value: r. said isNil ifFalse: [ ^ said ] ] ].
+        routes do: [ :each |
+            parts := r fits: (each at: 2).
+            parts isNil ifFalse: [
+                (each at: 1) = asked ifTrue: [ r parts: parts. ^ (each at: 3) value: r ].
+                (allowed includes: (each at: 1)) ifFalse: [ allowed := allowed , { each at: 1 } ] ] ].
+        allowed isEmpty ifTrue: [ ^ r missing ].
+        (allowed includes: 'GET') ifTrue: [ allowed := allowed , { 'HEAD' } ].
+        ^ (asked = 'OPTIONS' ifTrue: [ r status: 204 ] ifFalse: [ r status: 405 text: 'not so' ])
+            header: 'Allow' is: (self listed: allowed) ).
+    listed: some = ( ^ some inject: '' into: [ :all :each | all isEmpty ifTrue: [ each ] ifFalse: [ all , ', ' , each ] ] ).
+    made: value for: r = (
+        ^ self befriended: ([ self answerOf: value ] onError: [ :e | self trouble: e with: r ]) for: r ).
+    answerOf: value = (
+        value isNil ifTrue: [ ^ answers status: 204 ].
+        value isString ifTrue: [ ^ answers text: value asString ].
+        (value _Kind == #object and: [ value understands: #isWebAnswer ]) ifTrue: [ ^ value ].
+        ^ answers json: value ).
+    "A browser shows a page of another site what was answered only if that
+     says so."
+    befriended: anAnswer for: r = ( | origin wanted |
+        origin := r header: 'origin'.
+        (origin notNil and: [ self isFriend: origin ]) ifTrue: [
+            anAnswer header: 'Access-Control-Allow-Origin' is: origin; header: 'Vary' is: 'Origin'.
+            (r method = 'OPTIONS' and: [ (anAnswer header: 'allow') notNil ]) ifTrue: [
+                anAnswer header: 'Access-Control-Allow-Methods' is: (anAnswer header: 'allow').
+                wanted := r header: 'access-control-request-headers'.
+                wanted isNil ifFalse: [ anAnswer header: 'Access-Control-Allow-Headers' is: wanted ] ] ].
+        ^ anAnswer ).
+    trouble: e with: r = (
+        trouble isEmpty
+            ifTrue: [ ('trouble with ' , r printString , ': ' , e message , '\n' , (self traceOf: e)) print ]
+            ifFalse: [ [ (trouble at: 1) value: e value: r ] onError: [ :x | nil ] ].
+        ^ answers status: 500 text: 'something went wrong here' ).
+    "Down to the block that was given for it; beneath that is the site."
+    traceOf: e = ( | lines out |
+        lines := e trace lines.
+        out := ''.
+        lines do: [ :each |
+            each = '  in a block in found:' ifTrue: [ ^ out ].
+            out := out , each , '\n' ].
+        ^ out ).
+    printString = (
+        ^ listener isNil ifTrue: [ 'a site' ] ifFalse: [ 'a site at ' , self address ] ).
+|).
+
+"What was asked."
+traits webRequest _AddSlots: (|
+    proto = traits webRequest.
+    site = nil.
+    method = ''.
+    "As it was written, and without what follows the ?."
+    target = ''.
+    path = ''.
+    parts = nil.
+    queryText = ''.
+    headers = {}.
+    body = ''.
+    answers = traits webAnswer.
+    streams = traits webStream.
+    jsons = traits json.
+    helper = traits http.
+    heads = traits httpAnswer.
+    for: aSite method: aMethod target: aTarget headers: pairs body: aString = ( | i p q |
+        i := aTarget indexOf: '?'.
+        q := i > 0 ifTrue: [ aTarget copyFrom: i + 1 to: aTarget size ] ifFalse: [ '' ].
+        p := i > 0 ifTrue: [ aTarget copyFrom: 1 to: i - 1 ] ifFalse: [ aTarget ].
+        (p startsWith: '/') ifTrue: [ p := helper steps: p ].
+        ^ (| parent* = proto. site = aSite. method = aMethod. target = aTarget. path = p. queryText = q.
+             headers = pairs. body = aString. parts := {} |) ).
+    isBad = ( ^ ((path startsWith: '/') or: [ path = '*' ]) not ).
+    header: aName = ( ^ heads header: aName in: headers ).
+    header: aName ifAbsent: aString = ( | it | it := self header: aName. ^ it isNil ifTrue: [ aString ] ifFalse: [ it ] ).
+    type = ( ^ heads typeIn: (self header: 'content-type') ).
+    "The server's name and port, as whoever asked has them; and the name."
+    host = ( ^ (self header: 'host' ifAbsent: '') asLowercase ).
+    nameIn: aHost = ( | i |
+        (aHost startsWith: '[') ifTrue: [ ^ aHost copyFrom: 1 to: (aHost indexOf: ']') ].
+        i := aHost indexOf: ':'.
+        ^ i > 0 ifTrue: [ aHost copyFrom: 1 to: i - 1 ] ifFalse: [ aHost ] ).
+    json = ( ^ jsons parse: body ).
+    "What follows the ?, or came from a form: the first of that name, or
+     nil; and all, as pairs."
+    query: aName = ( ^ self first: aName in: self queries ).
+    queries = ( ^ self pairsIn: queryText ).
+    form: aName = ( ^ self first: aName in: self forms ).
+    forms = ( ^ self type = 'application/x-www-form-urlencoded' ifTrue: [ self pairsIn: body ] ifFalse: [ {} ] ).
+    first: aName in: pairs = (
+        pairs do: [ :each | (each at: 1) = aName ifTrue: [ ^ each at: 2 ] ].
+        ^ nil ).
+    pairsIn: text = ( | out from end one i |
+        out := {}.
+        from := 1.
+        [ from <= text size ] whileTrue: [
+            end := text indexOf: '&' from: from.
+            end = 0 ifTrue: [ end := text size + 1 ].
+            one := (text copyFrom: from to: end - 1) copyReplaceAll: '+' with: ' '.
+            i := one indexOf: '='.
+            i = 0 ifTrue: [ one := one , '='. i := one size ].
+            i > 1 ifTrue: [
+                out := out , { { helper decode: (one copyFrom: 1 to: i - 1).
+                                 helper decode: (one copyFrom: i + 1 to: one size) } } ].
+            from := end + 1 ].
+        ^ out ).
+    "What stood where the path of the site has `:name`."
+    at: aName = ( | it |
+        it := self first: aName in: parts.
+        ^ it isNil ifTrue: [ self error: 'the path has no :' , aName asString kind: #missing ] ifFalse: [ it ] ).
+    rest = ( ^ self at: '*' ).
+    "The parts that a path of the site leaves open, or nil if this is not it."
+    fits: pattern = ( | given out one last |
+        (path startsWith: '/') ifFalse: [ ^ nil ].
+        given := (helper split: (path copyFrom: 2 to: path size)) collect: [ :each | helper decode: each ].
+        last := pattern size > 0 and: [ (pattern at: pattern size) = '*' ].
+        (last ifTrue: [ given size >= pattern size ] ifFalse: [ given size = pattern size ]) ifFalse: [ ^ nil ].
+        out := {}.
+        1 to: (last ifTrue: [ pattern size - 1 ] ifFalse: [ pattern size ]) do: [ :i |
+            one := pattern at: i.
+            (one size > 1 and: [ one startsWith: ':' ])
+                ifTrue: [
+                    (given at: i) isEmpty ifTrue: [ ^ nil ].
+                    out := out , { { one copyFrom: 2 to: one size. given at: i } } ]
+                ifFalse: [ one = (given at: i) ifFalse: [ ^ nil ] ] ].
+        last ifTrue: [
+            given := given copyFrom: pattern size to: given size.
+            "It may be taken for the name of a file, and what is written with
+             a % can hold what leads elsewhere."
+            (given anySatisfy: [ :each | (each includesSubstring: '/') or: [ (each includesSubstring: '\\')
+                or: [ each = '..' or: [ each includesSubstring: 0 asCharacter ] ] ] ]) ifTrue: [ ^ nil ].
+            out := out , { { '*'. given inject: '' into: [ :all :each | all isEmpty ifTrue: [ each ] ifFalse: [ all , '/' , each ] ] } } ].
+        ^ out ).
+
+    "Answers."
+    text: aString = ( ^ answers text: aString ).
+    html: aString = ( ^ answers html: aString ).
+    json: aValue = ( ^ answers json: aValue ).
+    bytes: aString type: aType = ( ^ answers bytes: aString type: aType ).
+    status: aNumber = ( ^ answers status: aNumber ).
+    status: aNumber text: aString = ( ^ answers status: aNumber text: aString ).
+    missing = ( ^ answers status: 404 text: 'there is nothing at ' , path ).
+    "To somewhere else, which is to be got."
+    goTo: anAddress = ( ^ (answers status: 303) header: 'Location' is: anAddress ).
+    "One that is written to for as long as it is open."
+    events = ( ^ (streams type: 'text/event-stream') header: 'Cache-Control' is: 'no-cache'; header: 'X-Accel-Buffering' is: 'no' ).
+    stream: aType = ( ^ streams type: aType ).
+    printString = ( ^ method , ' ' , target ).
+|).
+
+"What is sent back."
+traits webAnswer _AddSlots: (|
+    proto = traits webAnswer.
+    checker = traits httpRequest.
+    heads = traits httpAnswer.
+    jsons = traits json.
+    isWebAnswer = ( true ).
+    isStream = ( false ).
+    code = 200.
+    status = ( code ).
+    headers = {}.
+    body = ''.
+    status: aNumber = (
+        (aNumber isInteger and: [ aNumber between: 200 and: 599 ]) ifFalse: [
+            ^ self error: 'no status of an answer: ' , aNumber printString kind: #argument ].
+        self == proto ifTrue: [ ^ (| parent* = proto. code := aNumber. headers := {}. body := '' |) ].
+        code := aNumber.
+        ^ self ).
+    status: aNumber text: aString = ( ^ (self text: aString) status: aNumber ).
+    text: aString = ( ^ self bytes: aString type: 'text/plain; charset=utf-8' ).
+    html: aString = ( ^ self bytes: aString type: 'text/html; charset=utf-8' ).
+    json: aValue = ( ^ self bytes: (jsons write: aValue) type: 'application/json' ).
+    bytes: aString type: aType = ( | it |
+        it := self == proto ifTrue: [ self status: 200 ] ifFalse: [ self ].
+        it body: aString asString.
+        ^ it header: 'Content-Type' is: aType ).
+    "A header in the place of one of that name; and one more of it."
+    header: aName is: aValue = (
+        headers := headers select: [ :each | (each at: 1) asLowercase ~= aName asLowercase ].
+        ^ self add: aName is: aValue ).
+    add: aName is: aValue = (
+        checker check: aName is: aValue.
+        headers := headers , { { aName. aValue asString } }.
+        ^ self ).
+    header: aName = ( ^ heads header: aName in: headers ).
+    ok = ( ^ code between: 200 and: 299 ).
+    json = ( ^ jsons parse: body ).
+    printString = ( ^ 'an answer: ' , code printString ).
+|).
+
+"An answer that goes on. What is written before anybody is there waits."
+traits webStream _AddSlots: (|
+    parent* = traits webAnswer.
+    proto = traits webStream.
+    isStream = ( true ).
+    porter = nil.
+    waiting = {}.
+    gone = false.
+    over = false.
+    type: aType = (
+        ^ (| parent* = proto. code := 200. headers := {}. porter := nil. waiting := {}. gone := false. over := false |)
+            header: 'Content-Type' is: aType ).
+    body = ( ^ waiting inject: '' into: [ :all :each | all , each ] ).
+    beginBy: aPorter = ( | first |
+        porter := aPorter.
+        first := waiting.
+        waiting := {}.
+        self told: (porter <- begin: status with: headers).
+        first do: [ :each | self told: (porter <- piece: each) ].
+        over ifTrue: [ self told: (porter <- over) ] ).
+    "Answers a promise for whether it went: false when whoever asked has
+     gone, which is found out by writing (`gone`)."
+    write: aString = (
+        (gone or: [ over ]) ifTrue: [ ^ (false <- yourself) ].
+        porter isNil ifTrue: [ waiting := waiting , { aString }. ^ (true <- yourself) ].
+        ^ self told: (porter <- piece: aString) ).
+    told: aPromise = (
+        ^ aPromise whenResolved: [ :it | it == false ifTrue: [ gone := true ]. it ~~ false ]
+                   whenBroken: [ :e | gone := true. false ] ).
+    "An event for a page that listens (EventSource): a string as it is,
+     anything else as JSON."
+    event: aValue = ( ^ self event: aValue named: nil ).
+    event: aValue named: aName = ( | out |
+        out := aName isNil ifTrue: [ '' ] ifFalse: [
+            checker check: 'event' is: aName.
+            'event: ' , aName asString , '\n' ].
+        (((aValue isString ifTrue: [ aValue ] ifFalse: [ jsons write: aValue ])
+            copyReplaceAll: '\r' with: '') , '\n') lines do: [ :each | out := out , 'data: ' , each , '\n' ].
+        ^ self write: out , '\n' ).
+    close = (
+        over ifTrue: [ ^ self ].
+        over := true.
+        (porter isNil or: [ gone ]) ifFalse: [ self told: (porter <- over) ].
+        ^ self ).
+    printString = ( ^ 'an answer that goes on' ).
+|).
+
+"The vat that waits at the door. In between it hears who has left."
+traits siteDoor _AddSlots: (|
+    proto = traits siteDoor.
+    listeners = traits listener.
+    connections = traits connection.
+    porters = traits sitePorter.
+    vats = traits vat.
+    new = ( ^ (| parent* = proto. door := nil. site := nil. limits := nil. sitting := 0 |) ).
+    wait: aPort door: aNumber site: aSite within: some = (
+        door := listeners on: aPort id: aNumber.
+        site := aSite.
+        limits := some.
+        ^ self next ).
+    next = ( | id |
+        "Until the door is closed, which is an error to whoever waits at it.
+         One who found no place among the machine's sockets has been sent
+         away."
+        id := [ door acceptId ] onError: [ :e |
+            (e message includesSubstring: 'too many') ifFalse: [ vats current end ].
+            nil ].
+        self <- seat: id.
+        ^ nil ).
+    seat: id = ( | c |
+        id isNil ifTrue: [ ^ self next ].
+        sitting < (limits at: 2)
+            ifTrue: [
+                sitting := sitting + 1.
+                "(One that leaves at once has ended before it could answer.)"
+                ((vats spawn: porters new) <- serve: door port id: id site: site door: self within: limits)
+                    whenBroken: [ :e | nil ] ]
+            ifFalse: [
+                c := connections on: door port id: id.
+                [ c write: 'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n' ] onError: [ :e | nil ].
+                c close ].
+        ^ self next ).
+    left = ( sitting := sitting - 1. ^ nil ).
+|).
+
+"The vat of one connection. It reads a request in one turn and answers it in
+ another, when the site has said what."
+traits sitePorter _AddSlots: (|
+    proto = traits sitePorter.
+    connections = traits connection.
+    heads = traits webHead.
+    vats = traits vat.
+    new = ( ^ (| parent* = proto. c := nil. site := nil. door := nil. limits := nil.
+                 head := nil. begun := false. gone := false |) ).
+    serve: aPort id: aNumber site: aSite door: aDoor within: some = (
+        c := connections on: aPort id: aNumber.
+        site := aSite.
+        door := aDoor.
+        limits := some.
+        ^ self next ).
+    next = ( | it |
+        head := heads on: c most: (limits at: 1).
+        begun := false.
+        it := [ "Nobody waits for one who only might ask for more."
+                c waited: 0.
+                c patience: (limits at: 4).
+                c atEnd ifTrue: [ ^ self leave ].
+                c waited: 1.
+                c patience: (limits at: 3).
+                head readRequest ] onError: [ :e | ^ self refuse: e ].
+        (site <- asked: it by: self)
+            whenResolved: [ :out |
+                out == #stream ifFalse: [
+                    self say: (out at: 1) with: (out at: 2) body: (out at: 3).
+                    self done ].
+                nil ]
+            whenBroken: [ :e |
+                begun ifFalse: [ self say: 500 with: {} body: '' ].
+                self leave ].
+        ^ nil ).
+    done = ( ^ (head stays and: [ gone not ]) ifTrue: [ self next ] ifFalse: [ self leave ] ).
+    "A request that is none, or that was given up on."
+    refuse: e = ( | n |
+        head isNil ifTrue: [ ^ self leave ].
+        n := head refusal.
+        n isNil ifTrue: [
+            n := e kind == #late ifTrue: [ 408 ] ifFalse: [ e kind == #syntax ifTrue: [ 400 ] ifFalse: [ e kind == #limit ifTrue: [ 413 ] ] ] ].
+        "Nothing was asked yet, or there is nobody to tell."
+        (n isNil or: [ n = 408 and: [ head method isNil ] ]) ifTrue: [ ^ self leave ].
+        head stays: false.
+        self say: n with: { { 'Content-Type'. 'text/plain; charset=utf-8' } } body: e message.
+        "What was sent and not read would, on closing, take what was answered
+         with it."
+        [ c end. c patience: 1000. 100 timesRepeat: [ c more isNil ifTrue: [ ^ self leave ] ] ] onError: [ :x | nil ].
+        ^ self leave ).
+    leave = (
+        gone := true.
+        [ c close ] onError: [ :e | nil ].
+        door <- left.
+        vats current end ).
+    say: status with: headers body: body = ( | text |
+        text := self lineOf: status with: headers.
+        (status = 204 or: [ status = 304 ]) ifFalse: [ text := text , 'Content-Length: ' , body size printString , '\r\n' ].
+        text := text , '\r\n'.
+        (head method = 'HEAD' or: [ status = 204 or: [ status = 304 ] ]) ifFalse: [ text := text , body ].
+        [ c write: text ] onError: [ :e | gone := true ] ).
+    lineOf: status with: headers = ( | text |
+        text := 'HTTP/1.1 ' , status printString , ' ' , (self reasonOf: status) , '\r\n'.
+        headers do: [ :each | text := text , (each at: 1) , ': ' , (each at: 2) , '\r\n' ].
+        (heads header: 'x-content-type-options' in: headers) isNil ifTrue: [
+            text := text , 'X-Content-Type-Options: nosniff\r\n' ].
+        ^ head stays ifTrue: [ text ] ifFalse: [ text , 'Connection: close\r\n' ] ).
+    "An answer that goes on, from the site: an old client is not told where
+     the pieces end, and it is over when the connection is."
+    begin: status with: headers = (
+        begun := true.
+        head isOld ifTrue: [ head stays: false ].
+        [ c write: (self lineOf: status with: headers) , (head isOld ifTrue: [ '' ] ifFalse: [ 'Transfer-Encoding: chunked\r\n' ]) , '\r\n' ]
+            onError: [ :e | gone := true ].
+        ^ gone not ).
+    piece: aString = (
+        gone ifTrue: [ ^ false ].
+        (aString isEmpty or: [ head method = 'HEAD' ]) ifTrue: [ ^ true ].
+        [ c write: (head isOld ifTrue: [ aString ] ifFalse: [ (self hex: aString size) , '\r\n' , aString , '\r\n' ]) ]
+            onError: [ :e | gone := true ].
+        ^ gone not ).
+    over = ( | went |
+        (gone or: [ head isOld or: [ head method = 'HEAD' ] ]) ifFalse: [
+            [ c write: '0\r\n\r\n' ] onError: [ :e | gone := true ] ].
+        went := gone not.
+        self <- done.
+        ^ went ).
+    hex: n = ( | out left |
+        out := ''.
+        left := n.
+        [ left > 0 ] whileTrue: [
+            out := ('0123456789abcdef' at: left % 16 + 1) , out.
+            left := left // 16 ].
+        ^ out ).
+    reasonOf: status = ( | i |
+        i := numbers indexOf: status.
+        ^ i = 0 ifTrue: [ '' ] ifFalse: [ reasons at: i ] ).
+    numbers = #(200 201 202 204 206 301 302 303 304 307 308 400 401 403 404 405 406 408 409 410 411 412 413 414 415 417 421 422 425 426 428 429 431 500 501 502 503 504 505).
+    reasons = #('OK' 'Created' 'Accepted' 'No Content' 'Partial Content' 'Moved Permanently' 'Found' 'See Other' 'Not Modified'
+        'Temporary Redirect' 'Permanent Redirect' 'Bad Request' 'Unauthorized' 'Forbidden' 'Not Found' 'Method Not Allowed' 'Not Acceptable'
+        'Request Timeout' 'Conflict' 'Gone' 'Length Required' 'Precondition Failed' 'Content Too Large' 'URI Too Long' 'Unsupported Media Type'
+        'Expectation Failed' 'Misdirected Request' 'Unprocessable Content' 'Too Early' 'Upgrade Required' 'Precondition Required' 'Too Many Requests'
+        'Request Header Fields Too Large' 'Internal Server Error' 'Not Implemented' 'Bad Gateway' 'Service Unavailable' 'Gateway Timeout'
+        'HTTP Version Not Supported').
+|).
+
+"A request as it is read. What stands after the first line is as in an
+ answer, so it is read with what reads those (lib/http.skep); but where that
+ takes what servers send, this refuses what is not as it should be: two
+ programs that read a request in two ways can be played off against each
+ other."
+traits webHead _AddSlots: (|
+    parent* = traits httpAnswer.
+    proto = traits webHead.
+    tokens = traits httpRequest names.
+    digits = traits string setOf: '0123456789'.
+    on: aConnection most: bytes = ( | w q |
+        w := (| most = bytes |).
+        "(What a body's reader wants to know of who asked.)"
+        q := (| web = w. method = 'POST'. printString = ( 'the request' ) |).
+        ^ (| parent* = proto. from = aConnection. request = q. status := 200. headers := {}. stream := nil. whole := nil.
+             closed := false. method := nil. target := nil. isOld := false. stays := true. refusal := nil. size := 0 |) ).
+    method = nil.
+    refuse: aNumber saying: why = ( refusal := aNumber. ^ self error: why kind: #refused ).
+    broken: why = ( ^ self error: 'that is no HTTP: ' , why kind: #syntax ).
+    close = ( ^ nil ).
+    line = ( | text |
+        text := [ from lineWithin: 65536 ] onError: [ :e |
+            e kind == #limit ifTrue: [ self refuse: (target isNil ifTrue: [ 414 ] ifFalse: [ 431 ]) saying: 'that is too long' ].
+            ^ e pass ].
+        text isNil ifTrue: [ ^ self error: 'it ended before its end' kind: #port ].
+        size := size + text size.
+        size > 65536 ifTrue: [ ^ self refuse: 431 saying: 'that is too long' ].
+        ^ (text endsWith: '\r') ifTrue: [ text copyFrom: 1 to: text size - 1 ] ifFalse: [ text ] ).
+    "{ the method. what it asks for. the headers. the body }"
+    readRequest = (
+        self first: self line.
+        self takeHeaders.
+        ^ { method. target. headers. self bodyRead } ).
+    first: aLine = ( | text a b version i |
+        text := aLine isEmpty ifTrue: [ self line ] ifFalse: [ aLine ].
+        a := text indexOf: ' '.
+        b := text indexOf: ' ' from: a + 1.
+        (a > 1 and: [ b > (a + 1) and: [ (text past: tokens from: 1) = a ] ]) ifFalse: [ ^ self broken: 'the first line' ].
+        version := text copyFrom: b + 1 to: text size.
+        (version = 'HTTP/1.1' or: [ version = 'HTTP/1.0' ]) ifFalse: [
+            (version size = 8 and: [ version startsWith: 'HTTP/' ]) ifTrue: [ ^ self refuse: 505 saying: 'HTTP/1.1 is spoken here' ].
+            ^ self broken: 'the first line' ].
+        method := text copyFrom: 1 to: a - 1.
+        version = 'HTTP/1.0' ifTrue: [ isOld := true. stays := false ].
+        target := text copyFrom: a + 1 to: b - 1.
+        "As it is said to one that passes it on, and has to be taken by all."
+        (target asLowercase startsWith: 'http://') ifTrue: [
+            i := target indexOf: '/' from: 8.
+            target := i = 0 ifTrue: [ '/' ] ifFalse: [ target copyFrom: i to: target size ] ].
+        1 to: target size do: [ :k |
+            ((target codeAt: k) between: 33 and: 126) ifFalse: [ ^ self broken: 'the address' ] ].
+        ^ self ).
+    takeHeaders = ( | text i |
+        [ text := self line. text isEmpty ] whileFalse: [
+            headers size >= 100 ifTrue: [ ^ self refuse: 431 saying: 'too many headers' ].
+            i := text indexOf: ':'.
+            (i > 1 and: [ (text past: tokens from: 1) = i ]) ifFalse: [ ^ self broken: 'a header' ].
+            1 to: text size do: [ :k |
+                ((text codeAt: k) < 32 and: [ (text codeAt: k) ~= 9 ]) ifTrue: [ ^ self broken: 'a header' ] ].
+            headers := headers , { { text copyFrom: 1 to: i - 1. (text copyFrom: i + 1 to: text size) trimmed } } ].
+        i := (headers select: [ :each | (each at: 1) asLowercase = 'host' ]) size.
+        (i = 1 or: [ i = 0 and: [ isOld ] ]) ifFalse: [ ^ self broken: 'one Host is to be named' ].
+        (((self header: 'connection' ifAbsent: '') asLowercase copyReplaceAll: ' ' with: '') copyReplaceAll: ',' with: '\n') lines
+            do: [ :each | each = 'close' ifTrue: [ stays := false ] ].
+        ^ self ).
+    header: aName ifAbsent: aString = ( | it | it := self header: aName. ^ it isNil ifTrue: [ aString ] ifFalse: [ it ] ).
+    bodyRead = ( | how length text |
+        how := self header: 'transfer-encoding'.
+        length := self header: 'content-length'.
+        (how isNil and: [ length isNil ]) ifTrue: [ ^ '' ].
+        how isNil
+            ifTrue: [
+                (length size between: 1 and: 15) ifFalse: [ ^ self broken: 'a length' ].
+                (length past: digits from: 1) > length size ifFalse: [ ^ self broken: 'a length' ].
+                length asInteger > request web most ifTrue: [ ^ self tooMuch ] ]
+            ifFalse: [
+                "(Both would be read by one as the one and by another as the
+                  other.)"
+                (length notNil or: [ isOld ]) ifTrue: [ ^ self broken: 'a length and pieces' ].
+                how asLowercase = 'chunked' ifFalse: [ ^ self refuse: 501 saying: 'only chunked is known here' ] ].
+        (self header: 'expect') isNil ifFalse: [
+            (self header: 'expect') asLowercase = '100-continue' ifFalse: [ ^ self refuse: 417 saying: 'that cannot be expected' ].
+            isOld ifFalse: [ from write: 'HTTP/1.1 100 Continue\r\n\r\n' ] ].
+        size := 0.
+        stream := bodies of: self on: from.
+        text := [ self body ] onError: [ :e | e kind == #limit ifTrue: [ self tooMuch ]. ^ e pass ].
+        "What may be said after the last piece."
+        how isNil ifFalse: [ [ self line isEmpty ] whileFalse: [ nil ] ].
+        ^ text ).
+    tooMuch = ( ^ self refuse: 413 saying: 'no more than ' , request web most printString , ' bytes' ).
+|).

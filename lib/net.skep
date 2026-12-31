@@ -60,7 +60,10 @@ traits connection _AddSlots: (|
         out := held copyFrom: 1 to: n.
         held := held copyFrom: n + 1 to: held size.
         ^ out ).
-    readLine = ( | i more line |
+    readLine = ( self lineWithin: nil ).
+    "The same, and an error of the kind #limit when the line has more bytes
+     than that: for one who may be sent anything."
+    lineWithin: most = ( | i more line |
         i := self lineEndFrom: 1.
         [ i = 0 ] whileTrue: [ | seen |
             more := self more.
@@ -71,11 +74,14 @@ traits connection _AddSlots: (|
                 ^ line ].
             "What was held has no end of a line in it."
             seen := held size.
+            (most notNil and: [ seen > most ]) ifTrue: [ ^ self tooLong: most ].
             held := held , more.
             i := self lineEndFrom: seen + 1 ].
+        (most notNil and: [ i - 1 > most ]) ifTrue: [ ^ self tooLong: most ].
         line := held copyFrom: 1 to: i - 1.
         held := held copyFrom: i + 1 to: held size.
         ^ line ).
+    tooLong: most = ( ^ self error: 'a line of more than ' , most printString , ' bytes' kind: #limit ).
     lineEndFrom: first = (
         first to: held size do: [ :i | (held codeAt: i) = 10 ifTrue: [ ^ i ] ].
         ^ 0 ).

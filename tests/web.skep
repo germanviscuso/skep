@@ -1,0 +1,318 @@
+"A site (lib/web.skep): what it answers without a socket, by one, and to
+ those who do not speak as they should. The client is lib/http.skep in a vat
+ of its own (`promised`), or one that says bytes as they are given."
+things := traits dictionary new.
+heard := (| last := nil. errors := {}. note: e with: r = ( errors := errors , { { r printString. e message } } ) |).
+reader := (| stream := nil |).
+helper := traits vat spawn: (|
+    half: n = ( ^ n / 2 ).
+    fail = ( ^ self error: 'not today' ).
+|).
+s := web site.
+s get: '/' do: [ :r | 'Hello' ].
+s get: '/page' do: [ :r | r html: '<p>one</p>' ].
+s get: '/things/:id' do: [ :r | things at: (r at: 'id') ifAbsent: [ r missing ] ].
+s put: '/things/:id' do: [ :r | things at: (r at: 'id') put: r json. (r json: { 'kept'. r at: 'id' }) status: 201 ].
+s delete: '/things/:id' do: [ :r | things removeKey: (r at: 'id'). nil ].
+s get: '/things/new' do: [ :r | 'never' ].
+s get: '/files/*' do: [ :r | r rest ].
+s get: '/say' do: [ :r | { r query: 'q'. r query: 'n'. r query: 'none' } ].
+s post: '/form' do: [ :r | r forms ].
+s post: '/size' do: [ :r | r body size printString ].
+s get: '/half/:n' do: [ :r | helper <- half: (r at: 'n') asInteger ].
+s get: '/fail' do: [ :r | helper <- fail ].
+s get: '/wrong' do: [ :r | self zork ].
+s get: '/block' do: [ :r | [ 1 ] ].
+s get: '/away' do: [ :r | r goTo: '/' ].
+s get: '/split' do: [ :r | (r text: '') header: 'X-A' is: (r query: 'a') ].
+s get: '/cookies' do: [ :r | ((r text: 'two') add: 'Set-Cookie' is: 'a=1') add: 'Set-Cookie' is: 'b=2' ].
+s get: '/events' do: [ :r | | e | e := r events. e event: 'one'; event: { 1. 2 } named: 'pair'; event: 'two\nlines'; close ].
+s get: '/later' do: [ :r | reader stream: r events. reader stream ].
+s onTrouble: [ :e :r | heard note: e with: r ].
+s most: 1000.
+s patience: 400.
+s seats: 40.
+s listenOn: 0.
+
+within := (|
+    parent* = traits testCase.
+    name = 'within'.
+    site = s.
+    held = things.
+    trouble = heard.
+    json = traits json.
+    setUp = ( held removeAll. trouble errors: {} ).
+    at: anAddress = ( ^ site ask: 'GET' at: anAddress ).
+    statusOf: anAddress = ( ^ (self at: anAddress) status ).
+
+    testText = ( | a |
+        a := self at: '/'.
+        self assert: a status equals: 200.
+        self assert: a body equals: 'Hello'.
+        self assert: (a header: 'content-type') equals: 'text/plain; charset=utf-8' ).
+    testHtml = ( self assert: ((self at: '/page') header: 'Content-Type') equals: 'text/html; charset=utf-8' ).
+    testKept = ( | a |
+        a := site ask: 'PUT' at: '/things/a%20b' headers: {} body: '[1,2]'.
+        self assert: a status equals: 201.
+        self assert: a json equals: { 'kept'. 'a b' }.
+        self assert: (self at: '/things/a%20b') body equals: '[1,2]'.
+        self assert: (site ask: 'DELETE' at: '/things/a%20b') status equals: 204.
+        self assert: (self at: '/things/a%20b') status equals: 404 ).
+    testFirstFits = ? 'The first that fits is taken, in the order they were given' (
+        self assert: (self statusOf: '/things/new') equals: 404 ).
+    testPaths = (
+        self assert: (self statusOf: '/things/') equals: 404.
+        self assert: (self statusOf: '/things/a/b') equals: 404.
+        self assert: (self statusOf: '/nothing') equals: 404.
+        self assert: (self statusOf: '/things/../page') equals: 200.
+        self assert: (self statusOf: 'page') equals: 400.
+        self assert: (self at: '/nothing') body equals: 'there is nothing at /nothing' ).
+    testRest = ? 'Nothing that leads out of where it is comes through, however it is written' (
+        self assert: (self at: '/files/a/b.txt') body equals: 'a/b.txt'.
+        self assert: (self statusOf: '/files') equals: 404.
+        self assert: (self statusOf: '/files/../../etc/passwd') equals: 404.
+        self assert: (self at: '/files/a/../../files/b') body equals: 'b'.
+        self assert: (self statusOf: '/files/%2e%2e/%2E%2e/etc/passwd') equals: 404.
+        self assert: (self statusOf: '/files/..%2f..%2fetc') equals: 404.
+        self assert: (self statusOf: '/files/..%5cetc') equals: 404.
+        self assert: (self statusOf: '/files/a%00b') equals: 404 ).
+    testMethods = ( | a |
+        a := site ask: 'POST' at: '/things/1'.
+        self assert: a status equals: 405.
+        self assert: (a header: 'allow') equals: 'GET, PUT, DELETE, HEAD'.
+        a := site ask: 'OPTIONS' at: '/things/1'.
+        self assert: a status equals: 204.
+        self assert: (a header: 'allow') equals: 'GET, PUT, DELETE, HEAD'.
+        self assert: (site ask: 'HEAD' at: '/') status equals: 200 ).
+    testQuery = (
+        self assert: (self at: '/say?q=a+b%26c&n=1&n=2&&x') json equals: { 'a b&c'. '1'. nil }.
+        self assert: (self at: '/say?q') json equals: { ''. nil. nil }.
+        self assert: (self at: '/say?q=100%&n=%zz') json equals: { '100%'. '%zz'. nil } ).
+    testForm = (
+        self assert: (site ask: 'POST' at: '/form' headers: { { 'content-type'. 'application/x-www-form-urlencoded; charset=utf-8' } } body: 'a=1&b=%C3%BC') json
+             equals: { { 'a'. '1' }. { 'b'. 'ü' } }.
+        self assert: (site ask: 'POST' at: '/form' headers: {} body: 'a=1') json equals: {} ).
+    testTrouble = ? 'What went wrong is told here and not there' ( | a |
+        a := self at: '/wrong'.
+        self assert: a status equals: 500.
+        self assert: a body equals: 'something went wrong here'.
+        self assert: (self statusOf: '/block') equals: 500.
+        self assert: trouble errors size equals: 2.
+        self assert: (trouble errors at: 1) first equals: 'GET /wrong'.
+        self assert: ((trouble errors at: 1) at: 2) equals: '''zork'' is not understood by an object' ).
+    testNoSplitting = ? 'A line end in a header is no header of somebody else''s' (
+        self assert: (self statusOf: '/split?a=1') equals: 200.
+        self assert: (self statusOf: '/split?a=1%0d%0aSet-Cookie:%20x') equals: 500 ).
+    testPromised = (
+        self promise: ((self at: '/half/8') whenResolved: [ :a | a body ]) equals: '4' ).
+    testPromiseBroken = (
+        self promise: ((self at: '/fail') whenResolved: [ :a | a status ]) equals: 500 ).
+    testEvents = (
+        self assert: (self at: '/events') body equals: 'data: one\n\nevent: pair\ndata: [1,2]\n\ndata: two\ndata: lines\n\n' ).
+    testChanged = ? 'The same path again takes the place of the one before' ( | mine |
+        mine := site new.
+        mine get: '/a' do: [ :r | 'one' ].
+        mine get: '/b' do: [ :r | 'b' ].
+        mine get: '/a' do: [ :r | 'two' ].
+        self assert: mine routes size equals: 2.
+        self assert: (mine ask: 'GET' at: '/a') body equals: 'two'.
+        mine forget: 'GET' at: '/a'.
+        self assert: (mine ask: 'GET' at: '/a') status equals: 404.
+        self assert: (mine ask: 'GET' at: '/b') status equals: 200.
+        self should: [ mine get: 'a' do: [ :r | nil ] ] raise: #argument.
+        self should: [ mine listenOn: 0 ] raise: #refused ).
+    testKey = ( | mine a |
+        mine := site new.
+        mine get: '/' do: [ :r | 'in' ].
+        mine key: 'open'.
+        a := mine ask: 'GET' at: '/'.
+        self assert: a status equals: 401.
+        self assert: (a header: 'www-authenticate') equals: 'Bearer'.
+        self assert: (mine ask: 'GET' at: '/' headers: { { 'Authorization'. 'Bearer opem' } } body: '') status equals: 401.
+        self assert: (mine ask: 'GET' at: '/nothing') status equals: 401.
+        self assert: (mine ask: 'GET' at: '/' headers: { { 'Authorization'. 'Bearer open' } } body: '') status equals: 200 ).
+    testFriends = ( | mine a |
+        mine := site new.
+        mine key: 'k'.
+        mine post: '/' do: [ :r | 'in' ].
+        mine openTo: 'https://app.example.com'.
+        a := mine ask: 'OPTIONS' at: '/' headers: { { 'Origin'. 'https://app.example.com' }. { 'Access-Control-Request-Method'. 'POST' }.
+            { 'Access-Control-Request-Headers'. 'authorization' } } body: ''.
+        self assert: a status equals: 204.
+        self assert: (a header: 'access-control-allow-origin') equals: 'https://app.example.com'.
+        self assert: (a header: 'access-control-allow-methods') equals: 'POST'.
+        self assert: (a header: 'access-control-allow-headers') equals: 'authorization'.
+        a := mine ask: 'OPTIONS' at: '/' headers: { { 'Origin'. 'https://other.example.com' }. { 'Access-Control-Request-Method'. 'POST' } } body: ''.
+        self assert: (a header: 'access-control-allow-origin') equals: nil ).
+|).
+
+"Whoever says bytes, and hands back all that is answered until the other end
+ has closed. `parts` are said one after another, each when something has come
+ for the one before."
+rawly := (|
+    parent* = traits testCase.
+    name = 'rawly'.
+    site = s.
+    vats = traits vat.
+    ports = sockets.
+    holder = reader.
+    speaker = (|
+        ports = sockets.
+        vats = traits vat.
+        end = ( vats current end ).
+        say: parts to: n = ( | c out |
+            self <- end.
+            c := ports connectTo: '127.0.0.1' port: n.
+            c waitedFor: 20000.
+            out := ''.
+            1 to: parts size do: [ :i |
+                [ c write: (parts at: i) ] onError: [ :e | nil ].
+                i < parts size ifTrue: [ out := out , c read ] ].
+            out := out , c upToEnd.
+            c close.
+            ^ out copyReplaceAll: '\r' with: '' ).
+    |).
+    say: text = ( ^ self sayAll: { text } ).
+    sayAll: parts = ( ^ (vats spawn: speaker) <- say: parts to: site number ).
+    asked: lines = ( ^ (lines inject: '' into: [ :all :each | all , each , '\r\n' ]) , '\r\n' ).
+    "The first line of what is answered."
+    says: aStatus to: lines = ( ^ self says: aStatus to: lines body: '' ).
+    says: aStatus to: lines body: aString = (
+        self promise: ((self say: (self asked: lines) , aString) whenResolved: [ :it | it isEmpty ifTrue: [ 'nothing' ] ifFalse: [ it lines first ] ])
+            equals: aStatus ).
+    last: n of: text = ( | all | all := text lines. ^ all copyFrom: all size - n + 1 to: all size ).
+    h = 'Host: localhost'.
+
+    testWhole = (
+        self promise: (self say: (self asked: { 'GET / HTTP/1.1'. h. 'Connection: close' }))
+            equals: 'HTTP/1.1 200 OK\nContent-Type: text/plain; charset=utf-8\nX-Content-Type-Options: nosniff\nConnection: close\nContent-Length: 5\n\nHello' ).
+    testTwoInARow = ? 'A connection is used again, also when both were said at once' (
+        self promise: ((self say: (self asked: { 'GET / HTTP/1.1'. h }) , (self asked: { 'GET /half/4 HTTP/1.1'. h. 'Connection: close' }))
+                whenResolved: [ :it | (it lines select: [ :each | (each startsWith: 'HTTP') or: [ (each startsWith: 'Hello') or: [ each = '2' ] ] ]) ])
+            equals: { 'HTTP/1.1 200 OK'. 'HelloHTTP/1.1 200 OK'. '2' } ).
+    testBodyThenNext = ? 'What follows a body is the next request' (
+        self promise: ((self say: (self asked: { 'POST /size HTTP/1.1'. h. 'Content-Length: 3' }) , 'abc' , (self asked: { 'GET /nothing HTTP/1.1'. h. 'Connection: close' }))
+                whenResolved: [ :it | it lines select: [ :each | each includesSubstring: 'HTTP' ] ])
+            equals: { 'HTTP/1.1 200 OK'. '3HTTP/1.1 404 Not Found' } ).
+    testPieces = ? 'A body in pieces, with something said after the last' (
+        self promise: ((self say: (self asked: { 'POST /size HTTP/1.1'. h. 'Transfer-Encoding: chunked' })
+                , '3\r\nabc\r\n2;x=1\r\nde\r\n0\r\nX-After: 1\r\n\r\n' , (self asked: { 'GET /page HTTP/1.1'. h. 'Connection: close' }))
+                whenResolved: [ :it | self last: 3 of: it ]) equals: { 'Content-Length: 10'. ''. '<p>one</p>' } ).
+    testOld = ? 'HTTP/1.0: one request to a connection, and no host needed' (
+        self promise: ((site number notNil) ifTrue: [ (self say: (self asked: { 'GET /events HTTP/1.0'. h }))
+                whenResolved: [ :it | it endsWith: '\n\ndata: one\n\nevent: pair\ndata: [1,2]\n\ndata: two\ndata: lines\n\n' ] ]) equals: true ).
+    testEventsInPieces = (
+        self promise: ((self say: (self asked: { 'GET /events HTTP/1.1'. h. 'Connection: close' })) whenResolved: [ :it |
+            { it includesSubstring: '\nTransfer-Encoding: chunked\n'. it endsWith: '\n\nb\ndata: one\n\n\n19\nevent: pair\ndata: [1,2]\n\n\n17\ndata: two\ndata: lines\n\n\n0\n\n' } ])
+            equals: { true. true } ).
+    testHead = ? 'All that is said but the body' (
+        self promise: ((self say: (self asked: { 'HEAD /page HTTP/1.1'. h. 'Connection: close' })) whenResolved: [ :it | self last: 2 of: it ])
+            equals: { 'Content-Length: 10'. '' }.
+        self promise: ((self say: (self asked: { 'HEAD /events HTTP/1.1'. h. 'Connection: close' })) whenResolved: [ :it | it endsWith: 'chunked\n\n' ])
+            equals: true ).
+    testExpected = ? 'Who waits to be told to send is told' (
+        self promise: ((self sayAll: { self asked: { 'POST /size HTTP/1.1'. h. 'Expect: 100-continue'. 'Content-Length: 2'. 'Connection: close' }. 'ab' })
+            whenResolved: [ :it | { (it lines at: 1). it lines last } ]) equals: { 'HTTP/1.1 100 Continue'. '2' } ).
+    testNoHttp = (
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'hello' }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET /'. h }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET  / HTTP/1.1'. h }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1 '. h }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'G(T / HTTP/1.1'. h }.
+        self says: 'HTTP/1.1 505 HTTP Version Not Supported' to: { 'GET / HTTP/2.0'. h } ).
+    testHeaders = (
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1' }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1'. h. h }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1'. h. 'X-A : 1' }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1'. h. 'X-A: 1'. ' and more' }.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'GET / HTTP/1.1'. h. 'X-A: a' , 0 asCharacter , 'b' } ).
+    testLengths = ? 'What two could read in two ways is refused' (
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: 3'. 'Transfer-Encoding: chunked' } body: '0\r\n\r\n'.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: 3'. 'Content-Length: 4' } body: 'abc'.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: +3' } body: 'abc'.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: -3' } body: 'abc'.
+        self says: 'HTTP/1.1 400 Bad Request' to: { 'POST /size HTTP/1.1'. h. 'Transfer-Encoding: chunked' } body: 'xyz\r\n'.
+        self says: 'HTTP/1.1 501 Not Implemented' to: { 'POST /size HTTP/1.1'. h. 'Transfer-Encoding: gzip, chunked' } body: ''.
+        self says: 'HTTP/1.1 417 Expectation Failed' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: 3'. 'Expect: more' } body: 'abc' ).
+    testTooMuch = ( | long longer |
+        longer := {} new: 100.
+        long := 'x'.
+        17 timesRepeat: [ long := long , long ].
+        self says: 'HTTP/1.1 413 Content Too Large' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: 1001' }.
+        self says: 'HTTP/1.1 413 Content Too Large' to: { 'POST /size HTTP/1.1'. h. 'Transfer-Encoding: chunked' } body: '3e9\r\n' , (long copyFrom: 1 to: 1001) , '\r\n0\r\n\r\n'.
+        self says: 'HTTP/1.1 414 URI Too Long' to: { 'GET /' , long , ' HTTP/1.1'. h }.
+        self says: 'HTTP/1.1 431 Request Header Fields Too Large' to: { 'GET / HTTP/1.1'. h. 'X-A: ' , long }.
+        self says: 'HTTP/1.1 431 Request Header Fields Too Large' to: { 'GET / HTTP/1.1'. h } , (longer collect: [ :c | 'X-A: 1' ]) ).
+    testSilent = ? 'One that says nothing more is given up on' (
+        self says: 'HTTP/1.1 408 Request Timeout' to: { 'POST /size HTTP/1.1'. h. 'Content-Length: 5' } body: 'ab' ).
+    testOtherName = ? 'A page that has its own name lead here does not get in' (
+        self says: 'HTTP/1.1 421 Misdirected Request' to: { 'GET / HTTP/1.1'. 'Host: evil.example.com:80'. 'Connection: close' }.
+        self says: 'HTTP/1.1 421 Misdirected Request' to: { 'GET / HTTP/1.1'. 'Host: localhost.example.com'. 'Connection: close' }.
+        self says: 'HTTP/1.1 200 OK' to: { 'GET / HTTP/1.1'. 'Host: LOCALHOST:99'. 'Connection: close' }.
+        self says: 'HTTP/1.1 200 OK' to: { 'GET http://127.0.0.1/ HTTP/1.1'. 'Host: 127.0.0.1'. 'Connection: close' } ).
+    testOtherPage = ? 'A page of another site may look and not touch' (
+        self says: 'HTTP/1.1 403 Forbidden' to: { 'POST /size HTTP/1.1'. h. 'Origin: https://evil.example.com'. 'Connection: close' }.
+        self says: 'HTTP/1.1 403 Forbidden' to: { 'POST /size HTTP/1.1'. h. 'Origin: null'. 'Connection: close' }.
+        self says: 'HTTP/1.1 200 OK' to: { 'POST /size HTTP/1.1'. h. 'Origin: http://localhost'. 'Connection: close' }.
+        self says: 'HTTP/1.1 200 OK' to: { 'GET / HTTP/1.1'. h. 'Origin: https://evil.example.com'. 'Connection: close' } ).
+|).
+
+byClient := (|
+    parent* = traits testCase.
+    name = 'by a client'.
+    site = s.
+    held = things.
+    holder = reader.
+    web = http promised at: s address.
+    setUp = ( held removeAll ).
+    testJson = (
+        ^ (web put: '/things/7' json: { 1. nil. 'ü' }) whenResolved: [ :a |
+            self assert: a status equals: 201.
+            self assert: (held at: '7') equals: { 1. nil. 'ü' }.
+            self promise: ((web get: '/things/7') whenResolved: [ :b | b json ]) equals: { 1. nil. 'ü' } ] ).
+    testCookies = (
+        self promise: ((web get: '/cookies') whenResolved: [ :a | a header: 'set-cookie' ]) equals: 'a=1, b=2' ).
+    testAway = ( self promise: ((web get: '/away') whenResolved: [ :a | a body ]) equals: 'Hello' ).
+    testManyAtOnce = ( | all |
+        all := {}.
+        1 to: 20 do: [ :i | self promise: ((web get: '/half/' , (i * 2) printString) whenResolved: [ :a | a json ]) equals: i ] ).
+    testLater = ? 'Pieces that are written when there is something to say' ( | p |
+        p := web get: '/later'.
+        self waitForStream: 1.
+        ^ p whenResolved: [ :a | self assert: a body equals: 'data: first\n\ndata: {"a":1}\n\n' ] ).
+    json = traits json.
+    waitForStream: n = (
+        holder stream isNil ifTrue: [ ^ (self <- yourself) whenResolved: [ :x | self waitForStream: n + 1 ] ].
+        (holder stream event: 'first') whenResolved: [ :went |
+            self assert: went equals: true.
+            holder stream event: (json object: { 'a'. 1 }).
+            holder stream close.
+            holder stream: nil ] ).
+    testRefused = (
+        self promise: ((web get: 'http://example.com/') whenResolved: [ :a | 'asked' ]) breaks: #refused.
+        self should: [ (web request: 'GET' to: '/') open ] raise: #refused ).
+|).
+r := (traits testSuite of: { within. rawly. byClient }) run.
+s close.
+r check.
+s printLine.
+"That somebody has gone who was being written to is found out by writing."
+s := web site.
+s get: '/' do: [ :r | reader stream: r events. reader stream ].
+s listenOn: 0.
+visitor := traits vat spawn: (|
+    ports = sockets.
+    go: n = ( | c |
+        c := ports connectTo: '127.0.0.1' port: n.
+        c write: 'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n'.
+        [ c readLine trimmed isEmpty ] whileFalse: [ nil ].
+        c close.
+        ^ nil ).
+|).
+writer := (|
+    from = reader.
+    write = ( ^ (from stream event: 'still there?') whenResolved: [ :went | went ifTrue: [ self write ] ifFalse: [ 'gone' printLine ] ] ).
+|).
+(visitor <- go: s number) whenResolved: [ :x | writer write ].
+reader stream gone printLine.
+s close.

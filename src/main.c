@@ -1210,8 +1210,8 @@ static SkepImage *image;
  *     end N                       (nothing)  nothing more will be written
  *     close N                     (nothing)
  *
- * `accept` and `read` are the two that can find nothing to answer with
- * yet. The vat that asked is then left waiting, as a vat waits for any
+ * `connect`, `accept` and `read` are those that can find nothing to answer
+ * with yet. The vat that asked is then left waiting, as a vat waits for any
  * port, and the others run: what is waited for is noted in `parked`, and
  * the request is looked at again when the socket has something. So a vat
  * that reads from a socket waits by itself, and a server is a vat that
@@ -1231,6 +1231,9 @@ static struct {
     long long owed; /* until when a statement waits for it, or 0 */
     size_t sent;    /* how much of what is being written has gone */
     int writer;     /* the vat that is writing it, while `sent` is not 0 */
+    int dialer;     /* while it is being connected: 1 more than the number
+                     * of the vat that asked */
+    unsigned long dialed; /* and what the vat asked, as a sum */
 } sockets[SOCKETS_MOST];
 static long long socket_last; /* the number given last */
 
@@ -1328,6 +1331,7 @@ static long long socket_new(int fd, int listening)
             sockets[i].wants = -1;
             sockets[i].owed = 0;
             sockets[i].sent = 0;
+            sockets[i].dialer = 0;
             sockets[i].id = ++socket_last;
             return sockets[i].id;
         }
@@ -1605,6 +1609,84 @@ static int socket_write(int s, const char *p, size_t n, const char **problem)
 }
 
 /*
+ * Connect to `where`, without anybody but the vat that asked waiting for
+ * it: a machine that is not there may take minutes to be found out. It
+ * asks again each time the waiting vats are looked at, and by then there
+ * is a socket that is being connected for it. Returns the socket's number,
+ * or 0 with `problem` set, or 0 with `later` set.
+ */
+static long long socket_dial(const char *where, const char **problem,
+                             int *later)
+{
+    int dialer = skep_vat_id(asking_vat) + 1, at = -1, wrong = 0;
+    socklen_t size = sizeof wrong;
+    unsigned long sum = 5381;
+    for (const char *p = where; *p; p++)
+        sum = sum * 33 + (unsigned char)*p;
+    for (int i = 0; i < SOCKETS_MOST; i++) {
+        if (!sockets[i].fd || !sockets[i].dialer)
+            continue;
+        if (sockets[i].dialer == dialer && sockets[i].dialed == sum)
+            at = i;
+        else if (sockets[i].dialer == dialer ||
+                 !still_waits(sockets[i].dialer - 1))
+            socket_close(i); /* who asked was stopped, or is gone */
+    }
+    if (at < 0) {
+        struct sockaddr_storage a;
+        socklen_t alen = 0;
+        if (!socket_address(where, &a, &alen, problem))
+            return 0;
+        int fd = socket(a.ss_family, SOCK_STREAM, 0), going = 1;
+        /* A path is answered at once, or its door has a long row before it:
+         * there is nothing that could be looked at to see when it is
+         * over. */
+        if (fd >= 0 && a.ss_family == AF_UNIX) {
+            going = 0;
+            if (connect(fd, (struct sockaddr *)&a, alen) != 0) {
+                close(fd);
+                fd = -1;
+            }
+        }
+        if (fd < 0) {
+            *problem = "cannot connect there";
+            return 0;
+        }
+        long long id = socket_new(fd, 0);
+        if (!id) {
+            *problem = "too many sockets are open";
+            return 0;
+        }
+        if (!going)
+            return id;
+        for (at = 0; sockets[at].fd != fd || sockets[at].id != id; at++)
+            ;
+        if (connect(fd, (struct sockaddr *)&a, alen) != 0 &&
+            errno != EINPROGRESS && errno != EINTR) {
+            socket_close(at);
+            *problem = "cannot connect there";
+            return 0;
+        }
+        sockets[at].dialer = dialer;
+        sockets[at].dialed = sum;
+    }
+    struct pollfd p = {sockets[at].fd, POLLOUT, 0};
+    if (poll(&p, 1, 0) <= 0) {
+        park_fd(sockets[at].fd, POLLOUT, 2);
+        *later = 1;
+        return 0;
+    }
+    sockets[at].dialer = 0;
+    if (getsockopt(sockets[at].fd, SOL_SOCKET, SO_ERROR, &wrong, &size) != 0 ||
+        wrong) {
+        socket_close(at);
+        *problem = "cannot connect there";
+        return 0;
+    }
+    return sockets[at].id;
+}
+
+/*
  * Answer a request to the socket port. Returns the answer, or NULL with
  * `problem` set, or NULL with `later` set when there is nothing to answer
  * with yet: then the socket is in `parked`.
@@ -1624,36 +1706,35 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
     memcpy(spec, text, len);
     spec[len] = 0;
     *blen = 0;
-    if (!strncmp(spec, "listen ", 7) || !strncmp(spec, "connect ", 8)) {
-        int listening = spec[0] == 'l';
-        const char *where = spec + (listening ? 7 : 8);
+    if (!strncmp(spec, "connect ", 8)) {
+        long long id = socket_dial(spec + 8, problem, later);
+        if (id)
+            *blen = (size_t)sprintf(body, "%lld", id);
+    } else if (!strncmp(spec, "listen ", 7)) {
+        const char *where = spec + 7;
         struct sockaddr_storage a;
         socklen_t alen = 0;
         int fd = -1;
         long long id = 0;
         if (socket_address(where, &a, &alen, problem)) {
             fd = socket(a.ss_family, SOCK_STREAM, 0);
-            if (fd >= 0 && listening && a.ss_family == AF_INET) {
+            if (fd >= 0 && a.ss_family == AF_INET) {
                 int on = 1;
                 setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
             }
-            if (fd >= 0 && listening && a.ss_family == AF_UNIX)
+            if (fd >= 0 && a.ss_family == AF_UNIX)
                 unlink(where + 5); /* what an earlier listener left */
             mode_t mask = umask(077); /* a path is its owner's alone */
-            int ok = fd >= 0 &&
-                     (listening
-                          ? bind(fd, (struct sockaddr *)&a, alen) == 0 &&
-                                listen(fd, 16) == 0
-                          : connect(fd, (struct sockaddr *)&a, alen) == 0);
+            int ok = fd >= 0 && bind(fd, (struct sockaddr *)&a, alen) == 0 &&
+                     listen(fd, SOMAXCONN) == 0;
             umask(mask);
             if (!ok) {
-                *problem = listening ? "cannot listen there"
-                                     : "cannot connect there";
+                *problem = "cannot listen there";
                 if (fd >= 0)
                     close(fd);
-            } else if (!(id = socket_new(fd, listening))) {
+            } else if (!(id = socket_new(fd, 1))) {
                 *problem = "too many sockets are open";
-            } else if (listening && a.ss_family == AF_INET) {
+            } else if (a.ss_family == AF_INET) {
                 alen = sizeof a;
                 getsockname(fd, (struct sockaddr *)&a, &alen);
                 *blen = (size_t)sprintf(

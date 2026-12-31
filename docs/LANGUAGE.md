@@ -26,7 +26,7 @@ Contents
 15. [Saving the image](#15-saving-the-image), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
-18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, searching
+18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, a web server, searching
 
 ## 1. Starting
 
@@ -4548,7 +4548,13 @@ begins, and it is then read as a connection is (`readLine` `read` `read:`
     eventsDo: [ :e | e data printLine ].
 ```
 
-The vat that waits for an answer waits by itself; the others run.
+The vat that waits for an answer waits by itself; the others run. To go on
+in the meantime, ask one that promises: each of its questions is asked by a
+vat of its own, so ten can be out at once.
+
+```
+(http promised get: address) whenResolved: [ :r | r status printLine ].
+```
 
 **Hand on less.** Whoever has `http` can ask any server this machine can
 reach, those beside it too. An agent needs one:
@@ -4583,6 +4589,136 @@ tickets only: #('find_ticket').
 ```
 
 and then `tools = { tickets }` in an agent.
+
+### A web server
+
+`web site` makes a site: paths, and a block for each that is given the
+request and answers what is sent back.
+
+```
+things := traits dictionary new.
+site := web site.
+site get: '/' do: [ :r | 'Hello' ].
+site get: '/things/:id' do: [ :r |
+    things at: (r at: 'id') ifAbsent: [ r missing ] ].
+site put: '/things/:id' do: [ :r |
+    things at: (r at: 'id') put: r json.
+    r status: 201 ].
+site listenOn: 8080.
+site printLine.
+```
+
+```
+a site at http://127.0.0.1:8080
+```
+
+There are `get:do:` `post:do:` `put:do:` `delete:do:`, and
+`on: 'PATCH' at: path do:`. A part of a path that begins with a colon is any
+part, and `r at:` has what it was; `*` at the end is all that follows, and
+`r rest` has it. The first path that fits is taken. A block given for one
+again takes the place of the one before, while the site is up.
+
+The request understands `method` `path` `header:` `type` `body` `json`,
+`query: 'q'` for what follows the `?` and `form: 'name'` for what a form
+sent. The block may answer
+
+| it answers | what is sent |
+|---|---|
+| a string | that, as plain text |
+| a number, an array, a JSON object, true | JSON |
+| nil | nothing (204) |
+| `r html: page`, `r json: v`, `r bytes: b type: 'image/png'` | that |
+| `r missing`, `r status: 409 text: 'why'`, `r goTo: '/'` | that; `header:is:` says more |
+| a promise | what it comes to |
+
+An error in a block is answered with 500 and no more, and is printed here
+(`onTrouble: [ :e :r | ... ]` for something else).
+
+**Without a socket.** `ask:at:` answers what the site would, which is how to
+try one, and to test it:
+
+```
+a := site ask: 'PUT' at: '/things/7' headers: {} body: '{"name":"kettle"}'.
+a printLine.
+(site ask: 'GET' at: '/things/7') body printLine.
+(site ask: 'GET' at: '/things/8') body printLine.
+```
+
+```
+an answer: 201
+{"name":"kettle"}
+there is nothing at /things/8
+```
+
+**Which vat does what.** The blocks run in the vat that made the site, one
+request after another, so they use its objects as they are. Reading and
+writing is done by a vat for each connection, and a slow one holds up
+nobody. What takes long belongs in another vat, whose promise is the answer:
+
+```
+far := traits vat spawn: (| half: n = ( ^ n / 2 ) |).
+site get: '/half/:n' do: [ :r | far <- half: (r at: 'n') asInteger ].
+(http promised get: site address , '/half/9')
+    whenResolved: [ :r | r body printLine ].
+```
+
+```
+4.5
+```
+
+(`http get:` would have waited here for ever: it holds up the vat that is to
+answer. `http promised` does not.)
+
+**Bit by bit.** `r events` is an answer that is kept and written to, as long
+as somebody listens. What a page does with `new EventSource('/news')`:
+
+```
+site get: '/news' do: [ :r | news := r events. news ].
+...
+news event: 'it rains'.
+news event: aValue named: 'weather'.
+news close.
+```
+
+`event:` answers a promise for whether it went, and `news gone` is true once
+one did not. `r stream: 'text/plain'` is the same for anything that is no
+event (`write:`).
+
+**Who gets in.** A site can be reached from this machine alone; `listenOn:
+8080 host: '0.0.0.0'` is from everywhere. That does not keep out the pages
+your browser shows, any of which can have it ask this machine. So a site on
+this machine answers only when it is called `localhost` or `127.0.0.1`, and
+a page of another site may get and not post. `openTo:
+'https://app.example.com'` lets one in, `key: 'a long secret'` has everybody
+say `Authorization: Bearer a long secret`, and `guard: [ :r | ... ]` is a
+block that sees each request first: what it answers, if not nil, is the
+answer.
+
+A site speaks no https. Beyond your own network put something in front that
+does (caddy, nginx, a tunnel) and say what the site is called there:
+`site names: { 'shop.example.com' }`. `most:` (bytes of a request, 10
+million), `seats:` (connections, 100), `patience:` and `idle:` (thousandths
+of a second) are set before it listens.
+
+**Tools at a web address.** An MCP server can be put at a path, and is then
+what an agent anywhere can be told to use:
+
+```
+shop := (|
+    left := 10.
+    sell: anInteger = ? 'Take so many, and answer how many are left' (
+        left := left - anInteger.
+        ^ left ).
+|).
+server := traits mcpServer named: 'shop' version: '1'.
+server offer: shop.
+site tools: server at: '/mcp'.
+```
+
+With Claude Code that is `claude mcp add --transport http shop
+http://127.0.0.1:8080/mcp`; for an agent in another image it is
+`traits mcpClient at: address over: http`, as above. `offer:` takes a far
+reference too, and a tool may answer a promise.
 
 ### Searching
 

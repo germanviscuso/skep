@@ -6,7 +6,7 @@
 
      server := traits mcpServer named: 'shop' version: '1'.
      server instructions: 'What a model should know before it starts.'.
-     server add: aTool.
+     server add: aTool.             or `server offer: anObject`
      server answer: aLine          the line to send back, or nil for none
      server serve: console         answer the lines of this program's
                                    input, printing, until there are none
@@ -18,7 +18,9 @@
  where `ok` is whether it went well; an error in it is caught and is its
  answer, as one that did not go well. Either way the model is told and
  can try again: that a tool failed is an answer, not a fault of the
- exchange. Anything else a tool answers is shown as it prints.
+ exchange. Anything else a tool answers is shown as it prints. A tool may
+ answer a promise, as one does that asks another vat: then so does
+ `answer:`, and `serve:` goes on when that is known.
 
  Two generations of the protocol are spoken. In the one of 2026-07-28
  every request says which version it is in, under `_meta`, and nothing
@@ -62,22 +64,36 @@ traits mcpServer _AddSlots: (|
         tools at: aTool name put: aTool.
         schemas at: aTool name put: schema.
         ^ aTool ).
+    "Offer what an object says it can be asked for (`traits tool from:`),
+     or a box of tools. For one in another vat this answers a promise."
+    offer: anObject = ( | made |
+        made := makers from: anObject.
+        made _Kind == #promise ifTrue: [ ^ made whenResolved: [ :all | self addAll: all ] ].
+        ^ self addAll: made ).
+    addAll: some = ( some do: [ :each | self add: each ]. ^ self ).
 
     "Answer the lines `input` has, printing, until it has no more."
-    serve: input = ( | line reply |
+    serve: input = ( ^ self serve: input with: [ :reply | reply printLine ] ).
+    serveFrom: input to: output = ( ^ self serve: input with: [ :reply | output nextPutAll: reply , '\n' ] ).
+    serve: input with: aBlock = ( | line reply |
         [ line := input nextLine. line notNil ] whileTrue: [
             reply := self answer: line.
-            reply notNil ifTrue: [ reply printLine ] ] ).
-    serveFrom: input to: output = ( | line reply |
-        [ line := input nextLine. line notNil ] whileTrue: [
-            reply := self answer: line.
-            reply notNil ifTrue: [ output nextPutAll: reply , '\n' ] ] ).
+            "The next line is read when this one has been answered."
+            reply _Kind == #promise ifTrue: [
+                ^ reply whenResolved: [ :it | aBlock value: it. self serve: input with: aBlock ] ].
+            reply notNil ifTrue: [ aBlock value: reply ] ].
+        ^ nil ).
 
     "The line that answers a line, or nil if it wants no answer. Nothing
      a client sends is an error here: it is answered with one."
-    answer: aLine = (
-        ^ [ self read: aLine ]
-            onError: [ :e | self refuse: nil code: -32603 saying: 'Internal error: ' , e message ] ).
+    answer: aLine = ( | reply |
+        reply := self safely: [ self read: aLine ].
+        reply _Kind == #promise ifTrue: [ ^ reply whenResolved: [ :it | json write: it ] ].
+        ^ reply isNil ifTrue: [ nil ] ifFalse: [ json write: reply ] ).
+    "The same for a message that has been read, and not written out."
+    answerMessage: aMessage = ( ^ self safely: [ self message: aMessage ] ).
+    safely: aBlock = (
+        ^ aBlock onError: [ :e | self refuse: nil code: -32603 saying: 'Internal error: ' , e message ] ).
     read: aLine = ( | message |
         aLine trimmed isEmpty ifTrue: [ ^ nil ].
         message := json parse: aLine
@@ -168,8 +184,14 @@ traits mcpServer _AddSlots: (|
         arguments isNil ifTrue: [ arguments := json object ].
         (json isObject: arguments)
             ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: arguments is an object' ].
-        outcome := makers outcome:
-            ([ tool call: arguments ] onError: [ :e | { false. 'error: ' , e message } ]).
+        outcome := [ tool call: arguments ] onError: [ :e | self failed: e ].
+        outcome _Kind == #promise ifTrue: [
+            ^ outcome whenResolved: [ :it | self told: it into: r id: id signed: isSigned ]
+                      whenBroken: [ :e | self told: (self failed: e) into: r id: id signed: isSigned ] ].
+        ^ self told: outcome into: r id: id signed: isSigned ).
+    failed: e = ( ^ { false. 'error: ' , e message } ).
+    told: value into: r id: id signed: isSigned = ( | outcome |
+        outcome := makers outcome: value.
         r at: 'content' put: { json object: { 'type'. 'text'. 'text'. outcome at: 2 } }.
         r at: 'isError' put: (outcome at: 1) not.
         ^ self reply: id with: (isSigned ifTrue: [ self signed: r ] ifFalse: [ r ]) ).
@@ -199,11 +221,11 @@ traits mcpServer _AddSlots: (|
         ^ self refuse: id code: -32602 saying: 'Invalid params: the tools are one page, and it has no cursor' ).
 
     reply: id with: result = (
-        json write: (json object: { 'jsonrpc'. '2.0'. 'id'. id. 'result'. result }) ).
+        ^ json object: { 'jsonrpc'. '2.0'. 'id'. id. 'result'. result } ).
     refuse: id code: aNumber saying: aText = ( self refuse: id code: aNumber saying: aText data: nil ).
     refuse: id code: aNumber saying: aText data: more = ( | e |
         e := json object: { 'code'. aNumber. 'message'. aText }.
         more notNil ifTrue: [ e at: 'data' put: more ].
-        ^ json write: (json object: { 'jsonrpc'. '2.0'. 'id'. id. 'error'. e }) ).
+        ^ json object: { 'jsonrpc'. '2.0'. 'id'. id. 'error'. e } ).
     printString = ( 'an MCP server' ).
 |).
