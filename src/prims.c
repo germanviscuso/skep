@@ -52,35 +52,66 @@ static int mul_overflows(int64_t a, int64_t b)
     return aa > lim / bb;
 }
 
-static int int_result(Vat *v, Value *res, int64_t r)
+/*
+ * Integers have no end. Those of 63 bits are worked with here. What is
+ * asked of a larger one, or comes to one, is asked again as another
+ * message (`largeAdd:` and so on), which kernel/large.skep answers: all
+ * that is known of large ones here is how they are kept (T_LARGE), and
+ * that one is beyond every small one.
+ */
+static int is_number(Value x)
 {
-    if (r > SMALLINT_MAX || r < SMALLINT_MIN)
-        return fail(v, KIND("arithmetic") "integer overflow");
-    *res = MK_INT(r);
-    return PRIM_OK;
+    return IS_INT(x) || is_type(x, T_FLOAT) || is_type(x, T_LARGE);
+}
+
+static int is_integer(Value x) { return IS_INT(x) || is_type(x, T_LARGE); }
+
+static int one_is_large(Value a, Value b)
+{
+    return (is_type(a, T_LARGE) && is_number(b)) ||
+           (is_type(b, T_LARGE) && is_number(a));
 }
 
 static int num_arith(Vat *v, Value *res, int op)
 {
     Value a = P_RECV, b = P_ARG(0);
+    const char *large = op == '+'   ? "largeAdd:"
+                        : op == '-' ? "largeSubtract:"
+                        : op == '*' ? "largeMultiply:"
+                                    : "largeDivide:";
     if (IS_INT(a) && IS_INT(b)) {
-        int64_t x = INT_VAL(a), y = INT_VAL(b);
+        int64_t x = INT_VAL(a), y = INT_VAL(b), r;
         switch (op) {
         case '+':
-            return int_result(v, res, x + y);
+            r = x + y;
+            break;
         case '-':
-            return int_result(v, res, x - y);
+            r = x - y;
+            break;
         case '*':
             if (mul_overflows(x, y))
-                return fail(v, KIND("arithmetic") "integer overflow");
-            return int_result(v, res, x * y);
+                return vat_instead(v, large, 1);
+            r = x * y;
+            break;
         default:
             if (y == 0)
                 return fail(v, KIND("arithmetic") "division by zero");
-            if (x % y == 0)
-                return int_result(v, res, x / y);
+            if (x % y != 0) {
+                const int64_t exact = (int64_t)1 << 53;
+                if (x > exact || x < -exact || y > exact || y < -exact)
+                    return vat_instead(v, large, 1); /* no float is x or y */
+                goto floats;
+            }
+            r = x / y;
         }
+        if (r > SMALLINT_MAX || r < SMALLINT_MIN)
+            return vat_instead(v, large, 1);
+        *res = MK_INT(r);
+        return PRIM_OK;
     }
+    if (one_is_large(a, b))
+        return vat_instead(v, large, 1);
+floats:;
     double x, y, r;
     if (!to_double(a, &x) || !to_double(b, &y))
         return fail(v, "arithmetic needs two numbers");
@@ -120,6 +151,22 @@ static int num_compare(Vat *v, Value *res, int op)
                                    : x == y);
         return PRIM_OK;
     }
+    if (one_is_large(a, b)) {
+        if (IS_INT(a) || IS_INT(b)) {
+            /* Beyond every small one, on the side its sign says. */
+            int less = IS_INT(b) ? OBJ(a)->f[0] == V_TRUE
+                                 : OBJ(b)->f[0] == V_FALSE;
+            *res = MK_BOOL(op != '=' && less == (op == '<' || op == 'l'));
+            return PRIM_OK;
+        }
+        return vat_instead(v,
+                           op == '<'   ? "largeLess:"
+                           : op == '>' ? "largeMore:"
+                           : op == 'l' ? "largeAtMost:"
+                           : op == 'g' ? "largeAtLeast:"
+                                       : "largeEqual:",
+                           1);
+    }
     double x, y;
     if (!to_double(a, &x) || !to_double(b, &y)) {
         if (op == '=') {
@@ -155,8 +202,11 @@ static int prim_false(Vat *v, Value *res) { (void)v; *res = V_FALSE; return PRIM
 static int int_divmod(Vat *v, Value *res, int want_mod)
 {
     Value a = P_RECV, b = P_ARG(0);
-    if (!IS_INT(a) || !IS_INT(b))
+    const char *large = want_mod ? "largeRemainder:" : "largeQuotient:";
+    if (!is_integer(a) || !is_integer(b))
         return fail(v, "integer division needs two integers");
+    if (!IS_INT(a) || !IS_INT(b))
+        return vat_instead(v, large, 1);
     int64_t x = INT_VAL(a), y = INT_VAL(b);
     if (y == 0)
         return fail(v, KIND("arithmetic") "division by zero");
@@ -165,11 +215,115 @@ static int int_divmod(Vat *v, Value *res, int want_mod)
         q -= 1;
         r += y;
     }
-    return int_result(v, res, want_mod ? r : q);
+    if (!want_mod && q > SMALLINT_MAX) /* the least one by -1 */
+        return vat_instead(v, large, 1);
+    *res = MK_INT(want_mod ? r : q);
+    return PRIM_OK;
 }
 
 static int prim_int_div(Vat *v, Value *res) { return int_divmod(v, res, 0); }
 static int prim_int_mod(Vat *v, Value *res) { return int_divmod(v, res, 1); }
+
+/* Bit by bit, a negative number being what it is in two's complement with
+ * its sign going on for ever. */
+static int int_bits(Vat *v, Value *res, int op)
+{
+    Value a = P_RECV, b = P_ARG(0);
+    if (!is_integer(a) || !is_integer(b))
+        return fail(v, "bits are asked of two integers");
+    if (!IS_INT(a) || !IS_INT(b))
+        return vat_instead(v,
+                           op == '&'   ? "largeAnd:"
+                           : op == '|' ? "largeOr:"
+                                       : "largeXor:",
+                           1);
+    int64_t x = INT_VAL(a), y = INT_VAL(b);
+    *res = MK_INT(op == '&' ? (x & y) : op == '|' ? (x | y) : (x ^ y));
+    return PRIM_OK;
+}
+
+static int prim_bit_and(Vat *v, Value *res) { return int_bits(v, res, '&'); }
+static int prim_bit_or(Vat *v, Value *res) { return int_bits(v, res, '|'); }
+static int prim_bit_xor(Vat *v, Value *res) { return int_bits(v, res, '^'); }
+
+/* `_BitShift: n`: to the left by n, or to the right by -n, rounding down. */
+static int prim_bit_shift(Vat *v, Value *res)
+{
+    if (!is_integer(P_RECV) || !is_integer(P_ARG(0)))
+        return fail(v, "bits are shifted by an integer");
+    if (IS_INT(P_RECV) && IS_INT(P_ARG(0))) {
+        int64_t x = INT_VAL(P_RECV), n = INT_VAL(P_ARG(0));
+        if (n <= 0) {
+            *res = MK_INT(n <= -63 ? (x < 0 ? -1 : 0) : x >> -n);
+            return PRIM_OK;
+        }
+        if (x == 0 || (n < 62 && x <= SMALLINT_MAX >> n &&
+                       x >= -(SMALLINT_MAX >> n))) {
+            *res = MK_INT(x * ((int64_t)1 << (x ? n : 0)));
+            return PRIM_OK;
+        }
+    }
+    return vat_instead(v, "largeShift:", 1);
+}
+
+/* `anInteger _IntLimbs`: its size without its sign, as an array of parts
+ * of LIMB_BITS bits, the least first; none for 0. */
+static int prim_int_limbs(Vat *v, Value *res)
+{
+    Value x = P_RECV;
+    if (!is_integer(x))
+        return fail(v, "not an integer");
+    if (!IS_INT(x)) {
+        size_t n = obj_size(OBJ(x)) - 1;
+        Obj *a = vat_alloc_values(v, T_ARRAY, n);
+        for (size_t i = 0; i < n; i++)
+            a->f[i] = OBJ(P_RECV)->f[1 + i];
+        *res = VAL(a);
+        return PRIM_OK;
+    }
+    uint64_t m = INT_VAL(x) < 0 ? (uint64_t)-INT_VAL(x) : (uint64_t)INT_VAL(x);
+    size_t n = 0;
+    for (uint64_t left = m; left; left >>= LIMB_BITS)
+        n++;
+    Obj *a = vat_alloc_values(v, T_ARRAY, n);
+    for (size_t i = 0; i < n; i++, m >>= LIMB_BITS)
+        a->f[i] = MK_INT(m & (((uint64_t)1 << LIMB_BITS) - 1));
+    *res = VAL(a);
+    return PRIM_OK;
+}
+
+/* `anArray _LimbsAsInteger: isBelowZero`: the other way. Zeros at the end
+ * count for nothing, and what fits a small integer is one. */
+static int prim_limbs_as_int(Vat *v, Value *res)
+{
+    Value minus = P_ARG(0);
+    if (!is_type(P_RECV, T_ARRAY) || (minus != V_TRUE && minus != V_FALSE))
+        return fail(v, "the parts of an integer are an array");
+    Obj *a = OBJ(P_RECV);
+    size_t n = obj_size(a);
+    for (size_t i = 0; i < n; i++)
+        if (!IS_INT(a->f[i]) || INT_VAL(a->f[i]) < 0 ||
+            INT_VAL(a->f[i]) >> LIMB_BITS)
+            return fail(v, "a part of an integer has 30 bits");
+    while (n && a->f[n - 1] == MK_INT(0))
+        n--;
+    if (n < 3 || (n == 3 && INT_VAL(a->f[2]) < 4) ||
+        /* the least small one, which has no twin above zero */
+        (n == 3 && minus == V_TRUE && a->f[2] == MK_INT(4) &&
+         a->f[1] == MK_INT(0) && a->f[0] == MK_INT(0))) {
+        int64_t m = 0;
+        while (n)
+            m = m * ((int64_t)1 << LIMB_BITS) + INT_VAL(a->f[--n]);
+        *res = MK_INT(minus == V_TRUE ? -m : m);
+        return PRIM_OK;
+    }
+    Obj *o = vat_alloc_values(v, T_LARGE, 1 + n);
+    o->f[0] = P_ARG(0);
+    for (size_t i = 0; i < n; i++)
+        o->f[1 + i] = OBJ(P_RECV)->f[i];
+    *res = VAL(o);
+    return PRIM_OK;
+}
 
 static int prim_int_print_string(Vat *v, Value *res)
 {
@@ -229,8 +383,9 @@ static int prim_float_truncated(Vat *v, Value *res)
         return fail(v, "not a float");
     double d = trunc(float_val(P_RECV));
     if (!(d >= -4.0e18 && d <= 4.0e18))
-        return fail(v, KIND("arithmetic") "float is too large to be an integer");
-    return int_result(v, res, (int64_t)d);
+        return vat_instead(v, "largeTruncated", 0);
+    *res = MK_INT((int64_t)d);
+    return PRIM_OK;
 }
 
 static int prim_float_sqrt(Vat *v, Value *res)
@@ -738,6 +893,7 @@ static int prim_kind(Vat *v, Value *res)
         switch (obj_type(OBJ(x))) {
         case T_SLOTS: k = "object"; break;
         case T_FLOAT: k = "float"; break;
+        case T_LARGE: k = "integer"; break;
         case T_STRING: k = "string"; break;
         case T_SYMBOL: k = "symbol"; break;
         case T_ARRAY: k = "array"; break;
@@ -1091,6 +1247,12 @@ const PrimDef skep_prims[] = {
     {"_NumEQ:", 1, prim_num_eq},
     {"_IntDiv:", 1, prim_int_div},
     {"_IntMod:", 1, prim_int_mod},
+    {"_BitAnd:", 1, prim_bit_and},
+    {"_BitOr:", 1, prim_bit_or},
+    {"_BitXor:", 1, prim_bit_xor},
+    {"_BitShift:", 1, prim_bit_shift},
+    {"_IntLimbs", 0, prim_int_limbs},
+    {"_LimbsAsInteger:", 1, prim_limbs_as_int},
     {"_IntPrintString", 0, prim_int_print_string},
     {"_IntAsCharacter", 0, prim_int_as_character},
     {"_IntAsFloat", 0, prim_int_as_float},

@@ -12,3 +12,9 @@ nan := (wire read: (wire write: (1.0e300 * 1.0e300) - (1.0e300 * 1.0e300) with: 
 loop := { 1. 2 }. loop at: 2 put: loop.
 ([ wire write: loop with: t ] onError: [ :e | { e kind. e message } ]) printLine.
 ([ wire write: { clockPort } with: t ] onError: [ :e | { e kind. e message } ]) printLine.
+"Integers of any size, up to an end."
+big := (1 bitShift: 16384) - 1.
+said := traits wire write: { big. 0 - big. 4611686018427387904 } with: nil.
+((traits wire read: said with: nil) = { big. 0 - big. 4611686018427387904 }) printLine.
+([ traits wire write: big + 1 with: nil ] onError: [ :e | { e kind. e message } ]) printLine.
+([ traits wire read: 'i' , (big * 100) printString , ';' with: nil ] onError: [ :e | { e kind. e message } ]) printLine.

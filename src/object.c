@@ -258,6 +258,8 @@ Value vat_behavior(Vat *v, Value x)
         return x;
     case T_FLOAT:
         return v->wk[WK_FLOAT];
+    case T_LARGE:
+        return v->wk[WK_LARGE];
     case T_STRING:
         return v->wk[WK_STRING];
     case T_SYMBOL:
@@ -362,6 +364,10 @@ void vat_describe(Vat *v, Value x, char *buf, size_t n)
     }
     case T_FLOAT:
         snprintf(buf, n, "\001a float\002the float %g\003", float_val(x));
+        break;
+    case T_LARGE:
+        snprintf(buf, n, "\001an integer\002an integer of %lu bits or so\003",
+                 (unsigned long)(obj_size(o) - 1) * LIMB_BITS);
         break;
     case T_ARRAY:
         snprintf(buf, n, "\001an array\002an array of %lu\003",

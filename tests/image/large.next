@@ -1,0 +1,2 @@
+{ n. keep of: 1. p. q } printLine.
+(n = (1 bitShift: 128)) printLine.

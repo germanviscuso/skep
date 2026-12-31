@@ -1,0 +1,23 @@
+"Strings as bytes (lib/bytes.skep)."
+'hello' asHex printLine.
+'68656C6c6f' fromHex printLine.
+{ 'abc' fromHex. 'zz' fromHex. '-1' fromHex. '' fromHex } printLine.
+"The examples of RFC 4648, there and back."
+#('' 'f' 'fo' 'foo' 'foob' 'fooba' 'foobar') do: [ :each |
+    { each asBase64. each asBase64Url. each asBase64 fromBase64 = each. each asBase64Url fromBase64 = each } printLine ].
+all := ''.
+0 to: 255 do: [ :i | all := all , i asCharacter ].
+{ all asHex fromHex = all. all asBase64 fromBase64 = all. all asBase64Url fromBase64 = all } printLine.
+(all copyFrom: 252 to: 256) asBase64 printLine.
+(all copyFrom: 252 to: 256) asBase64Url printLine.
+{ 'a' fromBase64. 'Zg=' fromBase64. 'Zh==' fromBase64. 'Zm9v=' fromBase64. '=' fromBase64. 'Zm 9' fromBase64 } printLine.
+"The examples of FIPS 180-4, and lengths around the end of a block."
+'abc' sha256 asHex printLine.
+'' sha256 asHex printLine.
+'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq' sha256 asHex printLine.
+#(55 56 63 64 65) do: [ :n | (all copyFrom: 1 to: n) sha256 asHex printLine ].
+({ 'hello' asUnsigned. '' asUnsigned. all asUnsigned asBytes: 256 } = { 448378203247. 0. all }) printLine.
+(448378203247 asBytes: 5) printLine.
+((258 asBytes: 4) asHex) printLine.
+([ 256 asBytes: 1 ] onError: [ :e | { e kind. e message } ]) printLine.
+([ -1 asBytes: 1 ] onError: [ :e | e message ]) printLine.

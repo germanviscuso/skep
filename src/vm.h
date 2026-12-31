@@ -80,8 +80,13 @@ enum {
     T_FAR,       /* see FAR_* below                                       */
     T_PROMISE,   /* see PR_* below                                        */
     T_VAT,       /* see VAT_* below                                       */
-    T_HALT       /* see H_* below                                         */
+    T_HALT,      /* see H_* below                                         */
+    T_LARGE      /* an integer of more than 63 bits: f[0] = true if it is
+                    below zero, f[1..] = its parts, integers of LIMB_BITS
+                    bits, the least first and the last not 0. One that
+                    would fit a small integer is never made              */
 };
+#define LIMB_BITS 30
 
 static inline int obj_type(const Obj *o) { return (int)((o->hdr >> 8) & 0xFF); }
 static inline size_t obj_size(const Obj *o) { return (size_t)(o->hdr >> 16); }
@@ -333,6 +338,7 @@ extern const int skep_nprims;
 int prim_find(const char *name, size_t len, int argc);
 int vat_perform(Vat *v, Value *res); /* the _Perform:With: primitive */
 int vat_refuse(Vat *v, Value *res);  /* the _Refuse:With: primitive */
+int vat_instead(Vat *v, const char *sel, int argc);
 int vat_eventual_send(Vat *v, Value *res);
 int vat_eventual_tell(Vat *v, Value *res);
 int vat_promise_when(Vat *v, Value *res);
@@ -440,6 +446,7 @@ enum {
                   the one of these that Skep code changes */
     WK_SYM_PROVISIONAL,        /* #provisional, a method's status */
     WK_SYM_PROVISIONAL_FAILED, /* provisional:failedWith:because: */
+    WK_LARGE,
     WK_COUNT
 };
 

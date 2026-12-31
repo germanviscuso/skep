@@ -50,7 +50,6 @@ traits compiler _AddSlots: (|
      of prims whose name has this hash, by hash, and the next with it."
     primFirst = traits array new: 256.
     primNext = traits array new: 512.
-    least = -4611686018427387904.
 
     "A list that grows."
     lists = (|
@@ -396,26 +395,11 @@ traits compiler _AddSlots: (|
             pos := pos + 2.
             self skipDigits ].
         tokLen := pos - tokStart.
-        tokLen >= 64 ifTrue: [ ^ self fail: 'number literal is too long' ].
+        (isFloat and: [ tokLen >= 64 ]) ifTrue: [ ^ self fail: 'number literal is too long' ].
         text := src copyFrom: tokStart + 1 to: pos.
         isFloat
             ifTrue: [ tokType := #float. tokValue := text asFloat ]
-            ifFalse: [ tokType := #int. tokValue := self integerFrom: text ] ).
-
-    "Counted downwards, since the least integer has no positive twin."
-    integerFrom: text = ( | n i d negative |
-        n := 0.
-        i := 1.
-        negative := (text codeAt: 1) = 45.
-        negative ifTrue: [ i := 2 ].
-        [ i <= text size ] whileTrue: [
-            d := (text codeAt: i) - 48.
-            n < ((least + d + 9) // 10) ifTrue: [ ^ self fail: 'integer literal is too large' ].
-            n := (n * 10) - d.
-            i := i + 1 ].
-        negative ifTrue: [ ^ n ].
-        n = least ifTrue: [ ^ self fail: 'integer literal is too large' ].
-        ^ 0 - n ).
+            ifFalse: [ tokType := #int. tokValue := text asInteger ] ).
 
     readString = ( | text from p e |
         text := nil.

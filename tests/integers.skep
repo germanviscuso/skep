@@ -1,0 +1,65 @@
+"Integers of any size, and bit by bit (kernel/large.skep). What is
+ expected was worked out elsewhere, with Python."
+n := 1.
+1 to: 30 do: [ :i | n := n * i ].
+n printLine.
+30 to: 1 by: -1 do: [ :i | n := n / i ].
+n printLine.
+'where small ones end, there and back' printLine.
+(4611686018427387903 + 1) printLine.
+(-4611686018427387904 - 1) printLine.
+(4611686018427387904 - 1 = 4611686018427387903) printLine.
+(-4611686018427387905 + 1 = -4611686018427387904) printLine.
+(-4611686018427387904 // -1) printLine.
+-4611686018427387904 abs printLine.
+'the four signs' printLine.
+a := 123456789012345678901234567890.
+b := 987654321098765432109.
+#( 1 -1 ) do: [ :s | #( 1 -1 ) do: [ :t | | x y q r |
+    x := a * s. y := b * t.
+    q := x // y. r := x % y.
+    { q. r. q * y + r = x } printLine ] ].
+'floats' printLine.
+a asFloat printLine.
+(a / b) printLine.
+(1 / a) printLine.
+((1 bitShift: 1000) / ((1 bitShift: 999) + 1)) printLine.
+(a + 0.5) printLine.
+(1 bitShift: 2000) asFloat printLine.
+1.0e30 truncated printLine.
+(4611686018427387903 / 3) printLine.
+a sqrt printLine.
+'bits' printLine.
+#( 1 -1 ) do: [ :s | | x | x := a * s. { x bitAnd: b. x bitOr: b. x bitXor: b. x bitNot } printLine ].
+{ -12 bitAnd: 10. -12 bitOr: 10. -12 bitXor: 10. 12 bitNot } printLine.
+{ a bitShift: 70. a bitShift: -70. (0 - a) bitShift: -70. (0 - a) bitShift: -1000. 0 bitShift: 5000000000 } printLine.
+{ -1 bitShift: -80. -1 bitShift: 62. 1 bitShift: 61. 1 bitShift: 62. -5 bitShift: -1 } printLine.
+{ a bitLength. 0 bitLength. 255 bitLength. 256 bitLength. -256 bitLength. a bitAt: 1. a bitAt: 0. -1 bitAt: 500 } printLine.
+'other bases' printLine.
+(a printBase: 16) printLine.
+(-255 printBase: 2) printLine.
+(('18ee90ff6c373e0ee4e3f0ad2' asInteger: 16) = a) printLine.
+{ '-FF' asInteger: 16. 'zz' asInteger: 36. '12' asInteger: 2. '-' asInteger. '' asInteger } printLine.
+'compared' printLine.
+{ a > b. a < b. a >= a. a <= (a - 1). a = (a + 1 - 1). a = b. a > 1. a < 1. (0 - a) < 1. 1 > a. 1 = a } printLine.
+{ a > 1.0. a < 1.0e40. a = a asFloat. a = 'a'. a max: b. a between: b and: a } printLine.
+'a value like another' printLine.
+{ a isEven. a copy = a } printLine.
+f := (| big = 340282366920938463463374607431768211456. less = -340282366920938463463374607431768211456. sum = ( big + less ) |).
+{ f big. f less. f sum. (1 bitShift: 128) = f big } printLine.
+counter := (| twice: x = ( { x + x. x } ) |).
+((traits vat start: counter) root <- twice: a) whenResolved: [ :x | { x. (x at: 2) = a } printLine ].
+'and what is not to be had' printLine.
+says := [ :block | (block onError: [ :e | { e kind. e message } ]) printLine ].
+says value: [ a // 0 ].
+says value: [ a % 0 ].
+says value: [ a / 0 ].
+says value: [ a + 'x' ].
+says value: [ a // 1.5 ].
+says value: [ a bitAnd: 1.5 ].
+says value: [ 1 bitShift: a ].
+says value: [ 1 bitShift: 3000000000 ].
+says value: [ 1.0e308 * 10 ].
+says value: [ (1.0e308 * 10) truncated ].
+says value: [ a printBase: 1 ].
+says value: [ a zork ].

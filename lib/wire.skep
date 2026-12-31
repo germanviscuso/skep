@@ -38,13 +38,19 @@ traits wire _AddSlots: (|
     streams = traits writeStream.
     readers = traits wireReader.
     deepest = 500.
+    "Reading digits takes time that grows with the square of their number,
+     so there is an end to how many are read, and so to how many are said."
+    mostBits = 16384.
     write: value with: aTable = ( | out |
         out := streams new.
         self put: value on: out with: aTable depth: 0.
         ^ out contents ).
     put: value on: out with: aTable depth: depth = ( | kind said |
         kind := value _Kind.
-        kind == #integer ifTrue: [ ^ out nextPutAll: 'i'; nextPutAll: value printString; nextPutAll: ';' ].
+        kind == #integer ifTrue: [
+            value bitLength > mostBits ifTrue: [
+                ^ self error: 'an integer of more than 16384 bits cannot leave its image' kind: #crossing ].
+            ^ out nextPutAll: 'i'; nextPutAll: value printString; nextPutAll: ';' ].
         kind == #string ifTrue: [ ^ self put: value size printString as: 's' text: value on: out ].
         kind == #symbol ifTrue: [ | text |
             text := value asString.
@@ -84,17 +90,18 @@ traits wireReader _AddSlots: (|
         value := { self valueAt: 0 }.
         at = (text size + 1) ifFalse: [ ^ self wrong: 'more than one' ].
         ^ value at: 1 ).
-    "The characters up to `mark`, which is taken too: few, since they are a
-     number."
-    upTo: mark = ( | from to |
+    "The characters up to `mark`, which is taken too: no more than so many,
+     since they are a number."
+    upTo: mark = ( self upTo: mark most: 40 ).
+    upTo: mark most: most = ( | from to |
         from := at.
-        to := (from + 40) min: text size.
+        to := (from + most) min: text size.
         [ at <= to and: [ ((text codeAt: at) = mark) not ] ] whileTrue: [ at := at + 1 ].
         at > to ifTrue: [ at := from. ^ self wrong: 'a number with no end' ].
         at := at + 1.
         ^ text copyFrom: from to: at - 2 ).
-    wholeUpTo: mark = ( | said n |
-        said := self upTo: mark.
+    wholeUpTo: mark = ( self whole: (self upTo: mark) ).
+    whole: said = ( | n |
         n := said asInteger.
         (n isNil or: [ (n printString = said) not ]) ifTrue: [ ^ self wrong: 'a number that is none' ].
         ^ n ).
@@ -111,7 +118,7 @@ traits wireReader _AddSlots: (|
         at > text size ifTrue: [ ^ self wrong: 'an end too soon' ].
         letter := text codeAt: at.
         at := at + 1.
-        letter = 105 ifTrue: [ ^ self wholeUpTo: 59 ].
+        letter = 105 ifTrue: [ ^ self whole: (self upTo: 59 most: 4934) ].
         letter = 115 ifTrue: [ ^ self bytes ].
         letter = 121 ifTrue: [ ^ self bytes asSymbol ].
         letter = 97 ifTrue: [ | n |

@@ -357,7 +357,8 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
                 }
             } else if (IS_PTR(x) && x != V_NIL && x != V_TRUE &&
                        x != V_FALSE && !is_type(x, T_STRING) &&
-                       !is_type(x, T_SYMBOL) && !is_type(x, T_FLOAT)) {
+                       !is_type(x, T_SYMBOL) && !is_type(x, T_FLOAT) &&
+                       !is_type(x, T_LARGE)) {
                 POPN(2);
                 return (Value)wrong(v, "a literal is a number, a string, a "
                                        "symbol, a method or a map");

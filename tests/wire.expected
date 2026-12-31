@@ -16,8 +16,11 @@ false
 {#syntax. 'what came is no value: more than one at 2'}
 {#syntax. 'what came is no value: a float that is none at 4'}
 {#syntax. 'what came is no value: a number that is none at 3'}
-{#arithmetic. 'integer overflow'}
+99999999999999999999
 {#syntax. 'what came is no value: a number that is none at 3'}
 {#syntax. 'what came is no value: a length beyond the end at 7'}
 {#crossing. 'an array nested this deeply, or in itself, cannot leave its image'}
 {#crossing. 'a port is of its own image, and cannot leave it'}
+true
+{#crossing. 'an integer of more than 16384 bits cannot leave its image'}
+{#syntax. 'what came is no value: a number with no end at 2'}

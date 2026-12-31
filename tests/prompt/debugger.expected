@@ -8,7 +8,7 @@ skep[1]> {add:. <top>}
 skep[1]> (| total. add: |)
 skep[1]> {#price}
 skep[1]> 100
-skep[1]> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. hash. isInteger. even. odd. asInteger. truncated. withTax |)
+skep[1]> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. bitAnd:. bitOr:. bitXor:. bitNot. bitShift:. bitAt:. bitLength. printBase:. hash. isInteger. even. odd. asInteger. truncated. asBytes:. withTax |)
 skep[1]> 110
 skep> 110
 skep> error: 'withTax' is not understood by the string 'ten'

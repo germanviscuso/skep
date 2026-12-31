@@ -12,16 +12,9 @@ traits _AddSlots: (| random = (| |) |).
 traits random _AddSlots: (|
     proto = traits random.
     port = nil.
-    digits = '0123456789abcdef'.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     bytes: n = ( port ask: n printString ).
-    hex: n = ( | from out c |
-        from := self bytes: n.
-        out := ''.
-        1 to: n do: [ :i |
-            c := from codeAt: i.
-            out := out , (digits at: c // 16 + 1) , (digits at: c \\ 16 + 1) ].
-        ^ out ).
+    hex: n = ( (self bytes: n) asHex ).
     "Numbers at the top that would make some answers likelier than others
      are thrown away."
     below: n = ( | all most from |

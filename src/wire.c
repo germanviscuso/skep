@@ -460,9 +460,10 @@ static int enc(Vat *v, Wire *w, Value x, int mode, int depth)
         put64(w, (uint64_t)o->f[0]);
         return 0;
     case T_ARRAY:
+    case T_LARGE:
         if (seen_before(w, o))
             return 0;
-        put8(w, 'a');
+        put8(w, obj_type(o) == T_ARRAY ? 'a' : 'I');
         put32(w, (uint32_t)n);
         for (size_t i = 0; i < n; i++)
             if ((r = enc(v, w, o->f[i], mode, depth + 1)) != 0)
@@ -709,6 +710,7 @@ static Value dec(Reader *r)
         return V_NIL;
     }
     case 'a':
+    case 'I':
     case 'o':
     case 'M':
     case 'm': {
@@ -716,8 +718,8 @@ static Value dec(Reader *r)
         uint32_t at = r->next++;
         size_t first = 0, count = n;
         Obj *o;
-        if (tag == 'a') {
-            o = vat_alloc_values(v, T_ARRAY, n);
+        if (tag == 'a' || tag == 'I') {
+            o = vat_alloc_values(v, tag == 'a' ? T_ARRAY : T_LARGE, n);
         } else if (tag == 'o') {
             o = vat_alloc_values(v, T_SLOTS, 1 + (size_t)n);
             count = 1 + (size_t)n;

@@ -743,6 +743,17 @@ int vat_perform(Vat *v, Value *res)
 }
 
 /*
+ * For a primitive that is asked something which Skep code is to do: send
+ * the same receiver and arguments, which are on the stack, another message,
+ * whose answer is then the primitive's.
+ */
+int vat_instead(Vat *v, const char *sel, int argc)
+{
+    Value name = sym_intern(v, sel, strlen(sel));
+    return do_send(v, name, argc, IC_NO_SITE) < 0 ? PRIM_FAIL : PRIM_ACTIVATED;
+}
+
+/*
  * `receiver _Refuse: selector With: arguments`: the error a message nobody
  * answers has always been. It is what a handler does with a message it
  * does not want after all.

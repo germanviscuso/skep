@@ -37,7 +37,7 @@ line 1: expected a message after '<-'
 line 1: '_Clone': a primitive cannot be sent with '<-'
 line 1: cannot assign to 'self'
 line 1: only numbers, strings, symbols, true, false, nil and nested arrays can appear in '#( )'
-line 1: integer literal is too large
+compiled
 line 3: expected '.' between statements or ')' to close the method
 line 1: unexpected character '$'
 line 1: expected an argument name after the keyword

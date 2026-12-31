@@ -82,19 +82,43 @@ traits string _AddSlots: (|
         [ (to >= from) and: [ (self codeAt: to) <= 32 ] ] whileTrue: [ to := to - 1 ].
         ^ self copyFrom: from to: to ).
     "The whole number it spells, or nil if it does not spell one."
-    asInteger = ( | n i code negative |
+    asInteger = ( | n i code |
+        "The short ones, which nearly all are, without much ado."
+        (self size between: 1 and: 17) ifFalse: [ ^ self asInteger: 10 ].
         n := 0.
         i := 1.
-        negative := false.
-        ((self size > 1) and: [ (self at: 1) = '-' ]) ifTrue: [ negative := true. i := 2 ].
+        [ i <= self size ] whileTrue: [
+            code := self codeAt: i.
+            (code between: 48 and: 57) ifFalse: [ ^ self asInteger: 10 ].
+            n := (n * 10) + code - 48.
+            i := i + 1 ].
+        ^ n ).
+    "The same in another base, up to 36, with letters of either case for the
+     digits after 9: 'ff' asInteger: 16. Digits are put together a few at a
+     time, in small integers, and those few added to what there is."
+    asInteger: aBase = ( | n i code negative few unit |
+        n := 0.
+        i := 1.
+        few := 0.
+        unit := 1.
+        negative := (self size > 1) and: [ (self codeAt: 1) = 45 ].
+        negative ifTrue: [ i := 2 ].
         i > self size ifTrue: [ ^ nil ].
         [ i <= self size ] whileTrue: [
             code := self codeAt: i.
-            (code between: 48 and: 57) ifFalse: [ ^ nil ].
-            "With its sign from the start: there is one more below than above."
-            n := (n * 10) + (negative ifTrue: [ 48 - code ] ifFalse: [ code - 48 ]).
+            code := (code between: 48 and: 57) ifTrue: [ code - 48 ] ifFalse: [
+                (code between: 97 and: 122) ifTrue: [ code - 87 ] ifFalse: [
+                    (code between: 65 and: 90) ifTrue: [ code - 55 ] ifFalse: [ 99 ] ] ].
+            code < aBase ifFalse: [ ^ nil ].
+            few := (few * aBase) + code.
+            unit := unit * aBase.
+            unit > 1000000000000000 ifTrue: [
+                n := (n * unit) + few.
+                few := 0.
+                unit := 1 ].
             i := i + 1 ].
-        ^ n ).
+        n := (n * unit) + few.
+        ^ negative ifTrue: [ 0 - n ] ifFalse: [ n ] ).
     "The number it spells, as a float, or nil: digits, with a fraction
      or an exponent or neither, and a minus sign before them if any."
     asFloat = ( _StrAsFloat ).

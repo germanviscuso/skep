@@ -48,6 +48,38 @@ A slot whose value is a method runs the method when the slot is read.
 Objects cloned from the same literal share a **map** that records their slot
 names and kinds. Slot values live in the object.
 
+### Integers of any size
+
+There is one kind of integer to a program, and two to the VM: 63 bits in
+the word itself, and beyond that an object (`T_LARGE`): a sign and parts of
+30 bits. The VM keeps large ones, sends them between vats as it does
+arrays, and knows that each is beyond every small one. It cannot add two.
+When a primitive (`_NumAdd:` and the others) is asked something that comes
+to a large integer or has one in it, it sends the same receiver and
+argument another message, `largeAdd:`, whose answer is then its own
+(`vat_instead`), and that is Skep (`kernel/large.skep`): schoolbook
+multiplication, and division as in Knuth. So the interpreter's way for
+small integers is as it was, and overflow, which was an error, is where
+the other begins. (Changing over to floats was the other choice, and would
+have made `n + 1 = n` true of some integers.)
+
+Two primitives take an integer apart and put one together, `_IntLimbs` and
+`_LimbsAsInteger:`. The second makes a small integer of what fits one, so a
+number is never there in two ways, and `=` and `hash` need not know. `==`
+of two large ones is about the object, as it is for floats. A mirror says
+`integer` of both.
+
+Two parts multiplied and two more added are still a small integer, which is
+what 30 is for: with parts any larger Skep code could not multiply them.
+Compared with an oracle (Python) on 240,000 random operations, with sizes
+around where a part and a word end, there was no difference; `/` of two
+small integers beyond 2^53 had been wrong in the last digit at times, since
+both were rounded before they were divided, and goes the exact way now.
+
+`bitAnd:` and the others are primitives for small integers and Skep for
+large ones. A number below zero is what it is in two's complement with its
+sign going on for ever.
+
 ### Lookup
 
 Sending `foo` to an object looks for a slot named `foo`:
@@ -3615,8 +3647,7 @@ and send, exposed over MCP as well, with a web or terminal front end.
 
 1. The final syntax and message names.
 2. Whether indexing stays 1-based.
-3. Integer overflow: an error today. Big integers or promotion to float are
-   the alternatives.
+3. Integer overflow. Decided: integers have no end (section 2).
 4. Errors. Decided in part: `onError:` catches them (section 4), and an
    error that ends a turn breaks its promise (section 8). Still open:
    cleanup on the way out of an abandoned block, and raising an object of

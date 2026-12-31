@@ -155,6 +155,40 @@ skep> 'hello' copyFrom: 2 to: 4
 
 There is no character type: `'hello' at: 1` is the string `'h'`.
 
+**An integer is as large as it has to be.** There is no size at which one
+stops, and nothing to ask for:
+
+```
+skep> 12345678901234567890 * 98765432109876543210
+1219326311370217952237463801111263526900
+skep> (1 bitShift: 100) // 1000000007
+1267650591354675262013
+```
+
+One that needs more than 63 bits is slower to work with, by a hundred
+times and more, and that is all that is different about it. `/` answers an
+integer where it comes out even, and otherwise the nearest float.
+
+**Bit by bit**, `bitAnd:`, `bitOr:`, `bitXor:` and `bitNot` are as in
+Smalltalk, and so is `bitShift:`, which goes to the left, or to the right
+by a number below zero. `x bitAt: n` is the bit worth 2 to the n, and
+`bitLength` is how many bits the size of a number takes:
+
+```
+skep> 12 bitAnd: 10
+8
+skep> 12 bitXor: 10
+6
+skep> 1000 bitShift: -3
+125
+skep> 1000 bitLength
+10
+skep> 255 printBase: 16
+'ff'
+skep> 'ff' asInteger: 16
+255
+```
+
 ## 3. Names and statements
 
 `name := expression` gives a name a value. At the top level the name is
@@ -2735,6 +2769,32 @@ Things to know:
 language itself reads as a number: `'42' asFloat` is `42.0` and
 `'1e3' asFloat` is `1000.0`.
 
+### Strings as bytes
+
+A string is bytes, whatever they are, and some of what bytes are used for
+is there to be had:
+
+```
+skep> 'hello' asHex
+'68656c6c6f'
+skep> 'hello' asBase64
+'aGVsbG8='
+skep> 'aGVsbG8=' fromBase64
+'hello'
+skep> 'hello' sha256 asHex
+'2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824'
+skep> 'hello' asUnsigned
+448378203247
+skep> 448378203247 asBytes: 5
+'hello'
+```
+
+`asBase64Url` is the kind for web addresses and file names, and
+`fromBase64` reads either. It and `fromHex` answer `nil` for a string that
+is not what it should be. `sha256` answers 32 bytes. It is written in Skep
+and gets through about a megabyte in a second; for more than that ask
+`processes`.
+
 ### Running the machine's commands
 
 A tool is mostly a program that runs other programs and reads what they
@@ -4145,7 +4205,9 @@ are in section 16.
 
 Numbers: `+` `-` `*` `/` `<` `<=` `>` `>=` `=` `negated` `abs` `min:`
 `max:` `between:and:` `sqrt`. Integers also: `//` `%` `isEven` `asFloat`
-`to:do:` `to:by:do:` `timesRepeat:`. Floats also: `truncated`.
+`to:do:` `to:by:do:` `timesRepeat:` `bitAnd:` `bitOr:` `bitXor:` `bitNot`
+`bitShift:` `bitAt:` `bitLength` `printBase:` `asBytes:`. Floats also:
+`truncated`.
 
 Booleans: `ifTrue:` `ifFalse:` `ifTrue:ifFalse:` `and:` `or:` `not` `&`.
 
@@ -4189,7 +4251,8 @@ set; the set is made with `traits string setOf: ' \t'` or `setWithout:`)
 string first is, or 0) `includesSubstring:` `copyReplaceAll:with:`
 `lines` (without their ends) `trimmed` (without
 the spaces and line ends at its two ends) `asSymbol` `asInteger`
-`asFloat`. An integer from 0 to 255 understands `asCharacter`: the string
+`asInteger:` (in another base) `asFloat` `asHex` `fromHex` `asBase64`
+`asBase64Url` `fromBase64` `sha256` `asUnsigned`. An integer from 0 to 255 understands `asCharacter`: the string
 of the one byte with that code, which `codeAt:` undoes. A symbol understands
 `spelledWith:`: `#at:put: spelledWith: { #index. #value }` is
 `'at: index put: value'`.

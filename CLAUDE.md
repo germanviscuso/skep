@@ -34,6 +34,8 @@ kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 (Called the prelude before. "Kernel" never means the VM.)
                 kernel/compiler.skep is the compiler, the only one there
                 is. It answers parts; the VM makes methods of them.
+                kernel/large.skep is arithmetic on integers beyond 63
+                bits, which the VM only keeps.
                 kernel/runner.skep runs a file or `-e`: a runner in the
                 vat that is spoken to, a reader with the text in vat 1.
                 kernel/host.skep is what the host says to an image
@@ -71,6 +73,7 @@ lib/links.skep  images that talk to each other: doors, addresses, and the
                 vats at each end of a connection. Last of the libraries,
                 since it passes on every message `traits object` has
 lib/stream.skep streams to write to and to read from
+lib/bytes.skep  strings as bytes: hexadecimal, base64, SHA-256
 lib/serve.skep  an image served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker
 lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered

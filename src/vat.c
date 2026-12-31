@@ -39,6 +39,7 @@ static void bootstrap(Vat *v)
         {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
         {"promise", WK_PROMISE}, {"vat", WK_VAT},       {"image", WK_IMAGE},
         {"context", WK_CONTEXT}, {"halt", WK_HALT},
+        {"largeInteger", WK_LARGE},
     };
     size_t nkinds = sizeof kinds / sizeof kinds[0];
 
@@ -124,7 +125,7 @@ static Vat *vat_register(Image *img, Vat *v, Vat *by)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 3
+#define BOOT_FORMAT 4
 
 uint64_t boot_stamp(void)
 {

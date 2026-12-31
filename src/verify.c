@@ -78,6 +78,7 @@ static int plain(Value x, int deep)
     case T_STRING:
     case T_SYMBOL:
     case T_FLOAT:
+    case T_LARGE:
         return 1;
     case T_ARRAY:
         if (deep > 8)

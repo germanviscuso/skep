@@ -835,6 +835,15 @@ take one from somebody else.
       compared one by one (a number kept with each object would need a
       word in it); `traits jsonObject` is still its own table, searched
       in order; the compiler keeps its own list
+- [x] Integers of any size and bit by bit (`kernel/large.skep`, and
+      `SPEC.md`, section 2), and strings as bytes: hexadecimal, base64,
+      SHA-256 (`lib/bytes.skep`). Left: numbers written in another base
+      (`16rFF`), which is new syntax
+- [ ] The first libraries from elsewhere, in this order (suggested 31
+      December 2026): a test framework, since every port needs one (SUnit);
+      a parser made of parts (PetitParser); an HTTP client whose answer can
+      be a stream, which MCP servers at a web address wait for; searching
+      texts, so that an agent finds notes by likeness
 - [ ] Strings that are text and not bytes
 - [ ] Ports of what exists, where the licence allows and with its
       notice kept: from other Smalltalks (collections, streams, a test

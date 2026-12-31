@@ -34,7 +34,7 @@ BUILTIN  = $(BUILD)/kernel_data.c
 # for each kind, in the order they are read. A file may use what the
 # files before it define.
 KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
-           kernel/block.skep kernel/string.skep kernel/array.skep \
+           kernel/block.skep kernel/string.skep kernel/array.skep kernel/large.skep \
            kernel/error.skep kernel/port.skep kernel/vat.skep \
            kernel/image.skep kernel/debug.skep kernel/promise.skep \
            kernel/mirror.skep kernel/resolver.skep kernel/compiler.skep \
@@ -44,7 +44,7 @@ KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
 # program with the kernel alone.
 LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/time.skep \
-           lib/os.skep lib/edit.skep lib/stream.skep lib/json.skep \
+           lib/os.skep lib/edit.skep lib/stream.skep lib/bytes.skep lib/json.skep \
            lib/tool.skep lib/gate.skep lib/answer.skep lib/kept.skep \
            lib/code.skep lib/task.skep lib/memory.skep lib/crew.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \

@@ -1,0 +1,164 @@
+"Strings as bytes: in hexadecimal and in base64, a hash of them, and the
+ integers they spell.
+
+     'hello' asHex                     '68656c6c6f'
+     '68656c6c6f' fromHex              'hello'
+     'hello' asBase64                  'aGVsbG8='
+     'aGVsbG8=' fromBase64             'hello'
+     'hello' sha256 asHex              '2cf24dba5fb0a30e...'
+     'hello' asUnsigned                448378203247
+     448378203247 asBytes: 5           'hello'
+
+ What is read from others is doubted: `fromHex` and `fromBase64` answer nil
+ for a string that is not what it should be."
+traits _AddSlots: (| sha256 = (| |) |).
+
+traits sha256 _AddSlots: (|
+    mask = 4294967295.
+    "The first 32 bits of the fractions of the square roots of the first 8
+     primes, and of the cube roots of the first 64 (FIPS 180-4)."
+    start = #(1779033703 3144134277 1013904242 2773480762 1359893119 2600822924 528734635 1541459225).
+    added = #(1116352408 1899447441 3049323471 3921009573 961987163 1508970993 2453635748 2870763221
+        3624381080 310598401 607225278 1426881987 1925078388 2162078206 2614888103 3248222580
+        3835390401 4022224774 264347078 604807628 770255983 1249150122 1555081692 1996064986
+        2554220882 2821834349 2952996808 3210313671 3336571891 3584528711 113926993 338241895
+        666307205 773529912 1294757372 1396182291 1695183700 1986661051 2177026350 2456956037
+        2730485921 2820302411 3259730800 3345764771 3516065817 3600352804 4094571909 275423344
+        430227734 506948616 659060556 883997877 958139571 1322822218 1537002063 1747873779
+        1955562222 2024104815 2227730452 2361852424 2428436474 2756734187 3204031479 3329325298).
+    of: aString = ( | state size whole tail |
+        state := start copyFrom: 1 to: 8.
+        size := aString size.
+        whole := size // 64.
+        1 to: whole do: [ :i | self take: aString from: (i - 1) * 64 into: state ].
+        "Then a bit that is set, zeros, and the number of bits in 8 bytes."
+        tail := (aString copyFrom: whole * 64 + 1 to: size) , 128 asCharacter.
+        tail := tail , (self zeros: (119 - (size % 64)) % 64) , (size * 8 asBytes: 8).
+        1 to: tail size // 64 do: [ :i | self take: tail from: (i - 1) * 64 into: state ].
+        ^ state inject: '' into: [ :said :each | said , (each asBytes: 4) ] ).
+    zeros: n = ( | s |
+        s := ''.
+        n timesRepeat: [ s := s , 0 asCharacter ].
+        ^ s ).
+    "One block of 64 bytes, those after `at`. To turn 32 bits round by n
+     to the right, at most 25, the lowest 25 are written once more to the
+     left of them, and then all is shifted by n: what is wanted is the
+     lowest 32 bits of that."
+    take: s from: at into: state = ( | w p x y a b c d e f g h t u |
+        w := {} new: 64.
+        p := at.
+        1 to: 16 do: [ :i |
+            w at: i put: ((s codeAt: p + 1) * 16777216) + ((s codeAt: p + 2) * 65536)
+                + ((s codeAt: p + 3) * 256) + (s codeAt: p + 4).
+            p := p + 4 ].
+        17 to: 64 do: [ :i |
+            x := w at: i - 15.
+            y := w at: i - 2.
+            t := ((x bitAnd: 33554431) * 4294967296) + x.
+            t := ((t bitShift: -7) bitXor: (t bitShift: -18)) bitXor: (x bitShift: -3).
+            u := ((y bitAnd: 33554431) * 4294967296) + y.
+            u := ((u bitShift: -17) bitXor: (u bitShift: -19)) bitXor: (y bitShift: -10).
+            w at: i put: ((t bitAnd: mask) + (u bitAnd: mask) + (w at: i - 7) + (w at: i - 16) bitAnd: mask) ].
+        a := state at: 1. b := state at: 2. c := state at: 3. d := state at: 4.
+        e := state at: 5. f := state at: 6. g := state at: 7. h := state at: 8.
+        1 to: 64 do: [ :i |
+            x := ((e bitAnd: 33554431) * 4294967296) + e.
+            t := ((x bitShift: -6) bitXor: (x bitShift: -11)) bitXor: (x bitShift: -25).
+            t := (t bitAnd: mask) + h + (((f bitXor: g) bitAnd: e) bitXor: g) + (added at: i) + (w at: i).
+            y := ((a bitAnd: 33554431) * 4294967296) + a.
+            u := ((y bitShift: -2) bitXor: (y bitShift: -13)) bitXor: (y bitShift: -22).
+            u := (u bitAnd: mask) + (((a bitOr: b) bitAnd: c) bitOr: (a bitAnd: b)).
+            h := g. g := f. f := e.
+            e := (d + t) bitAnd: mask.
+            d := c. c := b. b := a.
+            a := (t + u) bitAnd: mask ].
+        w := { a. b. c. d. e. f. g. h }.
+        1 to: 8 do: [ :i | state at: i put: ((state at: i) + (w at: i) bitAnd: mask) ] ).
+|).
+
+traits integer _AddSlots: (|
+    "So many bytes, the one worth most first: 258 asBytes: 3 is the bytes
+     0, 1 and 2. An error for a number that has more, or is below zero."
+    asBytes: n = ( | s x |
+        (self < 0 or: [ self bitLength > (8 * n) ]) ifTrue: [
+            ^ self error: self printString , ' does not fit ' , n printString , ' bytes' kind: #argument ].
+        s := ''.
+        x := self.
+        n timesRepeat: [
+            s := (x bitAnd: 255) asCharacter , s.
+            x := x bitShift: -8 ].
+        ^ s ).
+|).
+
+traits string _AddSlots: (|
+    bytesHash = traits sha256.
+    bytesOut = traits writeStream.
+    sixes = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.
+    "The number its bytes are, the first worth most: what asBytes: undoes."
+    asUnsigned = ( | n |
+        n := 0.
+        1 to: self size do: [ :i | n := n * 256 + (self codeAt: i) ].
+        ^ n ).
+    asHex = ( | out digits c |
+        out := bytesOut new.
+        digits := '0123456789abcdef'.
+        1 to: self size do: [ :i |
+            c := self codeAt: i.
+            out nextPutAll: (digits at: c // 16 + 1); nextPutAll: (digits at: c % 16 + 1) ].
+        ^ out contents ).
+    fromHex = ( | out n |
+        self size % 2 = 0 ifFalse: [ ^ nil ].
+        out := bytesOut new.
+        1 to: self size by: 2 do: [ :i |
+            (self at: i) = '-' ifTrue: [ ^ nil ].
+            n := (self copyFrom: i to: i + 1) asInteger: 16.
+            n isNil ifTrue: [ ^ nil ].
+            out nextPutAll: n asCharacter ].
+        ^ out contents ).
+    asBase64 = ( | s |
+        s := self asSixes: sixes.
+        [ s size % 4 = 0 ] whileFalse: [ s := s , '=' ].
+        ^ s ).
+    "The same for a web address or a file's name: - and _ for the last two
+     signs, and nothing added at the end."
+    asBase64Url = ( self asSixes: (sixes copyFrom: 1 to: 62) , '-_' ).
+    asSixes: letters = ( | out i n left |
+        out := bytesOut new.
+        i := 1.
+        [ i <= self size ] whileTrue: [
+            left := self size - i + 1 min: 3.
+            n := (self codeAt: i) * 65536.
+            left > 1 ifTrue: [ n := n + ((self codeAt: i + 1) * 256) ].
+            left > 2 ifTrue: [ n := n + (self codeAt: i + 2) ].
+            0 to: left do: [ :k |
+                out nextPutAll: (letters at: ((n bitShift: k * 6 - 18) bitAnd: 63) + 1) ].
+            i := i + 3 ].
+        ^ out contents ).
+    "Either kind, with what is added at the end or without; nil if it is
+     neither, or if bits are set that say nothing."
+    fromBase64 = ( | out size n bits c |
+        size := self size.
+        size % 4 = 0 ifTrue: [
+            2 timesRepeat: [ (size > 0 and: [ (self codeAt: size) = 61 ]) ifTrue: [ size := size - 1 ] ] ].
+        size % 4 = 1 ifTrue: [ ^ nil ].
+        out := bytesOut new.
+        n := 0.
+        bits := 0.
+        1 to: size do: [ :i |
+            c := self codeAt: i.
+            c := (c between: 65 and: 90) ifTrue: [ c - 65 ] ifFalse: [
+                (c between: 97 and: 122) ifTrue: [ c - 71 ] ifFalse: [
+                    (c between: 48 and: 57) ifTrue: [ c + 4 ] ifFalse: [
+                        (c = 43 or: [ c = 45 ]) ifTrue: [ 62 ] ifFalse: [
+                            (c = 47 or: [ c = 95 ]) ifTrue: [ 63 ] ifFalse: [ ^ nil ] ] ] ] ].
+            n := n * 64 + c.
+            bits := bits + 6.
+            bits >= 8 ifTrue: [
+                bits := bits - 8.
+                out nextPutAll: (n bitShift: 0 - bits) asCharacter.
+                n := n bitAnd: (1 bitShift: bits) - 1 ] ].
+        n = 0 ifFalse: [ ^ nil ].
+        ^ out contents ).
+    "SHA-256, as 32 bytes: 'hello' sha256 asHex."
+    sha256 = ( bytesHash of: self ).
+|).

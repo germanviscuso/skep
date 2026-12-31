@@ -230,7 +230,7 @@ int ctx_literal_prim(Vat *v, Value *res)
         (size_t)INT_VAL(P_ARG(0)) < obj_size(lits)) {
         Value x = lits->f[INT_VAL(P_ARG(0))];
         if (IS_INT(x) || is_type(x, T_SYMBOL) || is_type(x, T_STRING) ||
-            is_type(x, T_FLOAT))
+            is_type(x, T_FLOAT) || is_type(x, T_LARGE))
             *res = x;
     }
     return PRIM_OK;

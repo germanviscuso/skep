@@ -1,0 +1,366 @@
+"Integers of any size, and integers bit by bit.
+
+ The VM works with integers of 63 bits. A larger one it only keeps: a sign
+ and the parts of 30 bits its size is made of. When it is asked for a sum
+ that comes to one, or that has one in it, it sends the receiver another
+ message instead (`largeAdd:` for `+`), and those are here. Nobody else
+ needs to know which kind an integer is: one that fits 63 bits is always a
+ small one, so there is one way only to have a number.
+
+ `_IntLimbs` is the parts of an integer, the least first, without its sign,
+ and `_LimbsAsInteger:` makes an integer of such an array."
+traits _AddSlots: (| limbs = (| |) |).
+
+"What is done with sizes: arrays of parts, each from 0 to 2^30 - 1. Two
+ parts multiplied, and two more added, are still a small integer."
+traits limbs _AddSlots: (|
+    base = 1073741824.
+    top = 1073741823.
+    "The size without zeros at its end: how many parts count."
+    lengthOf: a = ( | n |
+        n := a size.
+        [ n > 0 and: [ (a at: n) = 0 ] ] whileTrue: [ n := n - 1 ].
+        ^ n ).
+    zeros: n = ( | a |
+        a := {} new: n.
+        1 to: n do: [ :i | a at: i put: 0 ].
+        ^ a ).
+    "-1, 0 or 1."
+    compare: a with: b = ( | n m |
+        n := self lengthOf: a.
+        m := self lengthOf: b.
+        n = m ifFalse: [ ^ n < m ifTrue: [ -1 ] ifFalse: [ 1 ] ].
+        [ n > 0 ] whileTrue: [
+            (a at: n) = (b at: n) ifFalse: [ ^ (a at: n) < (b at: n) ifTrue: [ -1 ] ifFalse: [ 1 ] ].
+            n := n - 1 ].
+        ^ 0 ).
+    add: a and: b = ( | n m sum carry t |
+        a size < b size ifTrue: [ ^ self add: b and: a ].
+        n := a size.
+        m := b size.
+        sum := {} new: n + 1.
+        carry := 0.
+        1 to: n do: [ :i |
+            t := (a at: i) + carry.
+            i <= m ifTrue: [ t := t + (b at: i) ].
+            sum at: i put: (t _BitAnd: top).
+            carry := t _BitShift: -30 ].
+        sum at: n + 1 put: carry.
+        ^ sum ).
+    "The second is not the larger."
+    from: a take: b = ( | left m borrow t |
+        left := {} new: a size.
+        m := self lengthOf: b.
+        borrow := 0.
+        1 to: a size do: [ :i |
+            t := (a at: i) - borrow.
+            i <= m ifTrue: [ t := t - (b at: i) ].
+            t < 0 ifTrue: [ t := t + base. borrow := 1 ] ifFalse: [ borrow := 0 ].
+            left at: i put: t ].
+        ^ left ).
+    multiply: a by: b = ( | n m product x carry t k |
+        n := a size.
+        m := b size.
+        product := self zeros: n + m.
+        1 to: n do: [ :i |
+            x := a at: i.
+            carry := 0.
+            k := i.
+            1 to: m do: [ :j |
+                t := (x * (b at: j)) + (product at: k) + carry.
+                product at: k put: (t _BitAnd: top).
+                carry := t _BitShift: -30.
+                k := k + 1 ].
+            product at: k put: carry ].
+        ^ product ).
+    "By one part: { the quotient. what is left, a number }."
+    divide: a byPart: x = ( | q rest t i |
+        q := {} new: a size.
+        rest := 0.
+        i := a size.
+        [ i > 0 ] whileTrue: [
+            t := (rest * base) + (a at: i).
+            q at: i put: t // x.
+            rest := t % x.
+            i := i - 1 ].
+        ^ { q. rest } ).
+    "{ quotient. what is left }, both sizes. Long division as it is done by
+     hand (Knuth, volume 2, 4.3.1, algorithm D): both are made larger by so
+     much that the first part of the divisor is at least half of what a part
+     can be, and then each part of the quotient that is guessed from the
+     first parts is at most two too large."
+    divide: a by: b = ( | n m shift u v v1 v2 q guess rest carry t j k |
+        n := self lengthOf: b.
+        (self compare: a with: b) < 0 ifTrue: [ ^ { {}. a } ].
+        n = 1 ifTrue: [
+            t := self divide: a byPart: (b at: 1).
+            ^ { t at: 1. { t at: 2 } } ].
+        shift := 0.
+        [ ((b at: n) _BitShift: shift) < 536870912 ] whileTrue: [ shift := shift + 1 ].
+        v := self left: b by: shift.
+        "One part more than it had, also where that is 0."
+        m := (self lengthOf: a) - n.
+        u := self zeros: n + m + 1.
+        t := self left: a by: shift.
+        1 to: ((self lengthOf: t) min: u size) do: [ :i | u at: i put: (t at: i) ].
+        v1 := v at: n.
+        v2 := v at: n - 1.
+        q := self zeros: m + 1.
+        j := m.
+        [ j >= 0 ] whileTrue: [
+            t := ((u at: j + n + 1) * base) + (u at: j + n).
+            guess := t // v1.
+            rest := t % v1.
+            [ rest < base and: [
+                guess >= base or: [ (guess * v2) > ((rest * base) + (u at: j + n - 1)) ] ] ] whileTrue: [
+                    guess := guess - 1.
+                    rest := rest + v1 ].
+            carry := 0.
+            1 to: n do: [ :i |
+                k := (guess * (v at: i)) + carry.
+                t := (u at: i + j) - (k _BitAnd: top).
+                carry := k _BitShift: -30.
+                t < 0 ifTrue: [ t := t + base. carry := carry + 1 ].
+                u at: i + j put: t ].
+            t := (u at: j + n + 1) - carry.
+            t < 0 ifTrue: [
+                "One too many was taken: give one back."
+                guess := guess - 1.
+                carry := 0.
+                1 to: n do: [ :i |
+                    k := (u at: i + j) + (v at: i) + carry.
+                    u at: i + j put: (k _BitAnd: top).
+                    carry := k _BitShift: -30 ].
+                t := t + carry ].
+            u at: j + n + 1 put: t.
+            q at: j + 1 put: guess.
+            j := j - 1 ].
+        ^ { q. self right: u by: shift } ).
+    left: a by: n = ( | parts bits out carry t |
+        parts := n // 30.
+        bits := n % 30.
+        out := self zeros: a size + parts + 1.
+        carry := 0.
+        1 to: a size do: [ :i |
+            t := ((a at: i) _BitShift: bits) + carry.
+            out at: i + parts put: (t _BitAnd: top).
+            carry := t _BitShift: -30 ].
+        out at: a size + parts + 1 put: carry.
+        ^ out ).
+    right: a by: n = ( | parts bits size out t |
+        parts := n // 30.
+        bits := n % 30.
+        size := a size - parts.
+        size <= 0 ifTrue: [ ^ {} ].
+        out := {} new: size.
+        1 to: size do: [ :i |
+            t := a at: i + parts.
+            i < size ifTrue: [ t := t + ((a at: i + parts + 1) * base) ].
+            out at: i put: ((t _BitShift: 0 - bits) _BitAnd: top) ].
+        ^ out ).
+    "How many bits the size takes: none for 0."
+    bitsOf: a = ( | n x |
+        n := self lengthOf: a.
+        n = 0 ifTrue: [ ^ 0 ].
+        x := a at: n.
+        n := (n - 1) * 30.
+        [ x > 0 ] whileTrue: [ x := x _BitShift: -1. n := n + 1 ].
+        ^ n ).
+    "2 raised to n, a float."
+    power: n = ( | f x k |
+        n < 0 ifTrue: [ ^ 1.0 / (self power: 0 - n) ].
+        f := 1.0.
+        x := 2.0.
+        k := n.
+        [ k > 0 ] whileTrue: [
+            k % 2 = 1 ifTrue: [ f := f * x ].
+            x := x * x.
+            k := k // 2 ].
+        ^ f ).
+    digits = '0123456789abcdefghijklmnopqrstuvwxyz'.
+    "The digits of a size in another base than ten, or in ten: as many at
+     once as one part holds."
+    print: a base: b = ( | many unit rest out part step said |
+        unit := b.
+        many := 1.
+        [ unit * b < base ] whileTrue: [ unit := unit * b. many := many + 1 ].
+        rest := a.
+        out := ''.
+        [ (self lengthOf: rest) > 0 ] whileTrue: [
+            step := self divide: rest byPart: unit.
+            rest := (step at: 1) _ArrayFrom: 1 Size: (self lengthOf: (step at: 1)).
+            part := step at: 2.
+            said := ''.
+            many timesRepeat: [
+                said := (digits at: part % b + 1) , said.
+                part := part // b ].
+            out := said , out ].
+        many := 1.
+        [ many < out size and: [ (out codeAt: many) = 48 ] ] whileTrue: [ many := many + 1 ].
+        ^ out isEmpty ifTrue: [ '0' ] ifFalse: [ out copyFrom: many to: out size ] ).
+|).
+
+traits number _AddSlots: (|
+    limbs = traits limbs.
+|).
+
+"What the VM asks in the place of `+` and the others, of an integer or a
+ float, when one of the two is large or what comes of it is. With a float
+ it is a sum of floats."
+traits number _AddSlots: (|
+    bothWhole: n = ( self _Kind == #integer and: [ n _Kind == #integer ] ).
+    largeAdd: n = (
+        (self bothWhole: n) ifFalse: [ ^ self asFloat + n asFloat ].
+        ^ self sum: n negative: n < 0 ).
+    largeSubtract: n = (
+        (self bothWhole: n) ifFalse: [ ^ self asFloat - n asFloat ].
+        ^ self sum: n negative: (n < 0) not ).
+    "This and the size of n with that sign."
+    sum: n negative: minus = ( | a b mine order |
+        a := self _IntLimbs.
+        b := n _IntLimbs.
+        mine := self < 0.
+        mine == minus ifTrue: [ ^ (limbs add: a and: b) _LimbsAsInteger: mine ].
+        order := limbs compare: a with: b.
+        ^ order < 0
+            ifTrue: [ (limbs from: b take: a) _LimbsAsInteger: minus ]
+            ifFalse: [ (limbs from: a take: b) _LimbsAsInteger: mine ] ).
+    largeMultiply: n = (
+        (self bothWhole: n) ifFalse: [ ^ self asFloat * n asFloat ].
+        ^ (limbs multiply: self _IntLimbs by: n _IntLimbs) _LimbsAsInteger: ((self < 0) == (n < 0)) not ).
+    "The nearest float where it does not come out even: from 64 bits of the
+     quotient, and one that says whether there was more."
+    largeDivide: n = ( | pair shift a b |
+        (self bothWhole: n) ifFalse: [ ^ self asFloat / n asFloat ].
+        n = 0 ifTrue: [ ^ self error: 'division by zero' kind: #arithmetic ].
+        pair := limbs divide: self _IntLimbs by: n _IntLimbs.
+        (limbs lengthOf: (pair at: 2)) = 0 ifTrue: [
+            ^ (pair at: 1) _LimbsAsInteger: ((self < 0) == (n < 0)) not ].
+        shift := 64 - self bitLength + n bitLength.
+        a := self _IntLimbs.
+        b := n _IntLimbs.
+        shift > 0 ifTrue: [ a := limbs left: a by: shift ] ifFalse: [ b := limbs left: b by: 0 - shift ].
+        pair := limbs divide: a by: b.
+        a := (pair at: 1) _LimbsAsInteger: false.
+        (limbs lengthOf: (pair at: 2)) = 0 ifFalse: [ a := a bitOr: 1 ].
+        a := a asFloat.
+        (self < 0) == (n < 0) ifFalse: [ a := 0.0 - a ].
+        "In steps, since 2 raised to all of it may be no float."
+        [ shift > 1000 ] whileTrue: [ a := a / (limbs power: 1000). shift := shift - 1000 ].
+        [ shift < -1000 ] whileTrue: [ a := a * (limbs power: 1000). shift := shift + 1000 ].
+        ^ shift < 0 ifTrue: [ a * (limbs power: 0 - shift) ] ifFalse: [ a / (limbs power: shift) ] ).
+    largeQuotient: n = ( ^ (self largeQuotientAndRemainder: n) at: 1 ).
+    largeRemainder: n = ( ^ (self largeQuotientAndRemainder: n) at: 2 ).
+    "Rounded down, so that what is left has the sign of n."
+    largeQuotientAndRemainder: n = ( | pair q r |
+        n = 0 ifTrue: [ ^ self error: 'division by zero' kind: #arithmetic ].
+        pair := limbs divide: self _IntLimbs by: n _IntLimbs.
+        q := (pair at: 1) _LimbsAsInteger: ((self < 0) == (n < 0)) not.
+        r := (pair at: 2) _LimbsAsInteger: self < 0.
+        (r = 0 or: [ (r < 0) == (n < 0) ]) ifFalse: [ q := q - 1. r := r + n ].
+        ^ { q. r } ).
+    "Of two large ones, or of a large one and a float."
+    largeCompare: n = ( | order |
+        (self < 0) == (n < 0) ifFalse: [ ^ self < 0 ifTrue: [ -1 ] ifFalse: [ 1 ] ].
+        order := limbs compare: self _IntLimbs with: n _IntLimbs.
+        ^ self < 0 ifTrue: [ 0 - order ] ifFalse: [ order ] ).
+    largeLess: n = (
+        ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) < 0 ] ifFalse: [ self asFloat < n asFloat ] ).
+    largeAtMost: n = (
+        ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) <= 0 ] ifFalse: [ self asFloat <= n asFloat ] ).
+    largeMore: n = (
+        ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) > 0 ] ifFalse: [ self asFloat > n asFloat ] ).
+    largeAtLeast: n = (
+        ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) >= 0 ] ifFalse: [ self asFloat >= n asFloat ] ).
+    largeEqual: n = (
+        ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) = 0 ] ifFalse: [ self asFloat = n asFloat ] ).
+    largeAnd: n = ( ^ self bits: n with: [ :a :b | a _BitAnd: b ] ).
+    largeOr: n = ( ^ self bits: n with: [ :a :b | a _BitOr: b ] ).
+    largeXor: n = ( ^ self bits: n with: [ :a :b | a _BitXor: b ] ).
+    "In two's complement -x is what x - 1 is with every bit turned round, so
+     a number below zero is worked with as the parts of that, turned round,
+     and one that comes out below zero is turned back."
+    bits: n with: aBlock = ( | a b mine its minus size out x y top |
+        mine := self < 0.
+        its := n < 0.
+        a := (mine ifTrue: [ self + 1 ] ifFalse: [ self ]) _IntLimbs.
+        b := (its ifTrue: [ n + 1 ] ifFalse: [ n ]) _IntLimbs.
+        minus := (aBlock value: (mine ifTrue: [ -1 ] ifFalse: [ 0 ]) value: (its ifTrue: [ -1 ] ifFalse: [ 0 ])) < 0.
+        top := limbs top.
+        size := a size max: b size.
+        out := {} new: size.
+        1 to: size do: [ :i |
+            x := i <= a size ifTrue: [ a at: i ] ifFalse: [ 0 ].
+            y := i <= b size ifTrue: [ b at: i ] ifFalse: [ 0 ].
+            mine ifTrue: [ x := top - x ].
+            its ifTrue: [ y := top - y ].
+            x := aBlock value: x value: y.
+            minus ifTrue: [ x := top - x ].
+            out at: i put: x ].
+        out := out _LimbsAsInteger: false.
+        ^ minus ifTrue: [ -1 - out ] ifFalse: [ out ] ).
+    largeShift: n = (
+        n > 2147483648 ifTrue: [ ^ self error: 'an integer of that many bits is not to be had' kind: #limit ].
+        n >= 0 ifTrue: [ ^ (limbs left: self _IntLimbs by: n) _LimbsAsInteger: self < 0 ].
+        self < 0 ifTrue: [ ^ -1 - ((-1 - self) bitShift: n) ].
+        n < -4294967296 ifTrue: [ ^ 0 ].
+        ^ (limbs right: self _IntLimbs by: 0 - n) _LimbsAsInteger: false ).
+|).
+
+traits integer _AddSlots: (|
+    "The bits that are set in both, in either, or in one and not the other.
+     A number below zero has its sign to the left of its bits, without end:
+     -1 is all of them."
+    bitAnd: n = ( _BitAnd: n ).
+    bitOr: n = ( _BitOr: n ).
+    bitXor: n = ( _BitXor: n ).
+    bitNot = ( -1 - self ).
+    "To the left, or to the right by a number below zero, where what falls
+     off is gone: x bitShift: n is x times 2 to the n, rounded down."
+    bitShift: n = ( _BitShift: n ).
+    "The bit worth 2 to the n: 0 or 1."
+    bitAt: n = ( (self _BitShift: 0 - n) _BitAnd: 1 ).
+    "How many bits its size takes: 0 for 0, 8 for 255, 9 for 256."
+    bitLength = ( limbs bitsOf: self _IntLimbs ).
+    "In another base, from 2 to 36: 255 printBase: 16 is 'ff'."
+    printBase: aBase = ( | said |
+        (aBase _Kind == #integer and: [ aBase between: 2 and: 36 ]) ifFalse: [
+            ^ self error: 'a base is from 2 to 36' kind: #argument ].
+        said := limbs print: self _IntLimbs base: aBase.
+        ^ self < 0 ifTrue: [ '-' , said ] ifFalse: [ said ] ).
+|).
+
+traits largeInteger _AddSlots: (|
+    parent* = traits integer.
+    printString = ( ^ self printBase: 10 ).
+    sqrt = ( ^ self asFloat sqrt ).
+    "From its first 61 bits and one that says whether there were more, which
+     is what rounding to the nearest needs to know."
+    asFloat = ( | a bits rest first f |
+        a := self _IntLimbs.
+        bits := (limbs bitsOf: a) - 61.
+        first := (limbs right: a by: bits) _LimbsAsInteger: false.
+        rest := (limbs compare: (limbs left: first _IntLimbs by: bits) with: a) = 0.
+        rest ifFalse: [ first := first _BitOr: 1 ].
+        f := first _IntAsFloat.
+        [ bits > 1000 ] whileTrue: [
+            bits > 2000 ifTrue: [ bits := 2000 ].
+            f := f * (limbs power: 1000).
+            bits := bits - 1000 ].
+        f := f * (limbs power: bits).
+        ^ self < 0 ifTrue: [ 0.0 - f ] ifFalse: [ f ] ).
+|).
+
+traits float _AddSlots: (|
+    asFloat = ( self ).
+    "Of one that is beyond the small integers: no fraction is left there, so
+     halving it until it is small loses nothing."
+    largeTruncated = ( | x n |
+        self - self = 0.0 ifFalse: [ ^ self error: 'what is not finite is no integer' kind: #arithmetic ].
+        x := self abs.
+        n := 0.
+        [ x >= 2.0e27 ] whileTrue: [ x := x / 1073741824.0. n := n + 30 ].
+        [ x >= 2.0e18 ] whileTrue: [ x := x / 2.0. n := n + 1 ].
+        x := x _FloatTruncated bitShift: n.
+        ^ self < 0 ifTrue: [ 0 - x ] ifFalse: [ x ] ).
+|).
