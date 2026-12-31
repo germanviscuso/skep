@@ -28,6 +28,7 @@ pressing := (|
     port = clockPort.
     desk := nil.
     seen := nil.
+    p := nil.
     setUp = (
         top shop: (|
             left := 7.
@@ -114,6 +115,36 @@ pressing := (|
             (self shows: '<pre class="bad">error: ''zork'' is not understood by an object' in: 'work') whenResolved: [ :y |
                 self press: 'Look at it' in: 'work' after: 'Workspace' with: { 'text'. '{ 1. #b }' }.
                 self shows: '<b>{ 1. #b }</b>' in: 'panes' ] ] ).
+    testFind = ? 'Who sends a message is found, and changed there' (
+        self press: 'Find' in: 'top' after: 'data-key="find"' with: { 'message'. ' #sell: ' }.
+        ^ (self shows: 'find-sends1' in: 'found') whenResolved: [ :x |
+            self assert: ((self part: 'found') includesSubstring: 'Has it: 1<').
+            self press: 'sellOne' in: 'found' after: 'find-sends1'.
+            (self shows: '>sellOne = ( ^ self sell: 1 )<' in: 'found') whenResolved: [ :y |
+                self press: 'Save' in: 'found' after: 'openfind-sends1' with: { 'source'. 'sellOne = ( ^ self sell: 2 )' }.
+                (self shows: '>sellOne = ( ^ self sell: 2 )<' in: 'found') whenResolved: [ :z |
+                    self assert: top shop sellOne equals: 5 ] ] ] ).
+    testStatement = ? 'A statement that fails is kept as well, and has no text to mend' (
+        vats current haltOnError: true.
+        ^ (self shows: 'Workspace' in: 'work') whenResolved: [ :x |
+            self press: 'Do it' in: 'work' after: 'data-key="work"' with: { 'text'. 'nil zork' }.
+            (self shows: '&lt;top&gt;' in: 'turns') whenResolved: [ :y |
+                vats current haltOnError: false.
+                self deny: ((self part: 'turns') includesSubstring: 'Save and start').
+                self press: 'Give it up' in: 'turns' after: 'card halted'.
+                self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ).
+    testHalted = ? 'A turn that is kept is on the page, and its method is mended there' ( | v |
+        v := vats start: (| twice: n = ( ^ self zork ) |).
+        v haltOnError: true.
+        p := v root <- twice: 4.
+        ^ (self until: [ desk look. (self part: 'turns') includesSubstring: 'class="card halted"' ]) whenResolved: [ :x |
+            self assert: ((self part: 'turns') includesSubstring: '''zork'' is not understood by an object').
+            self press: 'Save and start it again' in: 'turns' after: 'opencontext-' with: { 'source'. 'twice: n = ( ^ n * 2 )' }.
+            p whenResolved: [ :n |
+                v end.
+                self assert: n equals: 8.
+                self assert: (desk changes last at: 3) equals: 'twice:'.
+                self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ).
     testOldButton = ? 'What is pressed on a page that has changed since is not done' ( | html |
         ^ self openShop whenResolved: [ :x |
             html := self part: 'panes'.

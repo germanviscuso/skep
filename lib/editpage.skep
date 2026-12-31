@@ -21,7 +21,7 @@ traits editorPage addSlots: (|
 <header id="top"></header>
 <main>
 <nav id="vats"></nav>
-<section id="panes"></section>
+<div><section id="found"></section><section id="turns"></section><section id="panes"></section></div>
 <aside><section id="work"></section><section id="changes"></section></aside>
 </main>
 <p id="gone" hidden>The image does not answer. This page goes on when it does.</p>
@@ -140,7 +140,7 @@ addEventListener("keydown", (e) => {
     document.execCommand("insertText", false, "    ");
     return;
   }
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (editor.dataset.line !== undefined ? e.key !== "Enter" : !(e.ctrlKey || e.metaKey) || e.altKey) return;
   const which = { s: 0, Enter: 0, p: 1 }[e.key];
   if (which === undefined) return;
   const button = editor.closest("[data-form]").querySelectorAll("[data-act]:not([data-aside])")[which];
@@ -208,9 +208,11 @@ header b { font-weight: 600; }
 main { display: grid; grid-template-columns: 200px minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; padding: 16px; align-items: start; }
 @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
 h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
+[data-key=found] h2 { margin-top: 10px; }
 aside { display: grid; gap: 16px; min-width: 0; align-content: start; }
 @media (min-width: 901px) { nav, aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; min-width: 0; }
+.card.halted { border-color: var(--bad); }
 .head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
 .head b { font-weight: 600; overflow-wrap: anywhere; }
 .head .end { margin-left: auto; display: flex; gap: 4px; }
@@ -236,6 +238,9 @@ button.row.vat { grid-template-columns: max-content minmax(0, 1fr) max-content; 
 .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; align-items: baseline; }
 .edit { font: 12.5px/1.55 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--back); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; min-height: 32px; tab-size: 4; }
+.acts + .edit { margin-top: 6px; }
+.edit.line { min-height: 0; padding: 2px 8px; width: 26ch; max-height: 2.2em; overflow: hidden; }
+header [data-form] { display: flex; gap: 6px; align-items: center; margin-left: auto; }
 .edit.tall { min-height: 110px; }
 .edit[data-typed] { border-color: var(--care); }
 .edit:empty::before { content: attr(data-hint); color: var(--dim); }

@@ -4897,6 +4897,21 @@ looked at and changed there as in the first vat, but for what vats share
 there or what is selected, and shows what the prompt would have shown. *Look
 at it* opens an outline of what the last one answered.
 
+**A turn that failed** is kept, as at the prompt, and shown above the
+outlines: what went wrong, and each method that was running with its
+variables. The text of a method can be mended there; *Save and start it
+again* gives the new one to its object and has the turn go on from the start
+of that method. *Retry*, *Step*, *Step over* and *Step out* are those of
+section 11, *Go on with this* has the send that failed answer what is
+written beneath, and *Give it up* ends the turn with its error. That is so
+for the first vat from `editor open` on. Any other keeps what fails if you
+say *Stop at its errors* in its outline.
+
+**Find** at the top right takes a message, as `sell:`, and shows who has it
+and who sends it: at the top level, in what is built in, and in what the
+other vats hold. Open one to read it and to change it there. A method that
+is open in an outline has *Who has it, who sends it* for the same.
+
 **Changes** lists all that was done from the page, statements too, the
 newest first. A change to a slot shows how it was written before and after,
 and can be put back. `editor changes` answers a promise for the same as
@@ -4960,6 +4975,24 @@ skep> m evaluate: 'self half'
 skep> m drop: #half
 {#half. 'half = ( ^ left // 2 )'. nil}
 ```
+
+`implementorsOf:` and `sendersOf:` are what *Find* asks. Each find is
+`{ where the object is. the slot. a mirror on the object }`, and what is
+looked through is all that the subject leads to, and what is built in:
+
+```
+skep> shop addSlots: (| sellOne = ( ^ self sell: 1 ) |).
+skep> (traits mirror on: self) sendersOf: #sell:
+{{'shop'. #sellOne. a mirror on object}}
+skep> ((traits mirror on: self) implementorsOf: #detect:) size
+1
+```
+
+A symbol counts as a send, since it may be performed. There is no list of
+all methods to look in, so an object that only a block or a waiting message
+holds is not found; neither are sends the compiler does away with, as
+`ifTrue:` with a block written there. Of more than a hundred objects with
+the same slots holding the same numbers and texts, a hundred are looked at.
 
 A mirror stays in the vat of its object, and all it answers here is data
 that crosses. So the same works from another vat, for whoever has the vat:

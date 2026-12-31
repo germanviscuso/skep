@@ -78,6 +78,7 @@ lib/wire.skep   values as text, for another image: doubted when read
 lib/noise.skep  the handshake two images begin with (Noise, NK)
 lib/view.skep   an object as data for whoever is to show it, and what is
                 changed in it as text: mirrors, also from another vat
+lib/find.skep   who has a message and who sends it, looked for in the objects
 lib/editor.skep the editor in a browser: the desk, a vat that has what is
                 on the page, makes it and does what is pressed
 lib/editpage.skep  its page: HTML, style, and the script a browser runs

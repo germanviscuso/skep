@@ -3823,8 +3823,24 @@ pages of other sites post. The page may load nothing from elsewhere and run
 no script but its own, and what comes from objects is escaped where it is
 painted, which is in one method.
 
-Not there: a debugger on the page (the workspace has `debug` as the prompt
-has), who sends and who understands a message, writing out as source.
+**Halted turns** are asked of each vat that has any, by its mirror:
+`turns` answers them with their contexts as data, and the turn itself as a
+reference to be given back. Who has a turn go on becomes that turn, so what
+the desk asked for may never be answered; it asks for the turns again at
+once, which the vat gets to when the turn has stopped or is over.
+
+Not there: the line a context is at, and code run in one (the VM has
+neither); writing out as source.
+
+**Who has a message and who sends it** (`lib/find.skep`) is found by going
+through the objects, from the first by their slots and by what arrays hold,
+and through the literals of their methods' parts. No table is kept: the VM
+has none, and one made in Skep would have to hear of every change. All that
+is built in is some 140 objects with 3000 slots, which takes 30 ms. Whether
+an object was met before cannot be told by its address, which changes and
+is never shown (invariant 5). So those met are kept under a number made of
+their slots' names and of the numbers and texts in them, and compared with
+`_Eq:` with those of the same number, a hundred at most.
 
 ## Libraries from elsewhere
 

@@ -1,0 +1,110 @@
+"Who has a message and who sends it, looked for in the objects that are there.
+
+     m := traits mirror on: shop.
+     m implementorsOf: #sell:      every slot of that name
+     m sendersOf: #sell:           every method that sends it, or names it
+
+ Looked through is what the subject leads to by its slots and what its
+ collections hold, and what is built in. At the top level `self` is the
+ object to begin with. An answer is an array of finds:
+
+     { where the object is. the slot's name. a mirror on the object }
+
+ There is no list of all methods to look in, as an image of classes has: an
+ object that nothing leads to is not found, and one that a block or a waiting
+ turn holds is not either. What the compiler does itself, `ifTrue:` with a
+ block written there for one, is not sent and has no senders."
+traits mirror addSlots: (|
+    lists = traits list.
+    dictionaries = traits dictionary.
+    "How many objects are looked through."
+    mostObjects = 20000.
+    "And of those with the same slots, holding the same numbers and texts."
+    mostAlike = 100.
+    "What a statement at the top level is kept as while it runs, and after."
+    statement = #doIt.
+
+    implementorsOf: selector = ( ^ (self find: selector builtIn: true) at: 1 ).
+    sendersOf: selector = ( ^ (self find: selector builtIn: true) at: 2 ).
+    "{ who has it. who sends it. whether all was looked through }, and with
+     false only what the subject leads to without what is built in."
+    find: selector builtIn: aBoolean = ( | name has sends whole |
+        name := selector asSymbol.
+        has := lists new.
+        sends := lists new.
+        whole := self met: aBoolean do: [ :m :path |
+            (m names reject: [ :each | each == statement ]) do: [ :each | | how |
+                each == name ifTrue: [ has add: { path. each. m } ].
+                how := m kindOf: each.
+                (how == #method and: [ self doParts: (m partsOf: each) send: name ])
+                    ifTrue: [ sends add: { path. each. m } ] ] ].
+        ^ { has asArray. sends asArray. whole } ).
+    "A send and a symbol are both among a method's literals, and the blocks
+     and objects written in it are parts there of their own."
+    doParts: parts send: name = (
+        ^ ((parts at: 6) ifNil: [ {} ]) anySatisfy: [ :each |
+            each == name or: [
+                (self typeOf: each) == #array and: [ each size > 1 and: [
+                    (each at: 1) == #method and: [
+                        (self typeOf: (each at: 2)) == #array and: [ self doParts: (each at: 2) send: name ] ] ] ] ] ] ).
+
+    "Hand the block a mirror on each object and where it is, the nearest to
+     the subject first and each once. Answers false if there were too many.
+     All are met before the block is run, since what it changes could make
+     an object look like one not met yet."
+    met: aBoolean do: aBlock = ( | seen waiting found next all |
+        seen := dictionaries new.
+        waiting := lists new.
+        all := self on: kinds.
+        "These come first, so that they have the names they are known by."
+        self meet: kinds as: 'traits' in: seen into: waiting.
+        all names do: [ :name | self meet: (all valueOf: name) as: 'traits ' , name asString in: seen into: waiting ].
+        aBoolean ifFalse: [ waiting := lists new ].
+        self meet: subject as: '' in: seen into: waiting.
+        found := lists new.
+        next := 1.
+        [ next <= waiting size ] whileTrue: [ | value path m |
+            value := (waiting at: next) at: 1.
+            path := (waiting at: next) at: 2.
+            next := next + 1.
+            (self typeOf: value) == #array
+                ifTrue: [ value doWithIndex: [ :each :i |
+                    self meet: each as: path , ' ' , i printString in: seen into: waiting ] ]
+                ifFalse: [
+                    m := self on: value.
+                    found add: { m. path isEmpty ifTrue: [ 'here' ] ifFalse: [ path ] }.
+                    found size = mostObjects ifTrue: [ next := waiting size + 1 ].
+                    m names do: [ :name |
+                        self meet: (m valueOf: name)
+                            as: (path isEmpty ifTrue: [ name asString ] ifFalse: [ path , ' ' , name asString ])
+                            in: seen into: waiting ] ] ].
+        found do: [ :each | aBlock value: (each at: 1) value: (each at: 2) ].
+        ^ found size < mostObjects ).
+    "Nobody can say where an object is in memory, since it moves. So those
+     met before are kept by how they are made, and compared one by one with
+     what is made alike. Of many made alike the first are enough: they
+     differ in nothing that is looked for."
+    meet: value as: path in: seen into: waiting = ( | key alike m what |
+        "Not by a mirror's `kind`: a slot may hold a method, and a mirror
+         that was given one would run it."
+        what := self typeOf: value.
+        (what == #object or: [ what == #array and: [ value isEmpty not ] ]) ifFalse: [ ^ nil ].
+        m := self on: value.
+        key := m likeness.
+        alike := seen at: key ifAbsent: [ seen at: key put: lists new. seen at: key ].
+        (alike size = mostAlike or: [ alike anySatisfy: [ :each | m isOn: each ] ]) ifTrue: [ ^ nil ].
+        alike add: value.
+        waiting add: { value. path } ).
+    likeness = ( | h |
+        self kind == #array ifTrue: [
+            h := subject size.
+            1 to: (h min: 8) do: [ :i | | each |
+                each := subject at: i.
+                h := (h * 31 + ((self typeOf: each) == #object ifTrue: [ (self on: each) likeness ] ifFalse: [ self plainHash: each ])) % 1073741823 ].
+            ^ h ].
+        h := 1.
+        self names do: [ :name |
+            h := (h * 961 + (name hash * 31) + (self plainHash: (self valueOf: name))) % 1073741823 ].
+        ^ h ).
+    plainHash: value = (
+        ^ (#(#integer #string #symbol) includes: (self typeOf: value)) ifTrue: [ value hash ] ifFalse: [ 0 ] ) |).

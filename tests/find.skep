@@ -1,0 +1,60 @@
+"Who has a message and who sends it (lib/find.skep). It goes through
+ every object there is, which is too slow at a collection for each allocation."
+traits vat current spare: true.
+shop := (|
+    zorkLeft := 7.
+    zorkIt: n = ( zorkLeft := zorkLeft - n. ^ zorkLeft ).
+    zorkOne = ( ^ self zorkIt: 1 ).
+|).
+stock := traits list withAll: { shop. (| parent* = shop. deep = {
+    {}.
+    (| run = ( ^ [ :o | [ o zorkIt: 2 ] ] ). make = ( ^ (| inner = ( ^ #zorkIt: ) |) ) |) } |) }.
+ring := (| next := nil. zorkOne = ( ^ nil ) |).
+ring next: { ring. ring }.
+finds := (|
+    parent* = traits testCase.
+    name = 'finds'.
+    mirrors = traits mirror.
+    top = self.
+    lists = traits list.
+    objects = traits object.
+    "Without the mirrors: { where. the slot }."
+    placesOf: all = ( ^ all collect: [ :each | { each at: 1. each at: 2 } ] ).
+
+    testWhoHasIt = (
+        self assert: (self placesOf: ((mirrors on: top) implementorsOf: #zorkIt:)) equals: { { 'shop'. #zorkIt: } }.
+        self assert: (self placesOf: ((mirrors on: top) implementorsOf: #zorkOne)) equals: { { 'shop'. #zorkOne }. { 'ring'. #zorkOne } }.
+        self assert: (self placesOf: ((mirrors on: top) implementorsOf: #zorkLeft)) equals: { { 'shop'. #zorkLeft } } ).
+    testWhoSendsIt = ? 'In blocks and in objects a method makes, as a symbol too' ( | all |
+        "(These tests name it too.)"
+        all := (self placesOf: ((mirrors on: top) sendersOf: #zorkIt:)) reject: [ :each | (each at: 1) = 'finds' ].
+        self assert: all size equals: 3.
+        self assert: (all at: 1) equals: { 'shop'. #zorkOne }.
+        self assert: ((all at: 2) at: 2) == #run.
+        self assert: ((all at: 3) at: 2) == #make.
+        self assert: ((all at: 2) at: 1) = ((all at: 3) at: 1).
+        self assert: (((all at: 2) at: 1) endsWith: ' deep 2') ).
+    testBuiltIn = ? 'What is built in goes by the name it has in traits, and is left out if so asked' ( | m |
+        m := mirrors on: (| a = 1 |).
+        self assert: ((self placesOf: (m implementorsOf: #zorkIt:)) isEmpty).
+        self assert: ((self placesOf: (m implementorsOf: #sendersOf:)) includes: { 'traits mirror'. #sendersOf: }).
+        self assert: ((self placesOf: (m sendersOf: #find:builtIn:)) includes: { 'traits mirror'. #sendersOf: }).
+        self assert: (m find: #sendersOf: builtIn: false) equals: { {}. {}. true }.
+        self assert: (self placesOf: ((m find: #a builtIn: false) at: 1)) equals: { { 'here'. #a } } ).
+    testMethod = ? 'A method that an array holds is not run' ( | m |
+        m := (mirrors on: (| go = ( ^ self error: 'it was run' ) |)) method: #go.
+        m := mirrors on: (lists withAll: { { m }. 1 }).
+        self assert: (m find: #zorked builtIn: false) equals: { {}. {}. true } ).
+    testMirror = ? 'What is found can be asked on' ( | m |
+        m := (((mirrors on: top) implementorsOf: #zorkIt:) at: 1) at: 3.
+        self assert: (m sourceOf: #zorkOne) equals: 'zorkOne = ( ^ self zorkIt: 1 )' ).
+    testAlike = ? 'Of very many made alike not all are looked at, and different ones are' ( | all m |
+        all := lists new.
+        1 to: 300 do: [ :i | all add: (| at0 := {}. zorked = ( ^ nil ) |) ].
+        m := mirrors on: all.
+        self assert: ((m find: #zorked builtIn: false) at: 1) size equals: 100.
+        all removeAll.
+        1 to: 300 do: [ :i | all add: (| number = i. zorked = ( ^ nil ) |) ].
+        self assert: ((m find: #zorked builtIn: false) at: 1) size equals: 300 ).
+|).
+finds run check.

@@ -1,1 +1,8 @@
-11 run, 11 passed
+vat 0 halted: 'zork' is not understood by nil
+  in <top>
+  in runKept
+  in deliver:to:with:
+vat 2 halted: 'zork' is not understood by an object
+  in twice:
+  in deliver:to:with:
+14 run, 14 passed

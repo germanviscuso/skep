@@ -271,7 +271,8 @@ What Skep code can see of the running system, and what it cannot yet.
 - [ ] The threads: how many there are, which vats each holds, the two
       rings of vats that are ready and which a vat is in, and what a vat
       has sent that waits for its slice to end (only C sees these)
-- [ ] Finding things: who implements a selector, who sends it
+- [x] Finding things: who implements a selector, who sends it
+      (`implementorsOf:`, `sendersOf:`, `lib/find.skep`)
 - [x] The compiler written in Skep (`traits compiler`), and the VM's
       primitives and instructions by name (`mirror primitives`,
       `mirror instructions`)
@@ -649,10 +650,11 @@ other kind. The steps, each of which leaves something that can be used:
       vat, methods changed where they stand, a workspace, and a list of
       changes that can be put back (`editor open`; `SPEC.md`, "The
       editor")
-- [ ] Next for it, in this order: the debugger's views (halted turns of
-      every vat, their contexts, stepping); who understands and who sends a
-      message; writing out as source what was changed, which is also what
-      packages need
+- [x] Halted turns of every vat on its page: contexts, variables, a method
+      mended and started again, stepping
+- [x] Who has a message and who sends it, in every vat
+- [ ] Next for it: writing out as source what was changed, which is also
+      what packages need
 - [ ] And after: an outline of an image over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person

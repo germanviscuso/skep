@@ -32,6 +32,7 @@ traits mirror addSlots: (|
     "The object that is called `traits` everywhere, for the text of a slot:
      `items := traits list new`."
     kinds = traits.
+    vats = traits vat.
     streams = traits writeStream.
     views = traits view.
     "How many things of a collection are shown, and how long a text may be."
@@ -197,6 +198,66 @@ traits mirror addSlots: (|
             line = '  in <top>' ifTrue: [ ^ out ].
             out := out , line , '\n' ].
         ^ out ).
+    "The turns this vat keeps (`haltOnError:`), the oldest first, each as
+
+     { the turn. what went wrong. where it stands. can it be retried. can it
+       go on with a value. its contexts }
+
+     and a context, the running one first, as
+
+     { what it is. on what it runs. its text. its variables, each { name. what
+       it holds }. can its method be changed from here }.
+
+     The turn crosses as a reference and is given back to say which is
+     meant."
+    turns = (
+        ^ vats current halted collect: [ :turn |
+            { turn. turn message. turn where. turn canRetry. turn canProceed.
+              (self stackOf: turn) collect: [ :each | self contextEntry: each ] } ] ).
+    "Without what handed the vat the message, which is no part of what it was
+     asked."
+    stackOf: aTurn = ( | all |
+        all := aTurn stack.
+        ^ (all last selector == #deliver:to:with:) ifTrue: [ all copyFrom: 1 to: all size - 1 ] ifFalse: [ all ] ).
+    contextEntry: c = ( ^ {
+        c printString.
+        self shown: c receiver most: 60.
+        "(What the workspace runs keeps no text.)"
+        ([ c source ] onError: [ :e | nil ]) ifNil: [ '' ].
+        c names collect: [ :name | { name asString. self shown: (c tempNamed: name) most: mostText } ].
+        (self homeOf: c) notNil } ).
+    "A mirror on the object that has the method a context runs, or nil: there
+     is none for a statement, or if the slot has another method by now."
+    homeOf: c = ( | holder |
+        c isStatement ifTrue: [ ^ nil ].
+        holder := (self on: c receiver) holderOf: c selector.
+        ^ holder isNil ifTrue: [ nil ] ifFalse: [ self on: holder ] ).
+    "What a context runs on, or what a variable of it holds."
+    mirrorOn: aName in: aTurn at: n = ( | c |
+        c := (self stackOf: aTurn) at: n.
+        ^ self on: (aName isNil ifTrue: [ c receiver ] ifFalse: [ c tempNamed: aName ]) ).
+    "Give the object that has the method another text for it. Answers what
+     `define:` does, and the object's name before that."
+    define: aText for: aTurn at: n = ( | home |
+        home := self homeOf: ((self stackOf: aTurn) at: n).
+        home isNil ifTrue: [ ^ self error: 'there is no method of an object there' kind: #missing ].
+        ^ { home title. home define: aText. home } ).
+    "How a turn goes on. Whoever is asked this becomes that turn, and what
+     that comes to is its own affair."
+    retry: aTurn = ( aTurn retry ).
+    step: aTurn = ( aTurn step ).
+    stepOver: aTurn = ( aTurn stepOver ).
+    stepOut: aTurn = ( aTurn stepOut ).
+    giveUp: aTurn = ( aTurn terminate ).
+    restart: aTurn at: n = ( aTurn restart: ((self stackOf: aTurn) at: n) ).
+    "What the send that failed is to have answered is what a mirror is on."
+    proceed: aTurn with: aMirror = ( aTurn proceed: aMirror subject ).
+    "Send the mirror a message and answer { true. what it answered }, or
+     { false. what went wrong. of what kind }. A vat that keeps the turns
+     that fail would keep this one too, and what went wrong here is for who
+     asked."
+    try: selector with: arguments = (
+        ^ [ { true. self perform: selector with: arguments } ] onError: [ :e | { false. e message. e kind } ] ).
     "The examples that do not hold, for each method that has any."
     triedExamples = ( self failing collect: [ :name | { name. self failingOf: name } ] ).
 |).

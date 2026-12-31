@@ -39,6 +39,8 @@ traits editor addSlots: (|
     openOn: aNumber = ( | key |
         desk isNil ifTrue: [
             desk := vats spawn: desks new.
+            "A turn that fails is kept, as at the prompt, to be looked at."
+            vats current haltOnError: true.
             desk <- main: vats current evaluator: (evaluators on: lobby)
                 lobby: lobby given: given mirror: (mirrors on: lobby) clock: lobby clockPort ].
         key := lobby random hex: 16.
@@ -106,6 +108,12 @@ traits painter addSlots: (|
             attribute: 'class' is: aClass; attribute: 'data-name' is: aName; attribute: 'data-key' is: aName;
             attribute: 'data-rev' is: aText hash printString; attribute: 'data-saved' is: aNumber printString;
             raw: '>'; say: aText; raw: '</div>' ).
+    "One line of it: Enter presses the button."
+    line: aName hint: aHint = (
+        ^ self raw: '<div contenteditable="plaintext-only" spellcheck="false" role="textbox" data-line';
+            attribute: 'aria-label' is: aHint; attribute: 'data-hint' is: aHint;
+            attribute: 'class' is: 'edit line'; attribute: 'data-name' is: aName; attribute: 'data-key' is: aName;
+            raw: '></div>' ).
     "What is written inside belongs to the buttons inside."
     form: aKey do: aBlock = (
         self raw: '<div data-form'; attribute: 'data-key' is: aKey; raw: '>'.
@@ -123,7 +131,7 @@ traits editorPane addSlots: (|
         s := sets new.
         ^ (| parent* = proto. number = n. path = aPath. mirror = aMirror. isMain = aBoolean.
              data := nil. opened = s. asking := false. again := false. trouble := nil. answer := nil.
-             saved := 0. isNew := true. adding := false |) ).
+             saved := 0. isNew := true. adding := false. vat := nil |) ).
     isOpen: place = ( opened includes: place ).
     toggle: place = ( (opened includes: place) ifTrue: [ opened remove: place ] ifFalse: [ opened add: place ]. ^ self ).
     printString = ( 'an outline of ' , path ).
@@ -145,12 +153,14 @@ traits editorDesk addSlots: (|
     clocks = traits clock.
     files = traits editorPage.
     jsons = traits json.
-    regions = #('top' 'vats' 'panes' 'work' 'changes').
+    regions = #('top' 'vats' 'found' 'turns' 'panes' 'work' 'changes').
     "How many results of the workspace are kept on the page, and changes."
     most = 20.
-    new = ( | a b c d e f g |
+    "And how many of those that have or send a message."
+    mostFound = 100.
+    new = ( | a b c d e f g h i |
         a := lists new. b := lists new. c := lists new. d := lists new.
-        e := dictionaries new. f := dictionaries new. g := dictionaries new.
+        e := dictionaries new. f := dictionaries new. g := dictionaries new. h := dictionaries new. i := dictionaries new.
         ^ (| parent* = proto. site := nil. key := nil.
              mainVat := nil. evaluator := nil. lobby := nil. lobbyMirror := nil. clock := nil. given := {}. showsGiven := false.
              readers = a. panes = b. lastPane := 0. results = c. lastResult := 0. running := 0. log = d.
@@ -160,6 +170,11 @@ traits editorDesk addSlots: (|
              cards = f.
              "The changes that are shown whole."
              opened = g.
+             "Of each vat that keeps turns, under its number: { the vat. its
+              mirror. the turns }; and the contexts that are open."
+             kept = h. contexts = i.
+             "The message looked for, who has it, who sends it, and which are open."
+             found := nil.
              showsAll := false |) ).
     main: aVat evaluator: anEvaluator lobby: aLobby given: names mirror: aMirror clock: aPort = (
         given := names , #(#doIt).
@@ -251,6 +266,8 @@ traits editorDesk addSlots: (|
         p := painters for: aRegion version: aNumber.
         aRegion = 'top' ifTrue: [ self paintTop: p ].
         aRegion = 'vats' ifTrue: [ self paintVats: p ].
+        aRegion = 'found' ifTrue: [ self paintFound: p ].
+        aRegion = 'turns' ifTrue: [ self paintTurns: p ].
         aRegion = 'panes' ifTrue: [ panes do: [ :each | self paint: each on: p ] ].
         aRegion = 'work' ifTrue: [ self paintWork: p ].
         aRegion = 'changes' ifTrue: [ self paintChanges: p ].
@@ -259,6 +276,7 @@ traits editorDesk addSlots: (|
     "Look again at all that is shown."
     look = (
         self lookAtVats.
+        self lookAtTurns.
         panes do: [ :each | self refresh: each ].
         ^ nil ).
 
@@ -268,11 +286,96 @@ traits editorDesk addSlots: (|
         p tag: 'b' class: nil say: 'Skep'.
         p button: 'The top level' does: [ :f | self look: lobbyMirror as: 'the top level' isMain: true after: nil ].
         p button: 'What is built in' does: [ :f |
-            self seek: (mainVat traits <- mirror) with: [ :m | m <- on: mainVat traits ] as: 'traits' isMain: true ] ).
-    seek: aPromise with: aBlock as: aPath isMain: aBoolean = (
+            self seek: (mainVat traits <- mirror) with: [ :m | m <- on: mainVat traits ] as: 'traits' isMain: true ].
+        p form: 'find' do: [
+            p line: 'message' hint: 'Find a message: sell:'.
+            p button: 'Find' does: [ :f | self find: (f at: 'message') ] ] ).
+    seek: aPromise with: aBlock as: aPath isMain: aBoolean = ( ^ self seek: aPromise with: aBlock as: aPath isMain: aBoolean in: nil ).
+    seek: aPromise with: aBlock as: aPath isMain: aBoolean in: aVat = (
         (aPromise whenResolved: aBlock)
-            whenResolved: [ :m | self look: m as: aPath isMain: aBoolean after: nil ]
+            whenResolved: [ :m |
+                self look: m as: aPath isMain: aBoolean after: nil.
+                aVat isNil ifFalse: [ panes do: [ :each | each path = aPath ifTrue: [ each vat: aVat ] ] ] ]
             whenBroken: [ :e | nil ] ).
+
+    "------------------------------------------------------------ messages found"
+
+    "Who has a message and who sends it: at the top level and in what is
+     built in, and in what each other vat holds of its own."
+    find: aText = ( | name it |
+        name := (aText isString ifTrue: [ aText ] ifFalse: [ '' ]) trimmed.
+        (name startsWith: '#') ifTrue: [ name := name copyFrom: 2 to: name size ].
+        name isEmpty ifTrue: [ ^ nil ].
+        it := { name. lists new. lists new. dictionaries new }.
+        found := it.
+        self find: it with: lobbyMirror in: nil.
+        images vats do: [ :v |
+            (v isEnded or: [ v = mainVat or: [ self isHidden: v ] ]) ifFalse: [
+                (v traits <- mirror) whenResolved: [ :m |
+                    (m <- on: v root) whenResolved: [ :root | self find: it with: root in: v ] ] ] ].
+        self show: 'found'.
+        ^ nil ).
+    "What comes after something else was looked for is let go."
+    find: it with: aMirror in: aVat = ( | before |
+        before := aVat isNil ifTrue: [ '' ] ifFalse: [ 'vat ' , aVat id printString , ', ' ].
+        (self ask: aMirror to: #find:builtIn: with: { it at: 1. aVat isNil })
+            whenResolved: [ :all |
+                1 to: 2 do: [ :i |
+                    (all at: i) do: [ :each |
+                        (it at: i + 1) add: (|
+                            where = before , (each at: 1).
+                            name = each at: 2.
+                            mirror = each at: 3.
+                            isMain = aVat isNil.
+                            text := nil |) ] ].
+                it == found ifTrue: [ self show: 'found' ] ]
+            whenBroken: [ :e | self complain: e message ] ).
+    paintFound: p = (
+        found isNil ifTrue: [ ^ nil ].
+        p tag: 'div' class: 'card' key: 'found' do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: nil say: (found at: 1).
+                p tag: 'span' class: 'end' do: [ p aside: 'Close' does: [ :f | found := nil. self show: 'found' ] ] ].
+            self paintFinds: (found at: 2) as: 'has' title: 'Has it' none: 'Nothing here has it.' on: p.
+            self paintFinds: (found at: 3) as: 'sends' title: 'Sends it' none: 'No method here sends it.' on: p ] ).
+    paintFinds: all as: aKey title: aTitle none: aText on: p = (
+        all isEmpty ifTrue: [ ^ p tag: 'p' class: 'dim' say: aText ].
+        p tag: 'h2' class: nil say: aTitle , ': ' , all size printString ,
+            (all size > mostFound ifTrue: [ ', and here the first ' , mostFound printString ] ifFalse: [ '' ]).
+        1 to: (all size min: mostFound) do: [ :i | self paintFind: (all at: i) key: aKey , i printString on: p ] ).
+    paintFind: each key: aKey on: p = ( | open |
+        open := found at: 4.
+        p button: [
+                p tag: 'span' class: 'dim' say: ((open includesKey: aKey) ifTrue: [ '-' ] ifFalse: [ '+' ]).
+                p tag: 'span' class: 'value' do: [
+                    p say: each where , '  '.
+                    p tag: 'b' class: nil say: each name asString ].
+                p tag: 'span' class: nil say: '' ]
+            class: 'row code' key: 'find-' , aKey hint: nil
+            does: [ :f |
+                (open includesKey: aKey) ifTrue: [ open removeKey: aKey ] ifFalse: [ open at: aKey put: true. self read: each ].
+                self show: 'found' ].
+        ((open includesKey: aKey) and: [ each text notNil ]) ifTrue: [
+            p tag: 'div' class: 'open' key: 'openfind-' , aKey do: [
+                p form: 'f' do: [
+                    p edit: each text name: 'source' saved: 0 class: 'edit' hint: 'The slot'.
+                    p tag: 'div' class: 'acts' do: [
+                        p button: 'Save' does: [ :f | self save: f at: each ].
+                        p button: 'Look at the object' does: [ :f |
+                            self look: each mirror as: (each where = 'here' ifTrue: [ 'the top level' ] ifFalse: [ each where ]) isMain: each isMain after: nil ] ] ] ] ] ).
+    read: each = (
+        (each mirror <- textOf: each name)
+            whenResolved: [ :text | each text: text. self show: 'found' ]
+            whenBroken: [ :e | each text: nil ] ).
+    save: fields at: each = (
+        (fields at: 'source') isString ifFalse: [ ^ nil ].
+        (self define: (fields at: 'source') with: each mirror isMain: each isMain)
+            whenResolved: [ :all |
+                all do: [ :it | self note: (it at: 1) asString where: each where mirror: each mirror isMain: each isMain from: (it at: 2) to: (it at: 3) ].
+                self read: each.
+                self look ]
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
 
     "------------------------------------------------------------ vats"
 
@@ -310,7 +413,7 @@ traits editorDesk addSlots: (|
             does: [ :f |
                 v = mainVat
                     ifTrue: [ self look: lobbyMirror as: 'the top level' isMain: true after: nil ]
-                    ifFalse: [ self seek: (v traits <- mirror) with: [ :m | m <- on: v root ] as: 'vat ' , id printString isMain: false ] ] ).
+                    ifFalse: [ self seek: (v traits <- mirror) with: [ :m | m <- on: v root ] as: 'vat ' , id printString isMain: false in: v ] ] ).
     "In a word, and how it is to be shown."
     stateOf: v = ( | n |
         n := v haltedCount.
@@ -319,6 +422,104 @@ traits editorDesk addSlots: (|
         v waitingOn isNil ifFalse: [ ^ { v waitingOn asString. 'care' } ].
         v doing isNil ifFalse: [ ^ { 'busy'. 'care' } ].
         ^ { 'idle'. 'dim' } ).
+
+    "------------------------------------------------------------ halted turns"
+
+    "Those that a vat keeps, for each vat that keeps any."
+    lookAtTurns = (
+        images vats do: [ :v |
+            v haltedCount > 0 ifTrue: [
+                "A vat that ended before it answered has none."
+                ((v traits <- mirror) whenResolved: [ :m |
+                    (m <- turns) whenResolved: [ :all |
+                        kept at: v id put: { v. m. all }.
+                        self show: 'turns' ] ])
+                    whenBroken: [ :e | nil ] ] ].
+        (kept keys select: [ :id | ((kept at: id) at: 1) isEnded or: [ ((kept at: id) at: 1) haltedCount = 0 ] ])
+            do: [ :id | kept removeKey: id ].
+        self show: 'turns' ).
+    paintTurns: p = (
+        kept keysAndValuesDo: [ :id :it |
+            (it at: 3) reverseDo: [ :turn | self paintTurn: turn of: it on: p ] ] ).
+    paintTurn: turn of: it on: p = ( | id |
+        id := (it at: 1) id printString.
+        p tag: 'div' class: 'card halted' key: 'turn' , id , (turn at: 3) do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: 'bad' say: (turn at: 2).
+                p tag: 'span' class: 'dim' say: 'vat ' , id.
+                p tag: 'span' class: 'end' do: [
+                    p aside: 'Give it up' does: [ :f | self have: it do: [ :m | m <- giveUp: (turn at: 1) ] ] ] ].
+            p tag: 'p' class: 'title' say: (turn at: 3).
+            (turn at: 6) doWithIndex: [ :context :n | self paintContext: context number: n of: turn of: it on: p ].
+            p form: 'go' do: [
+                p tag: 'div' class: 'acts' do: [
+                    (turn at: 4) ifTrue: [ p button: 'Retry' does: [ :f | self have: it do: [ :m | m <- retry: (turn at: 1) ] ] ].
+                    p button: 'Step' does: [ :f | self have: it do: [ :m | m <- step: (turn at: 1) ] ].
+                    p button: 'Step over' does: [ :f | self have: it do: [ :m | m <- stepOver: (turn at: 1) ] ].
+                    p button: 'Step out' does: [ :f | self have: it do: [ :m | m <- stepOut: (turn at: 1) ] ].
+                    (turn at: 5) ifTrue: [
+                        p button: 'Go on with this:' does: [ :f | self proceed: turn of: it with: f ] ] ].
+                (turn at: 5) ifTrue: [ p edit: 'nil' name: 'value' saved: 0 class: 'edit' hint: 'What the send that failed is to have answered' ] ] ] ).
+    "One that is running is open unless it was closed, and another closed
+     unless it was opened."
+    paintContext: context number: n of: turn of: it on: p = ( | key isOpen |
+        key := (it at: 1) id printString , '-' , ((it at: 3) indexOf: turn) printString , '-' , n printString.
+        isOpen := (n = 1) ~= (contexts includesKey: key).
+        p button: [
+                p tag: 'span' class: 'dim' say: (isOpen ifTrue: [ '-' ] ifFalse: [ '+' ]).
+                p tag: 'span' class: nil say: (context at: 1).
+                p tag: 'span' class: 'value' say: (context at: 2) ]
+            class: 'row' key: 'context-' , key hint: nil
+            does: [ :f |
+                (contexts includesKey: key) ifTrue: [ contexts removeKey: key ] ifFalse: [ contexts at: key put: true ].
+                self show: 'turns' ].
+        isOpen ifTrue: [
+            p tag: 'div' class: 'open' key: 'opencontext-' , key do: [
+                (context at: 4) do: [ :each |
+                    p button: [
+                            p tag: 'span' class: nil say: ''.
+                            p tag: 'span' class: nil say: (each at: 1).
+                            p tag: 'span' class: 'value' say: (each at: 2) ]
+                        class: 'row' key: 'variable-' , (each at: 1) hint: nil
+                        does: [ :f | self look: (each at: 1) asSymbol in: turn at: n of: it as: (each at: 1) , ' in ' , (context at: 1) ] ].
+                p form: 'f' do: [
+                    (context at: 5)
+                        ifTrue: [ p edit: (context at: 3) name: 'source' saved: 0 class: 'edit' hint: 'The method' ]
+                        ifFalse: [ (context at: 3) isEmpty ifFalse: [ p tag: 'pre' class: nil say: (context at: 3) ] ].
+                    p tag: 'div' class: 'acts' do: [
+                        (context at: 5) ifTrue: [
+                            p button: 'Save and start it again' does: [ :f | self mend: f in: turn at: n of: it ] ].
+                        p button: 'Start it again' does: [ :f | self have: it do: [ :m | m <- restart: (turn at: 1) at: n ] ].
+                        p button: 'Look at what it runs on' does: [ :f |
+                            self look: nil in: turn at: n of: it as: 'what ' , (context at: 1) , ' runs on' ] ] ] ] ] ).
+    look: aName in: turn at: n of: it as: aPath = (
+        ((it at: 2) <- mirrorOn: aName in: (turn at: 1) at: n) whenResolved: [ :m |
+            self look: m as: aPath isMain: (it at: 1) = mainVat after: nil ].
+        ^ nil ).
+    "What a turn comes to is its own affair, and who has it go on may never
+     hear. What is asked of its vat after that is answered when it has
+     stopped again or is over."
+    have: it do: aBlock = (
+        (aBlock value: (it at: 2)) whenBroken: [ :e | nil ].
+        self look ).
+    proceed: turn of: it with: fields = (
+        (fields at: 'value') isString ifFalse: [ ^ nil ].
+        ((((it at: 2) <- on: nil) <- evaluate: (fields at: 'value')) whenResolved: [ :did |
+            (did at: 1)
+                ifTrue: [ self have: it do: [ :m | m <- proceed: (turn at: 1) with: (did at: 3) ] ]
+                ifFalse: [ self complain: (did at: 2) ] ])
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
+    mend: fields in: turn at: n of: it = (
+        (fields at: 'source') isString ifFalse: [ ^ nil ].
+        (self ask: (it at: 2) to: #define:for:at: with: { fields at: 'source'. turn at: 1. n })
+            whenResolved: [ :did |
+                (did at: 2) do: [ :each |
+                    self note: (each at: 1) asString where: (did at: 1) mirror: (did at: 3) isMain: (it at: 1) = mainVat
+                        from: (each at: 2) to: (each at: 3) ].
+                self have: it do: [ :m | m <- restart: (turn at: 1) at: n ] ]
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
 
     "------------------------------------------------------------ outlines"
 
@@ -354,6 +555,9 @@ traits editorDesk addSlots: (|
             p tag: 'b' class: nil say: pane path.
             data isNil ifFalse: [ p tag: 'span' class: 'dim' say: (data at: 2) asString ].
             p tag: 'span' class: 'end' do: [
+                (pane vat isNil or: [ pane vat isEnded ]) ifFalse: [
+                    p aside: (pane vat haltsOnError ifTrue: [ 'Let its errors go' ] ifFalse: [ 'Stop at its errors' ])
+                        does: [ :f | pane vat haltOnError: pane vat haltsOnError not. self show: 'panes' ] ].
                 p aside: 'Close' does: [ :f | panes remove: pane. self show: 'panes' ] ] ].
         data isNil ifFalse: [
             (data at: 7) isNil
@@ -443,13 +647,14 @@ traits editorDesk addSlots: (|
             p button: 'Save' does: [ :f | self save: (f at: 'source') in: pane ].
             ((entry at: 6) at: 3) == #provisional ifTrue: [
                 p button: 'Approve' does: [ :f |
-                    self heed: (pane mirror <- approve: name) of: pane do: [ :x | self note: 'approved' of: pane from: nil to: name asString ] ] ].
+                    self heed: (pane mirror <- approve: name) of: pane do: [ :x | self note: nil of: pane from: nil to: name asString , ' approved' ] ] ].
             ((entry at: 6) at: 4) isEmpty ifFalse: [
                 p button: 'Try its examples' does: [ :f |
-                    self heed: (pane mirror <- failingOf: name) of: pane do: [ :bad |
+                    self heed: (self ask: pane mirror to: #failingOf: with: { name }) of: pane do: [ :bad |
                         pane answer: (bad isEmpty
                             ifTrue: [ { true. 'every example of ' , name asString , ' holds'. nil } ]
                             ifFalse: [ { false. 'this does not hold:\n' , (bad inject: '' into: [ :all :each | all , each , '\n' ]). nil } ]) ] ] ].
+            p aside: 'Who has it, who sends it' does: [ :f | self find: name asString ].
             p aside: 'Remove' does: [ :f | self drop: name in: pane ] ] ).
     paintValue: entry of: pane on: p = ( | place isWritten |
         place := entry at: 1.
@@ -460,7 +665,7 @@ traits editorDesk addSlots: (|
         p tag: 'div' class: 'acts' do: [
             isWritten ifTrue: [ p button: 'Save' does: [ :f | self save: (f at: 'source') in: pane ] ].
             p button: 'Look at it' does: [ :f |
-                (pane mirror <- mirrorAt: place)
+                (self ask: pane mirror to: #mirrorAt: with: { place })
                     whenResolved: [ :m | self look: m as: (self path: entry in: pane) isMain: pane isMain after: pane ]
                     whenBroken: [ :e | self trouble: e in: pane ] ].
             ((entry at: 2) == #thing or: [ (entry at: 2) == #parent ]) ifFalse: [
@@ -509,18 +714,25 @@ traits editorDesk addSlots: (|
             whenResolved: [ :it | aBlock value: it. self refresh: pane ]
             whenBroken: [ :e | self trouble: e in: pane ].
         ^ nil ).
-    save: aText in: pane = ( | it |
+    "A promise for what a mirror answers, or broken by what went wrong there:
+     see `try:with:` (lib/view.skep)."
+    ask: aMirror to: selector with: arguments = (
+        ^ (aMirror <- try: selector with: arguments) whenResolved: [ :it |
+            (it at: 1) ifFalse: [ self error: (it at: 2) kind: (it at: 3) ].
+            it at: 2 ] ).
+    "The top level's names are at hand for what is of its vat."
+    define: aText with: aMirror isMain: aBoolean = (
+        ^ aBoolean
+            ifTrue: [ self ask: aMirror to: #define:in: with: { aText. lobby } ]
+            ifFalse: [ self ask: aMirror to: #define: with: { aText } ] ).
+    save: aText in: pane = (
         aText isString ifFalse: [ ^ nil ].
-        "The top level's names are at hand for what is of its vat."
-        it := pane isMain
-            ifTrue: [ pane mirror <- define: aText in: lobby ]
-            ifFalse: [ pane mirror <- define: aText ].
-        self heed: it of: pane do: [ :all |
+        self heed: (self define: aText with: pane mirror isMain: pane isMain) of: pane do: [ :all |
             all do: [ :each | self note: (each at: 1) asString of: pane from: (each at: 2) to: (each at: 3) ].
             pane adding: false.
             pane saved: pane saved + 1 ] ).
     drop: aName in: pane = (
-        self heed: (pane mirror <- drop: aName) of: pane do: [ :each |
+        self heed: (self ask: pane mirror to: #drop: with: { aName }) of: pane do: [ :each |
             self note: aName asString of: pane from: (each at: 2) to: nil ] ).
     run: fields in: pane look: aBoolean = ( | text |
         text := self chosen: fields from: 'here'.
@@ -558,10 +770,7 @@ traits editorDesk addSlots: (|
         self note: nil of: nil from: nil to: text.
         (evaluator <- evaluateInTurns: text) whenResolved: [ :it |
             running := running - 1.
-            lastResult := lastResult + 1.
-            results add: { lastResult. it at: 1. it at: 2 }.
-            results size > most ifTrue: [ results removeFirst ].
-            self show: 'work'.
+            self result: (it at: 2) ok: (it at: 1).
             (aBoolean and: [ it at: 1 ]) ifTrue: [
                 (evaluator <- answered) whenResolved: [ :m |
                     m isNil ifFalse: [ self look: m as: text trimmed isMain: true after: nil ] ] ].
@@ -569,17 +778,28 @@ traits editorDesk addSlots: (|
         self show: 'work'.
         ^ nil ).
 
+    result: aText ok: aBoolean = (
+        lastResult := lastResult + 1.
+        results add: { lastResult. aBoolean. aText }.
+        results size > most ifTrue: [ results removeFirst ].
+        self show: 'work' ).
+    "What went wrong with something that has no better place to say it."
+    complain: aText = ( ^ self result: aText ok: false ).
+
     "------------------------------------------------------------ changes"
 
     "All that was done to the image from here, in order: the image is what
      holds the program, and this is how it came to be what it is."
-    note: aName of: pane from: before to: after = ( | where |
-        where := pane isNil ifTrue: [ 'the top level' ] ifFalse: [ pane path ].
+    note: aName of: pane from: before to: after = (
+        pane isNil ifTrue: [ ^ self note: aName where: 'the top level' mirror: nil isMain: true from: before to: after ].
+        ^ self note: aName where: pane path mirror: pane mirror isMain: pane isMain from: before to: after ).
+    note: aName where: aPath mirror: aMirror isMain: aBoolean from: before to: after = (
         log add: (|
             micros = clock now micros.
             name = aName.
-            where = where.
-            pane = pane.
+            where = aPath.
+            mirror = aMirror.
+            isMain = aBoolean.
             before = before.
             after = after |).
         self show: 'changes' ).
@@ -605,13 +825,18 @@ traits editorDesk addSlots: (|
             p tag: 'div' class: 'open' key: 'openchange' , i printString do: [
                 it before isNil ifFalse: [ p tag: 'pre' class: 'bad' say: it before ].
                 it after isNil ifFalse: [ p tag: 'pre' class: (it name isNil ifTrue: [ nil ] ifFalse: [ 'good' ]) say: it after ].
-                (isSlot and: [ it pane notNil ]) ifTrue: [
+                isSlot ifTrue: [
                     p tag: 'div' class: 'acts' do: [
                         p button: 'Put back what was there' does: [ :f | self undo: it ] ] ] ] ] ).
-    undo: it = (
-        it before isNil
-            ifTrue: [ self drop: it name asSymbol in: it pane ]
-            ifFalse: [ self save: it before in: it pane ].
+    undo: it = ( | done |
+        done := it before isNil
+            ifTrue: [ (self ask: it mirror to: #drop: with: { it name asSymbol }) whenResolved: [ :each | { each } ] ]
+            ifFalse: [ self define: it before with: it mirror isMain: it isMain ].
+        done
+            whenResolved: [ :all |
+                all do: [ :each | self note: (each at: 1) asString where: it where mirror: it mirror isMain: it isMain from: (each at: 2) to: (each at: 3) ].
+                self look ]
+            whenBroken: [ :e | self complain: e message ].
         ^ nil ).
     printString = ( 'the desk of the editor' ).
 |).
