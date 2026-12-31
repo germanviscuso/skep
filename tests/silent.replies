@@ -2,7 +2,7 @@ reply
 {"text":"","tokens":10,"calls":[{"id":"a","name":"left","arguments":{}}]}
 .
 reply
-{"text":"","tokens":20,"calls":[]}
+{"text":null,"tokens":20,"calls":[]}
 .
 reply
 {"text":"Three.","tokens":30,"calls":[]}
@@ -11,7 +11,7 @@ reply
 {"text":""}
 .
 reply
-{"text":" \n"}
+{"text":null}
 .
 reply
 {"text":""}

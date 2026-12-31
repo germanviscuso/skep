@@ -128,8 +128,10 @@ traits model addSlots: (|
         "A tool that takes nothing may be called with no arguments given."
         calls do: [ :each |
             (each at: 'arguments') isNil ifTrue: [ each at: 'arguments' put: json object ] ].
+        "One that says it has no text, and calls nothing, has answered nothing:
+         that is for whoever asked to deal with (`unanswered:`)."
         (said at: 'text') isString ifFalse: [
-            ((said at: 'text') isNil and: [ calls isEmpty not ]) ifFalse: [
+            ((said at: 'text') isNil and: [ calls isEmpty not or: [ said includesKey: 'text' ] ]) ifFalse: [
                 ^ self unusable: 'it has neither a text nor a call' ] ].
         ^ messages assistant: (said at: 'text') calls: calls
                    by: ((said at: 'model') isString ifTrue: [ said at: 'model' ] ifFalse: [ name ])

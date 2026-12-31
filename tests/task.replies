@@ -47,7 +47,7 @@ reply
 [1]
 .
 reply
-{"text":null}
+{}
 .
 reply
 {"text":"x","calls":[{"id":"m"}]}
