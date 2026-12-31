@@ -163,9 +163,11 @@ talk value: secret value: [ :k :me | say value: 'a5:y4:sendi2;i1;y7:itself:a1:u9
 talk value: secret value: [ :k :me | say value: 'a3:y4:gonei9;i1;' ].
 talk value: secret value: [ :k :me | say value: 'a3:y6:answeri1;n' ].
 "What was sealed and is changed on the way, sent twice, or not sealed."
-talk value: secret value: [ :k :me | | sealed |
+talk value: secret value: [ :k :me | | sealed other |
     sealed := me sends seal: 'a5:y4:sendi2;i1;y5:sell:a1:i1;'.
-    k write: (frame value: (sealed copyFrom: 1 to: 20) , 'x' , (sealed copyFrom: 22 to: sealed size)) ].
+    "(One time in 256 it is an x that is there.)"
+    other := (sealed copyFrom: 21 to: 21) asBytes = 'x' asBytes ifTrue: [ 'y' ] ifFalse: [ 'x' ].
+    k write: (frame value: (sealed copyFrom: 1 to: 20) , other , (sealed copyFrom: 22 to: sealed size)) ].
 talk value: secret value: [ :k :me | | sealed |
     sealed := me sends seal: 'a3:y4:gonei1;i1;'.
     k write: (frame value: sealed) , (frame value: sealed) ].
