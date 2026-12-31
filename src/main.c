@@ -11,6 +11,9 @@
  * ports from a recording or from its own code, on one thread.
  */
 #define _POSIX_C_SOURCE 200809L
+/* With that alone a Mac's headers leave out how to look whether the other
+ * end of a connection is still there (socket_care). */
+#define _DARWIN_C_SOURCE
 
 #include "skep.h"
 
@@ -1307,6 +1310,10 @@ static long long socket_new(int fd, int listening)
 {
     /* A command that is run later is not to hold this end open. */
     fcntl(fd, F_SETFD, FD_CLOEXEC);
+    /* Nobody waits in a write (socket_write). It is said of the socket, and
+     * not of each write with MSG_DONTWAIT, which POSIX does not have and a
+     * Mac does not heed when something is sent. */
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
     socket_care(fd);
     if (!socket_last)
         socket_last = (long long)time(NULL) * 1000000 +
@@ -1576,7 +1583,7 @@ static int socket_write(int s, const char *p, size_t n, const char **problem)
     } else {
         size_t done = sockets[s].sent;
         while (done < n) {
-            ssize_t w = send(sockets[s].fd, p + done, n - done, MSG_DONTWAIT);
+            ssize_t w = write(sockets[s].fd, p + done, n - done);
             if (w < 0 && errno == EINTR)
                 continue;
             if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
@@ -1665,8 +1672,13 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             *later = 1;
         } else if (s >= 0) {
             int fd = accept(sockets[s].fd, NULL, NULL);
+            int gone = fd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK ||
+                                  errno == ECONNABORTED);
             long long id = fd >= 0 ? socket_new(fd, 0) : 0;
-            if (!id)
+            if (gone) { /* who knocked did not wait */
+                park_fd(sockets[s].fd, POLLIN, sockets[s].wants);
+                *later = 1;
+            } else if (!id)
                 *problem = fd >= 0 ? "too many sockets are open"
                                    : "nobody could be accepted";
             else
@@ -1707,9 +1719,14 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
                 do
                     got = read(sockets[s].fd, body + 1, (size_t)most);
                 while (got < 0 && errno == EINTR);
-                /* An end that came apart is an end. */
-                body[0] = got > 0 ? '1' : '0';
-                *blen = 1 + (got > 0 ? (size_t)got : 0);
+                if (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                    park_fd(sockets[s].fd, POLLIN, sockets[s].wants);
+                    *later = 1;
+                } else {
+                    /* An end that came apart is an end. */
+                    body[0] = got > 0 ? '1' : '0';
+                    *blen = 1 + (got > 0 ? (size_t)got : 0);
+                }
             }
         }
     } else if (!strncmp(spec, "write ", 6)) {

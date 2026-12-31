@@ -263,6 +263,10 @@ see without recording that it is a gap.
 `make test` must pass. `make san` must pass before a commit that changes
 anything in `src/`, and otherwise once before each push, on what is
 pushed: it looks for mistakes in the C, and Skep code only reaches them.
+A change to `src/` is compiled for a Mac as well before it is pushed, since
+a Mac's headers hide what is not POSIX: where there is no Mac, by
+`zig cc -target aarch64-macos -c` on each file (the `ziglang` package of
+pip has zig and the headers).
 `make tsan` must pass after a change to `src/image.c`, to what vats share, or to anything a thread other than
 a vat's holder could reach. A new feature needs a test in `tests/`. After
 a change that could make anything slower (the interpreter, message
