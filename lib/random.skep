@@ -7,9 +7,9 @@
  It is a port the host hands to the top level and to nobody else, like
  the clock: a program that has not been given one always does the same.
  What it answered is in the journal, so a rerun is given it again."
-traits _AddSlots: (| random = (| |) |).
+traits addSlots: (| random = (| |) |).
 
-traits random _AddSlots: (|
+traits random addSlots: (|
     proto = traits random.
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).

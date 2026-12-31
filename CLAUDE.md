@@ -237,6 +237,10 @@ build/skep FILE ARGS...        run a program; what follows its file is
    smallest thing is that the VM must do for Skep code to do the rest; a
    primitive that exposes state is better than one that decides something.
    `ROADMAP.md` lists what is still in C and is meant to leave it.
+   A primitive is named in one method, a small one, and everything else
+   sends that message; `tests/primitives.skep` prints which method names
+   which, and `SPEC.md` ("Where primitives are named") has the few reasons
+   to name one twice.
 8. **The VM knows nothing about models.** Requests, prompts and checks on
    replies live in `lib/agent.skep` and in the driver.
 9. **Vats share nothing they can change.** No pointer in one heap leads

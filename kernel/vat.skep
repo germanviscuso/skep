@@ -7,9 +7,10 @@
  What comes back is a far reference. An ordinary message cannot be sent to
  it; `counter <- add: 3` puts the message in the other vat's mailbox and
  answers a promise at once."
-traits vat _AddSlots: (|
-    spawn: anObject = ( (_VatStart: anObject Supervisor: nil Owning: false) _VatRoot ).
-    spawn: anObject supervisor: s = ( (_VatStart: anObject Supervisor: s Owning: false) _VatRoot ).
+traits vat addSlots: (|
+    hasSlots = ( false ).
+    spawn: anObject = ( (_VatStart: anObject Supervisor: nil Owning: false) root ).
+    spawn: anObject supervisor: s = ( (_VatStart: anObject Supervisor: s Owning: false) root ).
     "Every message a vat receives starts here."
     deliver: selector to: target with: arguments = (
         target _Perform: selector With: arguments ).
@@ -38,35 +39,39 @@ traits vat _AddSlots: (|
      the limits of the vat it came from until they are changed. It is
      somewhere to try a thing with the real objects: what happens there
      happens to copies."
-    fork = ( _VatFork: nil ).
+    fork = ( self fork: nil ).
     fork: anObject = ( _VatFork: anObject ).
     "How many attempts the vat is inside (attempt:ensuring:otherwise:)."
-    attempts = ( _VatInfo: #attempts ).
-    isOwning = ( _VatInfo: #owning ).
-    isSharing = ( _VatInfo: #sharing ).
+    "What the VM knows of it, by name: each of those that follow."
+    info: what = ( _VatInfo: what ).
+    attempts = ( self info: #attempts ).
+    isOwning = ( self info: #owning ).
+    isSharing = ( self info: #sharing ).
     "A program can be asked to collect at every allocation, in every
      vat: it is a way of testing the VM (--gc-stress). A vat that is
      spared collects as it otherwise would. What runs code that is
      tested elsewhere in that mode, and much of it, says so of its own
      vat: the vat that reads a program's text does."
-    isSpared = ( _VatInfo: #spared ).
+    isSpared = ( self info: #spared ).
     spare: aBoolean = ( _VatSpare: aBoolean ).
     current = ( _VatCurrent ).
 
     root = ( _VatRoot ).
-    id = ( _VatInfo: #id ).
-    state = ( _VatInfo: #state ).
-    doing = ( _VatInfo: #doing ).
-    waitingOn = ( _VatInfo: #waitingOn ).
-    queue = ( _VatInfo: #queue ).
-    queued = ( _VatInfo: #queued ).
-    turns = ( _VatInfo: #turns ).
-    heapUsed = ( _VatInfo: #heapUsed ).
-    heapSize = ( _VatInfo: #heapSize ).
-    exports = ( _VatInfo: #exports ).
-    pending = ( _VatInfo: #pending ).
-    supervisor = ( _VatInfo: #supervisor ).
-    isEnded = ( (_VatInfo: #state) == #ended ).
+    id = ( self info: #id ).
+    state = ( self info: #state ).
+    doing = ( self info: #doing ).
+    waitingOn = ( self info: #waitingOn ).
+    queue = ( self info: #queue ).
+    queued = ( self info: #queued ).
+    turns = ( self info: #turns ).
+    "How often its memory has been collected."
+    collections = ( self info: #collections ).
+    heapUsed = ( self info: #heapUsed ).
+    heapSize = ( self info: #heapSize ).
+    exports = ( self info: #exports ).
+    pending = ( self info: #pending ).
+    supervisor = ( self info: #supervisor ).
+    isEnded = ( (self info: #state) == #ended ).
 
     "The supervisor is sent failed: anError in: aVat for every error in this
      vat that nobody took: one that ended a turn no one was waiting on, or
@@ -81,9 +86,9 @@ traits vat _AddSlots: (|
      takes no more turns until it is resumed, and its supervisor is told
      as of an error. A turn during which it comes to hold twice that is
      stopped as well."
-    turnLimit = ( _VatInfo: #turnLimit ).
+    turnLimit = ( self info: #turnLimit ).
     turnLimit: count = ( _VatLimit: #turn To: count ).
-    memoryLimit = ( _VatInfo: #memoryLimit ).
+    memoryLimit = ( self info: #memoryLimit ).
     memoryLimit: bytes = ( _VatLimit: #memory To: bytes ).
     "Collect its memory now. Answers how many bytes are then in use."
     collectGarbage = ( _VatCollect ).
@@ -94,10 +99,10 @@ traits vat _AddSlots: (|
     "Two vat objects are equal when they stand for the same vat."
     = other = (
         _Kind == #vat ifFalse: [ ^ _Eq: other ].
-        ^ other _Kind == #vat and: [ (_VatInfo: #id) = (other _VatInfo: #id) ] ).
+        ^ other _Kind == #vat and: [ (self info: #id) = (other info: #id) ] ).
     == other = ( self = other ).
     printString = (
         _Kind == #vat ifFalse: [ ^ 'the vat maker' ].
-        ^ 'vat ' , (_VatInfo: #id) printString , ' (' , (_VatInfo: #state) asString , ')' ).
+        ^ 'vat ' , (self info: #id) printString , ' (' , (self info: #state) asString , ')' ).
 |).
 

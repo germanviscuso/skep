@@ -10,9 +10,9 @@
  and what is trusted because the host asked for it is trusted in such a
  turn only: `_HostTurn` says whether this is one. Anyone may hold this
  object; sending it these messages gives nobody what the host has."
-traits _AddSlots: (| host = (| |) |).
+traits addSlots: (| host = (| |) |).
 
-traits host _AddSlots: (|
+traits host addSlots: (|
     mirrors = traits mirror.
     kinds = traits.
     runners = traits runner.
@@ -31,24 +31,24 @@ traits host _AddSlots: (|
         "Made of two of these, for the library that links images."
         ((kinds understands: #links) and: [ (aLobby understands: #links) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
-                aLobby _AddSlots: (| links := nil |).
+                aLobby addSlots: (| links := nil |).
                 aLobby links: (kinds links on: aLobby sockets random: aLobby random) ].
         "And of two others, for the one that speaks HTTP."
         ((kinds understands: #http) and: [ (aLobby understands: #http) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #processes ] ] ]) ifTrue: [
-                aLobby _AddSlots: (| http := nil |).
+                aLobby addSlots: (| http := nil |).
                 aLobby http: (kinds http on: aLobby sockets processes: aLobby processes) ].
         "And of one, for the one that answers it."
         ((kinds understands: #web) and: [ (aLobby understands: #web) not
             and: [ aLobby understands: #sockets ] ]) ifTrue: [
-                aLobby _AddSlots: (| web := nil |).
+                aLobby addSlots: (| web := nil |).
                 aLobby web: (kinds web on: aLobby sockets) ].
         ^ nil ).
     give: name port: port slot: aSlot to: aLobby = (
         (aLobby understands: port) ifFalse: [ ^ nil ].
         (aLobby understands: name) ifTrue: [ ^ nil ].
         (kinds understands: name) ifFalse: [ ^ nil ].
-        aLobby _AddSlots: aSlot.
+        aLobby addSlots: aSlot.
         aLobby perform: (name asString , ':') asSymbol
             with: { (kinds perform: name with: {}) on: (aLobby perform: port with: {}) } ).
 

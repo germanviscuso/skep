@@ -65,5 +65,6 @@ error: a supervisor is an object, or a far reference to one
   in start:supervisor:
   in <top>
 error: not a vat: ask traits vat for the current one, or start one
+  in info:
   in state
   in <top>

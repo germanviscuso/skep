@@ -24,9 +24,9 @@
  with each opening bracket where it is closed, so that looking ahead and
  going back are a matter of numbers."
 
-traits _AddSlots: (| compiler = (| |) |).
+traits addSlots: (| compiler = (| |) |).
 
-traits compiler _AddSlots: (|
+traits compiler addSlots: (|
     arrays = traits array.
     mirrors = traits mirror.
     "The VM's primitives, { name. arguments } in the order of their numbers."
@@ -982,7 +982,7 @@ traits compiler _AddSlots: (|
         f := fn.
         inlineDepth := inlineDepth + 1.
         viol at: inlineDepth put: false.
-        ^ { tokAt. f ncode. f lits size. f nsites. f depth. f ntemps. nesting. f seenLog size } ).
+        ^ { tokAt. f ncode. f lits size. f nsites. f depth. f ntemps. nesting. f seenLog size. f maxdepth } ).
 
     "True if the inlined code stands, false if it was undone."
     inlineEnd: cp = ( | f undone |
@@ -1000,6 +1000,7 @@ traits compiler _AddSlots: (|
         f kinds cutTo: (cp at: 3).
         f nsites: (cp at: 4).
         f depth: (cp at: 5).
+        f maxdepth: (cp at: 9).
         nesting := cp at: 7.
         ^ false ).
 
@@ -1521,4 +1522,4 @@ traits compiler marks
 
 "A mirror reads the text of examples with it (kernel/mirror.skep comes
  before this file)."
-traits mirror _AddSlots: (| compilers = traits compiler |).
+traits mirror addSlots: (| compilers = traits compiler |).

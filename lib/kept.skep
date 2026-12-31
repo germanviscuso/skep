@@ -26,9 +26,9 @@
  Kept things belong to a task, or to the conversation it is part of, so
  that a later question can go on from them. `aTask kept` and
  `aConversation kept` answer the shelf."
-traits _AddSlots: (| shelf = (| |) |).
+traits addSlots: (| shelf = (| |) |).
 
-traits shelf _AddSlots: (|
+traits shelf addSlots: (|
     proto = traits shelf.
     json = traits json.
     lists = traits list.

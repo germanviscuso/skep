@@ -26,7 +26,7 @@
  A program can have kinds of its own (`self error: '...' kind: #soldOut`).
  The words of a message may change from one version to the next, and a
  kind does not."
-traits error _AddSlots: (|
+traits error addSlots: (|
     "The methods that were running, down to the statement of the top
      level that the error came from. A statement that Skep code ran (a
      file's runner, a prompt's evaluator) has that code's contexts

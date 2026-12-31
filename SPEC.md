@@ -289,6 +289,32 @@ that wrote it and is loaded only by that program (section 8, Saving a
 running image). An image that a later build can read will have to carry
 the text, or name a lineage (M4).
 
+### Where primitives are named
+
+A primitive is named in one method, a small one, and all else sends that
+message: `at:` is `_ArrayAt:`, and `first` is `self at: 1`. So a file of the
+kernel reads as a Smalltalk's does, what a primitive does can be changed in
+one place, and the methods that name one are the list of what the VM gives.
+An array is `new:`, `size`, `at:`, `at:put:` and `from:size:`, which are the
+primitives a Smalltalk has for one; the rest it has from `traits sequence`
+and `traits collection` (`kernel/collection.skep`), as a list has.
+`tests/primitives.skep` prints which method names which.
+
+Where more than one names the same there is a reason:
+
+- *An error is reported from the method that was called.* `resolve:` and
+  `break:` both name `_Resolver:Settle:With:`; if they went through a third
+  method, whoever settled a promise twice would be shown that method too.
+- *Two kinds of value share one* (`_StrSize`, for strings and symbols).
+- *What the thing says of itself is not to be asked.* A mirror, the
+  synthesiser and a link look at objects they know nothing about, some of
+  which answer every message; so they use `_SlotAt:` and `_Kind`. Others ask
+  `isPromise`, `isArray` or `hasSlots`, which every value answers.
+
+It costs nothing that could be measured: a send to a method that does nothing
+but call a primitive makes no context (below), and the inline cache remembers
+where a message was found, however far up.
+
 ### Direct primitive calls
 
 A method whose whole body passes its arguments to one primitive, such as
@@ -1316,6 +1342,7 @@ traits image vats                   every vat in the image that has not ended
 | `queue`, `queued` | the selectors of the messages waiting for it, in order, and how many |
 | `turns` | how many turns it has run |
 | `heapUsed`, `heapSize` | bytes |
+| `collections` | how often its memory has been collected |
 | `exports`, `pending` | how many of its objects other vats can refer to; how many of its promises wait on another vat |
 | `supervisor` | who is told of its errors |
 
@@ -1635,7 +1662,11 @@ the value of each statement at the prompt.
   had not arrived, which is asked for again.
 - *Any run again.* `--rerun FILE` puts a journal into an image with no
   model, clock or recording present. `--until N` stops after entry N,
-  with the image as it was then and the prompt on it. `--show-journal`
+  with the image as it was then and the prompt on it. With `-e ""` nothing
+  is run after it, not even what was waiting when the run ended: that would
+  ask this machine now, for a socket that is long gone, and be another
+  image than the run left (seen in one run of fifteen of a program that
+  ends while a vat still reads from a socket). `--show-journal`
   lists what an image was given: every statement and every answer of a
   model, in order.
 - *A test of the VM.* The suite runs each of its programs with a journal,

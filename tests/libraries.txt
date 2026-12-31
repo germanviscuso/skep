@@ -57,3 +57,4 @@ search
 web
 mcp_site
 silent
+primitives

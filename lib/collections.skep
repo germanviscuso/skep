@@ -18,11 +18,11 @@
  object of your own answers 0 unless it defines `hash`, which is right
  but slow in a large dictionary: every such key is compared in turn."
 
-traits _AddSlots: (| list = (| |). dictionary = (| |). set = (| |) |).
+traits addSlots: (| list = (| |). dictionary = (| |). set = (| |) |).
 
 "---------------------------------------------------------------- hashes"
 
-traits object _AddSlots: (|
+traits object addSlots: (|
     hash = ( 0 ).
     isList = ( false ).
     isDictionary = ( false ).
@@ -37,14 +37,14 @@ traits object _AddSlots: (|
             printString = ( key printString , ' -> ' , value printString ).
         |) ).
 |).
-traits integer _AddSlots: (|
+traits integer addSlots: (|
     hash = ( self % 1073741823 ).
 |).
-traits float _AddSlots: (|
+traits float addSlots: (|
     "The same as the integer it equals, if it equals one."
     hash = ( [ self truncated % 1073741823 ] onError: [ :e | 0 ] ).
 |).
-traits string _AddSlots: (|
+traits string addSlots: (|
     hash = ( _StrHash ).
     "Strings in order: by their bytes, the shorter first of two that begin
      alike."
@@ -60,7 +60,7 @@ traits string _AddSlots: (|
     > other = ( (self compare: other) > 0 ).
     >= other = ( (self compare: other) >= 0 ).
 |).
-traits symbol _AddSlots: (|
+traits symbol addSlots: (|
     hash = ( _StrHash ).
     compare: other = ( self asString compare: other asString ).
     < other = ( (self compare: other) < 0 ).
@@ -69,16 +69,51 @@ traits symbol _AddSlots: (|
     >= other = ( (self compare: other) >= 0 ).
 |).
 
+"-------------------------------------------------------- all collections"
+
+"What those have in common that grow: they are made with `new`, and given
+ things with `add:`. (The rest of what a collection understands is in
+ kernel/collection.skep.)"
+traits collection addSlots: (|
+    lists = traits list.
+    "One of this kind with what a collection holds, in its order."
+    withAll: things = ( | it |
+        it := self new.
+        it addAll: things.
+        ^ it ).
+    addAll: things = (
+        things do: [ :each | self add: each ].
+        ^ things ).
+    "What `collect:` and `select:` make: a list, or another of its kind where
+     that can grow."
+    species = ( lists ).
+    "What a block makes of each thing; and the things it says yes to."
+    collect: aBlock = ( | out |
+        out := self species new.
+        self do: [ :each | out add: (aBlock value: each) ].
+        ^ out ).
+    select: aBlock = ( | out |
+        out := self species new.
+        self do: [ :each | (aBlock value: each) ifTrue: [ out add: each ] ].
+        ^ out ).
+    copy = ( self withAll: self ).
+    asList = ( lists withAll: self ).
+    asArray = ( | out n |
+        out := {} new: self size.
+        n := 0.
+        self do: [ :each | n := n + 1. out at: n put: each ].
+        ^ out ).
+|).
+
 "----------------------------------------------------------------- arrays"
 
-traits array _AddSlots: (|
-    lists = traits list.
+traits array addSlots: (|
     hash = ( | h |
         h := self size.
         self do: [ :each | h := ((h * 31) + each hash) % 1073741823 ].
         ^ h ).
     asArray = ( self ).
-    asList = ( lists withAll: self ).
+    copy = ( self copyFrom: 1 to: self size ).
     "This array and then another, as one new array."
     , other = ( | out n |
         n := self size.
@@ -86,9 +121,6 @@ traits array _AddSlots: (|
         1 to: n do: [ :i | out at: i put: (self at: i) ].
         1 to: other size do: [ :i | out at: n + i put: (other at: i) ].
         ^ out ).
-    indexOf: thing = (
-        1 to: self size do: [ :i | (self at: i) = thing ifTrue: [ ^ i ] ].
-        ^ 0 ).
     reversed = ( | out n |
         n := self size.
         out := self new: n.
@@ -127,8 +159,10 @@ traits array _AddSlots: (|
 
 "------------------------------------------------------------------ lists"
 
-traits list _AddSlots: (|
+traits list addSlots: (|
+    parent* = traits sequence.
     proto = traits list.
+    species = ( proto ).
     items = {}.
     count = 0.
     isList = ( true ).
@@ -136,23 +170,14 @@ traits list _AddSlots: (|
         l := (| parent* = proto. items := nil. count := 0 |).
         l removeAll.
         ^ l ).
-    "A list of what a collection holds, in its order."
-    withAll: things = ( | l |
-        l := self new.
-        l addAll: things.
-        ^ l ).
     removeAll = ( items := {} new: 8. count := 0. ^ self ).
     size = ( count ).
-    isEmpty = ( count = 0 ).
-    notEmpty = ( count > 0 ).
     check: index = (
         (index >= 1 and: [ index <= count ]) ifFalse: [
             ^ self error: 'there is no place ' , index printString , ' in a list of ' , count printString kind: #bounds ].
         ^ self ).
     at: index = ( self check: index. ^ items at: index ).
     at: index put: thing = ( self check: index. items at: index put: thing. ^ thing ).
-    first = ( self at: 1 ).
-    last = ( self at: count ).
     "Room for so many more."
     room: more = ( | size |
         count + more <= items size ifTrue: [ ^ self ].
@@ -178,9 +203,6 @@ traits list _AddSlots: (|
         items at: index put: thing.
         count := count + 1.
         ^ thing ).
-    addAll: things = (
-        things do: [ :each | self add: each ].
-        ^ things ).
     "Each of these answers the thing that was taken out."
     removeAt: index = ( | thing |
         self check: index.
@@ -205,55 +227,14 @@ traits list _AddSlots: (|
     indexOf: thing = (
         1 to: count do: [ :i | (items at: i) = thing ifTrue: [ ^ i ] ].
         ^ 0 ).
-    includes: thing = ( (self indexOf: thing) > 0 ).
     do: aBlock = (
         1 to: count do: [ :i | aBlock value: (items at: i) ].
         ^ self ).
-    doWithIndex: aBlock = (
-        1 to: count do: [ :i | aBlock value: (items at: i) value: i ].
-        ^ self ).
-    keysAndValuesDo: aBlock = (
-        1 to: count do: [ :i | aBlock value: i value: (items at: i) ].
-        ^ self ).
-    reverseDo: aBlock = (
-        count to: 1 by: -1 do: [ :i | aBlock value: (items at: i) ].
-        ^ self ).
-    do: aBlock separatedBy: betweenBlock = (
-        1 to: count do: [ :i |
-            i > 1 ifTrue: [ betweenBlock value ].
-            aBlock value: (items at: i) ].
-        ^ self ).
-    "A new list, of what a block makes of each, or of those it says yes
-     to."
-    collect: aBlock = ( | out |
-        out := proto new.
-        self do: [ :each | out add: (aBlock value: each) ].
-        ^ out ).
-    select: aBlock = ( | out |
-        out := proto new.
-        self do: [ :each | (aBlock value: each) ifTrue: [ out add: each ] ].
-        ^ out ).
-    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
-    detect: aBlock ifNone: noneBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
-        ^ noneBlock value ).
-    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] ).
-    inject: initial into: aBlock = ( | acc |
-        acc := initial.
-        self do: [ :each | acc := aBlock value: acc value: each ].
-        ^ acc ).
-    anySatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
-        ^ false ).
-    allSatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
-        ^ true ).
     asArray = ( | out |
         out := {} new: count.
         1 to: count do: [ :i | out at: i put: (items at: i) ].
         ^ out ).
     asList = ( self ).
-    copy = ( proto withAll: self ).
     reversed = ( proto withAll: self asArray reversed ).
     , other = ( | out |
         out := self copy.
@@ -271,10 +252,7 @@ traits list _AddSlots: (|
     "Two lists are equal when they hold equal things in the same order. A
      list is not equal to an array of the same things."
     = other = (
-        other isList ifFalse: [ ^ false ].
-        count = other size ifFalse: [ ^ false ].
-        1 to: count do: [ :i | (items at: i) = (other at: i) ifFalse: [ ^ false ] ].
-        ^ true ).
+        ^ other isList and: [ self hasAll: other ] ).
     hash = ( self asArray hash ).
     printString = ( 'list ' , self asArray printString ).
 |).
@@ -288,7 +266,8 @@ traits list _AddSlots: (|
  leaves `gone` for its key, so that a search goes on past it; the arrays
  are made again without those when they are full. The table is twice as
  long as the entries may be many, so there is always an empty place."
-traits dictionary _AddSlots: (|
+traits dictionary addSlots: (|
+    parent* = traits collection.
     proto = traits dictionary.
     gone = (| |).
     names = {}.
@@ -314,8 +293,6 @@ traits dictionary _AddSlots: (|
         live := 0.
         ^ self ).
     size = ( live ).
-    isEmpty = ( live = 0 ).
-    notEmpty = ( live > 0 ).
     "The place in the table that has the key's entry, or the empty place
      where a search for it ends."
     find: key = ( | i entry |
@@ -400,7 +377,6 @@ traits dictionary _AddSlots: (|
     addAll: aDictionary = (
         aDictionary keysAndValuesDo: [ :key :thing | self at: key put: thing ].
         ^ aDictionary ).
-    includes: thing = ( self anySatisfy: [ :each | each = thing ] ).
     "The first key that stands for a thing."
     keyAtValue: thing = ( self keyAtValue: thing ifAbsent: [ nil ] ).
     keyAtValue: thing ifAbsent: aBlock = (
@@ -416,20 +392,6 @@ traits dictionary _AddSlots: (|
         out := proto new.
         self keysAndValuesDo: [ :key :thing | (aBlock value: thing) ifTrue: [ out at: key put: thing ] ].
         ^ out ).
-    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
-    detect: aBlock ifNone: noneBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
-        ^ noneBlock value ).
-    inject: initial into: aBlock = ( | acc |
-        acc := initial.
-        self do: [ :each | acc := aBlock value: acc value: each ].
-        ^ acc ).
-    anySatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
-        ^ false ).
-    allSatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
-        ^ true ).
     copy = ( | out |
         out := proto new.
         out addAll: self.
@@ -449,28 +411,20 @@ traits dictionary _AddSlots: (|
 "------------------------------------------------------------------- sets"
 
 "A set is a dictionary whose keys are its things."
-traits set _AddSlots: (|
+traits set addSlots: (|
+    parent* = traits collection.
     proto = traits set.
+    species = ( proto ).
     dictionaries = traits dictionary.
-    lists = traits list.
     held = nil.
     isSet = ( true ).
     new = ( | s |
         s := (| parent* = proto. held := nil |).
         s removeAll.
         ^ s ).
-    withAll: things = ( | s |
-        s := self new.
-        s addAll: things.
-        ^ s ).
     removeAll = ( held := dictionaries new. ^ self ).
     size = ( held size ).
-    isEmpty = ( held isEmpty ).
-    notEmpty = ( held notEmpty ).
     add: thing = ( held at: thing put: true. ^ thing ).
-    addAll: things = (
-        things do: [ :each | self add: each ].
-        ^ things ).
     includes: thing = ( held includesKey: thing ).
     remove: thing = (
         ^ self remove: thing ifAbsent: [ self error: 'the set has no ' , thing printString kind: #missing ] ).
@@ -481,30 +435,6 @@ traits set _AddSlots: (|
     "In the order the things were first added."
     do: aBlock = ( held keysDo: aBlock. ^ self ).
     asArray = ( held keys ).
-    asList = ( lists withAll: held keys ).
-    collect: aBlock = ( | out |
-        out := proto new.
-        self do: [ :each | out add: (aBlock value: each) ].
-        ^ out ).
-    select: aBlock = ( | out |
-        out := proto new.
-        self do: [ :each | (aBlock value: each) ifTrue: [ out add: each ] ].
-        ^ out ).
-    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
-    detect: aBlock ifNone: noneBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
-        ^ noneBlock value ).
-    inject: initial into: aBlock = ( | acc |
-        acc := initial.
-        self do: [ :each | acc := aBlock value: acc value: each ].
-        ^ acc ).
-    anySatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
-        ^ false ).
-    allSatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
-        ^ true ).
-    copy = ( proto withAll: self ).
     "With another's things as well; only those another has too; without
      those another has."
     union: other = ( | out |

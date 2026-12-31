@@ -7,13 +7,13 @@
  needs to know which kind an integer is: one that fits 63 bits is always a
  small one, so there is one way only to have a number.
 
- `_IntLimbs` is the parts of an integer, the least first, without its sign,
- and `_LimbsAsInteger:` makes an integer of such an array."
-traits _AddSlots: (| limbs = (| |) |).
+ `asLimbs` is the parts of an integer, the least first, without its sign,
+ and `limbsAsInteger:` makes an integer of such an array."
+traits addSlots: (| limbs = (| |) |).
 
 "What is done with sizes: arrays of parts, each from 0 to 2^30 - 1. Two
  parts multiplied, and two more added, are still a small integer."
-traits limbs _AddSlots: (|
+traits limbs addSlots: (|
     base = 1073741824.
     top = 1073741823.
     "The size without zeros at its end: how many parts count."
@@ -43,8 +43,8 @@ traits limbs _AddSlots: (|
         1 to: n do: [ :i |
             t := (a at: i) + carry.
             i <= m ifTrue: [ t := t + (b at: i) ].
-            sum at: i put: (t _BitAnd: top).
-            carry := t _BitShift: -30 ].
+            sum at: i put: (t bitAnd: top).
+            carry := t bitShift: -30 ].
         sum at: n + 1 put: carry.
         ^ sum ).
     "The second is not the larger."
@@ -68,8 +68,8 @@ traits limbs _AddSlots: (|
             k := i.
             1 to: m do: [ :j |
                 t := (x * (b at: j)) + (product at: k) + carry.
-                product at: k put: (t _BitAnd: top).
-                carry := t _BitShift: -30.
+                product at: k put: (t bitAnd: top).
+                carry := t bitShift: -30.
                 k := k + 1 ].
             product at: k put: carry ].
         ^ product ).
@@ -96,7 +96,7 @@ traits limbs _AddSlots: (|
             t := self divide: a byPart: (b at: 1).
             ^ { t at: 1. { t at: 2 } } ].
         shift := 0.
-        [ ((b at: n) _BitShift: shift) < 536870912 ] whileTrue: [ shift := shift + 1 ].
+        [ ((b at: n) bitShift: shift) < 536870912 ] whileTrue: [ shift := shift + 1 ].
         v := self left: b by: shift.
         "One part more than it had, also where that is 0."
         m := (self lengthOf: a) - n.
@@ -118,8 +118,8 @@ traits limbs _AddSlots: (|
             carry := 0.
             1 to: n do: [ :i |
                 k := (guess * (v at: i)) + carry.
-                t := (u at: i + j) - (k _BitAnd: top).
-                carry := k _BitShift: -30.
+                t := (u at: i + j) - (k bitAnd: top).
+                carry := k bitShift: -30.
                 t < 0 ifTrue: [ t := t + base. carry := carry + 1 ].
                 u at: i + j put: t ].
             t := (u at: j + n + 1) - carry.
@@ -129,8 +129,8 @@ traits limbs _AddSlots: (|
                 carry := 0.
                 1 to: n do: [ :i |
                     k := (u at: i + j) + (v at: i) + carry.
-                    u at: i + j put: (k _BitAnd: top).
-                    carry := k _BitShift: -30 ].
+                    u at: i + j put: (k bitAnd: top).
+                    carry := k bitShift: -30 ].
                 t := t + carry ].
             u at: j + n + 1 put: t.
             q at: j + 1 put: guess.
@@ -142,9 +142,9 @@ traits limbs _AddSlots: (|
         out := self zeros: a size + parts + 1.
         carry := 0.
         1 to: a size do: [ :i |
-            t := ((a at: i) _BitShift: bits) + carry.
-            out at: i + parts put: (t _BitAnd: top).
-            carry := t _BitShift: -30 ].
+            t := ((a at: i) bitShift: bits) + carry.
+            out at: i + parts put: (t bitAnd: top).
+            carry := t bitShift: -30 ].
         out at: a size + parts + 1 put: carry.
         ^ out ).
     right: a by: n = ( | parts bits size out t |
@@ -156,7 +156,7 @@ traits limbs _AddSlots: (|
         1 to: size do: [ :i |
             t := a at: i + parts.
             i < size ifTrue: [ t := t + ((a at: i + parts + 1) * base) ].
-            out at: i put: ((t _BitShift: 0 - bits) _BitAnd: top) ].
+            out at: i put: ((t bitShift: 0 - bits) bitAnd: top) ].
         ^ out ).
     "How many bits the size takes: none for 0."
     bitsOf: a = ( | n x |
@@ -164,7 +164,7 @@ traits limbs _AddSlots: (|
         n = 0 ifTrue: [ ^ 0 ].
         x := a at: n.
         n := (n - 1) * 30.
-        [ x > 0 ] whileTrue: [ x := x _BitShift: -1. n := n + 1 ].
+        [ x > 0 ] whileTrue: [ x := x bitShift: -1. n := n + 1 ].
         ^ n ).
     "2 raised to n, a float."
     power: n = ( | f x k |
@@ -188,7 +188,7 @@ traits limbs _AddSlots: (|
         out := ''.
         [ (self lengthOf: rest) > 0 ] whileTrue: [
             step := self divide: rest byPart: unit.
-            rest := (step at: 1) _ArrayFrom: 1 Size: (self lengthOf: (step at: 1)).
+            rest := (step at: 1) sized: (self lengthOf: (step at: 1)).
             part := step at: 2.
             said := ''.
             many timesRepeat: [
@@ -200,15 +200,19 @@ traits limbs _AddSlots: (|
         ^ out isEmpty ifTrue: [ '0' ] ifFalse: [ out copyFrom: many to: out size ] ).
 |).
 
-traits number _AddSlots: (|
+traits number addSlots: (|
     limbs = traits limbs.
+|).
+
+traits array addSlots: (|
+    limbsAsInteger: isNegative = ( _LimbsAsInteger: isNegative ).
 |).
 
 "What the VM asks in the place of `+` and the others, of an integer or a
  float, when one of the two is large or what comes of it is. With a float
  it is a sum of floats."
-traits number _AddSlots: (|
-    bothWhole: n = ( self _Kind == #integer and: [ n _Kind == #integer ] ).
+traits number addSlots: (|
+    bothWhole: n = ( self isInteger and: [ n isInteger ] ).
     largeAdd: n = (
         (self bothWhole: n) ifFalse: [ ^ self asFloat + n asFloat ].
         ^ self sum: n negative: n < 0 ).
@@ -217,31 +221,31 @@ traits number _AddSlots: (|
         ^ self sum: n negative: (n < 0) not ).
     "This and the size of n with that sign."
     sum: n negative: minus = ( | a b mine order |
-        a := self _IntLimbs.
-        b := n _IntLimbs.
+        a := self asLimbs.
+        b := n asLimbs.
         mine := self < 0.
-        mine == minus ifTrue: [ ^ (limbs add: a and: b) _LimbsAsInteger: mine ].
+        mine == minus ifTrue: [ ^ (limbs add: a and: b) limbsAsInteger: mine ].
         order := limbs compare: a with: b.
         ^ order < 0
-            ifTrue: [ (limbs from: b take: a) _LimbsAsInteger: minus ]
-            ifFalse: [ (limbs from: a take: b) _LimbsAsInteger: mine ] ).
+            ifTrue: [ (limbs from: b take: a) limbsAsInteger: minus ]
+            ifFalse: [ (limbs from: a take: b) limbsAsInteger: mine ] ).
     largeMultiply: n = (
         (self bothWhole: n) ifFalse: [ ^ self asFloat * n asFloat ].
-        ^ (limbs multiply: self _IntLimbs by: n _IntLimbs) _LimbsAsInteger: ((self < 0) == (n < 0)) not ).
+        ^ (limbs multiply: self asLimbs by: n asLimbs) limbsAsInteger: ((self < 0) == (n < 0)) not ).
     "The nearest float where it does not come out even: from 64 bits of the
      quotient, and one that says whether there was more."
     largeDivide: n = ( | pair shift a b |
         (self bothWhole: n) ifFalse: [ ^ self asFloat / n asFloat ].
         n = 0 ifTrue: [ ^ self error: 'division by zero' kind: #arithmetic ].
-        pair := limbs divide: self _IntLimbs by: n _IntLimbs.
+        pair := limbs divide: self asLimbs by: n asLimbs.
         (limbs lengthOf: (pair at: 2)) = 0 ifTrue: [
-            ^ (pair at: 1) _LimbsAsInteger: ((self < 0) == (n < 0)) not ].
+            ^ (pair at: 1) limbsAsInteger: ((self < 0) == (n < 0)) not ].
         shift := 64 - self bitLength + n bitLength.
-        a := self _IntLimbs.
-        b := n _IntLimbs.
+        a := self asLimbs.
+        b := n asLimbs.
         shift > 0 ifTrue: [ a := limbs left: a by: shift ] ifFalse: [ b := limbs left: b by: 0 - shift ].
         pair := limbs divide: a by: b.
-        a := (pair at: 1) _LimbsAsInteger: false.
+        a := (pair at: 1) limbsAsInteger: false.
         (limbs lengthOf: (pair at: 2)) = 0 ifFalse: [ a := a bitOr: 1 ].
         a := a asFloat.
         (self < 0) == (n < 0) ifFalse: [ a := 0.0 - a ].
@@ -254,15 +258,15 @@ traits number _AddSlots: (|
     "Rounded down, so that what is left has the sign of n."
     largeQuotientAndRemainder: n = ( | pair q r |
         n = 0 ifTrue: [ ^ self error: 'division by zero' kind: #arithmetic ].
-        pair := limbs divide: self _IntLimbs by: n _IntLimbs.
-        q := (pair at: 1) _LimbsAsInteger: ((self < 0) == (n < 0)) not.
-        r := (pair at: 2) _LimbsAsInteger: self < 0.
+        pair := limbs divide: self asLimbs by: n asLimbs.
+        q := (pair at: 1) limbsAsInteger: ((self < 0) == (n < 0)) not.
+        r := (pair at: 2) limbsAsInteger: self < 0.
         (r = 0 or: [ (r < 0) == (n < 0) ]) ifFalse: [ q := q - 1. r := r + n ].
         ^ { q. r } ).
     "Of two large ones, or of a large one and a float."
     largeCompare: n = ( | order |
         (self < 0) == (n < 0) ifFalse: [ ^ self < 0 ifTrue: [ -1 ] ifFalse: [ 1 ] ].
-        order := limbs compare: self _IntLimbs with: n _IntLimbs.
+        order := limbs compare: self asLimbs with: n asLimbs.
         ^ self < 0 ifTrue: [ 0 - order ] ifFalse: [ order ] ).
     largeLess: n = (
         ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) < 0 ] ifFalse: [ self asFloat < n asFloat ] ).
@@ -274,17 +278,17 @@ traits number _AddSlots: (|
         ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) >= 0 ] ifFalse: [ self asFloat >= n asFloat ] ).
     largeEqual: n = (
         ^ (self bothWhole: n) ifTrue: [ (self largeCompare: n) = 0 ] ifFalse: [ self asFloat = n asFloat ] ).
-    largeAnd: n = ( ^ self bits: n with: [ :a :b | a _BitAnd: b ] ).
-    largeOr: n = ( ^ self bits: n with: [ :a :b | a _BitOr: b ] ).
-    largeXor: n = ( ^ self bits: n with: [ :a :b | a _BitXor: b ] ).
+    largeAnd: n = ( ^ self bits: n with: [ :a :b | a bitAnd: b ] ).
+    largeOr: n = ( ^ self bits: n with: [ :a :b | a bitOr: b ] ).
+    largeXor: n = ( ^ self bits: n with: [ :a :b | a bitXor: b ] ).
     "In two's complement -x is what x - 1 is with every bit turned round, so
      a number below zero is worked with as the parts of that, turned round,
      and one that comes out below zero is turned back."
     bits: n with: aBlock = ( | a b mine its minus size out x y top |
         mine := self < 0.
         its := n < 0.
-        a := (mine ifTrue: [ self + 1 ] ifFalse: [ self ]) _IntLimbs.
-        b := (its ifTrue: [ n + 1 ] ifFalse: [ n ]) _IntLimbs.
+        a := (mine ifTrue: [ self + 1 ] ifFalse: [ self ]) asLimbs.
+        b := (its ifTrue: [ n + 1 ] ifFalse: [ n ]) asLimbs.
         minus := (aBlock value: (mine ifTrue: [ -1 ] ifFalse: [ 0 ]) value: (its ifTrue: [ -1 ] ifFalse: [ 0 ])) < 0.
         top := limbs top.
         size := a size max: b size.
@@ -297,17 +301,18 @@ traits number _AddSlots: (|
             x := aBlock value: x value: y.
             minus ifTrue: [ x := top - x ].
             out at: i put: x ].
-        out := out _LimbsAsInteger: false.
+        out := out limbsAsInteger: false.
         ^ minus ifTrue: [ -1 - out ] ifFalse: [ out ] ).
     largeShift: n = (
         n > 2147483648 ifTrue: [ ^ self error: 'an integer of that many bits is not to be had' kind: #limit ].
-        n >= 0 ifTrue: [ ^ (limbs left: self _IntLimbs by: n) _LimbsAsInteger: self < 0 ].
+        n >= 0 ifTrue: [ ^ (limbs left: self asLimbs by: n) limbsAsInteger: self < 0 ].
         self < 0 ifTrue: [ ^ -1 - ((-1 - self) bitShift: n) ].
         n < -4294967296 ifTrue: [ ^ 0 ].
-        ^ (limbs right: self _IntLimbs by: 0 - n) _LimbsAsInteger: false ).
+        ^ (limbs right: self asLimbs by: 0 - n) limbsAsInteger: false ).
 |).
 
-traits integer _AddSlots: (|
+traits integer addSlots: (|
+    asLimbs = ( _IntLimbs ).
     "The bits that are set in both, in either, or in one and not the other.
      A number below zero has its sign to the left of its bits, without end:
      -1 is all of them."
@@ -319,30 +324,30 @@ traits integer _AddSlots: (|
      off is gone: x bitShift: n is x times 2 to the n, rounded down."
     bitShift: n = ( _BitShift: n ).
     "The bit worth 2 to the n: 0 or 1."
-    bitAt: n = ( (self _BitShift: 0 - n) _BitAnd: 1 ).
+    bitAt: n = ( (self bitShift: 0 - n) bitAnd: 1 ).
     "How many bits its size takes: 0 for 0, 8 for 255, 9 for 256."
-    bitLength = ( limbs bitsOf: self _IntLimbs ).
+    bitLength = ( limbs bitsOf: self asLimbs ).
     "In another base, from 2 to 36: 255 printBase: 16 is 'ff'."
     printBase: aBase = ( | said |
-        (aBase _Kind == #integer and: [ aBase between: 2 and: 36 ]) ifFalse: [
+        (aBase isInteger and: [ aBase between: 2 and: 36 ]) ifFalse: [
             ^ self error: 'a base is from 2 to 36' kind: #argument ].
-        said := limbs print: self _IntLimbs base: aBase.
+        said := limbs print: self asLimbs base: aBase.
         ^ self < 0 ifTrue: [ '-' , said ] ifFalse: [ said ] ).
 |).
 
-traits largeInteger _AddSlots: (|
+traits largeInteger addSlots: (|
     parent* = traits integer.
     printString = ( ^ self printBase: 10 ).
     sqrt = ( ^ self asFloat sqrt ).
     "From its first 61 bits and one that says whether there were more, which
      is what rounding to the nearest needs to know."
     asFloat = ( | a bits rest first f |
-        a := self _IntLimbs.
+        a := self asLimbs.
         bits := (limbs bitsOf: a) - 61.
-        first := (limbs right: a by: bits) _LimbsAsInteger: false.
-        rest := (limbs compare: (limbs left: first _IntLimbs by: bits) with: a) = 0.
-        rest ifFalse: [ first := first _BitOr: 1 ].
-        f := first _IntAsFloat.
+        first := (limbs right: a by: bits) limbsAsInteger: false.
+        rest := (limbs compare: (limbs left: first asLimbs by: bits) with: a) = 0.
+        rest ifFalse: [ first := first bitOr: 1 ].
+        f := first asFloat.
         [ bits > 1000 ] whileTrue: [
             bits > 2000 ifTrue: [ bits := 2000 ].
             f := f * (limbs power: 1000).
@@ -351,7 +356,7 @@ traits largeInteger _AddSlots: (|
         ^ self < 0 ifTrue: [ 0.0 - f ] ifFalse: [ f ] ).
 |).
 
-traits float _AddSlots: (|
+traits float addSlots: (|
     asFloat = ( self ).
     "Of one that is beyond the small integers: no fraction is left there, so
      halving it until it is small loses nothing."
@@ -361,6 +366,6 @@ traits float _AddSlots: (|
         n := 0.
         [ x >= 2.0e27 ] whileTrue: [ x := x / 1073741824.0. n := n + 30 ].
         [ x >= 2.0e18 ] whileTrue: [ x := x / 2.0. n := n + 1 ].
-        x := x _FloatTruncated bitShift: n.
+        x := x truncated bitShift: n.
         ^ self < 0 ifTrue: [ 0 - x ] ifFalse: [ x ] ).
 |).

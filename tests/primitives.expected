@@ -1,0 +1,71 @@
+_NumAdd:: number +
+_NumSub:: number -
+_NumMul:: number *
+_NumDiv:: number /
+_NumLT:: number <
+_NumLE:: number <=
+_NumGT:: number >
+_NumGE:: number >=
+_NumEQ:: number =
+_IntDiv:: integer //
+_IntMod:: integer %
+_BitAnd:: integer bitAnd:
+_BitOr:: integer bitOr:
+_BitXor:: integer bitXor:
+_BitShift:: integer bitShift:
+_IntLimbs: integer asLimbs
+_LimbsAsInteger:: array limbsAsInteger:
+_IntPrintString: integer printString
+_IntAsCharacter: integer asCharacter
+_IntAsFloat: integer asFloat
+_FloatPrintString: float printString
+_FloatTruncated: float truncated
+_Sqrt: number sqrt
+_StrSize: string size, symbol size
+_StrHash: string hash, symbol hash
+_StrConcat:: string ,
+_StrEQ:: string =
+_StrAt:: string at:
+_StrCodeAt:: string codeAt:
+_StrFrom:To:: string copyFrom:to:
+_StrPast:From:: string past:from:
+_StrAsSymbol: string asSymbol
+_StrAsFloat: string asFloat
+_StrPrint: string show
+_Output: string show
+_SymAsString: symbol asString
+_ArrayNew:: array new:
+_ArrayFrom:Size:: array from:size:
+_ArraySize: array size
+_ArrayAt:: array at:
+_ArrayAt:Put:: array at:put:
+_ErrorShown:: integer to:by:do:
+_Restart: block whileTrue:, block whileFalse:
+_Value: block value
+_Value:: block value:
+_Value:With:: block value:value:
+_Value:With:With:: block value:value:value:
+_Value:With:With:With:: block value:value:value:value:
+_Protect: block onError:, block on:do:
+_EventualSend:With:: far offers
+_PromiseWhen:Broken:: promise whenResolved:, promise whenBroken:, promise whenResolved:whenBroken:
+_PromiseState: promise state
+_PromiseValue: promise outcome
+_FarEq:: far ==
+_PortCall:: port ask:
+_PortName: port name
+abcde
+3
+false
+e
+list {'aa'. 'bb'. 'cc'. 'dd'. 'ee'}
+{'d'. 'e'}
+{'a'. 'b'. 'c'}
+d
+false
+true
+{3. 2. 1}
+6
+true
+true
+list {1. 2. 3}

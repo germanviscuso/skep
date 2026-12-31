@@ -23,9 +23,9 @@
  the same messages where they make sense, so code that reads lines from
  a stream reads them from a socket. And anything that understands
  nextPutAll: can be where a vat's printing goes (`traits mirror output:`)."
-traits _AddSlots: (| writeStream = (| |). readStream = (| |) |).
+traits addSlots: (| writeStream = (| |). readStream = (| |) |).
 
-traits writeStream _AddSlots: (|
+traits writeStream addSlots: (|
     proto = traits writeStream.
     text = true.
     held = {}.
@@ -81,7 +81,7 @@ traits writeStream _AddSlots: (|
     printString = ( 'a write stream' ).
 |).
 
-traits readStream _AddSlots: (|
+traits readStream addSlots: (|
     proto = traits readStream.
     over = ''.
     at = 0.

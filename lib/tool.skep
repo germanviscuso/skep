@@ -32,9 +32,9 @@
          why: 'Add two numbers'
          takes: { 'a' -> 'number'. 'b' -> 'number' }
          do: [ :a :b | a + b ]"
-traits _AddSlots: (| tool = (| |) |).
+traits addSlots: (| tool = (| |) |).
 
-traits tool _AddSlots: (|
+traits tool addSlots: (|
     proto = traits tool.
     json = traits json.
     lists = traits list.
@@ -89,7 +89,7 @@ traits tool _AddSlots: (|
         (self isTool: anObject) ifTrue: [
             prefix isNil ifTrue: [ ^ { anObject } ].
             ^ { self rename: anObject to: prefix asString } ].
-        anObject _Kind == #far ifTrue: [
+        anObject isFar ifTrue: [
             ^ anObject offers whenResolved: [ :told |
                 (self isBoxOffering: told) ifTrue: [
                     (anObject <- toolList) whenResolved: [ :list |
@@ -101,7 +101,7 @@ traits tool _AddSlots: (|
                             self from: anObject offering: told about: why named: prefix ] ] ] ] ].
         (self isBox: anObject) ifTrue: [ | list |
             list := anObject toolList.
-            list _Kind == #promise ifTrue: [
+            list isPromise ifTrue: [
                 ^ list whenResolved: [ :it | self fromBox: anObject list: it named: prefix ] ].
             ^ self fromBox: anObject list: list named: prefix ].
         ^ self from: anObject offering: anObject offers
@@ -130,10 +130,10 @@ traits tool _AddSlots: (|
     "A far reference is not looked into: what it leads to is asked what
      it offers."
     isTool: anObject = (
-        anObject _Kind == #object ifFalse: [ ^ false ].
+        anObject hasSlots ifFalse: [ ^ false ].
         ^ (anObject understands: #call:) and: [ anObject understands: #schema ] ).
     isBox: anObject = (
-        anObject _Kind == #object ifFalse: [ ^ false ].
+        anObject hasSlots ifFalse: [ ^ false ].
         ^ (anObject understands: #callTool:with:) and: [ anObject understands: #toolList ] ).
     isBoxOffering: told = ( | list call |
         list := false.
@@ -163,7 +163,7 @@ traits tool _AddSlots: (|
             box = aBox.
             itself = itsName.
             call: arguments = (
-                ^ box _Kind == #far
+                ^ box isFar
                     ifTrue: [ box <- callTool: itself with: (self plain: arguments) asText ]
                     ifFalse: [ box callTool: itself with: (self plain: arguments) asText ] ).
         |) ).
@@ -270,10 +270,10 @@ traits tool _AddSlots: (|
         arguments keys do: [ :each |
             (names indexOf: each) = 0 ifTrue: [
                 ^ self error: name , ' takes no ' , each kind: #argument ] ].
-        result := receiver _Kind == #far
+        result := receiver isFar
             ifTrue: [ receiver <- perform: selector with: given ]
             ifFalse: [ receiver _Perform: selector With: given ].
-        result _Kind == #promise ifTrue: [
+        result isPromise ifTrue: [
             ^ result whenResolved: [ :value | { true. self textOf: value. value } ] ].
         result == receiver ifTrue: [ ^ { true. self textOf: result } ].
         ^ { true. self textOf: result. result } ).
@@ -308,7 +308,7 @@ traits tool _AddSlots: (|
      In place of a block it can be a gate (lib/gate.skep), which has a
      person asked once about all that waits for a yes."
     asking: aBlock = (
-        (aBlock _Kind == #object and: [ aBlock understands: #door ])
+        (aBlock hasSlots and: [ aBlock understands: #door ])
             ifTrue: [ ^ self guard: self asking: aBlock door ].
         ^ self guard: self asking: aBlock ).
     guard: aTool asking: aBlock = ( | one |
@@ -321,10 +321,10 @@ traits tool _AddSlots: (|
             call: arguments = ( | asked said text |
                 asked := ask at: 1.
                 text := (maker plain: arguments) asText.
-                said := asked _Kind == #far
+                said := asked isFar
                     ifTrue: [ asked <- value: self name value: text ]
                     ifFalse: [ asked value: self name value: text ].
-                said _Kind == #promise ifTrue: [
+                said isPromise ifTrue: [
                     ^ said whenResolved: [ :it | self call: arguments if: it ] ].
                 ^ self call: arguments if: said ).
             call: arguments if: said = (

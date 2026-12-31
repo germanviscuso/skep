@@ -32,9 +32,9 @@
  is told nothing of but what they are called. An answer in parts is a
  JSON object. The block of `such:` is given what would be the answer; it
  answers true, or a text that says what is asked for, or false."
-traits _AddSlots: (| answer = (| |) |).
+traits addSlots: (| answer = (| |) |).
 
-traits answer _AddSlots: (|
+traits answer addSlots: (|
     proto = traits answer.
     json = traits json.
     lists = traits list.
@@ -47,7 +47,7 @@ traits answer _AddSlots: (|
         thing isString ifTrue: [ ^ self kind: thing asString ].
         thing isArray ifTrue: [ ^ self oneOf: thing ].
         thing isJsonObject ifTrue: [ ^ self schema: thing ].
-        (thing _Kind == #object and: [ (thing understands: #schema) and: [ thing understands: #accept: ] ])
+        (thing hasSlots and: [ (thing understands: #schema) and: [ thing understands: #accept: ] ])
             ifTrue: [ ^ thing ].
         ^ self error: 'this does not say what an answer is to be: ' , thing printString ).
 
@@ -91,7 +91,7 @@ traits answer _AddSlots: (|
                 ^ { true. self thingIn: (among at: at) } ).
         |) ).
     isNamed: thing = (
-        ^ thing _Kind == #object and: [ (thing understands: #key) and: [ thing understands: #value ] ] ).
+        ^ thing hasSlots and: [ (thing understands: #key) and: [ thing understands: #value ] ] ).
     nameOf: thing = (
         (self isNamed: thing) ifTrue: [ ^ thing key asString ].
         thing isString ifTrue: [ ^ thing asString ].

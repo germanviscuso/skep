@@ -11,9 +11,9 @@
 
  What is read from others is doubted: `fromHex` and `fromBase64` answer nil
  for a string that is not what it should be."
-traits _AddSlots: (| sha256 = (| |) |).
+traits addSlots: (| sha256 = (| |) |).
 
-traits sha256 _AddSlots: (|
+traits sha256 addSlots: (|
     mask = 4294967295.
     "The first 32 bits of the fractions of the square roots of the first 8
      primes, and of the cube roots of the first 64 (FIPS 180-4)."
@@ -76,7 +76,7 @@ traits sha256 _AddSlots: (|
         1 to: 8 do: [ :i | state at: i put: ((state at: i) + (w at: i) bitAnd: mask) ] ).
 |).
 
-traits integer _AddSlots: (|
+traits integer addSlots: (|
     "So many bytes, the one worth most first: 258 asBytes: 3 is the bytes
      0, 1 and 2. An error for a number that has more, or is below zero."
     asBytes: n = ( | s x |
@@ -90,7 +90,7 @@ traits integer _AddSlots: (|
         ^ s ).
 |).
 
-traits string _AddSlots: (|
+traits string addSlots: (|
     bytesHash = traits sha256.
     bytesOut = traits writeStream.
     sixes = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.

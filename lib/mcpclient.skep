@@ -43,9 +43,9 @@
 
  Both generations of the protocol are spoken, and which one a server
  speaks is found out by asking it: see lib/mcp.skep."
-traits _AddSlots: (| mcpClient = (| |) |).
+traits addSlots: (| mcpClient = (| |) |).
 
-traits mcpClient _AddSlots: (|
+traits mcpClient addSlots: (|
     proto = traits mcpClient.
     json = traits json.
     vats = traits vat.

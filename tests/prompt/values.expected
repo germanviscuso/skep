@@ -5,7 +5,7 @@ skep> 5
 skep> 'text'
 skep> nil
 skep> (| a. b |)
-skep> (| parent*. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. bitAnd:. bitOr:. bitXor:. bitNot. bitShift:. bitAt:. bitLength. printBase:. hash. isInteger. even. odd. asInteger. truncated. asBytes: |)
+skep> (| parent*. isInteger. //. %. \\. asFloat. asCharacter. isEven. printString. to:do:. to:by:do:. timesRepeat:. asLimbs. bitAnd:. bitOr:. bitXor:. bitNot. bitShift:. bitAt:. bitLength. printBase:. hash. even. odd. asInteger. truncated. asBytes: |)
 skep> printed
 'printed'
 skep> skep> skep> 1

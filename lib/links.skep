@@ -43,12 +43,12 @@
  image it has a stand-in, and what programs hold is a plain far reference
  to that. Whatever a stand-in is sent it passes on. The VM knows nothing
  of links. SPEC.md has what is said over one (Links)."
-traits _AddSlots: (|
+traits addSlots: (|
     links = (| |). linkDoor = (| |). linkKeeper = (| |). linkPorter = (| |).
     link = (| |). linkReader = (| |). standIn = (| |).
 |).
 
-traits links _AddSlots: (|
+traits links addSlots: (|
     proto = traits links.
     vats = traits vat.
     doors = traits linkDoor.
@@ -157,7 +157,7 @@ traits links _AddSlots: (|
 "A place where others come in, and what is published there, which is
  with a keeper in a vat of its own, and a porter in another waits at the
  socket."
-traits linkDoor _AddSlots: (|
+traits linkDoor addSlots: (|
     proto = traits linkDoor.
     vats = traits vat.
     keepers = traits linkKeeper.
@@ -210,7 +210,7 @@ traits linkDoor _AddSlots: (|
     printString = ( 'a door at ' , place printString ).
 |).
 
-traits linkKeeper _AddSlots: (|
+traits linkKeeper addSlots: (|
     proto = traits linkKeeper.
     vats = traits vat.
     porters = traits linkPorter.
@@ -238,7 +238,7 @@ traits linkKeeper _AddSlots: (|
 
 "Waits at the socket and starts a link for each who comes, for as long as
  it is open."
-traits linkPorter _AddSlots: (|
+traits linkPorter addSlots: (|
     vats = traits vat.
     ends = traits link.
     listeners = traits listener.
@@ -271,7 +271,7 @@ traits linkPorter _AddSlots: (|
  in a frame too, its half of the handshake (lib/noise.skep), the one who
  comes first. Everything after that is sealed: the count is that of the
  sealed bytes, 16 more than there are inside."
-traits link _AddSlots: (|
+traits link addSlots: (|
     proto = traits link.
     vats = traits vat.
     wires = traits wire.
@@ -405,7 +405,7 @@ traits link _AddSlots: (|
             onError: [ :e | self lose: 'the other end is gone' ].
         ^ self ).
     refer: value = ( | entry |
-        (value _Kind == #object and: [ value _Understands: #standInNumber ])
+        ((mirrors typeOf: value) == #object and: [ value _Understands: #standInNumber ])
             ifTrue: [ ^ { false. value standInNumber } ].
         ours keysAndValuesDo: [ :n :each |
             ((each at: 1) _Eq: value) ifTrue: [ named add: each. ^ { true. n } ] ].
@@ -470,7 +470,7 @@ traits link _AddSlots: (|
         k := message at: 3.
         m := message at: 4.
         t := message at: 5.
-        (k _Kind == #symbol and: [ m _Kind == #string and: [ t _Kind == #string ] ]) ifFalse: [ self unclear ].
+        (k isSymbol and: [ m isString and: [ t isString ] ]) ifFalse: [ self unclear ].
         r break: (self errorOf: k saying: m trace: t) ).
     "An error as the VM makes them: these slots in this order."
     errorOf: k saying: m trace: t = (
@@ -494,12 +494,12 @@ traits link _AddSlots: (|
         q := message at: 2.
         selector := message at: 4.
         arguments := message at: 5.
-        ((message at: 3) isInteger and: [ selector _Kind == #symbol and: [ arguments isArray ] ]) ifFalse: [ self unclear ].
+        ((message at: 3) isInteger and: [ selector isSymbol and: [ arguments isArray ] ]) ifFalse: [ self unclear ].
         to := self ours: (message at: 3).
         self finish: ([ to _EventualSend: selector With: arguments ] onError: [ :e | ^ self tell: e for: q ]) for: q ).
     "Answer q with what a value or a promise comes to."
     finish: value for: q = (
-        value _Kind == #promise ifFalse: [ self say: { #answer. q. value } about: q. ^ nil ].
+        (mirrors typeOf: value) == #promise ifFalse: [ self say: { #answer. q. value } about: q. ^ nil ].
         value whenResolved: [ :v | self say: { #answer. q. v } about: q. nil ]
               whenBroken: [ :e | self tell: e for: q. nil ].
         ^ nil ).
@@ -573,7 +573,7 @@ traits link _AddSlots: (|
 |).
 
 "Waits for what comes and hands it to the link, whole."
-traits linkReader _AddSlots: (|
+traits linkReader addSlots: (|
     vats = traits vat.
     connections = traits connection.
     version = 'skep link 2'.

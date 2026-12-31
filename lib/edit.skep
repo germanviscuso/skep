@@ -27,9 +27,9 @@
  except that nothing in it acts as an editing key. A terminal that does
  not mark pastes sends them as typing, which works too, a line at a
  time."
-traits _AddSlots: (| lineEditor = (| |) |).
+traits addSlots: (| lineEditor = (| |) |).
 
-traits lineEditor _AddSlots: (|
+traits lineEditor addSlots: (|
     proto = traits lineEditor.
     "How many bytes a line may have."
     most = 16383.

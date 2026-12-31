@@ -13,12 +13,12 @@ error: the turn used all the fuel a turn may use in this vat (2000)
   in count:
   in <top>
 the turn used all the fuel a turn may use in this vat (2000)
-in count:
-661
+count: could not send + to 660
+660
 error: the turn used all the fuel a turn may use in this vat (2000)
   in count:
   in <top>
-1328
+1327
 5000
 nil
 nil

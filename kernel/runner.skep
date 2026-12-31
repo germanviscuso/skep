@@ -25,9 +25,9 @@
  program's status say so; and `statement`, which says that a turn the
  vat may keep is a statement's, of which the runner will say what there
  is to say."
-traits _AddSlots: (| runner = (| |). reader = (| |) |).
+traits addSlots: (| runner = (| |). reader = (| |) |).
 
-traits runner _AddSlots: (|
+traits runner addSlots: (|
     proto = traits runner.
     readers = traits reader.
     mirrors = traits mirror.
@@ -97,7 +97,7 @@ traits runner _AddSlots: (|
                     nil ] ].
         "A promise that a statement answers is about to be shown, broken
          or not: if it breaks, that is not an error nobody heard of."
-        (echoes and: [ held notNil and: [ (held at: 1) _Kind == #promise ] ])
+        (echoes and: [ held notNil and: [ (mirrors typeOf: (held at: 1)) == #promise ] ])
             ifTrue: [ (held at: 1) whenBroken: [ :e | nil ] ].
         done := true ).
     "The turn came to an end, as itself or as another: a statement that
@@ -165,7 +165,7 @@ traits runner _AddSlots: (|
             value := held at: 1.
             held := nil.
             shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
-            shown _Kind == #string ifTrue: [ (shown , '\n') print ] ].
+            shown isString ifTrue: [ (shown , '\n') print ] ].
         reader <- shown.
         ^ nil ).
 
@@ -194,7 +194,7 @@ traits runner _AddSlots: (|
 |).
 
 "What reads the text: a vat's first object, and all there is in it."
-traits reader _AddSlots: (|
+traits reader addSlots: (|
     compilers = traits compiler.
     images = traits image.
     vats = traits vat.

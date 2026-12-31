@@ -29,7 +29,7 @@
  from what was before: a conversation in a slot of that name (or one
  named with the question, `ask:in:`), and a memory in a slot named
  `memory` (lib/memory.skep)."
-traits _AddSlots: (| model = (| |). message = (| |). conversation = (| |). task = (| |) |).
+traits addSlots: (| model = (| |). message = (| |). conversation = (| |). task = (| |) |).
 
 "A model to talk to: a port, and how it is asked. The port is given one
  text and answers one. The text is a line, `skep converse 1`, and then a
@@ -61,7 +61,7 @@ traits _AddSlots: (| model = (| |). message = (| |). conversation = (| |). task 
 
  An agent takes one in its slot `model`, and a synthesiser in place of a
  port (`traits synthesiser on: large`)."
-traits model _AddSlots: (|
+traits model addSlots: (|
     proto = traits model.
     json = traits json.
     messages = traits message.
@@ -152,20 +152,20 @@ traits model _AddSlots: (|
             called = ( under called ).
             printString = ( under printString , ' within a budget' ).
             ask: request = (
-                budget _Kind == #far ifTrue: [
+                budget isFar ifTrue: [
                     ^ self error: 'a budget in another vat cannot be asked for a method' ].
                 budget take.
                 ^ under ask: request ).
             answer: aConversation with: tools = (
-                budget _Kind == #far ifTrue: [
+                budget isFar ifTrue: [
                     ^ (budget <- take) whenResolved: [ :x |
                         self count: (under answer: aConversation with: tools) ] ].
                 budget take.
                 ^ self count: (under answer: aConversation with: tools) ).
             count: said = (
-                said _Kind == #promise ifTrue: [
+                said isPromise ifTrue: [
                     ^ said whenResolved: [ :it | self count: it ] ].
-                budget _Kind == #far
+                budget isFar
                     ifTrue: [ budget <- spend: said tokens ]
                     ifFalse: [ budget spend: said tokens ].
                 ^ said ).
@@ -175,7 +175,7 @@ traits model _AddSlots: (|
 |).
 
 "One thing said in a conversation, and by whom."
-traits message _AddSlots: (|
+traits message addSlots: (|
     proto = traits message.
     json = traits json.
     role = nil.
@@ -247,7 +247,7 @@ traits message _AddSlots: (|
  has half a task in it. One that failed leaves nothing there, and two
  that are under way at once do not wait for each other; neither knows then
  what the other was asked."
-traits conversation _AddSlots: (|
+traits conversation addSlots: (|
     proto = traits conversation.
     kinds = traits message.
     lists = traits list.
@@ -329,7 +329,7 @@ traits conversation _AddSlots: (|
 
  `state` is #new, #working, #waiting (for tools in other vats) or #done.
  A task that failed is left as it stood, and `run` goes on with it."
-traits task _AddSlots: (|
+traits task addSlots: (|
     proto = traits task.
     conversations = traits conversation.
     makers = traits tool.
@@ -387,7 +387,7 @@ traits task _AddSlots: (|
         (agent understands: #model) ifFalse: [
             ^ self error: 'this agent has no model to ask' ].
         given := agent model.
-        ^ given _Kind == #port ifTrue: [ models on: given ] ifFalse: [ given ] ).
+        ^ given isPort ifTrue: [ models on: given ] ifFalse: [ given ] ).
 
     "What the agent remembers with, or nil. An agent may have a slot of
      this name for something else: a memory is what has an overview, and
@@ -395,12 +395,12 @@ traits task _AddSlots: (|
     memory = ( | given |
         (agent understands: #memory) ifFalse: [ ^ nil ].
         given := agent memory.
-        given _Kind == #far ifTrue: [ ^ given ].
+        given isFar ifTrue: [ ^ given ].
         ^ (given understands: #overview) ifTrue: [ given ] ifFalse: [ nil ] ).
     "What it has to show before this question, if it is one that makes
      a difference by that."
     overviewOf: held = (
-        held _Kind == #far ifTrue: [
+        held isFar ifTrue: [
             ^ (held <- overviewFor: question) whenBroken: [ :e |
                 e kind == #notUnderstood ifTrue: [ held <- overview ] ifFalse: [ e pass ] ] ].
         ^ (held understands: #overviewFor:) ifTrue: [ held overviewFor: question ] ifFalse: [ held overview ] ).
@@ -421,7 +421,7 @@ traits task _AddSlots: (|
         (self waits: all) ifFalse: [ self open: all. ^ self go ].
         state := #waiting.
         all := all collect: [ :each |
-            each _Kind == #promise
+            each isPromise
                 ifFalse: [ each ]
                 ifTrue: [
                     each whenBroken: [ :e |
@@ -432,7 +432,7 @@ traits task _AddSlots: (|
      its own (`#shop -> anObject`)."
     toolsOf: thing = (
         thing == agent ifTrue: [ ^ self own ].
-        (thing _Kind == #object and: [ (thing understands: #key) and: [ thing understands: #value ] ])
+        (thing hasSlots and: [ (thing understands: #key) and: [ thing understands: #value ] ])
             ifTrue: [ ^ makers from: thing value named: thing key ].
         ^ makers from: thing ).
     "An agent's own methods, without what makes it an agent: it is not
@@ -513,7 +513,7 @@ traits task _AddSlots: (|
         [ rounds < mind rounds ] whileTrue: [
             rounds := rounds + 1.
             said := mind answer: conversation with: self toldTools.
-            said _Kind == #promise ifTrue: [
+            said isPromise ifTrue: [
                 state := #waiting.
                 ^ said
                     whenResolved: [ :it | self goAfter: (self hear: it) ]
@@ -601,7 +601,7 @@ traits task _AddSlots: (|
             aBlock value: outcome value: tool
                    value: (hidden or: [ outcome size = 4 and: [ (outcome at: 4) == true ] ]) ].
         result := [ tool call: arguments ] onError: [ :e | self failure: e ].
-        result _Kind == #promise ifTrue: [
+        result isPromise ifTrue: [
             ^ result
                 whenResolved: [ :value | done value: (makers outcome: value) ]
                 whenBroken: [ :e | done value: (self failure: e) ] ].
@@ -653,7 +653,7 @@ traits task _AddSlots: (|
         all at: reader name put: reader ).
 
     waits: things = (
-        things do: [ :each | each _Kind == #promise ifTrue: [ ^ true ] ].
+        things do: [ :each | each isPromise ifTrue: [ ^ true ] ].
         ^ false ).
     "Run a block once every promise in an array has come to something,
      which is put in its place: now, if none is one. Answers what the
@@ -662,7 +662,7 @@ traits task _AddSlots: (|
     when: things do: aBlock = ( self when: things from: 1 do: aBlock ).
     when: things from: first do: aBlock = (
         first to: things size do: [ :i |
-            (things at: i) _Kind == #promise ifTrue: [
+            (things at: i) isPromise ifTrue: [
                 ^ (things at: i) whenResolved: [ :value |
                     things at: i put: value.
                     self when: things from: i + 1 do: aBlock ] ] ].
@@ -672,7 +672,7 @@ traits task _AddSlots: (|
 
 "What every agent can be asked. It says why, so an agent that is handed to
  another is a tool of that one's."
-traits agent _AddSlots: (|
+traits agent addSlots: (|
     tasks = traits task.
     ask: aString = ? 'Ask this agent to find something out or to do something. It answers with a text'
         ( ^ (self task: aString) run ).

@@ -15,12 +15,12 @@
  A method that needs the time has to be handed the clock, and a recording
  of a run holds what the clock said."
 
-traits _AddSlots: (| date = (| |). dateTime = (| |). clock = (| |) |).
+traits addSlots: (| date = (| |). dateTime = (| |). clock = (| |) |).
 
 "Kept as the number of days since 1 January 1970. The arithmetic is
  Howard Hinnant's for the proleptic Gregorian calendar; // and \\ round
  down, so it holds before 1970 and before year 0 as well."
-traits date _AddSlots: (|
+traits date addSlots: (|
     proto = traits date.
     days = 0.
 
@@ -114,7 +114,7 @@ traits date _AddSlots: (|
 "Kept as microseconds since 1 January 1970 00:00 UTC, with the minutes
  east of UTC it is shown in. Two with the same microseconds are the same
  instant and are equal, whatever their offsets."
-traits dateTime _AddSlots: (|
+traits dateTime addSlots: (|
     proto = traits dateTime.
     dates = traits date.
     micros = 0.
@@ -215,11 +215,11 @@ traits dateTime _AddSlots: (|
           (dates two: away // 60) , ':' , (dates two: away \\ 60) ).
 |).
 
-traits date _AddSlots: (| times = traits dateTime |).
+traits date addSlots: (| times = traits dateTime |).
 
 "A clock asks a port what time it is. The port answers the microseconds
  since 1 January 1970 UTC and the minutes east of UTC where it is."
-traits clock _AddSlots: (|
+traits clock addSlots: (|
     proto = traits clock.
     times = traits dateTime.
     port = nil.

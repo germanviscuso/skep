@@ -36,7 +36,7 @@
  code is given something that stands for it: it prints as the object
  does, can be handed to a tool, and understands nothing. A tool in
  another vat is waited for where it is called."
-traits _AddSlots: (| coder = (| |). codeRunner = (| |). codeBench = (| |). codeThing = (| |) |).
+traits addSlots: (| coder = (| |). codeRunner = (| |). codeBench = (| |). codeThing = (| |) |).
 
 "How the tools of a task are said in code. A tool made of a method is that
  message (`shop sell: 3 at: 4`), to the name its object was handed over
@@ -44,7 +44,7 @@ traits _AddSlots: (| coder = (| |). codeRunner = (| |). codeBench = (| |). codeT
  of its arguments, and the others by their own names in any order: `files
  read_text_file: path head: 10`. One that takes nothing is its name
  alone."
-traits coder _AddSlots: (|
+traits coder addSlots: (|
     proto = traits coder.
     json = traits json.
     vats = traits vat.
@@ -190,7 +190,7 @@ Your tools are messages in this code, written as follows, with your values in pl
 
 "What runs in the vat that is started for the code. A turn that waits for
  a tool is paused, and the turn the answer arrives in goes on with it."
-traits codeRunner _AddSlots: (|
+traits codeRunner addSlots: (|
     json = traits json.
     vats = traits vat.
     mirrors = traits mirror.
@@ -294,7 +294,7 @@ traits codeRunner _AddSlots: (|
 "The top level of such code, or the stand-in for one object under a name.
  It has nothing of its own for the code to get hold of: whatever it is
  sent goes to the runner, which looks for it among the tools."
-traits codeBench _AddSlots: (|
+traits codeBench addSlots: (|
     proto = traits codeBench.
     group = nil.
     for: aGroup asking: aBlock = (
@@ -308,13 +308,13 @@ traits codeBench _AddSlots: (|
 |).
 
 "What stands in the code for an object that stays where it is."
-traits codeThing _AddSlots: (|
+traits codeThing addSlots: (|
     proto = traits codeThing.
     called: aName printing: aText = (
         (| parent* = proto. called = aName. text = aText |) ).
     called = nil.
     isThing: value = (
-        ^ value _Kind == #object and: [ (value understands: #isCodeThing) and: [ value called isString ] ] ).
+        ^ value hasSlots and: [ (value understands: #isCodeThing) and: [ value called isString ] ] ).
     isCodeThing = ( true ).
     = other = ( ^ (self isThing: other) and: [ called = other called ] ).
     printString = ( called isNil ifTrue: [ 'a stand-in' ] ifFalse: [ text ] ).

@@ -1,0 +1,70 @@
+"What the values of the language are made of: which methods name a primitive.
+ It should be one for each, small, with all else sending messages; where a
+ primitive is in two, there is a reason (SPEC.md, Primitives)."
+theInstructions := (traits mirror on: nil) instructions.
+thePrimitives := (traits mirror on: nil) primitives.
+survey := (|
+    mirrors = traits mirror.
+    lists = traits list.
+    instructions = theInstructions.
+    primitives = thePrimitives.
+    found := nil.
+    begin = ( found := primitives collect: [ :each | lists new ] ).
+    look: anObject named: aName = ( | m |
+        m := mirrors on: anObject.
+        m names do: [ :each |
+            (m kindOf: each) == #method ifTrue: [
+                self parts: (m partsOf: each) in: aName , ' ' , each asString ] ] ).
+    parts: parts in: where = ( | code at entry |
+        code := parts at: 5.
+        at := 0.
+        [ at < code size ] whileTrue: [
+            entry := instructions at: (code at: at + 1) + 1.
+            (entry at: 1) == #primitive ifTrue: [ self note: (code at: at + 2) + 1 in: where ].
+            at := at + (entry at: 2) ].
+        "The blocks in it."
+        (parts at: 6) do: [ :each |
+            (each isArray and: [ each size = 2 and: [ (each at: 1) == #method ] ]) ifTrue: [
+                self parts: (each at: 2) in: where ] ] ).
+    note: n in: where = (
+        ((found at: n) includes: where) ifFalse: [ (found at: n) add: where ] ).
+|).
+survey begin.
+#(#number #integer #float #string #symbol #collection #sequence #array #block #boolean #true #false #nil #promise #far #port #list #dictionary #set)
+    do: [ :each | survey look: (traits perform: each with: {}) named: each asString ].
+survey primitives doWithIndex: [ :each :i | | where |
+    where := survey found at: i.
+    where size > 0 ifTrue: [
+        (each at: 1) asString print. ': ' print.
+        (where inject: '' into: [ :all :one | all isEmpty ifTrue: [ one ] ifFalse: [ all , ', ' , one ] ]) printLine ] ].
+
+"A collection needs `do:` and `size`, a sequence `at:` and `size`."
+letters := (| parent* = traits sequence. size = ( 5 ). at: i = ( (i + 96) asCharacter ) |).
+(letters inject: '' into: [ :all :each | all , each ]) printLine.
+(letters indexOf: 'c') printLine.
+(letters includes: 'z') printLine.
+letters last printLine.
+(letters collect: [ :each | each , each ]) printLine.
+(letters select: [ :each | each > 'c' ]) asArray printLine.
+(letters reject: [ :each | each > 'c' ]) asArray printLine.
+(letters detect: [ :each | each > 'c' ]) printLine.
+(letters asArray = letters) printLine.
+(letters asArray hasAll: letters) printLine.
+countdown := (| parent* = traits collection. size = ( 3 ). do: aBlock = ( 3 to: 1 by: -1 do: [ :i | aBlock value: i ] ) |).
+countdown asArray printLine.
+(countdown inject: 0 into: [ :a :b | a + b ]) printLine.
+(countdown anySatisfy: [ :each | each = 2 ]) printLine.
+countdown notEmpty printLine.
+countdown asList sorted printLine.
+
+"What things say they are is what the VM takes them for."
+one := (| x = 1 |).
+{ 1. 2.5. 'a'. #a. {}. [ 1 ]. nil. true. one. traits vat current. one <- yourself. 100000000000000000000. letters }
+    do: [ :each | | kind |
+        kind := traits mirror typeOf: each.
+        (each hasSlots = (kind == #object)
+            and: [ each isInteger = (kind == #integer)
+            and: [ each isArray = (kind == #array)
+            and: [ each isPromise = (kind == #promise)
+            and: [ each isSymbol = (kind == #symbol)
+            and: [ each isFar = (kind == #far) ] ] ] ] ]) ifFalse: [ kind printLine ] ].

@@ -5,7 +5,7 @@ big := traits array new: 40000.
 1 to: 40000 do: [ :i | big at: i put: i printString ].
 (big at: 1) printLine.
 (big at: 40000) printLine.
-(_HeapUsed > 1048576) printLine.
+(traits vat current heapUsed > 1048576) printLine.
 
 "Runaway recursion is stopped rather than exhausting memory."
 spin := (| forever = ( self forever ) |).

@@ -24,9 +24,9 @@
  Like every way out this is a port the host hands to the top level and to
  nobody else. Whoever holds `sockets`, or anything made from it, can
  connect anywhere the machine can."
-traits _AddSlots: (| sockets = (| |). listener = (| |). connection = (| |) |).
+traits addSlots: (| sockets = (| |). listener = (| |). connection = (| |) |).
 
-traits connection _AddSlots: (|
+traits connection addSlots: (|
     proto = traits connection.
     port = nil.
     id = 0.
@@ -127,7 +127,7 @@ traits connection _AddSlots: (|
 
 "A command that goes on beside this program (`processes start:`, in
  lib/os.skep): a connection to what it reads and writes."
-traits program _AddSlots: (|
+traits program addSlots: (|
     parent* = traits connection.
     proto = traits program.
     on: aPort id: aNumber = (
@@ -137,7 +137,7 @@ traits program _AddSlots: (|
     printString = ( 'a program' ).
 |).
 
-traits listener _AddSlots: (|
+traits listener addSlots: (|
     proto = traits listener.
     connections = traits connection.
     port = nil.
@@ -156,7 +156,7 @@ traits listener _AddSlots: (|
     printString = ( 'a listener' ).
 |).
 
-traits sockets _AddSlots: (|
+traits sockets addSlots: (|
     proto = traits sockets.
     listeners = traits listener.
     connections = traits connection.

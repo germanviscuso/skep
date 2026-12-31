@@ -6,8 +6,8 @@
 
  Whoever holds the promise can wait on it and send to it, and cannot
  settle it. It is settled once: a second resolve: or break: is an error."
-traits _AddSlots: (| resolver = (| |) |).
-traits resolver _AddSlots: (|
+traits addSlots: (| resolver = (| |) |).
+traits resolver addSlots: (|
     proto = traits resolver.
     new = ( | made |
         made := (| parent* = proto. promise := nil |).

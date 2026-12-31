@@ -11,7 +11,7 @@ p := nil.
  is over.)"
 result := [
     p := v root <- chain.
-    1 to: 30000 do: [ :i | i yourself ].
+    1 to: 12000 do: [ :i | i yourself ].
     v state printLine.
     image save: 'skep-test.image' ] value.
 p printLine.

@@ -36,9 +36,9 @@
  them from anything that understands `nextLine` (the console, a
  connection) and prints the answers; `serveFrom:to:` writes them to
  anything that understands `nextPutAll:`."
-traits _AddSlots: (| mcpServer = (| |) |).
+traits addSlots: (| mcpServer = (| |) |).
 
-traits mcpServer _AddSlots: (|
+traits mcpServer addSlots: (|
     proto = traits mcpServer.
     json = traits json.
     makers = traits tool.
@@ -68,7 +68,7 @@ traits mcpServer _AddSlots: (|
      or a box of tools. For one in another vat this answers a promise."
     offer: anObject = ( | made |
         made := makers from: anObject.
-        made _Kind == #promise ifTrue: [ ^ made whenResolved: [ :all | self addAll: all ] ].
+        made isPromise ifTrue: [ ^ made whenResolved: [ :all | self addAll: all ] ].
         ^ self addAll: made ).
     addAll: some = ( some do: [ :each | self add: each ]. ^ self ).
 
@@ -79,7 +79,7 @@ traits mcpServer _AddSlots: (|
         [ line := input nextLine. line notNil ] whileTrue: [
             reply := self answer: line.
             "The next line is read when this one has been answered."
-            reply _Kind == #promise ifTrue: [
+            reply isPromise ifTrue: [
                 ^ reply whenResolved: [ :it | aBlock value: it. self serve: input with: aBlock ] ].
             reply notNil ifTrue: [ aBlock value: reply ] ].
         ^ nil ).
@@ -88,7 +88,7 @@ traits mcpServer _AddSlots: (|
      a client sends is an error here: it is answered with one."
     answer: aLine = ( | reply |
         reply := self safely: [ self read: aLine ].
-        reply _Kind == #promise ifTrue: [ ^ reply whenResolved: [ :it | json write: it ] ].
+        reply isPromise ifTrue: [ ^ reply whenResolved: [ :it | json write: it ] ].
         ^ reply isNil ifTrue: [ nil ] ifFalse: [ json write: reply ] ).
     "The same for a message that has been read, and not written out."
     answerMessage: aMessage = ( ^ self safely: [ self message: aMessage ] ).
@@ -185,7 +185,7 @@ traits mcpServer _AddSlots: (|
         (json isObject: arguments)
             ifFalse: [ ^ self refuse: id code: -32602 saying: 'Invalid params: arguments is an object' ].
         outcome := [ tool call: arguments ] onError: [ :e | self failed: e ].
-        outcome _Kind == #promise ifTrue: [
+        outcome isPromise ifTrue: [
             ^ outcome whenResolved: [ :it | self told: it into: r id: id signed: isSigned ]
                       whenBroken: [ :e | self told: (self failed: e) into: r id: id signed: isSigned ] ].
         ^ self told: outcome into: r id: id signed: isSigned ).

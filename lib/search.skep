@@ -20,9 +20,9 @@
  them are the same, which goes for any language written with letters.
 
  It knows words and not what they mean: `car` does not find `automobile`."
-traits _AddSlots: (| searchIndex = (| |) |).
+traits addSlots: (| searchIndex = (| |) |).
 
-traits searchIndex _AddSlots: (|
+traits searchIndex addSlots: (|
     proto = traits searchIndex.
     dictionaries = traits dictionary.
     lists = traits list.
@@ -185,7 +185,7 @@ traits searchIndex _AddSlots: (|
 "What a word is made of, a byte at a time: letters, digits, and whatever is
  beyond ASCII; what is between words is all the rest; and what `plain:` need
  not look at is ASCII."
-traits searchIndex _AddSlots: (|
+traits searchIndex addSlots: (|
     inWord = traits string setOf: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
     between = traits string setWithout: 'abcdefghijklmnopqrstuvwxyz0123456789_'.
     simple = traits string setWithout: ''.

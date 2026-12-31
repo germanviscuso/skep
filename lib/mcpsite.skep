@@ -16,16 +16,16 @@
  or what one was allowed would not be what the other does. Those before it
  may have a session, and this has none: nothing is remembered between two
  requests, so a client can be answered by an image that was started since."
-traits _AddSlots: (| mcpEndpoint = (| |) |).
+traits addSlots: (| mcpEndpoint = (| |) |).
 
-traits site _AddSlots: (|
+traits site addSlots: (|
     endpoints = traits mcpEndpoint.
     tools: aServer at: aPath = ( | end |
         end := endpoints for: aServer.
         ^ self post: aPath do: [ :r | end answer: r ] ).
 |).
 
-traits mcpEndpoint _AddSlots: (|
+traits mcpEndpoint addSlots: (|
     proto = traits mcpEndpoint.
     json = traits json.
     marking = traits mcpWeb.
@@ -46,7 +46,7 @@ traits mcpEndpoint _AddSlots: (|
         problem isNil ifFalse: [
             ^ self say: (server refuse: (message at: 'id') code: -32020 saying: 'Header mismatch: ' , problem) status: 400 to: r ].
         reply := server answerMessage: message.
-        reply _Kind == #promise ifTrue: [ ^ reply whenResolved: [ :it | self said: it for: message to: r ] ].
+        reply isPromise ifTrue: [ ^ reply whenResolved: [ :it | self said: it for: message to: r ] ].
         ^ self said: reply for: message to: r ).
     said: reply for: message to: r = ( | e code |
         reply isNil ifTrue: [ ^ r status: 202 ].

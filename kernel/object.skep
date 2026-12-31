@@ -20,10 +20,24 @@ traits object _AddSlots: (|
     copy = ( | made | made := self clone. made postCopy. ^ made ).
     postCopy = ( self ).
     == other = ( _Eq: other ).
-    = other = ( _Eq: other ).
+    = other = ( self == other ).
     ~= other = ( (self = other) not ).
     isNil = ( false ).
     notNil = ( true ).
+    "What a thing is, for whoever is given one of many. The kinds of the
+     VM's own values say so themselves; `hasSlots` is true of what was
+     written `(| ... |)`. (What a value is whatever it says of itself, a
+     mirror knows: `traits mirror typeOf: aValue`.)"
+    hasSlots = ( true ).
+    isNumber = ( false ).
+    isInteger = ( false ).
+    isFloat = ( false ).
+    isString = ( false ).
+    isSymbol = ( false ).
+    isArray = ( false ).
+    isPromise = ( false ).
+    isFar = ( false ).
+    isPort = ( false ).
     ifNil: aBlock = ( self ).
     ifNotNil: aBlock = ( aBlock value: self ).
     printString = ( _ObjPrintString ).
@@ -58,7 +72,7 @@ traits object _AddSlots: (|
     attempt: aBlock asking: some ensuring: aCheck otherwise: aHandler = ( | ports why result |
         ports := some isNil
             ifTrue: [ nil ]
-            ifFalse: [ some collect: [ :each | each _Kind == #port ifTrue: [ each ] ifFalse: [ each port ] ] ].
+            ifFalse: [ some collect: [ :each | each isPort ifTrue: [ each ] ifFalse: [ each port ] ] ].
         "The vat is kept as it stands here. This answers nil; and it
          answers once more, the reason, if the attempt is undone, with
          everything as it was when it answered the first time."
@@ -136,7 +150,7 @@ traits object _AddSlots: (|
                                         list }.
                                     count := count + 1 ] ] ] ] ].
             node := node at: 3 ].
-        out := _ArrayNew: count.
+        out := {} new: count.
         [ list notNil ] whileTrue: [
             out at: count put: (list at: 1).
             count := count - 1.
@@ -151,7 +165,8 @@ traits object _AddSlots: (|
         (self <- yourself) whenResolved: aBlock whenBroken: other ).
 |).
 
-traits nil _AddSlots: (|
+traits nil addSlots: (|
+    hasSlots = ( false ).
     isNil = ( true ).
     notNil = ( false ).
     ifNil: aBlock = ( aBlock value ).

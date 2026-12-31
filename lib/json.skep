@@ -14,12 +14,12 @@
 
  Strings are bytes here as everywhere in Skep: text is taken to be UTF-8
  and passed through, and a \\u escape is written out as UTF-8."
-traits _AddSlots: (| json = (| |). jsonObject = (| |). jsonReader = (| |) |).
+traits addSlots: (| json = (| |). jsonObject = (| |). jsonReader = (| |) |).
 
-traits object _AddSlots: (| isJsonObject = ( false ) |).
+traits object addSlots: (| isJsonObject = ( false ) |).
 
 "Names and what each stands for, in the order they were put."
-traits jsonObject _AddSlots: (|
+traits jsonObject addSlots: (|
     proto = traits jsonObject.
     isJsonObject = ( true ).
     writer = traits json.
@@ -73,7 +73,7 @@ traits jsonObject _AddSlots: (|
     printString = ( 'a JSON object of ' , count printString ).
 |).
 
-traits json _AddSlots: (|
+traits json addSlots: (|
     objects = traits jsonObject.
     readers = traits jsonReader.
     streams = traits writeStream.
@@ -149,7 +149,7 @@ traits json _AddSlots: (|
 |).
 
 "One reading of a text: where it has got to."
-traits jsonReader _AddSlots: (|
+traits jsonReader addSlots: (|
     objects = traits jsonObject.
     streams = traits writeStream.
     text = ''.

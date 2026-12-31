@@ -28,10 +28,10 @@
  is: nobody may use one twice.
 
  Both begin by hashing `prologue`, which has to be the same."
-traits _AddSlots: (| noise = (| |). noiseCipher = (| |) |).
+traits addSlots: (| noise = (| |). noiseCipher = (| |) |).
 
 "One direction: a key, and the number of the next text."
-traits noiseCipher _AddSlots: (|
+traits noiseCipher addSlots: (|
     proto = traits noiseCipher.
     zeros = 0 asBytes: 4.
     key: aKey = ( (| parent* = proto. key := aKey. count := 0 |) ).
@@ -50,7 +50,7 @@ traits noiseCipher _AddSlots: (|
     open: aString with: seen = ( ^ aString _Open: key Nonce: self once With: seen ).
 |).
 
-traits noise _AddSlots: (|
+traits noise addSlots: (|
     proto = traits noise.
     ciphers = traits noiseCipher.
     name = 'Noise_NK_25519_ChaChaPoly_BLAKE2b'.

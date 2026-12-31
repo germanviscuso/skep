@@ -18,9 +18,9 @@
  2026-07-28 nothing is kept between requests, and what a request is about is
  said in headers too. The one before it may have a session, which is ended
  with `close` and begun anew if the server has let go of it."
-traits _AddSlots: (| mcpWeb = (| |) |).
+traits addSlots: (| mcpWeb = (| |) |).
 
-traits mcpClient _AddSlots: (|
+traits mcpClient addSlots: (|
     webs = traits mcpWeb.
     at: anAddress over: anHttp = (
         (|
@@ -41,7 +41,7 @@ traits mcpClient _AddSlots: (|
 
 "What stands where a program's connection does: it is given messages, and
  answers lines."
-traits mcpWeb _AddSlots: (|
+traits mcpWeb addSlots: (|
     proto = traits mcpWeb.
     json = traits json.
     versionKey = traits mcpServer versionKey.

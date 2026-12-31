@@ -1,5 +1,6 @@
 "The image: every vat in it. Whoever holds this object holds them all."
-traits image _AddSlots: (|
+traits image addSlots: (|
+    hasSlots = ( false ).
     proto = traits image.
     vats = ( _ImageVats ).
     "The host hands the top level an image that can be saved: every vat,

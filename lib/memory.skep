@@ -21,9 +21,9 @@
  Any object that understands `overview` can stand in for it, or
  `overviewFor:`, which is told what the agent was asked: what it answers is
  shown to the model, and what else it offers with a reason is a tool."
-traits _AddSlots: (| memory = (| |) |).
+traits addSlots: (| memory = (| |) |).
 
-traits memory _AddSlots: (|
+traits memory addSlots: (|
     proto = traits memory.
     dictionaries = traits dictionary.
     lists = traits list.

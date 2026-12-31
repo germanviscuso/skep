@@ -38,9 +38,9 @@
  next statement runs when nothing is left to happen, which is why `check`
  is a statement of its own: a test that has not come to an end by then
  never will, and has failed."
-traits _AddSlots: (| testCase = (| |). testSuite = (| |). testResult = (| |) |).
+traits addSlots: (| testCase = (| |). testSuite = (| |). testResult = (| |) |).
 
-traits testCase _AddSlots: (|
+traits testCase addSlots: (|
     suites = traits testSuite.
     mirrors = traits mirror.
     name = 'a test case'.
@@ -169,7 +169,7 @@ traits testCase _AddSlots: (|
 traits testCase addSlots: (| base = traits testCase |).
 
 "Cases, run one after another with one result."
-traits testSuite _AddSlots: (|
+traits testSuite addSlots: (|
     proto = traits testSuite.
     results = traits testResult.
     cases = {}.
@@ -216,7 +216,7 @@ traits testSuite _AddSlots: (|
         said := [
             copy setUp.
             copy perform: aSelector with: {} ] onError: [ :x | e := x. nil ].
-        (e isNil and: [ said _Kind == #promise ]) ifTrue: [ copy wait: said ].
+        (e isNil and: [ said isPromise ]) ifTrue: [ copy wait: said ].
         (e isNil and: [ copy waited notNil ]) ifFalse: [
             self over: aSelector of: case copy: copy error: e into: result.
             ^ true ].
@@ -259,7 +259,7 @@ traits testSuite _AddSlots: (|
  said. `failures`, `errors` and `skips` answer arrays of
 
      { the case's name. the test. why it is there, or nil. what was wrong. the trace }"
-traits testResult _AddSlots: (|
+traits testResult addSlots: (|
     proto = traits testResult.
     lists = traits list.
     passed = 0.

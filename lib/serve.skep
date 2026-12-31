@@ -29,11 +29,11 @@
      hive evaluate: '3 + 4'        { true. '7\n' }: whether all went
                                    well, and what a prompt would show
      hive stop"
-traits _AddSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serverAsker = (| |).
+traits addSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serverAsker = (| |).
                      asker = (| |) |).
 
 "Runs texts at the top level of the vat it is in."
-traits evaluator _AddSlots: (|
+traits evaluator addSlots: (|
     proto = traits evaluator.
     compilers = traits compiler.
     streams = traits writeStream.
@@ -174,7 +174,7 @@ traits evaluator _AddSlots: (|
     "A promise that a statement answers is about to be shown, broken or
      not: if it breaks, that is not an error nobody heard of."
     heard: value = (
-        value _Kind == #promise ifTrue: [ value whenBroken: [ :e | nil ] ] ).
+        (mirrors typeOf: value) == #promise ifTrue: [ value whenBroken: [ :e | nil ] ] ).
     "The statement's turn is over, or was kept. Say what went wrong if
      something did; then, when all that followed from the statement has
      happened, show what it answered and go on to the next."
@@ -274,7 +274,7 @@ traits evaluator _AddSlots: (|
     printString = ( 'an evaluator' ).
 |).
 
-traits server _AddSlots: (|
+traits server addSlots: (|
     proto = traits server.
     evaluators = traits evaluator.
     doors = traits serverDoor.
@@ -302,7 +302,7 @@ traits server _AddSlots: (|
 |).
 
 "The vat that waits at the door, and gives each who comes a vat."
-traits serverDoor _AddSlots: (|
+traits serverDoor addSlots: (|
     listeners = traits listener.
     askers = traits serverAsker.
     vats = traits vat.
@@ -318,7 +318,7 @@ traits serverDoor _AddSlots: (|
 "The vat that one asker speaks to. A request is read in one turn and
  answered in another, when the evaluator has answered: in between this
  vat waits for nothing, and when it reads it waits alone."
-traits serverAsker _AddSlots: (|
+traits serverAsker addSlots: (|
     connections = traits connection.
     vats = traits vat.
     most = 16777216.
@@ -366,7 +366,7 @@ traits serverAsker _AddSlots: (|
 "One who asks a served image: the other end of what a server answers.
  Each thing asked is a connection of its own, so an image that was
  stopped and started again in between is found again."
-traits asker _AddSlots: (|
+traits asker addSlots: (|
     proto = traits asker.
     sockets = nil.
     path = ''.
@@ -402,7 +402,7 @@ traits asker _AddSlots: (|
 |).
 
 "What the host starts of this (kernel/host.skep)."
-traits host _AddSlots: (|
+traits host addSlots: (|
     servers = traits server.
     serve: aLobby at: aPath = (
         (servers on: aLobby sockets: aLobby sockets image: aLobby image) serveAt: aPath.

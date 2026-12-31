@@ -3223,6 +3223,8 @@ int vat_info_prim(Vat *v, Value *res)
         free(ns.p);
     } else if (IS("turns")) {
         *res = MK_INT((int64_t)t->turn_count);
+    } else if (IS("collections")) {
+        *res = MK_INT((int64_t)t->gc_count);
     } else if (IS("heapUsed")) {
         *res = MK_INT((int64_t)(t->top - t->space));
     } else if (IS("heapSize")) {

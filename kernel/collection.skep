@@ -1,0 +1,67 @@
+"What everything that holds things has in common.
+
+ A `collection` is asked for its `size` and goes through what it holds with
+ `do:`; from those two all that is here follows. A `sequence` is a collection
+ whose things have places, counted from 1 and read with `at:`. An array is
+ one, and in lib/collections.skep a list; a set and a dictionary are
+ collections. Whoever makes another writes the two or three methods and
+ inherits the rest:
+
+     letters := (| parent* = traits sequence. size = ( 26 ). at: i = ( (i + 96) asCharacter ) |).
+     letters inject: '' into: [ :all :each | all , each ]"
+traits addSlots: (| collection = (| |). sequence = (| |) |).
+
+traits collection addSlots: (|
+    isEmpty = ( self size = 0 ).
+    notEmpty = ( self size > 0 ).
+    inject: initial into: aBlock = ( | all |
+        all := initial.
+        self do: [ :each | all := aBlock value: all value: each ].
+        ^ all ).
+    detect: aBlock ifNone: noneBlock = (
+        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
+        ^ noneBlock value ).
+    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] ).
+    anySatisfy: aBlock = (
+        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
+        ^ false ).
+    allSatisfy: aBlock = (
+        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
+        ^ true ).
+    includes: thing = ( self anySatisfy: [ :each | each = thing ] ).
+    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
+|).
+
+traits sequence addSlots: (|
+    parent* = traits collection.
+    first = ( self at: 1 ).
+    last = ( self at: self size ).
+    do: aBlock = (
+        1 to: self size do: [ :i | aBlock value: (self at: i) ].
+        ^ self ).
+    doWithIndex: aBlock = (
+        1 to: self size do: [ :i | aBlock value: (self at: i) value: i ].
+        ^ self ).
+    keysAndValuesDo: aBlock = (
+        1 to: self size do: [ :i | aBlock value: i value: (self at: i) ].
+        ^ self ).
+    reverseDo: aBlock = (
+        self size to: 1 by: -1 do: [ :i | aBlock value: (self at: i) ].
+        ^ self ).
+    do: aBlock separatedBy: betweenBlock = (
+        1 to: self size do: [ :i |
+            i > 1 ifTrue: [ betweenBlock value ].
+            aBlock value: (self at: i) ].
+        ^ self ).
+    "The first place that has a thing equal to this one, or 0."
+    indexOf: thing = (
+        1 to: self size do: [ :i | (self at: i) = thing ifTrue: [ ^ i ] ].
+        ^ 0 ).
+    includes: thing = ( (self indexOf: thing) > 0 ).
+    "Whether another has equal things at the same places, and no more."
+    hasAll: other = ( | n |
+        n := self size.
+        n = other size ifFalse: [ ^ false ].
+        1 to: n do: [ :i | (self at: i) = (other at: i) ifFalse: [ ^ false ] ].
+        ^ true ).
+|).

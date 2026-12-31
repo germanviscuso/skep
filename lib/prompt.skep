@@ -21,9 +21,9 @@
  Nothing of this is the host's. What the host has is the terminal as a
  port (keys, and the mode that hands them over), and what `image
  settled` waits for."
-traits _AddSlots: (| prompt = (| |). promptTerminal = (| |). promptRemote = (| |) |).
+traits addSlots: (| prompt = (| |). promptTerminal = (| |). promptRemote = (| |) |).
 
-traits prompt _AddSlots: (|
+traits prompt addSlots: (|
     proto = traits prompt.
     evaluators = traits evaluator.
     terminals = traits promptTerminal.
@@ -112,7 +112,7 @@ traits prompt _AddSlots: (|
 
 "What a terminal speaks to when the image is somewhere else: it answers
  as an evaluator does, by asking the served image."
-traits promptRemote _AddSlots: (|
+traits promptRemote addSlots: (|
     evaluateInTurns: aText = ( | r |
         r := [ asker evaluate: aText ] onError: [ :e |
             console complain: 'skep: the image no longer answers\n'.
@@ -123,7 +123,7 @@ traits promptRemote _AddSlots: (|
 
 "What is at the terminal. An object of this kind is a vat's first object
  when the prompt is for this image, and the vat has nothing else in it."
-traits promptTerminal _AddSlots: (|
+traits promptTerminal addSlots: (|
     consoles = traits console.
     editors = traits lineEditor.
     vats = traits vat.
@@ -292,7 +292,7 @@ traits promptTerminal _AddSlots: (|
 |).
 
 "What the host starts of this (kernel/host.skep)."
-traits host _AddSlots: (|
+traits host addSlots: (|
     prompts = traits prompt.
     prompt: aLobby = ( prompts startIn: aLobby. ^ nil ).
     ask: aLobby at: aPath = ( prompts ask: aPath in: aLobby. ^ nil ).

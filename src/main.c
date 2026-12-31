@@ -2993,8 +2993,13 @@ int main(int argc, char **argv)
             skep_reply(asker, "resumed", 7);
     }
     /* Whatever was under way when the image was saved, or when the
-     * journal ends, is brought to its end. */
-    if ((load || replayed >= 0) && run_to_end(vat, fuel, 0) == SKEP_ERROR)
+     * journal ends, is brought to its end. But `--rerun FILE -e ""` is the
+     * journal and no more, the image as the run left it: one that goes on
+     * asks for what it was waiting for, and is answered by this machine
+     * now. */
+    int no_more = replayed >= 0 && code && !*code;
+    if ((load || replayed >= 0) && !no_more &&
+        run_to_end(vat, fuel, 0) == SKEP_ERROR)
         failed = 1;
 
     if (ask_path) {
@@ -3005,6 +3010,8 @@ int main(int argc, char **argv)
                  : code   ? tell(vat, "ask:at:eval:", ask_path, code, fuel)
                  : file   ? tell(vat, "ask:at:file:", ask_path, file, fuel)
                           : tell(vat, "ask:at:", ask_path, NULL, fuel);
+    } else if (no_more) {
+        /* It is there to be saved, or for what it printed. */
     } else if (code) {
         failed = run_text(vat, code, strlen(code), fuel, 1, keep_going);
     } else if (file) {

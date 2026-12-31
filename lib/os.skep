@@ -39,10 +39,10 @@
  the host hands to the top level and to nobody else. A method sees it
  only if it is passed in, and what is passed in can be less: `files in:
  aPath` answers files that reach only what is under that directory."
-traits _AddSlots: (| program = (| |). processes = (| |). outcome = (| |). console = (| |). files = (| |) |).
+traits addSlots: (| program = (| |). processes = (| |). outcome = (| |). console = (| |). files = (| |) |).
 
 "What became of a command."
-traits outcome _AddSlots: (|
+traits outcome addSlots: (|
     status = 0.
     micros = 0.
     output = ''.
@@ -57,7 +57,7 @@ traits outcome _AddSlots: (|
     printString = ( 'an outcome: status ' , status printString ).
 |).
 
-traits processes _AddSlots: (|
+traits processes addSlots: (|
     proto = traits processes.
     outcomes = traits outcome.
     programs = traits program.
@@ -92,7 +92,7 @@ traits processes _AddSlots: (|
 |).
 
 "What this program is given to read: its standard input."
-traits console _AddSlots: (|
+traits console addSlots: (|
     proto = traits console.
     port = nil.
     on: aPort = ( (| parent* = proto. port = aPort |) ).
@@ -182,7 +182,7 @@ traits console _AddSlots: (|
  are taken from there, and one that would lead out (it starts at the
  root, or has `..` in it) is refused. That is a matter of names: a link
  in the directory that points elsewhere is followed."
-traits files _AddSlots: (|
+traits files addSlots: (|
     proto = traits files.
     port = nil.
     root = ''.

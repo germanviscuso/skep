@@ -1,4 +1,6 @@
-traits number _AddSlots: (|
+traits number addSlots: (|
+    isNumber = ( true ).
+    hasSlots = ( false ).
     + n = ( _NumAdd: n ).
     - n = ( _NumSub: n ).
     * n = ( _NumMul: n ).
@@ -16,11 +18,12 @@ traits number _AddSlots: (|
     sqrt = ( _Sqrt ).
 |).
 
-traits integer _AddSlots: (|
+traits integer addSlots: (|
     parent* = traits number.
+    isInteger = ( true ).
     // n = ( _IntDiv: n ).
     % n = ( _IntMod: n ).
-    \\ n = ( _IntMod: n ).
+    \\ n = ( self % n ).
     asFloat = ( _IntAsFloat ).
     asCharacter = ( _IntAsCharacter ).
     isEven = ( (self % 2) = 0 ).
@@ -45,8 +48,9 @@ traits integer _AddSlots: (|
         ^ self ).
 |).
 
-traits float _AddSlots: (|
+traits float addSlots: (|
     parent* = traits number.
+    isFloat = ( true ).
     truncated = ( _FloatTruncated ).
     printString = ( _FloatPrintString ).
 |).

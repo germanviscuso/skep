@@ -48,9 +48,9 @@
  is an error, as anywhere, and the environment's proxy is used. Neither a
  header nor a body is in the command that is run, where others could see
  it."
-traits _AddSlots: (| http = (| |). httpRequest = (| |). httpSender = (| |). httpAnswer = (| |). httpBody = (| |). carried = (| |) |).
+traits addSlots: (| http = (| |). httpRequest = (| |). httpSender = (| |). httpAnswer = (| |). httpBody = (| |). carried = (| |) |).
 
-traits http _AddSlots: (|
+traits http addSlots: (|
     proto = traits http.
     requests = traits httpRequest.
     sockets = nil.
@@ -258,7 +258,7 @@ traits http _AddSlots: (|
 |).
 
 "What is asked. It can be sent more than once."
-traits httpRequest _AddSlots: (|
+traits httpRequest addSlots: (|
     proto = traits httpRequest.
     answers = traits httpAnswer.
     carriers = traits carried.
@@ -367,7 +367,7 @@ traits httpRequest _AddSlots: (|
 |).
 
 "The vat that asks when an answer is promised."
-traits httpSender _AddSlots: (|
+traits httpSender addSlots: (|
     proto = traits httpSender.
     vats = traits vat.
     for: aRequest = ( ^ (| parent* = proto. request = aRequest |) ).
@@ -380,7 +380,7 @@ traits httpSender _AddSlots: (|
 
 "What comes from curl: all the server sends as it sends it, and at the very
  end a zero, a word, how curl fared and what it said."
-traits carried _AddSlots: (|
+traits carried addSlots: (|
     parent* = traits connection.
     proto = traits carried.
     bare = traits string setWithout: 0 asCharacter.
@@ -463,7 +463,7 @@ traits carried _AddSlots: (|
 
 "What a server answers: a stream of its body, too, until that has been read
  or the answer closed."
-traits httpAnswer _AddSlots: (|
+traits httpAnswer addSlots: (|
     proto = traits httpAnswer.
     bodies = traits httpBody.
     jsons = traits json.
@@ -587,7 +587,7 @@ traits httpAnswer _AddSlots: (|
 |).
 
 "The body, without what says where its pieces end."
-traits httpBody _AddSlots: (|
+traits httpBody addSlots: (|
     parent* = traits connection.
     proto = traits httpBody.
     "`left` is how many bytes of this piece, or of all, are still to come,

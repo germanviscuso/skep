@@ -55,7 +55,7 @@
 
  For sums and the like, where some operators bind closer than others, see
  `traits expressions`."
-traits _AddSlots: (|
+traits addSlots: (|
     parser = (| |).
     grammar = (| |).
     expressions = (| |).
@@ -64,7 +64,7 @@ traits _AddSlots: (|
 
 "A text as far as it has been read, and what was looked for at the furthest
  place where something was missed. `at` counts the characters read."
-traits parsing _AddSlots: (|
+traits parsing addSlots: (|
     proto = traits parsing.
     on: aString = (
         (| parent* = proto. text = aString. size = aString size. at := 0. furthest := 0. wanted := {}. quiet := 0. rules := {} |) ).
@@ -101,7 +101,7 @@ traits parsing _AddSlots: (|
  read. It answers what it makes of what comes, having read it, or `none`,
  one object that is nothing else, and then where it was is left to whoever
  asked."
-traits parser _AddSlots: (|
+traits parser addSlots: (|
     proto = traits parser.
     texts = traits parsing.
     none = (| printString = ( 'nothing' ) |).
@@ -373,7 +373,7 @@ traits parser _AddSlots: (|
     printString = ( 'a parser' ).
 |).
 
-traits string _AddSlots: (|
+traits string addSlots: (|
     parsers = traits parser.
     asParser = ( parsers text: self ).
 |).
@@ -382,7 +382,7 @@ traits string _AddSlots: (|
  `start` answers. For each text its methods are run anew, so a method that
  was changed counts from the next one on. For many short texts keep what
  `asParser` answers, which runs them once."
-traits grammar _AddSlots: (|
+traits grammar addSlots: (|
     parent* = traits parser.
     "The parser a method of this object answers. The method is not run
      before the parser is first used, so rules may name each other in a
@@ -399,7 +399,7 @@ traits grammar _AddSlots: (|
     printString = ( 'a grammar' ).
 |).
 
-traits parsing _AddSlots: (|
+traits parsing addSlots: (|
     "What a rule of a grammar is, for all that name it."
     rule: aSelector of: aGrammar = ( | made |
         rules do: [ :each |
@@ -429,7 +429,7 @@ traits parsing _AddSlots: (|
  the left and `right:` with the one on the right; a group has one or the
  other. `postfix:do:` is for what comes after its value. An operator is a
  string, with space around it that does not count, or a parser."
-traits expressions _AddSlots: (|
+traits expressions addSlots: (|
     parent* = traits parser.
     proto = traits parser.
     makers = traits expressions.

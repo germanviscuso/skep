@@ -16,7 +16,7 @@
  what is left of it and starts it again from the agent as it was added.
  What it had come to know since is gone with it, unless it kept that
  somewhere else: in a memory in a vat of its own (lib/memory.skep)."
-traits _AddSlots: (| budget = (| |). crew = (| |) |).
+traits addSlots: (| budget = (| |). crew = (| |) |).
 
 "How much may be asked of models. A model within a budget
  (`small within: aBudget`) is asked for as long as there is some left, and
@@ -30,7 +30,7 @@ traits _AddSlots: (| budget = (| |). crew = (| |) |).
  is made and its tokens when it has been answered, so the last call may
  go over by its own tokens; those of several vats that ask at once, each
  by its own."
-traits budget _AddSlots: (|
+traits budget addSlots: (|
     proto = traits budget.
     calls = nil.
     tokens = nil.
@@ -64,7 +64,7 @@ traits budget _AddSlots: (|
           ' calls, ' , used printString , (tokens isNil ifTrue: [ '' ] ifFalse: [ ' of ' , tokens printString ]) , ' tokens' ).
 |).
 
-traits crew _AddSlots: (|
+traits crew addSlots: (|
     proto = traits crew.
     vats = traits vat.
     promises = traits promise.

@@ -1,6 +1,7 @@
 "Loops are built on _Restart, which runs the current method again from the
  top. Nothing here recurses, so a loop of any length uses constant space."
-traits block _AddSlots: (|
+traits block addSlots: (|
+    hasSlots = ( false ).
     value = ( _Value ).
     value: a = ( _Value: a ).
     value: a value: b = ( _Value: a With: b ).
@@ -8,8 +9,8 @@ traits block _AddSlots: (|
     value: a value: b value: c value: d = ( _Value: a With: b With: c With: d ).
     whileTrue: body = ( self value ifFalse: [ ^ nil ]. body value. ^ _Restart ).
     whileFalse: body = ( self value ifTrue: [ ^ nil ]. body value. ^ _Restart ).
-    whileTrue = ( self value ifFalse: [ ^ nil ]. ^ _Restart ).
-    loop = ( self value. ^ _Restart ).
+    whileTrue = ( ^ self whileTrue: [ ] ).
+    loop = ( [ true ] whileTrue: self ).
     "Run the block. If an error is raised before it finishes, abandon it
      and answer what the handler answers when given the error. The handler
      may take the error or nothing."

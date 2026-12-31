@@ -1,10 +1,10 @@
 "A vat that halts keeps a turn that an error stops. `halted` answers those
  turns, oldest first, to code running in the vat."
-traits vat _AddSlots: (|
-    haltsOnError = ( _VatInfo: #halts ).
+traits vat addSlots: (|
+    haltsOnError = ( self info: #halts ).
     haltOnError: aBoolean = ( _VatHalts: aBoolean ).
     halted = ( _VatHalted ).
-    haltedCount = ( _VatInfo: #halted ).
+    haltedCount = ( self info: #halted ).
     "Keep the turn that asks as it stands and let the vat's others run,
      until one of them goes on with it: `(aVat halted at: 1) proceed:
      value`, and then `pause` answers the value. It is how a turn waits
@@ -17,7 +17,8 @@ traits vat _AddSlots: (|
 
 "One activation of a method or a block in a halted turn. Its variables are
  its arguments and then its temporaries; `names` lists them in that order."
-traits context _AddSlots: (|
+traits context addSlots: (|
+    hasSlots = ( false ).
     "(A statement of the top level has no sender: what ran it, if Skep
      code did, is no part of the program. `wholeStack` on the turn has
      it.)"
@@ -30,7 +31,7 @@ traits context _AddSlots: (|
     names = ( _CtxNames ).
     arguments = ( _CtxArguments ).
     placeOf: name = ( | all |
-        all := _CtxNames.
+        all := self names.
         1 to: all size do: [ :i | (all at: i) == name ifTrue: [ ^ i ] ].
         ^ _ErrorShown: 'this context has no variable named ' , name asString ).
     "Where it stands, as the VM has it. `instruction` names what it will
@@ -39,17 +40,19 @@ traits context _AddSlots: (|
      arguments }, or nil if what comes next is not a send."
     pc = ( _CtxPc ).
     depth = ( _CtxDepth ).
+    codeAt: n = ( _CtxCodeAt: n ).
+    stackAt: n = ( _CtxStackAt: n ).
     instruction = ( | op |
-        op := _CtxCodeAt: _CtxPc.
+        op := self codeAt: self pc.
         op isNil ifTrue: [ ^ nil ].
         ^ (_Opcodes at: op + 1) at: 1 ).
     pending = ( | pc argc arguments |
         self instruction == #send ifFalse: [ ^ nil ].
-        pc := _CtxPc.
-        argc := _CtxCodeAt: pc + 2.
+        pc := self pc.
+        argc := self codeAt: pc + 2.
         arguments := { } new: argc.
-        1 to: argc do: [ :i | arguments at: i put: (_CtxStackAt: argc - i + 1) ].
-        ^ { _CtxLiteralAt: (_CtxCodeAt: pc + 1). _CtxStackAt: argc + 1. arguments } ).
+        1 to: argc do: [ :i | arguments at: i put: (self stackAt: argc - i + 1) ].
+        ^ { _CtxLiteralAt: (self codeAt: pc + 1). self stackAt: argc + 1. arguments } ).
     tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
     tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
     "Whether it is a statement of the top level: what was entered at a
@@ -72,38 +75,41 @@ traits context _AddSlots: (|
    return: value from: aContext   go on as if aContext had answered value
 
  terminate gives it up: everyone waiting for it gets its error."
-traits halt _AddSlots: (|
-    message = ( _HaltInfo: #message ).
-    kind = ( _HaltInfo: #kind ).
+traits halt addSlots: (|
+    hasSlots = ( false ).
+    "What the VM knows of it, by name: each of those that follow."
+    info: what = ( _HaltInfo: what ).
+    message = ( self info: #message ).
+    kind = ( self info: #kind ).
     "A turn that is a statement which Skep code ran (a prompt's
      evaluator) has that code's contexts beneath the statement. They are
      no part of what was entered, so the trace and the stack end at the
      statement, as they do when the host ran it; `wholeStack` has all."
     trace = ( | all out |
-        all := (_HaltInfo: #trace) lines.
+        all := (self info: #trace) lines.
         out := ''.
         all do: [ :line |
             out := out , line , '\n'.
             line = '  in <top>' ifTrue: [ ^ out ] ].
         ^ out ).
-    wholeTrace = ( _HaltInfo: #trace ).
-    summary = ( _HaltInfo: #summary ).
-    context = ( _HaltInfo: #context ).
+    wholeTrace = ( self info: #trace ).
+    summary = ( self info: #summary ).
+    context = ( self info: #context ).
     stack = ( | all |
-        all := _HaltInfo: #stack.
+        all := self info: #stack.
         1 to: all size do: [ :i | (all at: i) isStatement ifTrue: [ ^ all copyFrom: 1 to: i ] ].
         ^ all ).
-    wholeStack = ( _HaltInfo: #stack ).
-    state = ( _HaltInfo: #state ).
-    isHalted = ( (_HaltInfo: #state) == #halted ).
-    canRetry = ( _HaltInfo: #canRetry ).
-    canProceed = ( _HaltInfo: #canProceed ).
+    wholeStack = ( self info: #stack ).
+    state = ( self info: #state ).
+    isHalted = ( (self info: #state) == #halted ).
+    canRetry = ( self info: #canRetry ).
+    canProceed = ( self info: #canProceed ).
     retry = ( _HaltRetry ).
-    proceed = ( _HaltProceed: nil ).
+    proceed = ( self proceed: nil ).
     proceed: value = ( _HaltProceed: value ).
-    restart = ( _HaltRestart: (_HaltInfo: #context) ).
+    restart = ( self restart: self context ).
     restart: aContext = ( _HaltRestart: aContext ).
-    return: value = ( _HaltReturn: value From: (_HaltInfo: #context) ).
+    return: value = ( self return: value from: self context ).
     return: value from: aContext = ( _HaltReturn: value From: aContext ).
     terminate = ( _HaltEnd ).
     answer: value = ( value ).
@@ -112,22 +118,22 @@ traits halt _AddSlots: (|
      stopping at the first send or turn of a loop where the running context
      is no deeper than a given depth. Which depth makes into, over and out
      is said here."
-    reason = ( _HaltInfo: #reason ).
-    goOn = ( (_HaltInfo: #reason) == #halt ifTrue: [ ^ _HaltProceed: nil ]. ^ _HaltRetry ).
+    reason = ( self info: #reason ).
+    goOn = ( (self info: #reason) == #halt ifTrue: [ ^ self proceed ]. ^ self retry ).
     stepWithin: depth = ( _HaltArm: depth. ^ self goOn ).
     step = ( self stepWithin: nil ).
     stepInto = ( self stepWithin: nil ).
-    stepOver = ( self stepWithin: (_HaltInfo: #context) depth ).
-    stepOut = ( self stepWithin: (_HaltInfo: #context) depth - 1 ).
+    stepOver = ( self stepWithin: (self info: #context) depth ).
+    stepOut = ( self stepWithin: (self info: #context) depth - 1 ).
 
     "What it is about to do, in a line, and what the prompt shows when a
      turn is kept."
-    pending = ( (_HaltInfo: #canRetry) ifFalse: [ ^ nil ]. ^ (_HaltInfo: #context) pending ).
+    pending = ( (self info: #canRetry) ifFalse: [ ^ nil ]. ^ (self info: #context) pending ).
     show: value = ( [ value printString ] onError: [ :e | 'an object' ] ).
     where = ( | c p reason |
-        c := _HaltInfo: #context.
+        c := self info: #context.
         c isNil ifTrue: [ ^ 'this turn has gone on' ].
-        reason := _HaltInfo: #reason.
+        reason := self info: #reason.
         reason == #halt ifTrue: [ ^ c printString , ' is at a halt' ].
         p := self pending.
         p isNil ifTrue: [ ^ 'in ' , c printString ].
@@ -135,20 +141,20 @@ traits halt _AddSlots: (|
           (reason == #step ifTrue: [ ' is about to send ' ] ifFalse: [ ' could not send ' ]) ,
           (p at: 1) asString , ' to ' , (self show: (p at: 2)) ).
     report = (
-        (_HaltInfo: #reason) == #step ifTrue: [ ^ self where , '\n' ].
-        ^ 'error: ' , (_HaltInfo: #message) , '\n' , self trace ,
+        (self info: #reason) == #step ifTrue: [ ^ self where , '\n' ].
+        ^ 'error: ' , (self info: #message) , '\n' , self trace ,
           'halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n' ).
     printString = ( | state |
         _Kind == #halt ifFalse: [ ^ 'the behaviour of halted turns' ].
-        state := _HaltInfo: #state.
-        state == #halted ifTrue: [ ^ 'a halted turn: ' , (_HaltInfo: #message) ].
+        state := self info: #state.
+        state == #halted ifTrue: [ ^ 'a halted turn: ' , (self info: #message) ].
         ^ state == #resumed
             ifTrue: [ 'a turn that halted and has gone on' ]
             ifFalse: [ 'a turn that halted and was ended' ] ).
 |).
 
 "At the top level, `debug` is the turn that halted last, or nil."
-lobby _AddSlots: (|
+lobby addSlots: (|
     debug = ( | all |
         all := traits vat current halted.
         all size = 0 ifTrue: [ ^ nil ].

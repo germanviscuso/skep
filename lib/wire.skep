@@ -32,9 +32,9 @@
 
  An array that holds itself cannot be written, and one that is there twice
  arrives as two."
-traits _AddSlots: (| wire = (| |). wireReader = (| |) |).
+traits addSlots: (| wire = (| |). wireReader = (| |) |).
 
-traits wire _AddSlots: (|
+traits wire addSlots: (|
     streams = traits writeStream.
     readers = traits wireReader.
     deepest = 500.
@@ -78,7 +78,7 @@ traits wire _AddSlots: (|
     read: text with: aTable = ( ^ (readers on: text with: aTable) all ).
 |).
 
-traits wireReader _AddSlots: (|
+traits wireReader addSlots: (|
     proto = traits wireReader.
     deepest = 500.
     text = ''.

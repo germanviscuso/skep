@@ -37,13 +37,13 @@
  There is no https here. For more than one's own machine or network, put a
  program that does it in front (caddy, nginx, a tunnel), and tell the site
  what it is called out there with `names:`."
-traits _AddSlots: (|
+traits addSlots: (|
     web = (| |). site = (| |). siteDoor = (| |). sitePorter = (| |).
     webHead = (| |). webRequest = (| |). webAnswer = (| |). webStream = (| |).
 |).
 
 "What the top level has under the name `web`."
-traits web _AddSlots: (|
+traits web addSlots: (|
     proto = traits web.
     sites = traits site.
     sockets = nil.
@@ -52,7 +52,7 @@ traits web _AddSlots: (|
     printString = ( 'the web' ).
 |).
 
-traits site _AddSlots: (|
+traits site addSlots: (|
     proto = traits site.
     vats = traits vat.
     doors = traits siteDoor.
@@ -166,7 +166,7 @@ traits site _AddSlots: (|
     asked: it by: aPorter = ( | r out |
         r := requests for: self method: (it at: 1) target: (it at: 2) headers: (it at: 3) body: (it at: 4).
         out := (self stranger: r) ifNil: [ self answer: r ].
-        out _Kind == #promise ifTrue: [ ^ out whenResolved: [ :x | self send: x by: aPorter ] ].
+        out isPromise ifTrue: [ ^ out whenResolved: [ :x | self send: x by: aPorter ] ].
         ^ self send: out by: aPorter ).
     send: anAnswer by: aPorter = (
         anAnswer isStream ifTrue: [ anAnswer beginBy: aPorter. ^ #stream ].
@@ -188,7 +188,7 @@ traits site _AddSlots: (|
     "What is answered to a request, whatever happens."
     answer: r = ( | out |
         out := [ self found: r ] onError: [ :e | self trouble: e with: r ].
-        out _Kind == #promise ifTrue: [
+        out isPromise ifTrue: [
             ^ out whenResolved: [ :x | self made: x for: r ]
                   whenBroken: [ :e | self befriended: (self trouble: e with: r) for: r ] ].
         ^ self made: out for: r ).
@@ -214,7 +214,7 @@ traits site _AddSlots: (|
     answerOf: value = (
         value isNil ifTrue: [ ^ answers status: 204 ].
         value isString ifTrue: [ ^ answers text: value asString ].
-        (value _Kind == #object and: [ value understands: #isWebAnswer ]) ifTrue: [ ^ value ].
+        (value hasSlots and: [ value understands: #isWebAnswer ]) ifTrue: [ ^ value ].
         ^ answers json: value ).
     "A browser shows a page of another site what was answered only if that
      says so."
@@ -245,7 +245,7 @@ traits site _AddSlots: (|
 |).
 
 "What was asked."
-traits webRequest _AddSlots: (|
+traits webRequest addSlots: (|
     proto = traits webRequest.
     site = nil.
     method = ''.
@@ -347,7 +347,7 @@ traits webRequest _AddSlots: (|
 |).
 
 "What is sent back."
-traits webAnswer _AddSlots: (|
+traits webAnswer addSlots: (|
     proto = traits webAnswer.
     checker = traits httpRequest.
     heads = traits httpAnswer.
@@ -387,7 +387,7 @@ traits webAnswer _AddSlots: (|
 |).
 
 "An answer that goes on. What is written before anybody is there waits."
-traits webStream _AddSlots: (|
+traits webStream addSlots: (|
     parent* = traits webAnswer.
     proto = traits webStream.
     isStream = ( true ).
@@ -434,7 +434,7 @@ traits webStream _AddSlots: (|
 |).
 
 "The vat that waits at the door. In between it hears who has left."
-traits siteDoor _AddSlots: (|
+traits siteDoor addSlots: (|
     proto = traits siteDoor.
     listeners = traits listener.
     connections = traits connection.
@@ -473,7 +473,7 @@ traits siteDoor _AddSlots: (|
 
 "The vat of one connection. It reads a request in one turn and answers it in
  another, when the site has said what."
-traits sitePorter _AddSlots: (|
+traits sitePorter addSlots: (|
     proto = traits sitePorter.
     connections = traits connection.
     heads = traits webHead.
@@ -582,7 +582,7 @@ traits sitePorter _AddSlots: (|
  takes what servers send, this refuses what is not as it should be: two
  programs that read a request in two ways can be played off against each
  other."
-traits webHead _AddSlots: (|
+traits webHead addSlots: (|
     parent* = traits httpAnswer.
     proto = traits webHead.
     tokens = traits httpRequest names.

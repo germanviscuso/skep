@@ -1,6 +1,8 @@
-traits far _AddSlots: (|
-    = other = ( _FarEq: other ).
+traits far addSlots: (|
+    isFar = ( true ).
+    hasSlots = ( false ).
     == other = ( _FarEq: other ).
+    = other = ( self == other ).
     printString = ( 'a far reference' ).
     "What the object it leads to offers: that object is asked, and this
      answers a promise for what it says."
@@ -12,7 +14,9 @@ traits far _AddSlots: (|
  given it; whenBroken: is given the error if finding the answer failed.
  Both answer a new promise, for what the block answers. A message sent to
  a promise with <- is sent on to the answer when there is one."
-traits promise _AddSlots: (|
+traits promise addSlots: (|
+    isPromise = ( true ).
+    hasSlots = ( false ).
     whenResolved: aBlock = ( _PromiseWhen: aBlock Broken: nil ).
     whenBroken: aBlock = ( _PromiseWhen: nil Broken: aBlock ).
     whenResolved: aBlock whenBroken: other = ( _PromiseWhen: aBlock Broken: other ).
@@ -23,19 +27,20 @@ traits promise _AddSlots: (|
     all: things = ( ^ self fill: (things collect: [ :each | each ]) from: 1 ).
     fill: found from: first = (
         first to: found size do: [ :i |
-            (found at: i) _Kind == #promise ifTrue: [
+            (found at: i) isPromise ifTrue: [
                 ^ (found at: i) whenResolved: [ :value |
                     found at: i put: value.
                     self fill: found from: i + 1 ] ] ].
         ^ found ).
     state = ( _PromiseState ).
-    isPending = ( _PromiseState == #pending ).
-    isResolved = ( _PromiseState == #resolved ).
-    isBroken = ( _PromiseState == #broken ).
-    printString = ( | now |
-        now := _PromiseState.
-        now == #pending ifTrue: [ ^ 'a promise' ].
-        now == #resolved ifTrue: [ ^ 'a promise for ' , _PromiseValue printString ].
-        ^ 'a broken promise: ' , _PromiseValue message ).
+    isPending = ( self state == #pending ).
+    isResolved = ( self state == #resolved ).
+    isBroken = ( self state == #broken ).
+    printString = (
+        self isPending ifTrue: [ ^ 'a promise' ].
+        ^ self isResolved
+            ifTrue: [ 'a promise for ' , self outcome printString ]
+            ifFalse: [ 'a broken promise: ' , self outcome message ] ).
+    outcome = ( _PromiseValue ).
 |).
 

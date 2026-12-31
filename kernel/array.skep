@@ -1,43 +1,39 @@
-traits array _AddSlots: (|
+"Arrays: things side by side, as many as it was made with.
+
+ What the VM has to do for one is make it, say how long it is, read and
+ write a place, and copy a stretch. All else is Skep, and most of that is
+ what every sequence has (kernel/collection.skep)."
+traits array addSlots: (|
+    parent* = traits sequence.
+    isArray = ( true ).
+    hasSlots = ( false ).
     new: count = ( _ArrayNew: count ).
     size = ( _ArraySize ).
-    isEmpty = ( self size = 0 ).
     at: index = ( _ArrayAt: index ).
     at: index put: value = ( _ArrayAt: index Put: value ).
-    "The elements from one place to another, both counted."
+    "So many from a place on, and nil for those it has not."
+    from: start size: n = ( _ArrayFrom: start Size: n ).
+
+    "The things from one place to another, both counted."
     copyFrom: from to: to = (
         to < from ifTrue: [ ^ self new: 0 ].
         self at: from.
         self at: to.
-        ^ _ArrayFrom: from Size: to - from + 1 ).
-    "The first n elements, and nil for as many more as it has not."
-    sized: n = ( _ArrayFrom: 1 Size: n ).
-    first = ( self at: 1 ).
-    last = ( self at: self size ).
-    do: aBlock = (
-        1 to: self size do: [ :i | aBlock value: (self at: i) ].
-        ^ self ).
+        ^ self from: from size: to - from + 1 ).
+    "The first n things, and nil for as many more as it has not."
+    sized: n = ( self from: 1 size: n ).
     collect: aBlock = ( | result |
-        result := _ArrayNew: self size.
+        result := self new: self size.
         1 to: self size do: [ :i | result at: i put: (aBlock value: (self at: i)) ].
         ^ result ).
     select: aBlock = ( | kept count |
-        kept := _ArrayNew: self size.
+        kept := self new: self size.
         count := 0.
         self do: [ :each |
             (aBlock value: each) ifTrue: [ count := count + 1. kept at: count put: each ] ].
         ^ kept sized: count ).
-    "Two arrays are equal when they hold equal elements in the same order."
-    = other = ( | n |
-        other _Kind == #array ifFalse: [ ^ false ].
-        n := self size.
-        n = other size ifFalse: [ ^ false ].
-        1 to: n do: [ :i | (self at: i) = (other at: i) ifFalse: [ ^ false ] ].
-        ^ true ).
-    inject: initial into: aBlock = ( | acc |
-        acc := initial.
-        self do: [ :each | acc := aBlock value: acc value: each ].
-        ^ acc ).
+    "Two arrays are equal when they hold equal things in the same order."
+    = other = ( other isArray and: [ self hasAll: other ] ).
     printString = ( | text |
         text := '{'.
         1 to: self size do: [ :i |
@@ -45,4 +41,3 @@ traits array _AddSlots: (|
             text := text , (self at: i) printString ].
         ^ text , '}' ).
 |).
-

@@ -27,9 +27,9 @@
 
  `traits gate on: console` is a gate whose question is put to whoever is
  at the terminal of a program that is run from a file."
-traits _AddSlots: (| gate = (| |) |).
+traits addSlots: (| gate = (| |) |).
 
-traits gate _AddSlots: (|
+traits gate addSlots: (|
     proto = traits gate.
     lists = traits list.
     resolvers = traits resolver.
@@ -59,7 +59,7 @@ traits gate _AddSlots: (|
         asked := asked + 1.
         said := [ (ask at: 1) value: (calls collect: [ :each | { each at: 1. each at: 2 } ]) ]
             onError: [ :e | self unasked: e ].
-        said _Kind == #promise ifFalse: [ ^ self heard: said of: calls ].
+        said isPromise ifFalse: [ ^ self heard: said of: calls ].
         ^ said
             whenResolved: [ :it | self heard: it of: calls ]
             whenBroken: [ :e | self heard: (self unasked: e) of: calls ] ).

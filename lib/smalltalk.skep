@@ -8,9 +8,9 @@
  is part of the same embedded source."
 
 "Smalltalk's name for a list."
-traits _AddSlots: (| orderedCollection = traits list |).
+traits addSlots: (| orderedCollection = traits list |).
 
-traits object _AddSlots: (|
+traits object addSlots: (|
     "clone copies the slots and nothing they refer to."
     shallowCopy = ( self clone ).
     respondsTo: selector = ( self understands: selector ).
@@ -29,12 +29,6 @@ traits object _AddSlots: (|
     printNl = ( self printString printLine. ^ self ).
     assert: aBoolean = ( aBoolean ifFalse: [ ^ self error: 'assertion failed' ]. ^ self ).
     subclassResponsibility = ( self childMustImplement ).
-    isString = ( false ).
-    isSymbol = ( false ).
-    isNumber = ( false ).
-    isInteger = ( false ).
-    isFloat = ( false ).
-    isArray = ( false ).
 
     "A message nobody answers reaches its receiver as doesNotUnderstand:
      with the message as an object, which answers selector and arguments
@@ -52,42 +46,38 @@ traits object _AddSlots: (|
     doesNotUnderstand: aMessage = ( self refuse: aMessage selector with: aMessage arguments ).
 |).
 
-traits boolean _AddSlots: (|
+traits boolean addSlots: (|
     xor: other = ( (self == other) not ).
 |).
 
-traits number _AddSlots: (|
-    isNumber = ( true ).
+traits number addSlots: (|
     isZero = ( self = 0 ).
     squared = ( self * self ).
 |).
 
-traits integer _AddSlots: (|
-    isInteger = ( true ).
+traits integer addSlots: (|
     even = ( self isEven ).
     odd = ( self isEven not ).
     asInteger = ( self ).
     truncated = ( self ).
 |).
 
-traits float _AddSlots: (|
-    isFloat = ( true ).
+traits float addSlots: (|
     asInteger = ( self truncated ).
 |).
 
-traits block _AddSlots: (|
+traits block addSlots: (|
     repeat = ( self loop ).
     whileFalse = ( self whileFalse: [ ] ).
     ifError: handler = ( self onError: handler ).
 |).
 
-traits error _AddSlots: (|
+traits error addSlots: (|
     messageText = ( self message ).
     description = ( self message ).
 |).
 
-traits string _AddSlots: (|
-    isString = ( true ).
+traits string addSlots: (|
     notEmpty = ( self isEmpty not ).
     first = ( self at: 1 ).
     last = ( self at: self size ).
@@ -106,39 +96,5 @@ traits string _AddSlots: (|
         ^ out , (self copyFrom: done + 1 to: self size) ).
 |).
 
-traits symbol _AddSlots: (|
-    isString = ( true ).
-    isSymbol = ( true ).
-|).
-
-"The iterating messages here are each a few sends of do:."
-traits array _AddSlots: (|
-    isArray = ( true ).
-    notEmpty = ( self isEmpty not ).
-    reject: aBlock = ( self select: [ :each | (aBlock value: each) not ] ).
-    detect: aBlock ifNone: noneBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ each ] ].
-        ^ noneBlock value ).
-    detect: aBlock = ( self detect: aBlock ifNone: [ self error: 'detect: found nothing' kind: #missing ] ).
-    includes: anObject = ( self anySatisfy: [ :each | each = anObject ] ).
-    anySatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifTrue: [ ^ true ] ].
-        ^ false ).
-    allSatisfy: aBlock = (
-        self do: [ :each | (aBlock value: each) ifFalse: [ ^ false ] ].
-        ^ true ).
-    doWithIndex: aBlock = (
-        1 to: self size do: [ :i | aBlock value: (self at: i) value: i ].
-        ^ self ).
-    keysAndValuesDo: aBlock = (
-        1 to: self size do: [ :i | aBlock value: i value: (self at: i) ].
-        ^ self ).
-    reverseDo: aBlock = (
-        self size to: 1 by: -1 do: [ :i | aBlock value: (self at: i) ].
-        ^ self ).
-    do: aBlock separatedBy: betweenBlock = (
-        1 to: self size do: [ :i |
-            i > 1 ifTrue: [ betweenBlock value ].
-            aBlock value: (self at: i) ].
-        ^ self ).
+traits symbol addSlots: (|
 |).

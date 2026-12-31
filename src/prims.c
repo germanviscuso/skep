@@ -608,28 +608,6 @@ static int prim_sym_as_string(Vat *v, Value *res)
     return PRIM_OK;
 }
 
-static int prim_str_print_string(Vat *v, Value *res)
-{
-    if (!is_type(P_RECV, T_STRING))
-        return fail(v, "not a string");
-    Obj *s = OBJ(P_RECV);
-    size_t len = bytes_len(s), n = 0;
-    char *tmp = malloc(2 * len + 3);
-    if (!tmp)
-        vat_fatal("out of memory");
-    tmp[n++] = '\'';
-    for (size_t i = 0; i < len; i++) {
-        char ch = bytes_ptr(s)[i];
-        if (ch == '\'')
-            tmp[n++] = '\'';
-        tmp[n++] = ch;
-    }
-    tmp[n++] = '\'';
-    *res = str_new(v, tmp, n);
-    free(tmp);
-    return PRIM_OK;
-}
-
 static int prim_str_print(Vat *v, Value *res)
 {
     if (!is_type(P_RECV, T_STRING))
@@ -1172,25 +1150,6 @@ static int prim_block_value(Vat *v, Value *res)
 
 /* ----------------------------------------------------------------- system */
 
-static int prim_gc(Vat *v, Value *res)
-{
-    vat_gc(v, 0);
-    *res = P_RECV;
-    return PRIM_OK;
-}
-
-static int prim_gc_count(Vat *v, Value *res)
-{
-    *res = MK_INT((int64_t)v->gc_count);
-    return PRIM_OK;
-}
-
-static int prim_heap_used(Vat *v, Value *res)
-{
-    *res = MK_INT((int64_t)(v->top - v->space));
-    return PRIM_OK;
-}
-
 /* ------------------------------------------------------------------ table */
 
 /*
@@ -1273,7 +1232,6 @@ const PrimDef skep_prims[] = {
     {"_StrPast:From:", 2, prim_str_past},
     {"_StrAsSymbol", 0, prim_str_as_symbol},
     {"_StrAsFloat", 0, prim_str_as_float},
-    {"_StrPrintString", 0, prim_str_print_string},
     {"_StrPrint", 0, prim_str_print},
     {"_Output", 0, prim_output},
     {"_Output:", 1, prim_output_set},
@@ -1378,9 +1336,6 @@ const PrimDef skep_prims[] = {
     {"_HaltArm:", 1, outside_halt_arm_prim},
     {"_PortCall:", 1, prim_port_call},
     {"_PortName", 0, prim_port_name},
-    {"_GC", 0, prim_gc},
-    {"_GCCount", 0, prim_gc_count},
-    {"_HeapUsed", 0, prim_heap_used},
 };
 
 const int skep_nprims = (int)(sizeof skep_prims / sizeof skep_prims[0]);

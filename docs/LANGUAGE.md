@@ -672,7 +672,7 @@ error: this would not be a method the VM can run: in copy at 1: it names a primi
 `tools/kernel.skep` is the program that has the compiler compile the
 kernel. It writes a file that `build/skep --kernel FILE` starts from. So
 the language can be changed without touching C or building anything: with
-`traits number _AddSlots: (| twice = ( self + self ) |).` added at the end
+`traits number addSlots: (| twice = ( self + self ) |).` added at the end
 of `kernel/number.skep`,
 
 ```
@@ -4171,15 +4171,34 @@ left out here.)
 A second group is not a renaming but a few sends of messages Skep already
 has, under the name Smalltalk gives the combination:
 
-- Every value: `~~` `ifNil:ifNotNil:` `ifNotNil:ifNil:` `assert:`, and the
-  tests `isString` `isSymbol` `isNumber` `isInteger` `isFloat` `isArray`.
+- Every value: `~~` `ifNil:ifNotNil:` `ifNotNil:ifNil:` `assert:`.
 - Numbers and booleans: `isZero` `squared` `asInteger` `xor:`.
 - Blocks: `whileFalse`.
 - Strings: `first` `last` `notEmpty` `asLowercase` `asUppercase` (the
   letters of ASCII).
-- Arrays: `reject:` `detect:` `detect:ifNone:` `includes:` `anySatisfy:`
-  `allSatisfy:` `doWithIndex:` `keysAndValuesDo:` `reverseDo:`
-  `do:separatedBy:` `notEmpty`.
+
+Collections have Smalltalk's names to begin with, and its shape: `traits
+collection` holds what follows from `do:` and `size` (`inject:into:`
+`detect:` `detect:ifNone:` `reject:` `includes:` `anySatisfy:`
+`allSatisfy:` `isEmpty` `notEmpty`), `traits sequence` what follows from
+`at:` and `size` (`do:` `first` `last` `indexOf:` `doWithIndex:`
+`keysAndValuesDo:` `reverseDo:` `do:separatedBy:`), and arrays and lists
+are sequences. One of your own needs only those:
+
+```
+letters := (|
+    parent* = traits sequence.
+    size = ( 5 ).
+    at: i = ( (i + 96) asCharacter )
+|).
+(letters inject: '' into: [ :all :each | all , each ]) printLine.
+(letters select: [ :each | each > 'c' ]) printLine.
+```
+
+```
+abcde
+list {'d'. 'e'}
+```
 
 ```
 skep> #(3 4 5 6) reject: [ :x | x even ]
@@ -4246,7 +4265,9 @@ Every value: `=` `~=` `==` `isNil` `notNil` `ifNil:` `ifNotNil:`
 `error:` `halt` `addSlots:` `slotNames` `understands:` `perform:with:`
 `refuse:with:` `childMustImplement` `shouldNotImplement`
 `attempt:ensuring:otherwise:` `attempt:asking:ensuring:otherwise:`
-`offers`.
+`offers`; and what it is: `hasSlots` (written with `(| ... |)`) `isNumber`
+`isInteger` `isFloat` `isString` `isSymbol` `isArray` `isPromise` `isFar`
+`isPort`.
 
 These lists are Skep's own names. Smalltalk's names for the same things
 are in section 16.

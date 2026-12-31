@@ -6,6 +6,7 @@ junk := nil.
 (keep at: 1) printLine.
 (keep at: 50) printLine.
 junk printLine.
-(_GCCount > 0) printLine.
-_GC.
+me := traits vat current.
+(me collections > 0) printLine.
+me collectGarbage.
 (keep at: 25) printLine.

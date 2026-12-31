@@ -1,4 +1,6 @@
-traits string _AddSlots: (|
+traits string addSlots: (|
+    isString = ( true ).
+    hasSlots = ( false ).
     size = ( _StrSize ).
     isEmpty = ( self size = 0 ).
     , other = ( _StrConcat: other asString ).
@@ -123,10 +125,20 @@ traits string _AddSlots: (|
      or an exponent or neither, and a minus sign before them if any."
     asFloat = ( _StrAsFloat ).
     asSymbol = ( _StrAsSymbol ).
-    printString = ( _StrPrintString ).
+    "As it is written in a program: in quotes, and each quote in it twice."
+    printString = ( | out from at |
+        out := ''''.
+        from := 1.
+        [ at := self past: noQuote from: from. at <= self size ] whileTrue: [
+            out := out , (self copyFrom: from to: at) , ''''.
+            from := at + 1 ].
+        ^ out , (self copyFrom: from to: self size) , '''' ).
 |).
 
-traits symbol _AddSlots: (|
+traits symbol addSlots: (|
+    isString = ( true ).
+    isSymbol = ( true ).
+    hasSlots = ( false ).
     size = ( _StrSize ).
     asString = ( _SymAsString ).
     asSymbol = ( self ).
@@ -159,4 +171,4 @@ traits symbol _AddSlots: (|
             ifTrue: [ (names at: k) asString ]
             ifFalse: [ '_' ] ).
 |).
-
+traits string addSlots: (| noQuote = traits string setWithout: '''' |).

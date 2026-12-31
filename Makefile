@@ -34,7 +34,7 @@ BUILTIN  = $(BUILD)/kernel_data.c
 # for each kind, in the order they are read. A file may use what the
 # files before it define.
 KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
-           kernel/block.skep kernel/string.skep kernel/array.skep kernel/large.skep \
+           kernel/block.skep kernel/collection.skep kernel/array.skep kernel/string.skep kernel/large.skep \
            kernel/error.skep kernel/port.skep kernel/vat.skep \
            kernel/image.skep kernel/debug.skep kernel/promise.skep \
            kernel/mirror.skep kernel/resolver.skep kernel/compiler.skep \
@@ -55,7 +55,7 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
 # A make that was asked for by name runs itself once more for the same
 # thing, and says how long that took. The makes it runs within itself
 # (MAKELEVEL is then not 0) do the work, and say nothing of time.
-TIMED = all test san tsan live bench bench-against
+TIMED = all test san tsan live bench bench-against seed
 ifeq ($(MAKELEVEL),0)
 START := $(shell date +%s)
 $(TIMED):
