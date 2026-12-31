@@ -845,9 +845,14 @@ take one from somebody else.
       `SPEC.md`, section 2), and strings as bytes: hexadecimal, base64,
       SHA-256 (`lib/bytes.skep`). Left: numbers written in another base
       (`16rFF`), which is new syntax
+- [ ] With the next seed: when the compiler undoes an attempt to put a
+      block in line (`inlineEnd:`) it leaves the deepest stack it saw as
+      it was, so such a method asks for a few words more than it needs.
+      `cp` should have `f maxdepth` too. It changes what the compiler
+      makes, so it takes a new seed, and is not worth one by itself
 - [ ] The first libraries from elsewhere, in this order (suggested 31
-      December 2026): a test framework, since every port needs one (SUnit);
-      a parser made of parts (PetitParser); an HTTP client whose answer can
+      December 2026): a test framework, since every port needs one (SUnit:
+      done, `lib/test.skep`); a parser made of parts (PetitParser); an HTTP client whose answer can
       be a stream, which MCP servers at a web address wait for; searching
       texts, so that an agent finds notes by likeness
 - [ ] Strings that are text and not bytes

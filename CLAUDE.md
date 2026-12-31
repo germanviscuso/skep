@@ -79,6 +79,8 @@ lib/links.skep  images that talk to each other: doors, addresses, and the
                 since it passes on every message `traits object` has
 lib/stream.skep streams to write to and to read from
 lib/bytes.skep  strings as bytes: hexadecimal, base64, SHA-256
+lib/test.skep   tests: cases, suites and what became of them (SUnit). A
+                new library's tests are written with it
 lib/serve.skep  an image served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker
 lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered

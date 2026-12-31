@@ -1,0 +1,57 @@
+set up once
+taken down once
+17 run, 6 passed, 8 failed, 2 errors, 1 skipped
+false
+{'the shop'. #testWrong. 'Shows a failure'. 'got 9 and not 7'}
+FAILED the shop testWrong: got 9 and not 7
+    Shows a failure
+ERROR the shop testBroken: 'zork' is not understood by an object
+    in lose
+    in testBroken
+FAILED the shop testKind: an error of the kind #notUnderstood and not #soldOut: 'zork' is not understood by an object
+FAILED the shop testNoError: no error, where there was to be one
+FAILED the shop testNotBoolean: it does not hold: neither true nor false but nil
+FAILED the shop testEqual: got 'ab'
+skipped the shop testSkipped: not on this machine
+FAILED the shop testFarWrong: got 8 and not 9
+FAILED the shop testFarBreaksNot: the promise was kept, with 8
+ERROR the shop testAnswersBroken: only 8 left
+    in error:kind:
+    in sell:
+FAILED the shop testLate: after it was over: got 8 and not 1
+17 run, 6 passed, 8 failed, 2 errors, 1 skipped
+error: 10 of 17 tests did not pass
+  in error:kind:
+  in check
+  in <top>
+{#testSelling. #testItsOwnCopy. #testTooMuch. #testWrong. #testBroken. #testKind. #testNoError. #testNotBoolean. #testEqual. #testSkipped. #testFar. #testFarWrong. #testFarBreaks. #testFarBreaksNot. #testAnswersBroken. #testLate. #testShared}
+before and after:
+2 run, 1 passed, 1 failed
+up one down up two down 
+ERROR cannot begin setUpAll: no such machine
+    in error:
+    in setUpAll
+ERROR cannot end testOne: left in a mess
+    in error:
+    in tearDown
+FAILED around testTwo: on purpose
+4 run, 1 passed, 1 failed, 2 errors
+0 run, 0 passed
+slots of a parent, which each test has afresh:
+2 run, 2 passed
+5
+what never comes:
+NOT OVER waiting testNever: what it waits for has not come, and 1 after it did not begin
+1 run, 1 passed, 2 not over
+error: 2 of 3 tests did not pass
+  in error:kind:
+  in check
+  in <top>
+one alone, with nothing to catch what goes wrong:
+error: got 9 and not 7
+  in error:kind:
+  in fail:
+  in assert:equals:
+  in testWrong
+  in debug:
+  in <top>

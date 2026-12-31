@@ -1,0 +1,327 @@
+"Tests: what is to be true of a program, said as a program.
+
+     shopTests := (|
+         parent* = traits testCase.
+         name = 'the shop'.
+         shop := nil.
+         setUp = ( shop := traits shop new ).
+         testSelling = (
+             self assert: (shop sell: 3) equals: 7 ).
+         testSellingTooMuch = ? 'What is not there cannot be sold' (
+             self should: [ shop sell: 99 ] raise: #soldOut ).
+     |).
+     result := shopTests run.
+     result check.
+
+ It is SUnit, Kent Beck's framework for Smalltalk, for objects without
+ classes. A test case is an object, and its tests are its methods that take
+ nothing and are called `test` and something with a capital. Those of its
+ parents count too, so cases can have tests in common. Each test runs in a
+ copy of the case of its own, after `setUp` and before `tearDown`, so what
+ one leaves in a slot the next does not find.
+
+ `run` runs them in the order they were written, whatever happens in each,
+ and answers a result. `check` prints what went wrong and how many ran, and
+ is an error if any failed, so that a file of tests ends with a status that
+ says so.
+
+ A test may wait for a promise, and then it is not over before the promise
+ is, nor does the next begin:
+
+     testFar = ( self promise: (far <- sell: 3) equals: 7 ).
+     testNobody = ( self promise: (far <- zork) breaks: #notUnderstood ).
+
+     testBoth = (
+         ^ (far <- sell: 3) whenResolved: [ :n | self assert: n < 10 ] ).
+
+ The last answers a promise, with a `^`, and is over when that is. In a file and at the prompt the
+ next statement runs when nothing is left to happen, which is why `check`
+ is a statement of its own: a test that has not come to an end by then
+ never will, and has failed."
+traits _AddSlots: (| testCase = (| |). testSuite = (| |). testResult = (| |) |).
+
+traits testCase _AddSlots: (|
+    suites = traits testSuite.
+    mirrors = traits mirror.
+    name = 'a test case'.
+    "What a test waits for beside what it answers, and what a check that
+     fails when its test is over already tells of it. Each copy a test runs
+     in has its own."
+    waited = nil.
+    late = nil.
+    "Before and after each test, in its own copy. What `setUp` made,
+     `tearDown` finds, also when the test failed."
+    setUp = ( self ).
+    tearDown = ( self ).
+    "Once, before the first test and after the last, in the case itself,
+     of which every test then gets a copy: for what takes long to make."
+    setUpAll = ( self ).
+    tearDownAll = ( self ).
+
+    run = ( (suites of: { self }) run ).
+    "One test alone, with nothing around it that catches an error: at the
+     prompt it stops where it goes wrong, for the debugger."
+    debug: aSelector = ( | copy |
+        copy := self model copy.
+        copy setUp.
+        copy perform: aSelector with: {}.
+        copy tearDown.
+        ^ copy ).
+    "What the copies are made from: an object with the slots of this case
+     and of the cases it inherits from, and the same parents. A slot that
+     can be assigned is one slot, wherever it is seen from, so what a test
+     left in a parent's the next would else find there."
+    model = ( | made cases i |
+        cases := { self }.
+        i := 1.
+        [ i <= cases size ] whileTrue: [
+            cases := cases , ((self parentsOf: (cases at: i)) select: [ :each |
+                (each understands: #isTestCase) and: [ (cases indexOf: each) = 0 ] ]).
+            i := i + 1 ].
+        made := (| |).
+        cases size to: 1 by: -1 do: [ :k | made addSlots: (cases at: k) ].
+        made addSlots: (| waited := nil. late := nil |).
+        ^ made ).
+    isTestCase = ( true ).
+    "The parents of one, without the case all others are made from."
+    parentsOf: anObject = ( | mirror |
+        mirror := mirrors on: anObject.
+        ^ ((anObject slotNames select: [ :each | (mirror kindOf: each) == #parent ])
+            collect: [ :each | anObject perform: each with: {} ])
+                select: [ :each | (each == base) not ] ).
+    base = nil.
+    "The names of the tests, the nearest object's first."
+    selectors = (
+        ^ (self offers select: [ :each | self isTest: each ]) collect: [ :each | each at: 1 ] ).
+    isTest: offer = ( | said |
+        said := (offer at: 1) asString.
+        ^ (offer at: 4) == #method and: [
+            said size > 4 and: [
+                (said startsWith: 'test') and: [
+                    ((said codeAt: 5) between: 65 and: 90) and: [
+                        (said codeAt: said size) ~= 58 ] ] ] ] ).
+    "Why a test is there, if it says so."
+    reasonFor: aSelector = (
+        self offers do: [ :each | (each at: 1) == aSelector ifTrue: [ ^ each at: 3 ] ].
+        ^ nil ).
+
+    "What a test says. Each is an error of the kind #assertion if it is not
+     so; the other errors a test ends in are mistakes and not answers, and
+     are counted apart."
+    fail: aReason = (
+        late isNil ifFalse: [ (late at: 1) value: aReason. late := nil ].
+        ^ self error: aReason kind: #assertion ).
+    "This one is not to be run here, and why."
+    skip: aReason = ( self error: aReason kind: #skipped ).
+    assert: aBoolean = ( self assert: aBoolean description: 'it does not hold' ).
+    assert: aBoolean description: aReason = (
+        aBoolean == true ifFalse: [
+            aBoolean == false ifTrue: [ ^ self fail: aReason ].
+            ^ self fail: aReason , ': neither true nor false but ' , (self said: aBoolean) ].
+        ^ self ).
+    deny: aBoolean = ( self deny: aBoolean description: 'it holds, and should not' ).
+    deny: aBoolean description: aReason = (
+        aBoolean == false ifFalse: [
+            aBoolean == true ifTrue: [ ^ self fail: aReason ].
+            ^ self fail: aReason , ': neither true nor false but ' , (self said: aBoolean) ].
+        ^ self ).
+    assert: actual equals: expected = (
+        actual = expected ifFalse: [
+            ^ self fail: 'got ' , (self said: actual) , ' and not ' , (self said: expected) ].
+        ^ self ).
+    deny: actual equals: expected = (
+        actual = expected ifTrue: [ ^ self fail: 'got ' , (self said: actual) ].
+        ^ self ).
+    "The block ends in an error of this kind (`traits error` lists them).
+     Answers the error, for whoever wants to see what it says."
+    should: aBlock raise: aKind = ( | e |
+        e := self errorOf: aBlock.
+        e isNil ifTrue: [ ^ self fail: 'no error, where ' , aKind printString , ' was to be one' ].
+        e kind == aKind ifFalse: [
+            ^ self fail: 'an error of the kind ' , e kind printString , ' and not ' , aKind printString , ': ' , e message ].
+        ^ e ).
+    "The same, whatever the kind."
+    shouldFail: aBlock = ( | e |
+        e := self errorOf: aBlock.
+        e isNil ifTrue: [ ^ self fail: 'no error, where there was to be one' ].
+        ^ e ).
+    errorOf: aBlock = (
+        aBlock onError: [ :e | ^ e ].
+        ^ nil ).
+    "What a promise becomes. The test is not over before it is known."
+    promise: aPromise equals: expected = (
+        ^ self wait: (aPromise whenResolved: [ :actual | self assert: actual equals: expected ]) ).
+    promise: aPromise breaks: aKind = (
+        ^ self wait: (aPromise
+            whenResolved: [ :actual |
+                self fail: 'the promise was kept, with ' , (self said: actual) ]
+            whenBroken: [ :e |
+                e kind == aKind ifFalse: [
+                    self fail: 'a promise broken by ' , e kind printString , ' and not ' , aKind printString , ': ' , e message ].
+                nil ]) ).
+    wait: aPromise = (
+        waited := waited isNil ifTrue: [ { aPromise } ] ifFalse: [ waited , { aPromise } ].
+        ^ aPromise ).
+    "A value as a reason has it: what it prints as, or not all of that."
+    said: aValue = ( | text |
+        text := [ aValue printString ] onError: [ :e | 'what cannot be printed' ].
+        text size > 300 ifTrue: [ text := (text copyFrom: 1 to: 300) , '...' ].
+        ^ text ).
+    printString = ( ^ name ).
+|).
+
+traits testCase addSlots: (| base = traits testCase |).
+
+"Cases, run one after another with one result."
+traits testSuite _AddSlots: (|
+    proto = traits testSuite.
+    results = traits testResult.
+    cases = {}.
+    of: someCases = ( (| parent* = proto. cases = someCases |) ).
+    size = ( cases inject: 0 into: [ :n :each | n + each selectors size ] ).
+    "Answers at once if no test waits for anything. If one does, the
+     result fills while the promises are kept or broken."
+    run = ( | result |
+        result := results new.
+        result left: self size.
+        self case: 1 into: result.
+        ^ result ).
+    case: i into: result = ( | case ready pair |
+        i > cases size ifTrue: [ ^ self ].
+        case := cases at: i.
+        ready := [ case setUpAll. true ] onError: [ :e |
+            result note: (e kind == #skipped ifTrue: [ #skipped ] ifFalse: [ #error ])
+                case: case name selector: #setUpAll reason: nil error: e.
+            result left: result left - case selectors size.
+            false ].
+        ready ifFalse: [ ^ self case: i + 1 into: result ].
+        pair := { case. case model }.
+        ^ self test: 1 of: case selectors in: pair into: result
+            then: [
+                [ case tearDownAll ] onError: [ :e |
+                    result note: #error case: case name selector: #tearDownAll reason: nil error: e ].
+                self case: i + 1 into: result ] ).
+    "(`case` is from here on the case and its model.) As a loop while the tests come to an end by themselves, and from
+     another turn after one that waited."
+    test: first of: selectors in: case into: result then: aBlock = ( | i |
+        i := first.
+        [ i <= selectors size ] whileTrue: [
+            (self one: i of: selectors in: case into: result then: aBlock) ifFalse: [ ^ self ].
+            i := i + 1 ].
+        aBlock value.
+        ^ self ).
+    "Run one, and answer whether it is over. If it is not, those after it
+     are run when it is."
+    one: i of: selectors in: case into: result then: aBlock = ( | copy said e aSelector |
+        aSelector := selectors at: i.
+        copy := (case at: 2) copy.
+        result now: (case at: 1) name , ' ' , aSelector asString.
+        e := nil.
+        said := [
+            copy setUp.
+            copy perform: aSelector with: {} ] onError: [ :x | e := x. nil ].
+        (e isNil and: [ said _Kind == #promise ]) ifTrue: [ copy wait: said ].
+        (e isNil and: [ copy waited notNil ]) ifFalse: [
+            self over: aSelector of: case copy: copy error: e into: result.
+            ^ true ].
+        self wait: copy waited from: 1 then: [ :x |
+            self over: aSelector of: case copy: copy error: x into: result.
+            self test: i + 1 of: selectors in: case into: result then: aBlock ].
+        ^ false ).
+    "Until all are known: then the block, with nil or the first error."
+    wait: promises from: i then: aBlock = (
+        i > promises size ifTrue: [ ^ aBlock value: nil ].
+        (promises at: i)
+            whenResolved: [ :x | self wait: promises from: i + 1 then: aBlock. nil ]
+            whenBroken: [ :e |
+                "The others may break too, and that is known by then."
+                i + 1 to: promises size do: [ :k | (promises at: k) whenBroken: [ :x | nil ] ].
+                aBlock value: e.
+                nil ].
+        ^ nil ).
+    over: aSelector of: case copy: copy error: anError into: result = ( | e how |
+        e := anError.
+        [ copy tearDown ] onError: [ :x | e isNil ifTrue: [ e := x ] ].
+        how := e isNil ifTrue: [ #passed ] ifFalse: [
+            e kind == #assertion ifTrue: [ #failed ] ifFalse: [
+                e kind == #skipped ifTrue: [ #skipped ] ifFalse: [ #error ] ] ].
+        result note: how case: (case at: 1) name selector: aSelector reason: ((case at: 1) reasonFor: aSelector) error: e.
+        result left: result left - 1.
+        copy late: { [ :reason |
+            how == #passed ifTrue: [ result unpass ].
+            result note: #failed case: (case at: 1) name selector: aSelector reason: ((case at: 1) reasonFor: aSelector)
+                error: (| message = 'after it was over: ' , reason. trace = '' |) ] }.
+        ^ nil ).
+    printString = ( 'a test suite' ).
+|).
+
+"What became of the tests. A test that ended in an error that is no
+ assertion is counted as an error: nobody knows then what it would have
+ said. `failures`, `errors` and `skips` answer arrays of
+
+     { the case's name. the test. why it is there, or nil. what was wrong. the trace }"
+traits testResult _AddSlots: (|
+    proto = traits testResult.
+    lists = traits list.
+    passed = 0.
+    left = 0.
+    now = nil.
+    bad = nil.
+    new = ( | none |
+        none := lists new.
+        ^ (| parent* = proto. passed := 0. left := 0. now := nil. bad = none |) ).
+    note: how case: aName selector: aSelector reason: why error: e = (
+        how == #passed ifTrue: [ passed := passed + 1. ^ self ].
+        bad add: { how. { aName. aSelector. why. e message. e trace } }.
+        ^ self ).
+    "One that had passed has not after all."
+    unpass = ( passed := passed - 1 ).
+    of: how = (
+        ^ ((bad select: [ :each | (each at: 1) == how ]) collect: [ :each | each at: 2 ]) asArray ).
+    failures = ( self of: #failed ).
+    errors = ( self of: #error ).
+    skips = ( self of: #skipped ).
+    "How many have come to an end; `left` is how many have not."
+    size = ( passed + bad size ).
+    ok = ( left = 0 and: [ self failures size + self errors size = 0 ] ).
+    "How it went, in a line."
+    printString = ( | out |
+        out := self size printString , ' run, ' , passed printString , ' passed'.
+        #(#failed #error #skipped) do: [ :how | | n |
+            n := (self of: how) size.
+            n > 0 ifTrue: [
+                out := out , ', ' , n printString , ' ' ,
+                    (how == #error ifFalse: [ how asString ] ifTrue: [ n = 1 ifTrue: [ 'error' ] ifFalse: [ 'errors' ] ]) ] ].
+        left > 0 ifTrue: [ out := out , ', ' , left printString , ' not over' ].
+        ^ out ).
+    "The same, and what was wrong with each that did not pass."
+    report = ( | out |
+        out := ''.
+        bad do: [ :each | out := out , (self tell: (each at: 1) of: (each at: 2)) ].
+        left > 0 ifTrue: [
+            out := out , 'NOT OVER ' , now , ': what it waits for has not come' ,
+                (left > 1 ifTrue: [ ', and ' , (left - 1) printString , ' after it did not begin' ] ifFalse: [ '' ]) , '\n' ].
+        ^ out , self printString ).
+    tell: how of: it = ( | out |
+        out := (how == #failed ifTrue: [ 'FAILED ' ] ifFalse: [ how == #error ifTrue: [ 'ERROR ' ] ifFalse: [ 'skipped ' ] ]) ,
+            (it at: 1) , ' ' , (it at: 2) asString , ': ' , (it at: 4) , '\n'.
+        (it at: 3) notNil ifTrue: [ out := out , '    ' , (it at: 3) , '\n' ].
+        how == #error ifTrue: [
+            (self traceOf: it) do: [ :line | out := out , '  ' , line , '\n' ] ].
+        ^ out ).
+    "The trace down to the test: what is under it is this library, or what
+     runs a turn."
+    under = #('  in a block in one:of:in:into:then:' '  in a block in over:of:copy:error:into:'
+              '  in a block in case:into:' '  in a block in test:of:in:into:then:' '  in deliver:to:with:').
+    traceOf: it = ( | lines |
+        lines := (it at: 5) lines.
+        1 to: lines size do: [ :i |
+            (under indexOf: (lines at: i)) > 0 ifTrue: [ ^ lines copyFrom: 1 to: i - 1 ] ].
+        ^ lines ).
+    "Print the report. An error if anything failed or is not over."
+    check = ( | n |
+        self report printLine.
+        self ok ifTrue: [ ^ self ].
+        n := self failures size + self errors size + left.
+        ^ self error: n printString , ' of ' , (self size + left) printString , ' tests did not pass' kind: #failed ).
+|).

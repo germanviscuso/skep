@@ -26,6 +26,7 @@ Contents
 15. [Saving the image](#15-saving-the-image), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
+18. [Libraries to build with](#18-libraries-to-build-with): tests
 
 ## 1. Starting
 
@@ -4320,3 +4321,74 @@ Promises: `whenResolved:` `whenBroken:` `whenResolved:whenBroken:`
 Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
 `state` `doing` `waitingOn` `queue` `turns` `heapUsed` `attempts`, `stop`
 `resume` `end`, `fork` `fork:`, `haltOnError:` `halted` `pause`.
+
+## 18. Libraries to build with
+
+These are in every image, like the rest of `lib/`, and nothing else
+depends on them.
+
+### Tests
+
+`traits testCase` is SUnit, the framework all the others with a unit in
+their name come from. A test case is an object, and its tests are its
+methods that take nothing and are called `test` and something that begins
+with a capital:
+
+```
+shopTests := (|
+    parent* = traits testCase.
+    name = 'the shop'.
+    maker = shop.
+    shop := nil.
+    setUp = ( shop := maker copy ).
+    testSelling = ( self assert: (shop sell: 3) equals: 7 ).
+    testTooMuch = ? 'What is not there cannot be sold' (
+        self should: [ shop sell: 99 ] raise: #soldOut ).
+    testTwice = (
+        shop sell: 3.
+        self assert: (shop sell: 3) equals: 5 ).
+|).
+result := shopTests run.
+result check.
+```
+
+```
+FAILED the shop testTwice: got 4 and not 5
+3 run, 2 passed, 1 failed
+error: 1 of 3 tests did not pass
+```
+
+- Each test runs in a copy of the case, after `setUp` and before
+  `tearDown`, so what one leaves in a slot the next does not find. That
+  goes for slots of a parent as well: cases may inherit from cases, tests
+  and all. `setUpAll` and `tearDownAll` run once, in the case itself.
+- `run` answers a result and goes through all of them whatever happens.
+  `check` prints what went wrong and is an error if anything did, so
+  `skep tests.skep` leaves with a status that says so. At the prompt
+  `shopTests run` alone shows the count.
+- A test that ends in an error that is no assertion is counted apart, and
+  its trace is shown. `shopTests debug: #testTwice` runs one with nothing
+  around it to catch the error, so the prompt stops there (section 11).
+- `(traits testSuite of: { shopTests. tillTests }) run` runs several cases
+  with one result.
+
+What a test can say: `assert:` `deny:` `assert:equals:` `deny:equals:`
+(what there is first, what there should be second) `assert:description:`
+`deny:description:` `should:raise:` (an error of this kind; it answers the
+error) `shouldFail:` (any) `fail:` `skip:`.
+
+**A test may wait** for another vat, and the next begins when it is over:
+
+```
+testFar = ( self promise: (far <- sell: 3) equals: 7 ).
+testSoldOut = ( self promise: (far <- sell: 99) breaks: #soldOut ).
+testBoth = (
+    ^ (far <- sell: 3) whenResolved: [ :n | self assert: n < 10 ] ).
+```
+
+The last answers a promise and is over when that is. The `^` matters: a
+method that is one eventual send answers `nil` (section 6), and a promise
+nobody was told of is not waited for. `check` is a statement of its own
+because a statement of a file runs when nothing of the ones before is left
+to happen. A test that is not over by then never will be, and has failed;
+no time limit has to be guessed.

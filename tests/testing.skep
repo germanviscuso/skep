@@ -1,0 +1,114 @@
+"The test framework (lib/test.skep), by tests that go wrong in each way
+ there is."
+shop := (|
+    left := 10.
+    sell: n = (
+        n > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' kind: #soldOut ].
+        left := left - n.
+        ^ left ).
+    lose = ( self zork ).
+|).
+common := (|
+    parent* = traits testCase.
+    testShared = ( self deny: 3 = 4 ).
+|).
+tests := (|
+    parent* = common.
+    name = 'the shop'.
+    maker = shop.
+    vats = traits vat.
+    shop := nil. far := nil.
+    setUp = ( shop := maker copy ).
+    setUpAll = ( 'set up once' printLine. far := vats spawn: maker copy ).
+    tearDownAll = ( 'taken down once' printLine ).
+    testSelling = ( self assert: (shop sell: 3) equals: 7 ).
+    testItsOwnCopy = ( self assert: (shop sell: 3) equals: 7 ).
+    testTooMuch = ? 'What is not there cannot be sold' (
+        self assert: (self should: [ shop sell: 99 ] raise: #soldOut) message equals: 'only 10 left' ).
+    testWrong = ? 'Shows a failure' ( self assert: (shop sell: 1) equals: 7 ).
+    testBroken = ( shop lose ).
+    testKind = ( self should: [ shop lose ] raise: #soldOut ).
+    testNoError = ( self shouldFail: [ 3 ] ).
+    testNotBoolean = ( self assert: nil ).
+    testEqual = ( self deny: 'a' , 'b' equals: 'ab' ).
+    testSkipped = ( self skip: 'not on this machine' ).
+    testFar = ( self promise: (far <- sell: 1) equals: 9 ).
+    testFarWrong = ( self promise: (far <- sell: 1) equals: 9. nil ).
+    testFarBreaks = ( self promise: (far <- sell: 100) breaks: #soldOut ).
+    testFarBreaksNot = ( self promise: (far <- sell: 0) breaks: #soldOut ).
+    testAnswersBroken = ( ^ (far <- sell: 100) whenResolved: [ :n | n ] ).
+    "No ^: nobody is told of the promise."
+    testLate = (
+        (far <- sell: 0) whenResolved: [ :n | [ self assert: n equals: 1 ] onError: [ :e | nil ] ].
+        self assert: true ).
+    testing = ( 'never' printLine ).
+    testWith: x = ( 'never' printLine ).
+|).
+r := tests run.
+"As far as it had come when the statement was over."
+r printLine.
+r ok printLine.
+((r failures at: 1) copyFrom: 1 to: 4) printLine.
+r check.
+tests selectors printLine.
+
+'before and after:' printLine.
+around := (|
+    parent* = traits testCase.
+    name = 'around'.
+    log = traits writeStream new.
+    setUp = ( log nextPutAll: 'up ' ).
+    tearDown = ( log nextPutAll: 'down ' ).
+    testOne = ( log nextPutAll: 'one ' ).
+    testTwo = ( log nextPutAll: 'two '. self fail: 'on purpose' ).
+|).
+around run printLine.
+around log contents printLine.
+noSetUp := (|
+    parent* = traits testCase.
+    name = 'cannot begin'.
+    setUpAll = ( self error: 'no such machine' ).
+    testOne = ( 'never' printLine ).
+|).
+noTearDown := (|
+    parent* = traits testCase.
+    name = 'cannot end'.
+    tearDown = ( self error: 'left in a mess' ).
+    testOne = ( nil ).
+|).
+"Three cases, one after another."
+r := (traits testSuite of: { noSetUp. noTearDown. around }) run.
+r report printLine.
+(traits testSuite of: {}) run check.
+
+'slots of a parent, which each test has afresh:' printLine.
+upper := (|
+    parent* = traits testCase.
+    count := 5.
+    more = ( count := count + 1. ^ count ).
+|).
+lower := (|
+    parent* = upper.
+    name = 'below'.
+    testOne = ( self assert: self more equals: 6 ).
+    testTwo = ( self assert: self more equals: 6 ).
+|).
+lower run check.
+upper count printLine.
+
+'what never comes:' printLine.
+never := (|
+    parent* = traits testCase.
+    name = 'waiting'.
+    resolvers = traits resolver.
+    held := nil.
+    testFirst = ( self assert: true ).
+    testNever = ( held := resolvers new. self wait: held promise ).
+    testAfter = ( self assert: true ).
+|).
+r := never run.
+r check.
+
+'one alone, with nothing to catch what goes wrong:' printLine.
+tests debug: #testSelling.
+tests debug: #testWrong.

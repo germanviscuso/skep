@@ -3657,6 +3657,30 @@ beside a full system. It is not a way to define the kernel.
   vat is then between turns or waiting. With several threads the asker
   will wait until nobody holds the other vat (section 8, Threads).
 
+
+## Libraries from elsewhere
+
+Written for Skep after what is good in other languages, not translated:
+what they are made of there (classes, exceptions, threads) is mostly not
+here. Each is a library and nothing depends on it but where it says so.
+
+### Tests (`lib/test.skep`)
+
+SUnit's ideas (Kent Beck, 1994): a case, a copy for each test, `setUp` and
+`tearDown`, failures told from errors. What is different:
+
+- A case is an object, and its tests are found by asking it what it offers
+  (`offers`), so an intent (`= ? 'why'`) is the test's description.
+- A slot that can be assigned is one slot however many objects inherit it.
+  So the copies are made of a model that has the slots of all the cases it
+  inherits from, or one test would find what another left in a parent's.
+- There is no time limit. A test that waits for a promise is over when that
+  is, and a file's next statement runs when nothing is left to happen, so
+  what is not over by then never will be. That a test hangs is found out at
+  once, and the same way each time.
+- A check that fails in a turn after its test was over, because the promise
+  was not answered, still counts against that test.
+
 ## 9. Planned, not built
 
 **The debugger, the rest.** Evaluating an expression in a context. The
