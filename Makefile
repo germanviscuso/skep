@@ -26,8 +26,8 @@ BUILD   ?= build
 SRC      = src/heap.c src/object.c src/interp.c src/prims.c \
            src/vat.c src/wire.c src/image.c src/debug.c src/snap.c \
            src/journal.c src/verify.c src/parts.c src/load.c \
-           src/main.c
-HDR      = src/skep.h src/vm.h
+           src/crypt.c src/monocypher.c src/main.c
+HDR      = src/skep.h src/vm.h src/monocypher.h
 BUILTIN  = $(BUILD)/kernel_data.c
 
 # The kernel: the Skep code that defines the built-in objects, one file
@@ -48,7 +48,7 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/tool.skep lib/gate.skep lib/answer.skep lib/kept.skep \
            lib/code.skep lib/task.skep lib/memory.skep lib/crew.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \
-           lib/mcpclient.skep lib/random.skep lib/wire.skep lib/links.skep
+           lib/mcpclient.skep lib/random.skep lib/wire.skep lib/noise.skep lib/links.skep
 
 # A make that was asked for by name runs itself once more for the same
 # thing, and says how long that took. The makes it runs within itself

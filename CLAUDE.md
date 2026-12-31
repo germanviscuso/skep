@@ -26,6 +26,10 @@ src/parts.c     a method as parts Skep code can read, and parts made
                 into a method
 src/load.c      the kernel, compiled before by tools/kernel.skep, put
                 into a vat
+src/crypt.c     what links are encrypted with, as four primitives
+src/monocypher.c  the functions they are: Monocypher's, with what is not
+                needed taken out. Never edited: `diff` with version 4.0.2
+                has to show lines removed and none changed
 src/main.c      command-line host: the ports, and the loop that keeps an
                 image going. No prompt and no file runner: those are
                 lib/prompt.skep and kernel/runner.skep, which it starts
@@ -69,6 +73,7 @@ lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/random.skep what nobody can guess, from a port of the host's
 lib/wire.skep   values as text, for another image: doubted when read
+lib/noise.skep  the handshake two images begin with (Noise, NK)
 lib/links.skep  images that talk to each other: doors, addresses, and the
                 vats at each end of a connection. Last of the libraries,
                 since it passes on every message `traits object` has

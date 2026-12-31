@@ -1,4 +1,4 @@
-unhandled error in vat 0: the turn was stopped: the vat holds 1001280 bytes, more than twice its limit of 500000
+unhandled error in vat 0: the turn was stopped: the vat holds 1001248 bytes, more than twice its limit of 500000
   in chain
   in deliver:to:with:
-a broken promise: the turn was stopped: the vat holds 1001280 bytes, more than twice its limit of 500000
+a broken promise: the turn was stopped: the vat holds 1001248 bytes, more than twice its limit of 500000

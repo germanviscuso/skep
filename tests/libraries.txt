@@ -47,3 +47,5 @@ writing
 links_saved
 links_agent
 bytes
+crypt
+noise

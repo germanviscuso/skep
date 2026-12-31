@@ -2651,9 +2651,10 @@ What every object understands would be answered by the stand-in itself, so
 it has a method for each such message that passes it on. They are made from
 `traits object` when the program is built.
 
-**What is said.** Each end first says `skep link 1` and ends the line;
+**What is said.** Each end first says `skep link 2` and ends the line;
 another version is another first line. Then come frames, a count and so
-many bytes, and each is one array:
+many bytes. The first from each end is its half of the handshake (below),
+and every later one is sealed. Inside each is one array:
 
 | Frame | |
 |---|---|
@@ -2674,22 +2675,59 @@ has shown a good secret, 64 MB after), and names of things never given are
 errors. A link with an end that does not speak as it should is over; that
 is all that can come of it (`tests/links.skep`, `tests/wire.skep`).
 
-**Rights.** An address is where, and a secret of 128 bits from the
-machine's own source (`randomPort`): holding it is the right. References
-within a link are small numbers, and need not be hard to guess: they are
-looked up in a table of what this end was given over this very connection,
-so there is nothing to be had by guessing. What is published can be withdrawn; what
-was handed out under it is not called back, which is what a facet would be
-for.
+**Rights.** An address is `skep://KEY@WHERE/SECRET`: the public key of the
+door, a host and port or a path, and 128 bits from the machine's own source
+(`randomPort`). Holding the secret is the right. The door looks it up in a
+table and has the object; there is no name of one, and no list to be had.
+References within a link are small numbers, and need not be hard to guess:
+they are looked up in a table of what this end was given over this very
+connection, so there is nothing to be had by guessing. What is published
+can be withdrawn; what was handed out under it is not called back, which is
+what a facet would be for.
 
-**Not encrypted.** TLS cannot be had in C99 without dependencies, and a
-cipher of our own making is what nobody should trust. So a door is at this
-machine's own address unless it is told otherwise, and `open:over:` takes
-any connection: a command's, which is how `ssh -W` carries a link. A
-tunnel that is there already (`ssh -L`) needs nothing: the address is then
-the tunnel's own end, with the same secret. Both were tried with OpenSSH
-over the loopback of one machine, where a round trip took half as long
-again as without.
+**Encrypted**, always. The handshake is Noise's NK, as
+`Noise_NK_25519_ChaChaPoly_BLAKE2b` (noiseprotocol.org): who comes knows the
+door's public key from the address, both make a pair of keys for this
+connection alone, and each says one thing of 48 bytes. Then who came knows
+that it speaks to the door, and says the secret inside. The door knows
+nothing of who came but what they hold, which is how rights work here
+anyway. Whoever comes to have the door's key later cannot read what was
+recorded before. Every frame is sealed with a number that goes up, so one
+that was changed, left out, sent again or moved does not open, and the link
+is over (`tests/links.skep` does each, and poses as a door).
+
+- What is to be seen from outside: who speaks to whom, when, and how long
+  each frame is. The count before a frame is not sealed, and a changed one
+  only ends the link.
+- One thing is not as Noise has it: its messages have at most 65,535 bytes,
+  and a frame here up to 64 MB is sealed as one. The cipher allows it.
+- A secret is as safe as the image that has it. A door's key, the addresses
+  and what a journal wrote down are in the image's files as they are, so
+  those are to be kept as a password is.
+
+*Whose work it is.* A cipher of our own making is what nobody should trust,
+and TLS cannot be had in C99 without dependencies. So the four functions of
+bytes (X25519, BLAKE2b, and ChaCha20-Poly1305 both ways) are Monocypher's,
+which is C99, public domain, and was audited. `src/monocypher.c` is its
+version 4.0.2 with what is not needed taken out, 1,277 lines of 2,956: lines
+were removed and none was changed, which `diff` with the original shows, and
+it stays that way. `src/crypt.c` makes four primitives of them, which depend
+on nothing but their arguments, so a rerun of a journal needs to know
+nothing. What is said and when, the handshake, is Skep (`lib/noise.skep`),
+and agrees byte for byte with the test vectors of two other programs
+(`tests/noise.skep`).
+
+*Why not all of it in Skep.* Since there are bit operations it could be: at
+the speed SHA-256 has there, a megabyte in a second, it would be some
+hundred times slower than the rest of a link. The better reason is that
+these functions must take the same time whatever the key is, and code that
+is interpreted, allocates and is collected cannot promise that.
+
+**Where a door cannot be reached**, `open:over:` takes any connection: a
+command's, which is how `ssh -W` carries a link. A tunnel that is there
+already (`ssh -L`) needs nothing: the address is then the tunnel's own end,
+with the same key and secret. Both were tried with OpenSSH over the
+loopback of one machine.
 
 **Letting go.** A link counts how often it was sent each reference and
 says so when it lets go, so one that is on its way when the other lets go
@@ -2717,11 +2755,12 @@ seconds), so that a prompt comes back.
 port. The run of an image that talked to two others is rerun alone, to the
 same file (`tests/links_apart.skep`).
 
-**What it costs** (31 December 2026, on the Linux machine, both ends in
-one image over a path): 0.10 ms from asking to answer, where another vat
-answers in about 0.001; 4 microseconds for a number in an array, there and
-read; a string of a megabyte in 7 ms. Most of it is Skep code that writes
-and reads text.
+**What it costs** (31 December 2026, on the Linux machine, two processes
+over TCP): 0.18 ms from asking to answer, where another vat answers in about
+0.001, and 0.15 before links were encrypted; a string of a megabyte there,
+compared and answered in 14 ms, 9 before. To shake hands takes one,
+both ends together. A number in an array takes 4 microseconds, there and read. Most
+of it is Skep code that writes and reads text.
 
 **Not there.** A message to a promise waits here until the promise is
 settled and only then goes over, so `(maker <- make) <- use` is two round

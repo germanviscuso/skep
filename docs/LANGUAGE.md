@@ -3763,9 +3763,9 @@ skep> shop := (|
     |)
 (| left. sell:. tellMe: |)
 skep> door := links listenOn: 7001
-a door at 'skep://127.0.0.1:7001'
+a door at 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001'
 skep> door publish: shop
-'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
 ```
 
 What `publish:` answers is an address. In the other image, which is given it
@@ -3774,7 +3774,7 @@ in whatever way you like:
 ```
 skep> shop := nil
 nil
-skep> (links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67') whenResolved: [ :it | shop := it ]
+skep> (links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA') whenResolved: [ :it | shop := it ]
 a promise for a far reference
 skep> shop <- sell: 3
 a promise for 7
@@ -3803,27 +3803,50 @@ prompt is, and its promise waits for what is done about it.
 for an answer from another image, and then the next is run. The promise is
 settled whenever the answer comes, and a program goes on until it has.
 
-**Who may.** The end of an address is a secret of 128 bits, and having it
-is the right to use what is behind it: give it only to who is to have it.
-There is no other password. `door withdraw: address` ends that, for
-those who have not come yet. `publish:as:` takes a secret of your own, for a
-program that is to have the same address each time it is started. What the
-holder of a reference can do is what the object's methods do.
+**What an address is.** A string, `skep://KEY@WHERE/SECRET`. `WHERE` is a
+host and a port. `KEY` is the door's public key: whoever opens the address
+knows by it that this door answers, and not somebody who has come to be at
+the same place. `SECRET` is 128 bits, and having it is the right to use
+what is behind it, so give an address only to who is to have that. There is
+no other password. `door withdraw: address` ends it, for those who have not
+come yet. What the holder of a reference can do is what the object's
+methods do.
 
-**Between machines.** What goes over a link is not encrypted, and that
-includes the secret. So `listenOn:` can only be reached from its own
-machine, and what goes over the network is to go through something that
-does encrypt, such as `ssh`:
+**Between machines.** What goes over a link is encrypted, the secret too,
+and nothing on the way can read it or change it without the link being
+over. A door that is made with `listenOn:` can be reached from its own
+machine alone. To be reached from others it says at which of the machine's
+addresses, `0.0.0.0` being all of them:
 
 ```
-links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+door := links listenOn: 7001 host: '192.168.1.20'
+```
+
+`links listenAt: '/tmp/shop'` is a door at a path, for images of one
+machine and one user.
+
+**The same address again.** A door makes itself a key, and `publish:` a
+secret, so a program that is started again has other addresses. (An image
+that was saved has the same.) One that is to have the same keeps both:
+
+```
+key := links newKey.              once, and then kept in a file, say
+door := links listenOn: 7001 host: '127.0.0.1' key: key.
+door publish: shop as: 'sixteen characters or more'
+```
+
+Whoever has the key can pass for the door, so it is to be kept as a
+password is.
+
+**Where only `ssh` gets through**, a command's connection will do, with the
+address as it is over there:
+
+```
+links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
     over: (processes start: 'ssh -W 127.0.0.1:7001 studio.local').
 ```
 
-`open:over:` takes any connection that leads to the door, and the address
-is as it is over there. On a network you trust, `links listenOn: 7001 host:
-'192.168.1.20'` is a door that others can reach there. `links listenAt:
-'/tmp/shop'` is a door at a path, for images of one machine and one user.
+`open:over:` takes any connection that leads to the door.
 
 **When a link is lost**, because the other image ended or the network
 went, every promise that waited on it is broken with an error of the kind
@@ -3835,15 +3858,15 @@ listens again with the same things published.
 
 ```
 skep> links opened
-a promise for {{'skep://127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#given. 1}. {#held. 1}}}}
+a promise for {{'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#given. 1}. {#held. 1}}}}
 ```
 
 One was opened; it is not lost, no answer is waited for, the other image
 can reach one object of this one, and this one holds one of the other's.
 When neither holds anything of the other's the link closes by itself.
 
-A message over a link takes about a tenth of a millisecond on one machine,
-where one to another vat takes a thousandth, so ask for much at once
+A message over a link and its answer take about two tenths of a millisecond
+on one machine, where one to another vat takes a thousandth, so ask for much at once
 rather than for little many times.
 
 ### What nobody can guess

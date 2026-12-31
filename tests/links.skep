@@ -18,7 +18,7 @@ shop := (|
 |).
 door := links listenAt: path.
 address := door publish: shop.
-(address startsWith: 'skep://' , path , '/') printLine.
+(address startsWith: 'skep://' , door name , '@' , path , '/') printLine.
 (address size - path size) printLine.
 show := [ :p | p whenResolved: [ :v | v printLine ] whenBroken: [ :e | { e kind. e message } printLine ] ].
 s := nil.
@@ -66,10 +66,25 @@ show value: (s <- itself: loop).
 show value: (s <- sell: 0).
 
 'addresses:' printLine.
-show value: (links open: (door place , '/00000000000000000000000000000000')).
+show value: (links open: (door place , '/0000000000000000000000')).
 show value: (links open: 'http://somewhere/').
 show value: (links open: 'skep://').
-show value: (links open: 'skep:///tmp/none.there/00000000000000000000000000000000').
+show value: (links open: 'skep://' , door name , '@/tmp/none.there/0000000000000000000000').
+show value: (links open: 'skep://' , path , '/0000000000000000000000').
+"The place is right and the secret too, and the key is another door's."
+other := links listenAt: path , '.other'.
+show value: (links open: 'skep://' , other name , '@' , path , (address copyFrom: address size - 22 to: address size)).
+other close.
+"A key that is kept makes the same addresses."
+key := links newKey.
+one := links listenAt: path , '.other' key: key.
+first := one publish: shop as: 'what a program keeps for itself'.
+one close.
+one := links listenAt: path , '.other' key: key.
+((one publish: shop as: 'what a program keeps for itself') = first) printLine.
+(first includesSubstring: key) printLine.
+one close.
+([ links listenAt: path , '.other' key: 'short' ] onError: [ :e | e message ]) printLine.
 ([ door publish: 1 as: 'short' ] onError: [ :e | e message ]) printLine.
 known := door publish: 42 as: 'what a program keeps for itself'.
 show value: (links open: known).
@@ -80,7 +95,7 @@ show value: (s <- sell: 0).
 'over a connection that is there already, as a tunnel is:' printLine.
 show value: (links open: address over: (sockets connectAt: path)).
 "The address says where it is at the other end, and here only what for."
-show value: (links open: 'skep://far.away:7000/' , (address copyFrom: address size - 31 to: address size)
+show value: (links open: 'skep://' , door name , '@far.away:7000/' , (address copyFrom: address size - 21 to: address size)
     over: (sockets connectAt: path)).
 "One that leads nowhere."
 show value: (links open: address over: (processes start: 'true')).
@@ -102,38 +117,74 @@ traits vat current collectGarbage.
 count value: #given.
 
 'who does not speak as a link:' printLine.
-try := [ :said | | k line |
+hear := [ :k | | line | [ line := k readLine. line notNil ] whileTrue: [ line printLine ]. k close ].
+try := [ :said | | k |
     k := sockets connectAt: path.
     k patience: 10000.
     k readLine printLine.
     k write: said.
-    [ line := k readLine. line notNil ] whileTrue: [ line printLine ].
-    k close ].
+    hear value: k ].
 frame := [ :text | text size printString , '\n' , text ].
 try value: 'GET / HTTP/1.1\r\n'.
-try value: 'skep link 2\n'.
-try value: 'skep link 1\nmany\n'.
-try value: 'skep link 1\n5000\n'.
-try value: 'skep link 1\n' , (frame value: 'a5:y4:sendi1;i1;y4:lefta0:').
-try value: 'skep link 1\n' , (frame value: 'a3:y4:openi1;s4:none').
-try value: 'skep link 1\n' , (frame value: 'a3:y4:openi1;i7;').
-try value: 'skep link 1\n' , (frame value: 'garbage').
-"One who knew the address can name only what it was given: here 1."
-secret := address copyFrom: address size - 31 to: address size.
-knows := [ :said | | k line |
+try value: 'skep link 1\n'.
+try value: 'skep link 2\nmany\n'.
+try value: 'skep link 2\n5000\n'.
+try value: 'skep link 2\n' , (frame value: 'a3:y4:openi1;s4:none').
+try value: 'skep link 2\n' , (frame value: 'no handshake, though it is long enough to be one').
+
+'who does, and has something else in mind:' printLine.
+"Shakes hands as an end does, says some things, and shows what it is told.
+ The door's key is no secret; the address's is only known to `knows`."
+talk := [ :known :block | | k me text n |
     k := sockets connectAt: path.
     k patience: 10000.
+    me := traits noise calling: door name fromBase64 with: (random bytes: 32) prologue: 'skep link 2'.
+    k write: 'skep link 2\n' , (frame value: me hello).
     k readLine printLine.
-    k write: 'skep link 1\n' , (frame value: 'a3:y4:openi1;s32:' , secret).
-    k readLine printLine.
-    (k read: 14) printLine.
-    k write: said.
-    [ line := k readLine. line notNil ] whileTrue: [ line printLine ].
+    (me heard: (k read: k readLine asInteger)) printLine.
+    say := [ :what | k write: (frame value: (me sends seal: what)) ].
+    known isNil ifFalse: [
+        say value: 'a3:y4:openi1;s22:' , known.
+        (me hears open: (k read: k readLine asInteger)) printLine ].
+    [ block value: k value: me ] onError: [ :e | nil ].
+    [ n := k readLine. n isNil ] whileFalse: [ (me hears open: (k read: n asInteger)) printLine ].
     k close ].
-knows value: (frame value: 'a5:y4:sendi2;i1;y7:itself:a1:i5;') , (frame value: 'a5:y4:sendi3;i2;y4:lefta0:').
-knows value: (frame value: 'a5:y4:sendi2;i1;y7:itself:a1:u9;').
-knows value: (frame value: 'a3:y4:gonei9;i1;').
-knows value: (frame value: 'a3:y6:answeri1;n').
+say := nil.
+talk value: nil value: [ :k :me | say value: 'a5:y4:sendi1;i1;y4:lefta0:' ].
+talk value: nil value: [ :k :me | say value: 'a3:y4:openi1;s4:none' ].
+talk value: nil value: [ :k :me | say value: 'a3:y4:openi1;i7;' ].
+talk value: nil value: [ :k :me | say value: 'garbage' ].
+"One who knew the address can name only what it was given: here 1."
+secret := address copyFrom: address size - 21 to: address size.
+talk value: secret value: [ :k :me |
+    say value: 'a5:y4:sendi2;i1;y7:itself:a1:i5;'.
+    say value: 'a5:y4:sendi3;i2;y4:lefta0:' ].
+talk value: secret value: [ :k :me | say value: 'a5:y4:sendi2;i1;y7:itself:a1:u9;' ].
+talk value: secret value: [ :k :me | say value: 'a3:y4:gonei9;i1;' ].
+talk value: secret value: [ :k :me | say value: 'a3:y6:answeri1;n' ].
+"What was sealed and is changed on the way, sent twice, or not sealed."
+talk value: secret value: [ :k :me | | sealed |
+    sealed := me sends seal: 'a5:y4:sendi2;i1;y5:sell:a1:i1;'.
+    k write: (frame value: (sealed copyFrom: 1 to: 20) , 'x' , (sealed copyFrom: 22 to: sealed size)) ].
+talk value: secret value: [ :k :me | | sealed |
+    sealed := me sends seal: 'a3:y4:gonei1;i1;'.
+    k write: (frame value: sealed) , (frame value: sealed) ].
+talk value: secret value: [ :k :me | k write: (frame value: 'a5:y4:sendi2;i1;y5:sell:a1:i1;') ].
+
+'who says that it is the door, and is not:' printLine.
+l := sockets listenAt: path , '.other'.
+"All one statement: at its end it would be waited for."
+[ | k |
+    show value: (links open: 'skep://' , door name , '@' , path , '.other/' , secret).
+    k := l accept.
+    k readLine printLine.
+    k readLine printLine.
+    "It is told nothing by then that has the secret in it."
+    ((k read: 48) includesSubstring: secret) printLine.
+    k write: 'skep link 2\n' , (frame value: (random bytes: 48)).
+    k readLine printLine.
+    k close ] value.
+l close.
 show value: (s <- sell: 0).
 
 'the end of a link:' printLine.
@@ -161,4 +212,4 @@ links opened whenResolved: [ :list | list do: [ :each |
     ((each at: 2) detect: [ :fact | (fact at: 1) == #held ]) printLine ] ].
 links opened whenResolved: [ :list | nil ].
 links opened whenResolved: [ :list | list printLine ].
-processes run: 'rm -f ' , path.
+processes run: 'rm -f ' , path , ' ' , path , '.other'.

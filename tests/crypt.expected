@@ -1,0 +1,20 @@
+c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552
+de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f
+true
+ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923
+dffd33ca75a71d06aaae06e87a53b2b4aba635bcaab2622e6314c9d137dfc8cb2812c7d6591b2026a5d7e4c4871bd174a913e74bd4f666a2a5768318c828be50
+1016
+8d97a4da9fe9edb6907240b5ca6f22fbb640f0c8eaab9f2fc53b401a976772b1
+2e6988fa9c16ecd935bd243a2d9a09b9
+true
+one bit of it, or of what goes with it, is another:
+nil
+nil
+nil
+nil
+nil
+''
+what is no key:
+a key is a string of 32 bytes
+to seal or open takes a string, a key of 32 bytes, a number used once of 12, and a string that goes with it
+not a string

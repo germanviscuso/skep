@@ -36,8 +36,9 @@ pieces that are each committed and measured.
    JSON reader could read strings with `past:from:` as the compiler does.
 5. **Images that talk to each other.** Done (31 December 2026): "L3" and
    `SPEC.md` ("Links between images"). A library, with a port for random
-   numbers, a word to the host about what is waited for, and writes that
-   do not stop the image added for it. Left, under "L3": messages to
+   numbers, a word to the host about what is waited for, writes that do
+   not stop the image, and four functions for encryption added for it.
+   Left, under "L3": messages to
    promises sent ahead, and two images introduced by a third talking
    without it.
 6. **The last of the four pieces out of C.** Small. The text of traces
@@ -755,6 +756,11 @@ new to write in a program.
 - [ ] The same with a real model, in `tests/live`
 - [x] Tried with a real `ssh`, both ways (`ssh -W` under `open:over:`, and
       `ssh -L`), against a server on the same machine
+- [x] Encrypted, always, with the door's key in the address
+      (`lib/noise.skep`, `src/crypt.c`; `SPEC.md`, "Links between images")
+- [ ] The two ends of a link could know each other by key, and not only the
+      door: a published object that is told who asks. Small in the
+      handshake (Noise's IK or XK), and to be decided what it is for
 - [ ] Tried between two machines
 
 ### L4: libraries

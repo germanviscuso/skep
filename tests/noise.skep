@@ -1,0 +1,51 @@
+"The handshake of lib/noise.skep against the test vectors of two other
+ programs (cacophony and snow, for Noise_NK_25519_ChaChaPoly_BLAKE2b):
+ every byte that is said."
+same := [ :v | | caller door from to right |
+    caller := traits noise calling: (v at: 2) fromHex with: (v at: 4) fromHex prologue: (v at: 1) fromHex.
+    door := traits noise answering: (v at: 3) fromHex with: (v at: 5) fromHex prologue: (v at: 1) fromHex.
+    { (traits noise publicOf: (v at: 3) fromHex) asHex = (v at: 2).
+      (caller hello: (v at: 6) fromHex) asHex = (v at: 7).
+      (door opened: (v at: 7) fromHex) asHex = (v at: 6).
+      (door hello: (v at: 8) fromHex) asHex = (v at: 9).
+      (caller opened: (v at: 9) fromHex) asHex = (v at: 8) } printLine.
+    from := caller. to := door.
+    right := {}.
+    10 to: v size by: 2 do: [ :i |
+        right := right , {
+            (from sends seal: (v at: i) fromHex) asHex = (v at: i + 1).
+            (to hears open: (v at: i + 1) fromHex) asHex = (v at: i) }.
+        from == caller ifTrue: [ from := door. to := caller ] ifFalse: [ from := caller. to := door ] ].
+    right printLine ].
+same value: {
+    '4a6f686e2047616c74'.
+    '31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62'.
+    '4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893'.
+    '893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a'.
+    'bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b'.
+    '4c756477696720766f6e204d69736573'.
+    'ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c7944f3041e39b0c8ba56008f2d1183fea6ac83564ead0267b0842ec4c521ed1e1407'.
+    '4d757272617920526f746862617264'.
+    '95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f1448088432281dcc1835131f305dca14525e15e27d1f32294aa835e40fc18be480c1db9'.
+    '462e20412e20486179656b'.
+    '357e24e9f28ba22080666f7efacc01b2a0a4e358e742aeeff2aaf5'.
+    '4361726c204d656e676572'.
+    '8b23b34ff3169de06a39551e969ca7876cc5122a4acff74bf2ec29'.
+    '4a65616e2d426170746973746520536179'.
+    '5c104779b6f36e59fca73ed94b0ae092eae1d76dd109caf5060aaaedba385d7076'.
+    '457567656e2042f6686d20766f6e2042617765726b'.
+    '34ae0518d0cd3aa641ed372ea94935ceecd87f8c4b422ce21a33d3f6f5493891e3e915d83f' }.
+same value: {
+    '5468657265206973206e6f20726967687420616e642077726f6e672e2054686572652773206f6e6c792066756e20616e6420626f72696e672e'.
+    '7ff2c76e27af9ed6b83e0e8987e9a125c2879a990b200823f56c648f5974d41d'.
+    '0c0cac2c24c7ac76ab07049932d34f3aac2f791fd99ff957e81f685a7756138a'.
+    '151f660015d45eea5f28ee50258f33373c75906fb58e4ab59ed52dab535161cb'.
+    'dafad8e4c6404375195a18b8f7cd7feb985220f2f2ecc307b381207193298c3b'.
+    'a3a6441fd70fea11009bf133cd42402e358ab1024ed36f5199fef05203d6cac6'.
+    'd956ead53c15c6e114e9ee181ed233e2287ef647b65f1bdf1c455760ac7f2a7ce376799bd5adb227eb614be9db1d210bbe413a371e18ecfeb45bf4ca5eeb35a9668e8423875e16144100af1f849b5986'.
+    'dba779f15f86d73d3c10aacecabd0dd1869308dc7f38f8c7f95274844e34618b'.
+    '77b149decc3c2339f0794c856db88c7de6ee665b923a43bad41bf5b54d80c51d26cc588eeb0d1a50a055c305f47bc0dde983039526354548b0abb04c2d3c1e5e7cc8d9cef41d0d4b7eb4b3cbfdd6a178'.
+    'a40e189598732182bd93f25667217b0897cdf1be327f16236046aae1b1a05d02'.
+    '6595aea3a643319bb6f139f122d8fa32d7e1165721f5af678f51cf4d104c5b03aee688efa0ab2aa0f6e6309565653f4a'.
+    'f825cd333af9f37889ecdcbc2f2f4862c8e117a058420074072f0488a90a6443'.
+    '9b8d0a0cbad3638d2cbef5bd69d23661e16b0c8692b968190052ac13751f17ac080e01d45668e04a365adaee3f9303d6' }.

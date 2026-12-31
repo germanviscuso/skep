@@ -141,14 +141,15 @@ skep> counter bump
 2
 ```
 
-Images talk to each other, on one machine or across machines. An object of
-another image is a far reference like any other:
+Images talk to each other, on one machine or across machines, and what they
+say is encrypted. An object of another image is a far reference like any
+other:
 
 ```
 skep> (links listenOn: 7001) publish: shop
-'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
                                         and in another image:
-skep> shop := links open: 'skep://127.0.0.1:7001/a458efb14d835f27f1a7ad6276ebec67'
+skep> shop := links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
 skep> shop <- sell: 3
 a promise for 7
 ```

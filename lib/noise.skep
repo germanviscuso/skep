@@ -1,0 +1,148 @@
+"What two who have never met say to each other so that nobody else can read
+ or change what follows: the Noise protocol's handshake NK
+ (noiseprotocol.org), as Noise_NK_25519_ChaChaPoly_BLAKE2b.
+
+ One of the two, the door, has a pair of keys, and the other, the caller,
+ knows the public one beforehand. Each makes another pair for this once:
+
+     caller := traits noise calling: doorsPublicKey with: 32 random bytes.
+     door := traits noise answering: doorsSecretKey with: 32 random bytes.
+
+     first := caller hello.
+     (door heard: first)           true, if it was said to this door
+     second := door hello.
+     (caller heard: second)        true, if it was this door that said it
+
+     sealed := caller sends seal: 'text'.
+     door hears open: sealed       'text', or nil if it was changed
+
+ After that the caller knows that it speaks to the door, and the door knows
+ nothing of the caller: what the caller has to show for itself is said
+ inside. Each text is sealed with a number that goes up, so one that is
+ left out, sent twice or in another place does not open. The keys made for
+ this once are let go of, so whoever comes by the door's secret key later
+ cannot read what was said before.
+
+ The four functions of bytes are the VM's (src/crypt.c). `with:` takes the
+ secret of the new pair and is a word only so that a test can say what it
+ is: nobody may use one twice.
+
+ Both begin by hashing `prologue`, which has to be the same."
+traits _AddSlots: (| noise = (| |). noiseCipher = (| |) |).
+
+"One direction: a key, and the number of the next text."
+traits noiseCipher _AddSlots: (|
+    proto = traits noiseCipher.
+    zeros = 0 asBytes: 4.
+    key: aKey = ( (| parent* = proto. key := aKey. count := 0 |) ).
+    "The number as 12 bytes, 4 of them 0, the one worth least first."
+    once = ( | n s |
+        n := count.
+        s := zeros.
+        8 timesRepeat: [
+            s := s , (n bitAnd: 255) asCharacter.
+            n := n bitShift: -8 ].
+        count := count + 1.
+        ^ s ).
+    seal: aString = ( self seal: aString with: '' ).
+    open: aString = ( self open: aString with: '' ).
+    seal: aString with: seen = ( ^ aString _Seal: key Nonce: self once With: seen ).
+    open: aString with: seen = ( ^ aString _Open: key Nonce: self once With: seen ).
+|).
+
+traits noise _AddSlots: (|
+    proto = traits noise.
+    ciphers = traits noiseCipher.
+    name = 'Noise_NK_25519_ChaChaPoly_BLAKE2b'.
+    prologue = ''.
+    "The point every public key is made from."
+    nine = '' , (9 asBytes: 1) , (0 asBytes: 31).
+    publicOf: aSecretKey = ( ^ aSecretKey _X25519: nine ).
+    calling: aPublicKey with: fresh = ( self calling: aPublicKey with: fresh prologue: '' ).
+    answering: aSecretKey with: fresh = ( self answering: aSecretKey with: fresh prologue: '' ).
+    calling: aPublicKey with: fresh prologue: said = (
+        ^ (self made: fresh door: aPublicKey prologue: said) theirs: aPublicKey; yourself ).
+    answering: aSecretKey with: fresh prologue: said = (
+        ^ (self made: fresh door: (self publicOf: aSecretKey) prologue: said) mine: aSecretKey; yourself ).
+    made: fresh door: aPublicKey prologue: said = ( | it |
+        it := (|
+            parent* = proto.
+            "What was made for this once; the door's key, the public half at
+             the caller and the secret one at the door; and the other's
+             fresh one, once it is known."
+            once := fresh. theirs := nil. mine := nil. other := nil.
+            "What has been said so far, hashed; what every key comes from;
+             and the cipher of the handshake itself."
+            hash := nil. chain := nil. cipher := nil.
+            "The two directions, when it is over."
+            sends := nil. hears := nil.
+        |).
+        it begin: aPublicKey prologue: said.
+        ^ it ).
+    begin: aPublicKey prologue: said = (
+        hash := name , (0 asBytes: 64 - name size).
+        chain := hash.
+        self saw: said.
+        self saw: aPublicKey ).
+    saw: aString = ( hash := (hash , aString) _Blake2b ).
+
+    "What this end says: the public half of its fresh key, and nothing,
+     sealed, which shows that it can."
+    hello = ( self hello: '' ).
+    hello: aString = ( | own sealed |
+        own := self publicOf: once.
+        self saw: own.
+        self mix: (mine isNil ifTrue: [ once _X25519: theirs ] ifFalse: [ once _X25519: other ]).
+        sealed := cipher seal: aString with: hash.
+        self saw: sealed.
+        mine isNil ifFalse: [ self split ].
+        ^ own , sealed ).
+    "What the other end said: is it right?"
+    heard: aString = ( ^ (self opened: aString) notNil ).
+    "And what was sealed in it, or nil."
+    opened: aString = ( | sealed text |
+        aString size < 48 ifTrue: [ ^ nil ].
+        other := aString copyFrom: 1 to: 32.
+        sealed := aString copyFrom: 33 to: aString size.
+        self saw: other.
+        self mix: (mine isNil ifTrue: [ once _X25519: other ] ifFalse: [ mine _X25519: other ]).
+        text := cipher open: sealed with: hash.
+        text isNil ifTrue: [ ^ nil ].
+        self saw: sealed.
+        mine isNil ifTrue: [ self split ].
+        ^ text ).
+
+    "A new key from what both have in common now and all there was before."
+    mix: shared = ( | two |
+        two := self two: shared.
+        chain := two at: 1.
+        cipher := ciphers key: ((two at: 2) copyFrom: 1 to: 32) ).
+    split = ( | two one second |
+        two := self two: ''.
+        one := ciphers key: ((two at: 1) copyFrom: 1 to: 32).
+        second := ciphers key: ((two at: 2) copyFrom: 1 to: 32).
+        mine isNil
+            ifTrue: [ sends := one. hears := second ]
+            ifFalse: [ sends := second. hears := one ].
+        once := nil.
+        chain := nil.
+        cipher := nil ).
+    "Two strings of 64 bytes out of the chain and another (HKDF)."
+    two: aString = ( | key first |
+        key := self keyed: chain hash: aString.
+        first := self keyed: key hash: (1 asBytes: 1).
+        ^ { first. self keyed: key hash: first , (2 asBytes: 1) } ).
+    "A hash that takes a key to make (HMAC). The key is 64 bytes, and is
+     mixed with as many of one byte and followed by as many more of it: 54,
+     which is 6, for the inner hash, and 92, a backslash, for the outer."
+    keyed: aKey hash: aString = (
+        ^ ((self each: aKey with: 92) , outer ,
+            ((self each: aKey with: 54) , inner , aString) _Blake2b) _Blake2b ).
+    inner = '6666666666666666666666666666666666666666666666666666666666666666'.
+    outer = '\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\'.
+    each: aKey with: byte = ( | s |
+        s := ''.
+        1 to: 64 do: [ :i | s := s , ((aKey codeAt: i) bitXor: byte) asCharacter ].
+        ^ s ).
+    printString = ( 'a handshake' ).
+|).

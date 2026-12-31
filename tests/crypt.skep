@@ -1,0 +1,36 @@
+"The functions of bytes that links are made with (src/crypt.c), which only
+ a file or a library can name. What is expected is from the documents that
+ define them, and for the longer texts from another program (OpenSSL)."
+"RFC 7748, 5.2 and 6.1."
+('a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4' fromHex
+    _X25519: 'e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c' fromHex) asHex printLine.
+nine := (9 asBytes: 1) , (0 asBytes: 31).
+a := '77076d0a7318a57d3c16c17251b26645a9f8c4b1a3f6f7c2a1b8a5d3f1f4d4c5' fromHex.
+b := '5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb' fromHex.
+(b _X25519: nine) asHex printLine.
+((a _X25519: (b _X25519: nine)) = (b _X25519: (a _X25519: nine))) printLine.
+"RFC 7693, appendix A."
+'abc' _Blake2b asHex printLine.
+"A text of 1000 bytes, more than one block of anything."
+text := ''.
+0 to: 999 do: [ :i | text := text , (i * 7 + (i // 256) % 256) asCharacter ].
+text _Blake2b asHex printLine.
+key := ''. 0 to: 31 do: [ :i | key := key , i asCharacter ].
+once := ''. 40 to: 51 do: [ :i | once := once , i asCharacter ].
+sealed := text _Seal: key Nonce: once With: 'seen by all'.
+sealed size printLine.
+sealed sha256 asHex printLine.
+(sealed copyFrom: 1001 to: 1016) asHex printLine.
+((sealed _Open: key Nonce: once With: 'seen by all') = text) printLine.
+'one bit of it, or of what goes with it, is another:' printLine.
+(((sealed copyFrom: 1 to: 999) , ((sealed codeAt: 1000) bitXor: 1) asCharacter , (sealed copyFrom: 1001 to: 1016))
+    _Open: key Nonce: once With: 'seen by all') printLine.
+(sealed _Open: key Nonce: once With: 'seen by alm') printLine.
+(sealed _Open: key Nonce: (once copyFrom: 1 to: 11) , 'x' With: 'seen by all') printLine.
+(sealed _Open: (key copyFrom: 1 to: 31) , 'x' Nonce: once With: 'seen by all') printLine.
+('short' _Open: key Nonce: once With: '') printLine.
+(('' _Seal: key Nonce: once With: '') _Open: key Nonce: once With: '') printString printLine.
+'what is no key:' printLine.
+([ 'a' _X25519: nine ] onError: [ :e | e message ]) printLine.
+([ 'a' _Seal: 'b' Nonce: once With: '' ] onError: [ :e | e message ]) printLine.
+([ 3 _Blake2b ] onError: [ :e | e message ]) printLine.

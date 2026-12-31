@@ -3,11 +3,11 @@
  In the image that has something for others:
 
      door := links listenOn: 7000.
-     door publish: shop                'skep://127.0.0.1:7000/5f0c...'
+     door publish: shop                'skep://q8Jc...@127.0.0.1:7000/Zk3v...'
 
  and in the one that is given that address:
 
-     shop := links open: 'skep://127.0.0.1:7000/5f0c...'.
+     shop := links open: 'skep://q8Jc...@127.0.0.1:7000/Zk3v...'.
      (shop <- sell: 3) whenResolved: [ :left | left printLine ].
 
  `open:` answers a promise for a far reference, and from there on nothing
@@ -17,19 +17,22 @@
  can be handed on to any vat. `aFarReference <- offers` says what can be
  asked of it.
 
- Who may. An address ends in a secret of 128 bits, and holding it is the
- right to use what is behind it; a reference is good for whoever was
- handed it and for nobody else, since each link has numbers of its own.
+ An address is `skep://KEY@WHERE/SECRET`. WHERE is a host and a port, or a
+ path. KEY is the public key of the door, by which whoever comes knows that
+ it is this door and no other that answers. SECRET is 128 bits, and holding
+ it is the right to use what is behind it; a reference is good for whoever
+ was handed it and for nobody else, since each link has numbers of its own.
  `door withdraw: address` ends that for those who have not come yet.
 
- What goes over a link is not encrypted, the secret included. So
- `listenOn:` can be reached from this machine alone, and the way between
- machines is something that does encrypt:
+ Nobody on the way can read what goes over a link, or change it, or say
+ any of it again (lib/noise.skep); the secret is said inside. How much is
+ said and when can be seen. `listenOn:` can be reached from this machine
+ alone, and `listenOn:host:` where it is told to: '0.0.0.0' is everywhere.
+
+ Where a door cannot be reached and a command can, the command's connection
+ will do as well:
 
      links open: address over: (processes start: 'ssh -W 127.0.0.1:7000 mac')
-
- where the address is as it is over there. `listenOn:host:` listens where
- it is told to, for a network that is trusted.
 
  When a link is lost (the other image ended, the network went) what was
  waited for over it is broken with an error of the kind #lost, and so is
@@ -54,6 +57,7 @@ traits links _AddSlots: (|
     lists = traits list.
     resolvers = traits resolver.
     promises = traits promise.
+    noise = traits noise.
     sockets = nil.
     random = nil.
     "The links that were opened from here: { place. the link }."
@@ -63,14 +67,26 @@ traits links _AddSlots: (|
         ^ (| parent* = proto. sockets = theSockets. random = theRandom. known := none |) ).
     "Doors: where others can come in."
     listenOn: aNumber = ( self listenOn: aNumber host: '127.0.0.1' ).
-    listenOn: aNumber host: aHost = ( | made |
-        made := doors for: self at: [ :number | sockets listenOn: number host: aHost ] number: aNumber.
-        made place: 'skep://' , aHost , ':' , made number printString.
+    listenOn: aNumber host: aHost = ( self listenOn: aNumber host: aHost key: self newKey ).
+    "With a key that was made before: a door that is to have the same
+     addresses each time a program is run. Whoever has it can pass for this
+     door."
+    listenOn: aNumber host: aHost key: aKey = ( | made |
+        made := doors for: self at: [ :number | sockets listenOn: number host: aHost ] number: aNumber key: (self keyIn: aKey).
+        made place: 'skep://' , made name , '@' , aHost , ':' , made number printString.
         ^ made ).
-    listenAt: aPath = ( | made |
-        made := doors for: self at: [ :none | sockets listenAt: aPath ] number: nil.
-        made place: 'skep://' , aPath.
+    listenAt: aPath = ( self listenAt: aPath key: self newKey ).
+    listenAt: aPath key: aKey = ( | made |
+        made := doors for: self at: [ :none | sockets listenAt: aPath ] number: nil key: (self keyIn: aKey).
+        made place: 'skep://' , made name , '@' , aPath.
         ^ made ).
+    "A key for a door, to be kept where nobody else can read it."
+    newKey = ( (random bytes: 32) asBase64Url ).
+    keyIn: aString = ( | key |
+        key := aString isString ifTrue: [ aString fromBase64 ].
+        (key notNil and: [ key size = 32 ]) ifFalse: [
+            ^ self error: 'a key is 32 bytes in base64, as links newKey makes one' kind: #argument ].
+        ^ key ).
     "What an address leads to: a promise for it, broken if there is no way
      there, or if nothing is published under it."
     open: address = ( | parts |
@@ -84,8 +100,8 @@ traits links _AddSlots: (|
                         ifFalse: [ self broken: e ] ] ] ].
         ^ self openNew: parts ).
     openNew: parts = ( | c v |
-        c := [ self connect: (parts at: 1) ] onError: [ :e | ^ self broken: e ].
-        v := self start: c.
+        c := [ self connect: (parts at: 4) ] onError: [ :e | ^ self broken: e ].
+        v := self start: c key: (parts at: 3).
         known add: { parts at: 1. v }.
         ^ v <- open: (parts at: 2) ).
     "The same over a connection there is already: a command's that leads to
@@ -94,31 +110,36 @@ traits links _AddSlots: (|
         parts := [ self parted: address ] onError: [ :e | ^ self broken: e ].
         "Listed with the others, and not taken for the place itself: what is
          called 127.0.0.1 over there is not what is called so here."
-        v := self start: aConnection.
+        v := self start: aConnection key: (parts at: 3).
         known add: { (parts at: 1) , ' over a connection'. v }.
         ^ v <- open: (parts at: 2) ).
-    start: aConnection = ( | v |
+    start: aConnection key: aKey = ( | v |
         v := vats spawn: ends new.
-        v <- take: aConnection port at: aConnection id door: nil.
+        v <- take: aConnection port at: aConnection id key: aKey fresh: (random bytes: 32).
         ^ v ).
     broken: anError = ( | r |
         r := resolvers new.
         r break: anError.
         ^ r promise ).
-    "An address as { where. the secret }."
-    parted: address = ( | at |
+    "An address as { the door, key and place. the secret. the key. the
+     place }."
+    parted: address = ( | at end key |
         (address isString and: [ address startsWith: 'skep://' ]) ifFalse: [
             ^ self error: 'an address begins with skep://' kind: #syntax ].
-        at := address size.
-        [ (address codeAt: at) = 47 ] whileFalse: [ at := at - 1 ].
-        at > 8 ifFalse: [ ^ self error: 'an address ends in / and what it was given by door publish:' kind: #syntax ].
-        ^ { address copyFrom: 1 to: at - 1. address copyFrom: at + 1 to: address size } ).
-    connect: place = ( | rest at |
-        rest := place copyFrom: 8 to: place size.
+        end := address size.
+        [ (address codeAt: end) = 47 ] whileFalse: [ end := end - 1 ].
+        end > 8 ifFalse: [ ^ self error: 'an address ends in / and what it was given by door publish:' kind: #syntax ].
+        at := address indexOf: '@'.
+        key := (at > 8 and: [ at < end ]) ifTrue: [ (address copyFrom: 8 to: at - 1) fromBase64 ].
+        (key notNil and: [ key size = 32 ]) ifFalse: [
+            ^ self error: 'an address says whose door it is: skep://key@host:port/secret' kind: #syntax ].
+        ^ { address copyFrom: 1 to: end - 1. address copyFrom: end + 1 to: address size.
+            key. address copyFrom: at + 1 to: end - 1 } ).
+    connect: rest = ( | at |
         (rest startsWith: '/') ifTrue: [ ^ sockets connectAt: rest ].
         at := rest size.
         [ at > 0 and: [ ((rest codeAt: at) = 58) not ] ] whileTrue: [ at := at - 1 ].
-        at < 2 ifTrue: [ ^ self error: 'an address says where: skep://host:port/ or skep:///a/path/' kind: #syntax ].
+        at < 2 ifTrue: [ ^ self error: 'an address says where: skep://key@host:port/ or skep://key@/a/path/' kind: #syntax ].
         ^ sockets connectTo: (rest copyFrom: 1 to: at - 1)
             port: ((rest copyFrom: at + 1 to: rest size) asInteger
                 ifNil: [ self error: 'a port is a number' kind: #syntax ]) ).
@@ -129,7 +150,7 @@ traits links _AddSlots: (|
             ((each at: 2) <- facts)
                 whenResolved: [ :facts | { each at: 1. facts } ]
                 whenBroken: [ :e | known remove: each ifAbsent: [ nil ]. { each at: 1. { { #lost. e message } } } ] ]) ).
-    secret = ( random hex: 16 ).
+    secret = ( (random bytes: 16) asBase64Url ).
     printString = ( 'the links to other images' ).
 |).
 
@@ -143,16 +164,20 @@ traits linkDoor _AddSlots: (|
     maker = nil.
     opener = nil.
     keeper = nil.
+    "Its secret key, 32 bytes."
+    key = nil.
     listener := nil.
     number := nil.
     place := nil.
-    for: links at: aBlock number: aNumber = ( | it |
+    for: links at: aBlock number: aNumber key: aKey = ( | it |
         it := (|
             parent* = proto. maker = links. opener = { aBlock }. keeper := nil.
-            listener := nil. number := aNumber. place := nil.
+            key = aKey. listener := nil. number := aNumber. place := nil.
         |).
         it keeper: (vats spawn: keepers new).
         ^ it reopen ).
+    "Its public key, as an address has it."
+    name = ( (maker noise publicOf: key) asBase64Url ).
     "Listen again after a close, at the same place and with the
      same things published: also in an image that was saved, or that went on from its
      journal, whose sockets are gone."
@@ -160,7 +185,7 @@ traits linkDoor _AddSlots: (|
         listener isNil ifFalse: [ self close ].
         listener := (opener at: 1) value: number.
         number isNil ifFalse: [ number := listener number ].
-        keeper <- openAt: listener port id: listener id.
+        keeper <- openAt: listener port id: listener id key: key random: maker random port.
         ^ self ).
     "Nobody new comes in. Who is in stays."
     close = (
@@ -198,7 +223,9 @@ traits linkKeeper _AddSlots: (|
         none := dictionaries new.
         nobody := lists new.
         ^ (| parent* = proto. published := none. inside := nobody |) ).
-    openAt: aPort id: aNumber = ( (vats spawn: porters) <- run: aPort at: aNumber for: self. ^ nil ).
+    openAt: aPort id: aNumber key: aKey random: aRandomPort = (
+        (vats spawn: porters) <- run: aPort at: aNumber for: self key: aKey random: aRandomPort.
+        ^ nil ).
     keep: anObject as: aSecret = ( published at: aSecret put: { anObject }. ^ nil ).
     drop: aSecret = ( published removeKey: aSecret ifAbsent: [ nil ]. ^ nil ).
     "{ it }, or nil if nothing is published under that."
@@ -215,13 +242,15 @@ traits linkPorter _AddSlots: (|
     vats = traits vat.
     ends = traits link.
     listeners = traits listener.
-    run: aPort at: aNumber for: aKeeper = ( | door v id |
+    randoms = traits random.
+    run: aPort at: aNumber for: aKeeper key: aKey random: aRandomPort = ( | door random v id |
         door := listeners on: aPort id: aNumber.
+        random := randoms on: aRandomPort.
         [ [ true ] whileTrue: [
             id := door acceptId.
             v := vats start: ends new.
             aKeeper <- came: v.
-            v root <- take: aPort at: id door: aKeeper ] ] onError: [ :e | nil ].
+            v root <- take: aPort at: id door: aKeeper key: aKey fresh: (random bytes: 32) ] ] onError: [ :e | nil ].
         vats current end ).
 |).
 
@@ -238,7 +267,10 @@ traits linkPorter _AddSlots: (|
      { #gone. n. times }                    I let go of your n, which I had
                                             been handed so many times
 
- Before the first, each end says `skep link 1` and a line's end."
+ Before the first, each end says `skep link 2` and a line's end, and then,
+ in a frame too, its half of the handshake (lib/noise.skep), the one who
+ comes first. Everything after that is sealed: the count is that of the
+ sealed bytes, 16 more than there are inside."
 traits link _AddSlots: (|
     proto = traits link.
     vats = traits vat.
@@ -251,10 +283,17 @@ traits link _AddSlots: (|
     readers = traits linkReader.
     connections = traits connection.
     standIns = traits standIn.
-    version = 'skep link 1'.
+    noise = traits noise.
+    version = 'skep link 2'.
     "How the other end is written to, and what it is waited for: see weigh."
     out := nil.
     level := nil.
+    "The handshake, until it is over; then what seals what is said and opens
+     what is heard. And what was to be said before it was over."
+    shaking := nil.
+    seals := nil.
+    opens := nil.
+    early = nil.
     "Who has what is published, at an end that was come in by; and whether the
      other has shown that it knew of one."
     door := nil.
@@ -276,25 +315,52 @@ traits link _AddSlots: (|
     others = nil.
     arrived = nil.
     since := 0.
-    new = ( | a b c d e |
+    new = ( | a b c d e f |
         a := dictionaries new.
         b := dictionaries new.
         c := dictionaries new.
         d := lists new.
         e := lists new.
+        f := lists new.
         ^ (|
-            parent* = proto. out := nil. level := nil. door := nil. isOpen := false. lost := nil.
+            parent* = proto. out := nil. level := nil.
+            shaking := nil. seals := nil. opens := nil. early = f. door := nil. isOpen := false. lost := nil.
             asked = a. lastAsked := 0. ours = b. lastOurs := 0. named = d.
             others = c. arrived = e. since := 0.
         |) ).
-    take: aPort at: aNumber door: aKeeper = ( | v |
-        out := connections on: aPort id: aNumber.
+    "For one who comes to a door with this public key."
+    take: aPort at: aNumber key: aKey fresh: aSecret = (
+        shaking := noise calling: aKey with: aSecret prologue: version.
+        self take: aPort at: aNumber.
+        lost isNil ifTrue: [ self write: shaking hello ].
+        ^ nil ).
+    "And for one who has come to a door with this secret one."
+    take: aPort at: aNumber door: aKeeper key: aKey fresh: aSecret = (
+        shaking := noise answering: aKey with: aSecret prologue: version.
         door := aKeeper.
+        ^ self take: aPort at: aNumber ).
+    take: aPort at: aNumber = ( | v |
+        out := connections on: aPort id: aNumber.
         self weigh.
         [ out writeLine: version ] onError: [ :e | ^ self lose: 'the other end is gone' ].
         v := vats start: readers supervisor: self.
         v memoryLimit: 200000000.
         v root <- run: aPort at: aNumber for: self.
+        ^ nil ).
+    "What the other end said first. The one at the door answers it; the one
+     who came knows now that this is the door."
+    greeted: said = (
+        (shaking heard: said) ifFalse: [
+            shaking := nil.
+            ^ self lose: (door isNil
+                ifTrue: [ 'what answers there is not the door of this address' ]
+                ifFalse: [ 'it was not said to this door' ]) ].
+        door isNil ifFalse: [ self write: shaking hello ].
+        seals := shaking sends.
+        opens := shaking hears.
+        shaking := nil.
+        early do: [ :each | self say: each ].
+        early removeAll.
         ^ nil ).
 
     "What programs ask of it, through a stand-in or `links open:`."
@@ -329,7 +395,13 @@ traits link _AddSlots: (|
         named do: [ :each | each at: 2 put: (each at: 2) + 1 ].
         ^ text ).
     say: text = (
-        [ out write: text size printString , '\n' , text ]
+        lost isNil ifTrue: [
+            seals isNil
+                ifTrue: [ early add: text ]
+                ifFalse: [ self write: (seals seal: text) ] ].
+        ^ self ).
+    write: bytes = (
+        [ out write: bytes size printString , '\n' , bytes ]
             onError: [ :e | self lose: 'the other end is gone' ].
         ^ self ).
     refer: value = ( | entry |
@@ -355,8 +427,11 @@ traits link _AddSlots: (|
         entry times: entry times + 1.
         arrived add: entry.
         ^ entry it ).
-    heard: text = ( | message what |
+    heard: sealed = ( | text message what |
         lost isNil ifFalse: [ ^ nil ].
+        shaking isNil ifFalse: [ ^ self greeted: sealed ].
+        text := opens open: sealed.
+        text isNil ifTrue: [ ^ self lose: 'what came is not what the other end said' ].
         arrived removeAll.
         "Nothing the other end sends is an error here: a link with one that
          does not speak as it should is over."
@@ -478,16 +553,21 @@ traits link _AddSlots: (|
     "The end of it, said once."
     lose: why = ( | waiting |
         lost isNil ifFalse: [ ^ nil ].
-        lost := why.
+        lost := (shaking notNil and: [ door isNil ])
+            ifTrue: [ why , ', and has not shown that it is the door of this address' ]
+            ifFalse: [ why ].
         [ out close ] onError: [ :e | nil ].
         waiting := asked values.
         asked removeAll.
         ours removeAll.
         waiting do: [ :each |
-            (each at: 1) break: (self errorOf: #lost saying: 'the link is lost: ' , why trace: '') ].
+            (each at: 1) break: (self errorOf: #lost saying: 'the link is lost: ' , lost trace: '') ].
         self sweep.
         ^ nil ).
-    ended: why = ( self lose: why ).
+    "From the reader, with why; and from its vat, when that has ended."
+    ended: why = (
+        why isString ifFalse: [ ^ self lose: 'the reader of the link has ended' ].
+        self lose: why ).
     failed: anError in: aVat = ( self lose: anError message ).
     printString = ( 'a link' ).
 |).
@@ -496,7 +576,7 @@ traits link _AddSlots: (|
 traits linkReader _AddSlots: (|
     vats = traits vat.
     connections = traits connection.
-    version = 'skep link 1'.
+    version = 'skep link 2'.
     run: aPort at: aNumber for: aLink = ( | from most line n text |
         from := connections on: aPort id: aNumber.
         [ "Who has shown nothing yet has little to say."
@@ -513,7 +593,7 @@ traits linkReader _AddSlots: (|
                   aLink <- ended: 'the other end sent more than it may'. vats current end ].
               text := from read: n.
               text size < n ifTrue: [ aLink <- ended: 'the other end is gone'. vats current end ].
-              most := 67108864.
+              most := 67108880.
               aLink <- heard: text ] ]
             onError: [ :e | aLink <- ended: e message ].
         vats current end ).

@@ -377,6 +377,11 @@ int vat_halts_prim(Vat *v, Value *res);
 int vat_spare_prim(Vat *v, Value *res);
 int vat_halted_prim(Vat *v, Value *res);
 int halt_end_prim(Vat *v, Value *res);
+/* crypt.c */
+int crypt_x25519_prim(Vat *v, Value *res);
+int crypt_blake2b_prim(Vat *v, Value *res);
+int crypt_seal_prim(Vat *v, Value *res);
+int crypt_open_prim(Vat *v, Value *res);
 /* debug.c */
 int ctx_sender_prim(Vat *v, Value *res);
 int ctx_receiver_prim(Vat *v, Value *res);
