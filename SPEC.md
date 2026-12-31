@@ -2960,8 +2960,8 @@ Not there: resources and prompts (the tutorial would be a resource);
 answers with more shape than text; stopping a call that is under way
 (the notice that asks for it is taken and nothing is done); more than
 one request at a time, since the program is one vat that waits for each
-answer. And MCP over HTTP waits for HTTP in Skep, when the image could
-offer its tools at a port with no program in between.
+answer. And an image could offer its tools over HTTP at a port, with no
+program in between; so far Skep only asks (`lib/http.skep`).
 
 **Using tools of other programs.** The other side of MCP is
 `lib/mcpclient.skep`, Skep code over a started command. What was decided:
@@ -2999,9 +2999,22 @@ the protocol has (`@modelcontextprotocol/server-filesystem` and
 the repository. `tests/mcp_client.skep` has the server of
 `lib/mcp.skep`, and stand-ins written out by hand for what goes wrong.
 
-Not there: servers at a web address, resources, prompts, what a server
-asks of a person in the middle of a call, and several calls at once to
-one server.
+*At a web address* (`lib/mcpweb.skep`). The client is the same; what is
+another is what stands where the connection does. Each message is a request,
+and what it brings is one JSON text or a row of events, both made into the
+lines the client reads. The generation of 2026-07-28 wants the version, the
+method and the tool's name in headers as well, and arguments that a tool's
+schema marks with `x-mcp-header`; a tool that marks them wrongly is left
+out, as the specification says, and a server that says headers are missing
+is asked for its list and then asked again. The one before has sessions: a
+404 means that the session is gone and that nothing was done, so there even
+a call is made again. An answer of HTTP's own (401, 502) is handed on as a
+refusal with its text. Tried with `server-everything` over HTTP too.
+
+Not there: resources, prompts, what a server asks of a person in the middle
+of a call, several calls at once to one server, signing in (OAuth; a key
+that one has can be given), taking up a row of events again after an older
+server broke it off (it is told as ended), and the transport of 2024-11-05.
 
 Not built yet, in the order it is wanted:
 
@@ -3702,6 +3715,38 @@ parsing expression grammar), and a grammar is a set of methods.
 
 JSON by a grammar of forty lines (`tests/parser.skep`) reads 20 KB in 34 ms,
 where `lib/json.skep`, written by hand, takes 9.
+
+### HTTP (`lib/http.skep`)
+
+Requests and answers are Skep: the head, pieces and lengths, events, being
+sent on, what an address is. What carries the bytes is another matter.
+
+- *`http:` goes by the socket port*, one connection for a request.
+- *`https:` is carried by `curl`.* TLS cannot be had in C99 without
+  dependencies, and unlike the encryption of links it cannot be made small:
+  it is certificates, whom to trust, and forty years of other people's
+  servers. `curl` is on every Mac and nearly every Linux. It is told to add
+  nothing and take nothing away (`--raw --include --http1.1`), so the same
+  Skep code reads what comes, and `tests/http.skep` runs every test both
+  ways. `openssl s_client` would carry too, but the one a Mac has does not
+  check whose certificate it is.
+- *Nothing secret is in a command line*: address, headers and body go to
+  the shell's input, the configuration by a pipe from there to `curl`.
+- *How `curl` fared* follows what the server said, after a zero byte. A body
+  may hold just that, so the last one is it, and what might be is held back
+  until more has come.
+
+What a client is attacked with is refused or left out: a line end in a
+header, an address that two readers take for two servers (`\`, `@`,
+spaces), `..` that leads out of what was allowed, also written with `%`,
+going on from https to http, ten times in a circle, and headers for one
+server told to another. `at:` and `only:` are looked at for each address,
+also those one is sent on to. They go by names: what a name leads to is not
+known here, so `only:` does not keep a server of somebody else's from
+pointing at a machine inside. Give an agent `at:`.
+
+Not there: connections used twice, compressed answers (none are asked for),
+cookies, HTTP/2, and serving.
 
 ## 9. Planned, not built
 

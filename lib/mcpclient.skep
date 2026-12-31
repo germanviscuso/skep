@@ -315,7 +315,12 @@ traits mcpClient _AddSlots: (|
     tell: method with: params = (
         self put: (json object: { 'jsonrpc'. '2.0'. 'method'. method. 'params'. params }) ).
     put: message = (
-        ^ [ link writeLine: (json write: message). true ] onError: [ :e | false ] ).
+        ^ [ self say: message to: link. true ] onError: [ :e |
+            (self isToldOf: e) ifTrue: [ ^ e pass ].
+            false ] ).
+    say: message to: aLink = ( aLink writeLine: (json write: message) ).
+    "Whether an error in that says more than that nobody is there."
+    isToldOf: e = ( false ).
 
     "The answer to one of these requests, or #ended or #late. Whatever
      comes before it is seen to: word of how it is getting on, what a

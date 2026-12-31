@@ -51,3 +51,5 @@ crypt
 noise
 testing
 parser
+http
+mcp_web

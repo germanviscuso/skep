@@ -1,0 +1,236 @@
+"MCP servers at a web address, for the client of lib/mcpclient.skep.
+
+     tickets := traits mcpClient
+                    at: 'https://mcp.example.com/mcp'
+                    over: (http with: { { 'Authorization'. 'Bearer ' , key } }).
+     tickets only: #('find_ticket').
+     anAgent := (| parent* = traits agent. model = ..  tools = { tickets } |).
+
+ All else is as with a server that is a program: `toolList`, `callTool:`,
+ `only:`, and what is said there about how far to trust one.
+
+ `over:` is an `http` (lib/http.skep), of which the client keeps no more
+ than it needs: it can ask at that address and nowhere else, wherever the
+ server would send it on to.
+
+ Each message is a request of its own, and the answer to it is one JSON
+ text or a row of events with the answer among them. Of the generation of
+ 2026-07-28 nothing is kept between requests, and what a request is about is
+ said in headers too. The one before it may have a session, which is ended
+ with `close` and begun anew if the server has let go of it."
+traits _AddSlots: (| mcpWeb = (| |) |).
+
+traits mcpClient _AddSlots: (|
+    webs = traits mcpWeb.
+    at: anAddress over: anHttp = (
+        (|
+            parent* = proto.
+            web = anHttp at: anAddress.
+            address = anAddress.
+            link := nil. home := nil. era := nil. version := nil.
+            instructions := nil. chosen := nil. asked := 0.
+            patience := 60000. probing := 5000.
+            connect = ( ^ webs to: web at: address ).
+            called = ( address ).
+            say: message to: aLink = ( aLink put: message ).
+            "What went wrong is known here, unless it is that the server
+             has let go of the session: then nothing was asked of it."
+            isToldOf: e = ( e kind ~~ #ended ).
+        |) ).
+|).
+
+"What stands where a program's connection does: it is given messages, and
+ answers lines."
+traits mcpWeb _AddSlots: (|
+    proto = traits mcpWeb.
+    json = traits json.
+    versionKey = traits mcpServer versionKey.
+    lists = traits list.
+    dictionaries = traits dictionary.
+    sets = traits set.
+    tokens = traits httpRequest names.
+    to: anHttp at: anAddress = ( | a b |
+        a := lists new.
+        b := dictionaries new.
+        ^ (| parent* = proto. web := anHttp. address = anAddress. waiting = a. marks = b.
+             stream := nil. asked := nil. session := nil. version := nil |) ).
+    patience: millis = (
+        web := web patience: millis.
+        stream isNil ifFalse: [ stream patience: millis ].
+        ^ self ).
+
+    put: message = ( | answer |
+        answer := self post: message.
+        "What wants no answer gets none, and may be said while another is
+         being read."
+        ((message includesKey: 'method') and: [ message includesKey: 'id' ]) ifFalse: [
+            answer body.
+            self missing: answer.
+            ^ self ].
+        ^ self take: answer to: message ).
+    "A server that knows nothing of a session has let go of it."
+    missing: answer = (
+        (answer status = 404 and: [ session notNil ]) ifTrue: [
+            session := nil.
+            ^ self error: address , ' has ended the session' kind: #ended ] ).
+    take: answer to: message = ( | reply |
+        (message at: 'method') = 'initialize' ifTrue: [ session := answer header: 'mcp-session-id' ].
+        (answer ok and: [ answer type = 'text/event-stream' ]) ifTrue: [
+            stream isNil ifFalse: [ stream close ].
+            stream := answer.
+            asked := message.
+            ^ self ].
+        reply := json parse: answer body ifBad: [ :e | nil ].
+        ((json isObject: reply) and: [ (reply includesKey: 'result') or: [ reply includesKey: 'error' ] ]) ifFalse: [
+            self missing: answer.
+            waiting add: (json write: (self failed: answer for: message)).
+            ^ self ].
+        ((self codeOf: reply) = -32020 and: [ (message at: 'method') = 'tools/call' and: [ self learn: message ] ])
+            ifTrue: [ ^ self take: (self post: message) to: message ].
+        "One that was refused before it was read has no number."
+        (reply at: 'id') isNil ifTrue: [ reply at: 'id' put: (message at: 'id') ].
+        waiting add: (json write: (self noted: reply to: message)).
+        ^ self ).
+    codeOf: reply = ( | e |
+        e := reply at: 'error'.
+        ^ (json isObject: e) ifTrue: [ e at: 'code' ] ).
+    "An answer of HTTP's own, as one a client of MCP can take."
+    failed: answer for: message = ( | text |
+        text := answer body trimmed.
+        text size > 300 ifTrue: [ text := (text copyFrom: 1 to: 300) , '...' ].
+        text := 'HTTP ' , answer printString , (text isEmpty ifTrue: [ '' ] ifFalse: [ ': ' , text ]).
+        ^ json object: { 'jsonrpc'. '2.0'. 'id'. message at: 'id'.
+            'error'. json object: { 'code'. -32000. 'message'. text } } ).
+
+    "The next message, or nil if there is none to come."
+    readLine = ( | e message |
+        waiting isEmpty ifFalse: [ ^ waiting removeFirst ].
+        [ stream notNil ] whileTrue: [
+            e := stream nextEvent.
+            e isNil
+                ifTrue: [ stream close. stream := nil ]
+                ifFalse: [
+                    message := json parse: e data ifBad: [ :x | nil ].
+                    (json isObject: message) ifTrue: [
+                        ((message includesKey: 'method') not and: [ (message at: 'id') = (asked at: 'id') ])
+                            ifFalse: [ ^ e data ].
+                        "The answer: nothing comes after it."
+                        stream close.
+                        stream := nil.
+                        ^ json write: (self noted: message to: asked) ] ] ].
+        ^ nil ).
+
+    post: message = ( | request modern params |
+        request := web request: 'POST' to: address.
+        request json: message; header: 'Accept' is: 'application/json, text/event-stream'.
+        params := message at: 'params'.
+        modern := (json isObject: params) and: [ json isObject: (params at: '_meta') ].
+        modern := modern ifTrue: [ (params at: '_meta') at: versionKey ].
+        modern notNil
+            ifTrue: [
+                request header: 'MCP-Protocol-Version' is: modern;
+                        header: 'Mcp-Method' is: (message at: 'method').
+                (params at: 'name') isString ifTrue: [ request header: 'Mcp-Name' is: (self safe: (params at: 'name')) ].
+                (message at: 'method') = 'tools/call' ifTrue: [
+                    (self headersFor: (params at: 'name') with: (params at: 'arguments')) do: [ :each |
+                        request header: (each at: 1) is: (each at: 2) ] ] ]
+            ifFalse: [
+                version isNil ifFalse: [ request header: 'MCP-Protocol-Version' is: version ].
+                session isNil ifFalse: [ request header: 'Mcp-Session-Id' is: session ] ].
+        ^ request open ).
+    "A value as a header can have it: as it is, or in base64 if there is
+     anything in it that a header has no place for."
+    safe: value = ( | plain c |
+        value isString ifFalse: [ ^ value printString ].
+        plain := value trimmed = value and: [ ((value startsWith: '=?base64?') and: [ value endsWith: '?=' ]) not ].
+        1 to: value size do: [ :i |
+            c := value codeAt: i.
+            (c between: 32 and: 126) ifFalse: [ plain := false ] ].
+        ^ plain ifTrue: [ value ] ifFalse: [ '=?base64?' , value asBase64 , '?=' ] ).
+
+    "What an answer says that is wanted later: the version that was agreed
+     on, and which of a tool's arguments go into headers. A tool that says
+     that wrongly is left out."
+    noted: reply to: message = ( | result method |
+        result := reply at: 'result'.
+        (json isObject: result) ifFalse: [ ^ reply ].
+        method := message at: 'method'.
+        (method = 'initialize' and: [ (result at: 'protocolVersion') isString ]) ifTrue: [
+            version := result at: 'protocolVersion' ].
+        (method = 'tools/list' and: [ (result at: 'tools') isArray and: [ version isNil ] ]) ifTrue: [
+            result at: 'tools' put: ((result at: 'tools') select: [ :each |
+                (json isObject: each) and: [ self mark: each ] ]) ].
+        ^ reply ).
+    "Whether what a tool says of its headers is right; and then it is kept,
+     as { the header. the names on the way to the argument }."
+    mark: aTool = ( | schema found names |
+        schema := aTool at: 'inputSchema'.
+        (json isObject: schema) ifFalse: [ ^ true ].
+        found := lists new.
+        self marksOf: schema at: {} into: found.
+        names := found collect: [ :each | (each at: 1) asString asLowercase ].
+        (found size = (self count: schema)
+            and: [ (sets withAll: names) size = names size
+            and: [ found allSatisfy: [ :each | self isMark: each ] ] ]) ifFalse: [ ^ false ].
+        marks at: (aTool at: 'name') put: (found collect: [ :each | { 'Mcp-Param-' , (each at: 1). each at: 2 } ]) asArray.
+        ^ true ).
+    isMark: it = ( | name |
+        name := it at: 1.
+        ^ name isString and: [ name size > 0 and: [ (name past: tokens from: 1) > name size
+            and: [ #('string' 'integer' 'boolean') includes: (it at: 3) ] ] ] ).
+    marksOf: schema at: path into: found = ( | within |
+        within := schema at: 'properties'.
+        (json isObject: within) ifFalse: [ ^ self ].
+        within keysAndValuesDo: [ :name :each |
+            (json isObject: each) ifTrue: [
+                (each includesKey: 'x-mcp-header') ifTrue: [
+                    found add: { each at: 'x-mcp-header'. path , { name }. each at: 'type' } ].
+                self marksOf: each at: path , { name } into: found ] ] ).
+    "How often it is said anywhere: more often than it was found is wrong."
+    count: value = ( | n |
+        n := 0.
+        value isArray ifTrue: [ value do: [ :each | n := n + (self count: each) ] ].
+        (json isObject: value) ifTrue: [
+            value keysAndValuesDo: [ :name :each |
+                name = 'x-mcp-header' ifTrue: [ n := n + 1 ].
+                n := n + (self count: each) ] ].
+        ^ n ).
+    headersFor: name with: arguments = ( | out value |
+        out := lists new.
+        (marks at: name ifAbsent: [ {} ]) do: [ :each |
+            value := arguments.
+            (each at: 2) do: [ :step | value := (json isObject: value) ifTrue: [ value at: step ] ].
+            (value isString or: [ value isInteger or: [ value == true or: [ value == false ] ] ]) ifTrue: [
+                out add: { each at: 1. self safe: value } ] ].
+        ^ out ).
+    "The server says that headers are missing: ask which. Answers whether
+     there is more to say than before."
+    learn: message = ( | before params reply cursor more line |
+        before := marks at: ((message at: 'params') at: 'name') ifAbsent: [ {} ].
+        cursor := nil.
+        more := true.
+        [ more ] whileTrue: [
+            params := json object: { '_meta'. (message at: 'params') at: '_meta' }.
+            cursor isNil ifFalse: [ params at: 'cursor' put: cursor ].
+            "(What is being read now is over: this is the answer to the only
+              question there was.)"
+            self put: (json object: { 'jsonrpc'. '2.0'. 'id'. 'headers'. 'method'. 'tools/list'. 'params'. params }).
+            reply := json object.
+            [ (reply at: 'id') ~= 'headers' and: [ line := self readLine. line notNil ] ] whileTrue: [
+                reply := json parse: line ].
+            cursor := (json isObject: (reply at: 'result')) ifTrue: [ (reply at: 'result') at: 'nextCursor' ].
+            more := cursor isString ].
+        ^ ((marks at: ((message at: 'params') at: 'name') ifAbsent: [ {} ]) = before) not ).
+    "End what goes on. An older server is told that the session is over."
+    close = (
+        stream isNil ifFalse: [ stream close. stream := nil ].
+        waiting removeAll.
+        session isNil ifFalse: [
+            [ (web request: 'DELETE' to: address)
+                header: 'Mcp-Session-Id' is: session;
+                header: 'MCP-Protocol-Version' is: version;
+                send ] onError: [ :e | nil ].
+            session := nil ].
+        ^ nil ).
+    printString = ( ^ 'a connection to ' , address ).
+|).

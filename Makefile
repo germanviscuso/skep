@@ -49,7 +49,7 @@ LIBS     = lib/collections.skep lib/agent.skep lib/smalltalk.skep \
            lib/code.skep lib/task.skep lib/memory.skep lib/crew.skep \
            lib/net.skep lib/serve.skep lib/prompt.skep lib/mcp.skep \
            lib/mcpclient.skep lib/random.skep lib/wire.skep lib/noise.skep lib/test.skep \
-           lib/parser.skep \
+           lib/parser.skep lib/http.skep lib/mcpweb.skep \
            lib/links.skep
 
 # A make that was asked for by name runs itself once more for the same

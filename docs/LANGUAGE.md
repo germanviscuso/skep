@@ -26,7 +26,7 @@ Contents
 15. [Saving the image](#15-saving-the-image), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
-18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers
+18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP
 
 ## 1. Starting
 
@@ -4484,3 +4484,79 @@ skep> e parse: '10 - 2 * -(3 - 4) - 1'
 
 `right:do:` is for those that begin on the right, such as powers, and
 `postfix:do:` for those that come after their value.
+
+### HTTP
+
+`http` at the top level asks web servers for things:
+
+```
+skep> r := http get: 'https://pypi.org/pypi/pip/json'
+200 OK
+skep> r type
+'application/json'
+skep> (r json at: 'info') at: 'summary'
+'The PyPA recommended tool for installing Python packages.'
+skep> http get: 'https://pypi.org/nothing/here'
+404 Not Found
+```
+
+An answer understands `status` `ok` `reason` `body` `json` `type` and
+`header:`. That something is not found is an answer and no error. A server
+that cannot be reached (`#port`), that says nothing for a minute (`#late`,
+`http patience: 5000` for another time) or what is no HTTP (`#syntax`) is.
+
+```
+http post: address json: aValue
+http post: address text: 'a,b' type: 'text/csv'
+http post: address form: { { 'q'. 'a & b' } }
+http get: address , '?' , (http query: { { 'q'. 'a & b' }. { 'n'. 3 } })
+(http request: 'PUT' to: address)
+    header: 'If-Match' is: '33a64df5';
+    json: aValue;
+    send
+```
+
+**Bit by bit.** `open` in the place of `send` answers as soon as the answer
+begins, and it is then read as a connection is (`readLine` `read` `read:`
+`upToEnd` `close`), or an event at a time from a server that sends those:
+
+```
+(http request: 'GET' to: address) open
+    eventsDo: [ :e | e data printLine ].
+```
+
+The vat that waits for an answer waits by itself; the others run.
+
+**Hand on less.** Whoever has `http` can ask any server this machine can
+reach, those beside it too. An agent needs one:
+
+```
+skep> api := http at: 'https://pypi.org/pypi/'
+the web at https://pypi.org/pypi/
+skep> api get: 'pip/json'
+200 OK
+skep> [ api get: '/simple/' ] onError: [ :e | { e kind. e message } ]
+{#refused. 'this may not ask https://pypi.org/simple/'}
+```
+
+It holds wherever a server sends it on to. `http only: #('example.com'
+'*.example.org')` is for whole servers. `api with: { { 'Authorization'.
+'Bearer ' , key } }` says something with each request, so that who is
+handed it need not be told the key; another server it is sent on to is not
+told either. (An object in the same vat can be looked into. A key nobody is
+to see is held by an object in a vat of its own.)
+
+`https:` is carried by `curl`, which has to be on the machine, and checks
+certificates as it always does. `http:` is Skep's own.
+
+**MCP servers at a web address** are used like those that are programs
+(section 15):
+
+```
+tickets := traits mcpClient
+    at: 'https://mcp.example.com/mcp'
+    over: (http with: { { 'Authorization'. 'Bearer ' , key } }).
+tickets only: #('find_ticket').
+```
+
+and then `tools = { tickets }` in an agent.

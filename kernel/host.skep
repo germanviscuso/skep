@@ -33,6 +33,11 @@ traits host _AddSlots: (|
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
                 aLobby _AddSlots: (| links := nil |).
                 aLobby links: (kinds links on: aLobby sockets random: aLobby random) ].
+        "And of two others, for the one that speaks HTTP."
+        ((kinds understands: #http) and: [ (aLobby understands: #http) not
+            and: [ (aLobby understands: #sockets) and: [ aLobby understands: #processes ] ] ]) ifTrue: [
+                aLobby _AddSlots: (| http := nil |).
+                aLobby http: (kinds http on: aLobby sockets processes: aLobby processes) ].
         ^ nil ).
     give: name port: port slot: aSlot to: aLobby = (
         (aLobby understands: port) ifFalse: [ ^ nil ].

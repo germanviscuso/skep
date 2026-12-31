@@ -687,7 +687,8 @@ a journal records.
       image does not
 - [ ] The sockets that are open, and which vat waits for which: the host
       has a table, and Skep code has only the numbers it was given
-- [ ] HTTP, in Skep, on the socket port
+- [x] HTTP, in Skep, on the socket port: asking (`lib/http.skep`).
+- [ ] Serving it
 
 ### Tools in Skep
 
@@ -819,7 +820,7 @@ take one from somebody else.
   - [x] 5. MCP as a client: an agent uses tools other programs offer
         (`lib/mcpclient.skep`), over a command that is started and spoken
         to (`processes start:`), with reads that can give up. Left:
-    - [ ] servers at a web address (Streamable HTTP): each message a POST
+    - [x] servers at a web address (Streamable HTTP; `lib/mcpweb.skep`): each message a POST
           that `curl` carries, an answer that may be a stream of events,
           headers that repeat part of the message, a session's number for
           the older ones, and a key or OAuth. Medium. Until then a
@@ -854,7 +855,8 @@ take one from somebody else.
       December 2026): a test framework, since every port needs one (SUnit:
       done, `lib/test.skep`); a parser made of parts (PetitParser: done,
       `lib/parser.skep`); an HTTP client whose answer can
-      be a stream, which MCP servers at a web address wait for; searching
+      be a stream, and with it MCP servers at a web address (done,
+      `lib/http.skep`, `lib/mcpweb.skep`); searching
       texts, so that an agent finds notes by likeness
 - [ ] Strings that are text and not bytes
 - [ ] Ports of what exists, where the licence allows and with its

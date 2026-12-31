@@ -1,0 +1,212 @@
+"HTTP (lib/http.skep), against a server that does what a client may meet,
+ by the machine's sockets and by way of curl. The server is a vat of this
+ image: each side writes and reads bytes as if the other were elsewhere."
+webServer := (|
+    listeners = traits listener.
+    json = traits json.
+    vats = traits vat.
+    seen := 0.
+    serve: aPort id: anId number: n other: m = ( | door c |
+        "(It is not what is tried here: with a collection at every allocation
+          it would take most of the time.)"
+        vats current spare: true.
+        door := listeners on: aPort id: anId.
+        [ c := [ door accept ] onError: [ :e | nil ]. c notNil ] whileTrue: [
+            [ self answer: c number: n other: m ] onError: [ :e | nil ].
+            c close ].
+        vats current end.
+        ^ nil ).
+    answer: c number: n other: m = ( | line words path headers i body length |
+        line := c readLine.
+        line isNil ifTrue: [ ^ nil ].
+        words := (line trimmed copyReplaceAll: ' ' with: '\n') lines.
+        path := words at: 2.
+        headers := json object.
+        length := 0.
+        [ line := c readLine trimmed. line isEmpty ] whileFalse: [
+            i := line indexOf: ':'.
+            (line startsWith: 'Host:') ifFalse: [ headers at: (line copyFrom: 1 to: i - 1) asLowercase put: (line copyFrom: i + 1 to: line size) trimmed ] ].
+        (headers at: 'content-length') isNil ifFalse: [ length := (headers at: 'content-length') asInteger ].
+        body := c read: length.
+        path = '/plain' ifTrue: [ ^ self say: 'plain text' to: c ].
+        path = '/v1/things/7?x=1' ifTrue: [ ^ self say: 'seven' to: c ].
+        path = '/chunked' ifTrue: [
+            c write: 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n'.
+            c write: 'a;note=1\r\n, chunked '.
+            c write: '\r\n5\r\nworld\r\n0\r\nX-After: 1\r\n\r\n'.
+            ^ nil ].
+        path = '/close' ifTrue: [ ^ c write: 'HTTP/1.0 200 OK\r\nX-A: 1\r\nx-a:2\r\n\r\nto the end' ].
+        path = '/zeros' ifTrue: [ ^ c write: 'HTTP/1.1 200 OK\r\n\r\na' , 0 asCharacter , 'b' , 0 asCharacter , 'skep 0 ' , 0 asCharacter , 'skep 7 not the end' , 0 asCharacter ].
+        path = '/continue' ifTrue: [ c write: 'HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n'. ^ self say: 'after all' to: c ].
+        path = '/none' ifTrue: [ ^ c write: 'HTTP/1.1 204 No Content\r\n\r\n' ].
+        path = '/missing' ifTrue: [ ^ c write: 'HTTP/1.1 404 Not Found\r\nContent-Length: 7\r\n\r\nno such' ].
+        path = '/short' ifTrue: [ ^ c write: 'HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nten bytes.' ].
+        path = '/shortpiece' ifTrue: [ ^ c write: 'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n64\r\nten bytes.' ].
+        path = '/shorthead' ifTrue: [ ^ c write: 'HTTP/1.1 200 OK\r\nContent-Le' ].
+        path = '/garbage' ifTrue: [ ^ c write: 'SSH-2.0-OpenSSH_9.6\r\n\r\n' ].
+        path = '/nothing' ifTrue: [ ^ nil ].
+        path = '/silent' ifTrue: [ c read. ^ nil ].
+        path = '/events' ifTrue: [
+            c write: 'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\r\n'.
+            c write: ': a comment\r\n\r\nevent: news\r\nid: 1\r\ndata: one\r\n\r\ndata: tw'.
+            c write: 'o\ndata:  lines\n\ndata\n\nevent: nothing\n\ndata: cut off'.
+            ^ nil ].
+        path = '/moved' ifTrue: [ ^ self send: '302 Found' on: 'echo?moved' to: c ].
+        path = '/other' ifTrue: [ ^ self send: '307 Temporary Redirect' on: 'http://127.0.0.1:' , m printString , '/echo' to: c ].
+        path = '/loop' ifTrue: [ ^ self send: '301 Moved' on: '/loop' to: c ].
+        path = '/v1/out' ifTrue: [ ^ self send: '302 Found' on: '/plain' to: c ].
+        path = '/count' ifTrue: [ ^ self say: body size printString to: c ].
+        (path startsWith: '/echo') ifTrue: [
+            ^ self say: (json write: (json object: { 'method'. words at: 1. 'path'. path. 'port'. n. 'headers'. headers. 'body'. body })) to: c ].
+        ^ self say: 'what?' to: c ).
+    say: text to: c = ( c write: 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ' , text size printString , '\r\n\r\n' , text ).
+    send: status on: address to: c = ( c write: 'HTTP/1.1 ' , status , '\r\nLocation: ' , address , '\r\nContent-Length: 2\r\n\r\nno' ).
+|).
+
+common := (|
+    parent* = traits testCase.
+    server = webServer.
+    vats = traits vat.
+    web = http.
+    sockets = sockets.
+    place := nil. elsewhere := nil. doors := nil.
+    setUpAll = ( | one two |
+        one := sockets listenOn: 0.
+        two := sockets listenOn: 0.
+        doors := { one. two }.
+        place := 'http://127.0.0.1:' , one number printString.
+        elsewhere := 'http://127.0.0.1:' , two number printString.
+        (vats spawn: server copy) <- serve: one port id: one id number: 1 other: two number.
+        (vats spawn: server copy) <- serve: two port id: two id number: 2 other: one number ).
+    tearDownAll = ( doors do: [ :each | each close ] ).
+    get: path = ( ^ web get: place , path ).
+
+    testPlain = ( | r |
+        r := self get: '/plain'.
+        self assert: { r status. r ok. r body. r type. r printString } equals: { 200. true. 'plain text'. 'text/plain'. '200 OK' } ).
+    testPieces = ( self assert: (self get: '/chunked') body equals: 'hello, chunked world' ).
+    testToTheEnd = ( | r |
+        r := self get: '/close'.
+        self assert: r body equals: 'to the end'.
+        self assert: { r header: 'X-a'. r header: 'x-b' } equals: { '1, 2'. nil } ).
+    testZeros = ? 'What looks like the end of what curl says is in the body' (
+        self assert: (self get: '/zeros') body
+            equals: 'a' , 0 asCharacter , 'b' , 0 asCharacter , 'skep 0 ' , 0 asCharacter , 'skep 7 not the end' , 0 asCharacter ).
+    testStillToCome = ( self assert: (self get: '/continue') body equals: 'after all' ).
+    testNoBody = (
+        self assert: (self get: '/none') body equals: ''.
+        self assert: (web head: place , '/plain') body equals: '' ).
+    testMissing = ( | r |
+        r := self get: '/missing'.
+        self assert: { r status. r ok. r body } equals: { 404. false. 'no such' } ).
+    testSent = ( | r |
+        r := (web post: place , '/echo' json: { 1. nil. 'ü' }) json.
+        self assert: { r at: 'method'. r at: 'body'. (r at: 'headers') at: 'content-type'. (r at: 'headers') at: 'user-agent' }
+            equals: { 'POST'. '[1,null,"ü"]'. 'application/json'. 'skep' } ).
+    testNothingSent = ? 'A POST without a body says that it has none' ( | r |
+        r := (web request: 'POST' to: place , '/echo') send json.
+        self assert: { r at: 'body'. (r at: 'headers') at: 'content-length'. (r at: 'headers') at: 'content-type' } equals: { ''. '0'. nil } ).
+    testHeaders = ( | r |
+        r := ((web request: 'DELETE' to: place , '/echo')
+            header: 'X-One' is: 'a "quoted" \\ value';
+            header: 'x-one' is: 'b "quoted" \\ value';
+            header: 'User-Agent' is: 'me'; send) json.
+        self assert: { r at: 'method'. (r at: 'headers') at: 'x-one'. (r at: 'headers') at: 'user-agent' } equals: { 'DELETE'. 'b "quoted" \\ value'. 'me' } ).
+    testNotAHeader = (
+        self should: [ (web request: 'GET' to: place) header: 'X' is: 'a\r\nY: b' ] raise: #argument.
+        self should: [ (web request: 'GET' to: place) header: 'X: a' is: 'b' ] raise: #argument.
+        self should: [ web request: 'GET /x' to: place ] raise: #argument ).
+    testLarge = ? 'More than goes into a pipe or a socket at once' ( | text |
+        text := 'x'.
+        20 timesRepeat: [ text := text , text ].
+        self assert: (web post: place , '/count' text: text type: 'text/plain') body equals: '1048576' ).
+    testMoved = ( | r |
+        r := (web post: place , '/moved' text: 'body' type: 'text/plain') json.
+        self assert: { r at: 'method'. r at: 'path'. r at: 'body'. (r at: 'headers') at: 'content-type' } equals: { 'GET'. '/echo?moved'. ''. nil } ).
+    testSentElsewhere = ? 'Another server is not told what was said to this one' ( | r |
+        r := (((web with: #( #('X-Key' 'secret') )) request: 'POST' to: place , '/other')
+            header: 'Authorization' is: 'Bearer secret'; text: 'body' type: 'text/plain'; send) json.
+        self assert: { r at: 'port'. r at: 'method'. r at: 'body'. (r at: 'headers') at: 'authorization'. (r at: 'headers') at: 'x-key' }
+            equals: { 2. 'POST'. 'body'. nil. nil }.
+        r := ((web with: #( #('X-Key' 'secret') )) get: place , '/echo') json.
+        self assert: ((r at: 'headers') at: 'x-key') equals: 'secret' ).
+    testRound = ( self should: [ self get: '/loop' ] raise: #refused ).
+    testCutShort = (
+        self should: [ self get: '/short' ] raise: #port.
+        self should: [ self get: '/shortpiece' ] raise: #port.
+        self should: [ self get: '/shorthead' ] raise: #syntax.
+        self should: [ self get: '/nothing' ] raise: #port ).
+    testNoHttp = ( self should: [ self get: '/garbage' ] raise: self garbled ).
+    garbled = ( #syntax ).
+    testNobodyThere = ( | e |
+        e := self should: [ web get: 'http://127.0.0.1:1/' ] raise: #port.
+        self assert: (e message startsWith: 'http://127.0.0.1:1 could not be reached: ') ).
+    testLate = ( self should: [ (web patience: 100) get: place , '/silent' ] raise: #late ).
+    testTooMuch = ( self should: [ (web most: 5) get: place , '/plain' ] raise: #limit ).
+    testRead = ( | r |
+        r := (web request: 'GET' to: place , '/chunked') open.
+        self assert: (r read: 3) equals: 'hel'.
+        self assert: (r read: 100) equals: 'lo, chunked world'.
+        self assert: r read equals: nil ).
+    testEvents = ( | r e all |
+        r := (web request: 'GET' to: place , '/events') open.
+        self assert: r type equals: 'text/event-stream'.
+        all := {}.
+        r eventsDo: [ :each | all := all , { { each name. each data. each id } } ].
+        self assert: all equals: { { 'news'. 'one'. '1' }. { 'message'. 'two\n lines'. nil }. { 'message'. ''. nil } } ).
+    testClosedEarly = ( | r |
+        r := (web request: 'GET' to: place , '/events') open.
+        self assert: r nextEvent data equals: 'one'.
+        r close.
+        self assert: (self get: '/plain') ok ).
+    testLess = ( | api |
+        api := web at: place , '/v1'.
+        self assert: (api get: 'things/7?x=1') body equals: 'seven'.
+        self assert: (api get: place , '/v1/things/7?x=1') body equals: 'seven'.
+        self should: [ api get: '../plain' ] raise: #refused.
+        self should: [ api get: '%2E%2e/plain' ] raise: #refused.
+        self should: [ api get: '/plain' ] raise: #refused.
+        self should: [ api get: place , '/v10/x' ] raise: #refused.
+        self should: [ api get: elsewhere , '/v1/x' ] raise: #refused.
+        self should: [ api get: 'out' ] raise: #refused.
+        self should: [ (api only: { 'example.com' }) get: 'things/7?x=1' ] raise: #refused.
+        self should: [ (web only: { '*.0.0.1' }) get: 'http://0.0.1/' ] raise: #refused.
+        self assert: ((web only: { '127.0.0.1' }) get: place , '/plain') ok ).
+|).
+bySockets := (| parent* = common. name = 'by sockets' |).
+"What curl makes of a server that speaks no HTTP is for it to say."
+byCurl := (|
+    parent* = common.
+    name = 'by curl'.
+    web = http carried.
+    garbled = ( #port ).
+    testNotCarried = ( | none |
+        none := web changed: (| always = {} |).
+        self assert: none carries ).
+|).
+addresses := (|
+    parent* = traits testCase.
+    name = 'addresses'.
+    web = http.
+    testParts = (
+        self assert: (web parted: 'HTTPS://Example.com') equals: { 'https'. 'example.com'. 443. '/'. '' }.
+        self assert: (web parted: 'http://a.b:8080/x/y?q=/z#part') equals: { 'http'. 'a.b'. 8080. '/x/y'. '?q=/z' }.
+        self assert: (web parted: 'http://[::1]:81/') equals: { 'http'. '[::1]'. 81. '/'. '' }.
+        self assert: (web parted: 'http://[::1]') equals: { 'http'. '[::1]'. 80. '/'. '' }.
+        self assert: (web parted: 'http://a?q') equals: { 'http'. 'a'. 80. '/'. '?q' } ).
+    testSteps = (
+        self assert: (#('/a/b/../c' '/a/./b/.' '/../../x' '/a/%2e%2E/b' '/a/..' '/a//b/') collect: [ :each | web steps: each ])
+            equals: { '/a/c'. '/a/b/'. '/x'. '/b'. '/'. '/a//b/' } ).
+    testNone = (
+        #('ftp://a/' 'a/b' 'http://' 'http://a b/' 'http://a/\n' 'http://me:pw@a/' 'http://a:0/' 'http://a:70000/' 'http://a:x/' 'http://a\\@b/' 'http://ü/' 'http:///x') do: [ :each |
+            self should: [ web parted: each ] raise: #argument ] ).
+    testFrom = ( | place |
+        place := web parted: 'https://a/b/c?d'.
+        self assert: (#('e' '/e' '?e' '//f/g' '../e') collect: [ :each | web from: place to: each ])
+            equals: { 'https://a/b/e'. 'https://a/e'. 'https://a/b/c?e'. 'https://f/g'. 'https://a/b/../e' } ).
+    testEncoded = (
+        self assert: (web encode: 'a b/ü?') equals: 'a%20b%2F%C3%BC%3F'.
+        self assert: (web query: { { 'q'. 'a&b' }. { 'n'. 3 } }) equals: 'q=a%26b&n=3' ).
+|).
+r := (traits testSuite of: { addresses. bySockets. byCurl }) run.
+r check.

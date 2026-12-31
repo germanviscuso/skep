@@ -1,0 +1,194 @@
+"MCP servers at a web address (lib/mcpweb.skep). The server here is a vat
+ that answers HTTP with what lib/mcp.skep says, in the ways that servers
+ differ. Each way is a path."
+noteTaker := (|
+    log := {}.
+    logged = ( | all | all := log. log := {}. ^ all ).
+    note: text = ( log := log , { text }. ^ nil ).
+|).
+webServer := (|
+    listeners = traits listener.
+    json = traits json.
+    vats = traits vat.
+    sessions := 0.
+    offered := nil.
+    log := nil.
+    note: text = ( log <- note: text ).
+    serve: aPort id: anId = ( | door c |
+        "(It is not what is tried here: with a collection at every allocation
+          it would take most of the time.)"
+        vats current spare: true.
+        door := listeners on: aPort id: anId.
+        [ c := [ door accept ] onError: [ :e | nil ]. c notNil ] whileTrue: [
+            [ self answer: c ] onError: [ :e | self note: 'error ' , e message ].
+            c close ].
+        vats current end.
+        ^ nil ).
+    answer: c = ( | line words method path headers i body message |
+        line := c readLine.
+        line isNil ifTrue: [ ^ nil ].
+        words := (line trimmed copyReplaceAll: ' ' with: '\n') lines.
+        method := words at: 1.
+        path := words at: 2.
+        headers := json object.
+        [ line := c readLine trimmed. line isEmpty ] whileFalse: [
+            i := line indexOf: ':'.
+            headers at: (line copyFrom: 1 to: i - 1) asLowercase put: (line copyFrom: i + 1 to: line size) trimmed ].
+        body := c read: ((headers at: 'content-length') isNil ifTrue: [ 0 ] ifFalse: [ (headers at: 'content-length') asInteger ]).
+        path = '/locked' ifTrue: [
+            (headers at: 'authorization') = 'Bearer key' ifFalse: [ ^ self say: '401 Unauthorized' type: 'text/plain' body: 'who are you?' to: c ] ].
+        method = 'DELETE' ifTrue: [ self note: 'the session is over: ' , (headers at: 'mcp-session-id'). ^ self say: '200 OK' type: 'text/plain' body: '' to: c ].
+        path = '/forget' ifTrue: [ sessions := sessions + 1. ^ self say: '200 OK' type: 'text/plain' body: '' to: c ].
+        message := json parse: body.
+        path = '/old' ifTrue: [ ^ self old: message headers: headers to: c ].
+        (self unfit: message headers: headers) ifTrue: [
+            ^ self say: '400 Bad Request' type: 'application/json'
+                body: '{"jsonrpc":"2.0","id":null,"error":{"code":-32020,"message":"Header mismatch"}}' to: c ].
+        self note: ((message at: 'method') , (path = '/marks'
+            ifTrue: [ ' ' , (headers at: 'mcp-param-region') printString , ' ' , (headers at: 'mcp-param-many') printString ] ifFalse: [ '' ])).
+        body := offered answer: body.
+        path = '/marks' ifTrue: [ body := self marked: body for: message ].
+        path = '/events' ifTrue: [
+            ^ self say: '200 OK' type: 'text/event-stream' body: ': hello\n\ndata: {"jsonrpc":"2.0","method":"notifications/message","params":{}}\n\ndata: ' , body , '\n\n' to: c ].
+        path = '/cut' ifTrue: [
+            (message at: 'method') = 'tools/call' ifTrue: [ ^ self say: '200 OK' type: 'text/event-stream' body: 'data: {"jsonrpc":"2.0","method":"notifications/message"}\n\n' to: c ] ].
+        ^ self say: '200 OK' type: 'application/json' body: body to: c ).
+    "Whether the headers do not say what the body does."
+    unfit: message headers: headers = ( | params name |
+        params := message at: 'params'.
+        name := params at: 'name'.
+        name = 'sell for' ifFalse: [ name isString ifTrue: [ name = name trimmed ifFalse: [ name := '=?base64?' , name asBase64 , '?=' ] ] ].
+        ((headers at: 'mcp-method') = (message at: 'method')
+            and: [ (headers at: 'mcp-protocol-version') = ((params at: '_meta') at: 'io.modelcontextprotocol/protocolVersion')
+            and: [ (headers at: 'accept') = 'application/json, text/event-stream' ] ]) ifFalse: [ ^ true ].
+        name isString ifFalse: [ ^ false ].
+        (headers at: 'mcp-name') = name ifFalse: [ ^ true ].
+        ^ name = 'where' and: [ (headers at: 'mcp-param-region') isNil ] ).
+    "Tools that say what goes into headers, two of them wrongly."
+    marked: reply for: message = ( | r |
+        r := json parse: reply.
+        (message at: 'method') = 'tools/list' ifTrue: [
+            (r at: 'result') at: 'tools' put: (json parse: '[{"name":"where","inputSchema":{"type":"object","properties":{"region":{"type":"string","x-mcp-header":"Region"},"deep":{"type":"object","properties":{"many":{"type":"integer","x-mcp-header":"Many"}}}}}},{"name":"twice","inputSchema":{"type":"object","properties":{"a":{"type":"string","x-mcp-header":"A"},"b":{"type":"string","x-mcp-header":"a"}}}},{"name":"list","inputSchema":{"type":"object","properties":{"a":{"type":"array","items":{"type":"string","x-mcp-header":"A"}}}}}]') ].
+        (message at: 'method') = 'tools/call' ifTrue: [
+            r := json parse: '{"jsonrpc":"2.0","result":{"content":[{"type":"text","text":"there"}]}}'.
+            r at: 'id' put: (message at: 'id') ].
+        ^ json write: r ).
+    "One of before: a session, and what is asked by its rules."
+    old: message headers: headers to: c = ( | method |
+        method := message at: 'method'.
+        self note: (method isNil ifTrue: [ 'an answer' ] ifFalse: [ method ]) , ' ' , (headers at: 'mcp-protocol-version') printString , ' ' , (headers at: 'mcp-session-id') printString.
+        (headers at: 'mcp-protocol-version') = '2026-07-28' ifTrue: [ ^ self say: '400 Bad Request' type: 'text/plain' body: 'Bad Request: no session' to: c ].
+        method = 'initialize' ifTrue: [
+            sessions := sessions + 1.
+            ^ self say: '200 OK' type: 'application/json\r\nMcp-Session-Id: s' , sessions printString body: (offered answer: (json write: message)) to: c ].
+        (headers at: 'mcp-session-id') = ('s' , sessions printString) ifFalse: [ ^ self say: '404 Not Found' type: 'text/plain' body: '' to: c ].
+        (message includesKey: 'id') ifFalse: [ ^ self say: '202 Accepted' type: 'text/plain' body: '' to: c ].
+        "It asks whether anyone is there before it answers."
+        ^ self say: '200 OK' type: 'text/event-stream' body: 'id: 1\ndata:\n\ndata: {"jsonrpc":"2.0","id":"p","method":"ping"}\n\ndata: ' , (offered answer: (json write: message)) , '\n\n' to: c ).
+    say: status type: type body: text to: c = (
+        c write: 'HTTP/1.1 ' , status , '\r\nContent-Type: ' , type , '\r\nContent-Length: ' , text size printString , '\r\n\r\n' , text ).
+|).
+shop := (|
+    left := 10.
+    sell: anInteger = ? 'Take so many, and answer how many are left' (
+        anInteger > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' ].
+        left := left - anInteger.
+        ^ left ).
+|).
+offered := traits mcpServer named: 'shop' version: '1'.
+offered instructions: 'Be quick.'.
+(traits tool from: shop) do: [ :each | offered add: each ].
+odd := (| name = ' odd '. description = ''. schema = '{"type":"object"}'. call: x = ( 'odd it is' ) |).
+offered add: odd.
+
+tests := (|
+    parent* = traits testCase.
+    name = 'MCP at a web address'.
+    server = webServer.
+    vats = traits vat.
+    clients = traits mcpClient.
+    makers = traits tool.
+    jsons = traits json.
+    web = http.
+    sockets = sockets.
+    offered = offered.
+    door := nil. log := nil. place := nil.
+    noteTaker = noteTaker.
+    setUpAll = (
+        door := sockets listenOn: 0.
+        place := 'http://127.0.0.1:' , door number printString.
+        log := vats spawn: noteTaker copy.
+        (vats spawn: ((server copy offered: offered) log: log)) <- serve: door port id: door id ).
+    tearDownAll = ( door close ).
+    client: path = ( ^ (clients at: place , path over: web) addSlots: (| called = 'the shop' |) ).
+    names: aClient = ( ^ aClient toolList collect: [ :each | each at: 1 ] ).
+    "What the server noted since it was last asked. This turn cannot wait
+     for that, so it is looked at when the test is over."
+    noted: expected = ( ^ self promise: (log <- logged) equals: expected ).
+
+    testNew = ( | c |
+        c := self client: '/'.
+        self assert: (self names: c) equals: { 'sell'. ' odd ' }.
+        self assert: { c version. c instructions } equals: { '2026-07-28'. 'Be quick.' }.
+        self assert: (c callTool: 'sell' with: '{"anInteger":2}') equals: { true. '8' }.
+        self assert: (c callTool: 'sell' with: '{"anInteger":99}') equals: { false. 'error: only 8 left' }.
+        self assert: (c callTool: ' odd ' with: '{}') equals: { true. 'odd it is' }.
+        c close.
+        self noted: { 'server/discover'. 'tools/list'. 'tools/call'. 'tools/call'. 'tools/call' } ).
+    testEvents = ( | c |
+        c := self client: '/events'.
+        self assert: (self names: c) equals: { 'sell'. ' odd ' }.
+        self assert: (c callTool: ' odd ' with: '{}') equals: { true. 'odd it is' }.
+        c close.
+        self promise: (log <- logged) equals: { 'server/discover'. 'tools/list'. 'tools/call' } ).
+    testCut = ? 'A row of events that ends before the answer' ( | c e |
+        c := self client: '/cut'.
+        e := self should: [ c callTool: ' odd ' with: '{}' ] raise: #ended.
+        self assert: e message equals: 'the shop ended before it answered: what it was asked for may have been done'.
+        log <- logged ).
+    testOld = ( | c |
+        c := self client: '/old'.
+        self assert: (self names: c) equals: { 'sell'. ' odd ' }.
+        self assert: c version equals: '2025-11-25'.
+        c close.
+        self noted: {
+            'server/discover ''2026-07-28'' nil'.
+            'initialize nil nil'.
+            'notifications/initialized ''2025-11-25'' ''s1'''.
+            'tools/list ''2025-11-25'' ''s1'''.
+            "What it asked in between is answered."
+            'an answer ''2025-11-25'' ''s1'''.
+            'the session is over: s1' } ).
+    testSessionOver = ? 'A session the server has let go of is begun anew, and what was asked is asked again' ( | c |
+        c := self client: '/old'.
+        self names: c.
+        web get: place , '/forget'.
+        self assert: (c callTool: ' odd ' with: '{}') equals: { true. 'odd it is' }.
+        c close.
+        log <- logged ).
+    testMarks = ? 'Arguments that go into headers, asked for when the server says they are missing' ( | c |
+        c := self client: '/marks'.
+        self assert: (c callTool: 'where' with: '{"region":"us-west1","deep":{"many":3}}') equals: { true. 'there' }.
+        self assert: (c callTool: 'where' with: '{"region":" padded ü"}') equals: { true. 'there' }.
+        self assert: (self names: c) equals: { 'where' }.
+        self noted: { 'server/discover nil nil'. 'tools/list nil nil'. 'tools/call ''us-west1'' ''3'''.
+            'tools/call ''=?base64?' , ' padded ü' asBase64 , '?='' nil'. 'tools/list nil nil' } ).
+    testLocked = ( | c e |
+        e := self should: [ (self client: '/locked') toolList ] raise: #refused.
+        self assert: e message equals: 'the shop refused: HTTP 401 Unauthorized: who are you?'.
+        c := clients at: place , '/locked' over: (web with: { { 'Authorization'. 'Bearer key' } }).
+        self assert: (self names: c) size equals: 2.
+        log <- logged ).
+    testNobody = ( | e |
+        e := self should: [ (clients at: 'http://127.0.0.1:1/mcp' over: web) toolList ] raise: #port.
+        self assert: (e message startsWith: 'http://127.0.0.1:1 could not be reached') ).
+    testNowhereElse = ( | c |
+        c := clients at: place , '/' over: (web only: { 'example.com' }).
+        self should: [ c toolList ] raise: #refused ).
+    testAsTools = ? 'For an agent it is a box of tools like any other' ( | made |
+        made := makers from: (self client: '/') named: #shop.
+        self assert: (made collect: [ :each | each name ]) equals: { 'shop_sell'. 'shop__odd_' }.
+        log <- logged ).
+|).
+r := tests run.
+r check.

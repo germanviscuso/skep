@@ -91,8 +91,9 @@ traits testCase _AddSlots: (|
                 select: [ :each | (each == base) not ] ).
     base = nil.
     "The names of the tests, the nearest object's first."
-    selectors = (
-        ^ (self offers select: [ :each | self isTest: each ]) collect: [ :each | each at: 1 ] ).
+    selectors = ( ^ self tests collect: [ :each | each at: 1 ] ).
+    "The same as `offers` has them, with why each is there."
+    tests = ( ^ self offers select: [ :each | self isTest: each ] ).
     isTest: offer = ( | said |
         said := (offer at: 1) asString.
         ^ (offer at: 4) == #method and: [
@@ -100,11 +101,6 @@ traits testCase _AddSlots: (|
                 (said startsWith: 'test') and: [
                     ((said codeAt: 5) between: 65 and: 90) and: [
                         (said codeAt: said size) ~= 58 ] ] ] ] ).
-    "Why a test is there, if it says so."
-    reasonFor: aSelector = (
-        self offers do: [ :each | (each at: 1) == aSelector ifTrue: [ ^ each at: 3 ] ].
-        ^ nil ).
-
     "What a test says. Each is an error of the kind #assertion if it is not
      so; the other errors a test ends in are mistakes and not answers, and
      are counted apart."
@@ -195,13 +191,13 @@ traits testSuite _AddSlots: (|
             result left: result left - case selectors size.
             false ].
         ready ifFalse: [ ^ self case: i + 1 into: result ].
-        pair := { case. case model }.
-        ^ self test: 1 of: case selectors in: pair into: result
+        pair := { case. case model. case tests }.
+        ^ self test: 1 of: ((pair at: 3) collect: [ :each | each at: 1 ]) in: pair into: result
             then: [
                 [ case tearDownAll ] onError: [ :e |
                     result note: #error case: case name selector: #tearDownAll reason: nil error: e ].
                 self case: i + 1 into: result ] ).
-    "(`case` is from here on the case and its model.) As a loop while the tests come to an end by themselves, and from
+    "(`case` is from here on the case, its model and its tests.) As a loop while the tests come to an end by themselves, and from
      another turn after one that waited."
     test: first of: selectors in: case into: result then: aBlock = ( | i |
         i := first.
@@ -228,6 +224,9 @@ traits testSuite _AddSlots: (|
             self over: aSelector of: case copy: copy error: x into: result.
             self test: i + 1 of: selectors in: case into: result then: aBlock ].
         ^ false ).
+    reasonFor: aSelector in: tests = (
+        tests do: [ :each | (each at: 1) == aSelector ifTrue: [ ^ each at: 3 ] ].
+        ^ nil ).
     "Until all are known: then the block, with nil or the first error."
     wait: promises from: i then: aBlock = (
         i > promises size ifTrue: [ ^ aBlock value: nil ].
@@ -245,11 +244,11 @@ traits testSuite _AddSlots: (|
         how := e isNil ifTrue: [ #passed ] ifFalse: [
             e kind == #assertion ifTrue: [ #failed ] ifFalse: [
                 e kind == #skipped ifTrue: [ #skipped ] ifFalse: [ #error ] ] ].
-        result note: how case: (case at: 1) name selector: aSelector reason: ((case at: 1) reasonFor: aSelector) error: e.
+        result note: how case: (case at: 1) name selector: aSelector reason: (self reasonFor: aSelector in: (case at: 3)) error: e.
         result left: result left - 1.
         copy late: { [ :reason |
             how == #passed ifTrue: [ result unpass ].
-            result note: #failed case: (case at: 1) name selector: aSelector reason: ((case at: 1) reasonFor: aSelector)
+            result note: #failed case: (case at: 1) name selector: aSelector reason: (self reasonFor: aSelector in: (case at: 3))
                 error: (| message = 'after it was over: ' , reason. trace = '' |) ] }.
         ^ nil ).
     printString = ( 'a test suite' ).
