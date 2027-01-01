@@ -4275,7 +4275,10 @@ chat.
   vat that loads it. What is not given it finds it: the built-in objects hold
   each other in slots, and from an agent it is `self tasks coders runner mirrors
   kinds`. So section 8's "only what it was handed" is true of names and of ports
-  and not of this. To be changed (ROADMAP 1 and 2): the vats only for who holds
+  and not of this. It is no better from outside: a message from another vat, or over
+  a link, is looked up as one from within, so who holds a far reference to an agent
+  reads and sets its slots, walks by them to a mirror, and has it evaluate
+  text there. To be changed (ROADMAP 1 and 2): the vats only for who holds
   the environment's port, no way from an object's parents to a mirror or to
   `traits`, and a package in a vat of its own.
 - A saved image is loaded only by the very program that saved it, and

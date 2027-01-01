@@ -16,7 +16,9 @@ committed and measured. What is done is ticked in the sections below.
    way from an object's parents to a mirror or to `traits` (from an agent there is
    one: `self tasks coders runner mirrors kinds`). Medium, and first: today any
    code can reach every vat, use what it holds and end it, a model's methods
-   too. To be decided, since programs may use it without, and the editor does.
+   too. A far reference, over a link as well, is enough to read and set an agent's
+   slots and to run code in its vat: what a message from outside may name is to
+   be decided with it. To be decided, since programs may use it without, and the editor does.
 2. A package in a vat of its own (`packages start:`), with nothing but what it
    was handed. Medium. What makes it safe to run somebody else's.
 3. Packages from an address, or from another environment over a link, by name,

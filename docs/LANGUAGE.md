@@ -6,8 +6,9 @@ run, and what it prints is shown as it came out. `SPEC.md` has the design
 and the reasons for it; this document is for writing programs.
 
 Skep will look familiar to some. Its messages, blocks, environment and debugger
-are **Smalltalk**'s (section 16 is for who knows it). Its objects are
-**Self**'s: slots and parents, and no classes (sections 5 to 8). What runs at
+are **Smalltalk**'s, and so is the syntax of them (section 16 is for who knows
+it). Its objects are **Self**'s, and so is the way they are written: slots between
+bars, methods in slots, parents with a star, and no classes (sections 5 to 8). What runs at
 the same time is **E**'s: vats, `<-`, promises, and that a program can do only
 what it was handed (sections 9 and 12); supervisors are **Erlang**'s. What it
 has for models (section 13) took something from the languages made for agents

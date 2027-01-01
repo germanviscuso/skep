@@ -25,12 +25,38 @@ A skep is a woven straw beehive: one container, holding a colony.
 
 ## Where it comes from
 
-Little in Skep is new. What is, is having these in one small system.
+**The syntax is Smalltalk's and Self's.** It was taken from them, and who
+knows them can read Skep at once:
+
+- From **Smalltalk**: messages with no argument, with an operator and with
+  keywords (`list size`, `3 + 4`, `list at: 1 put: 2`), and which of them goes
+  first; blocks, `[ :x | x + 1 ]`; `:=`, `^`, the full stop between statements and
+  the cascade `;`; `'text'`, `#symbol`, `#(1 2 3)`, `{ 1. 2 }` and `"comments"`.
+- From **Self**: an object written as its slots between bars, `(| x = 3. y := 4 |)`;
+  a method as a slot with code in it, `double: n = ( n * 2 )`; and the star that
+  makes a slot a parent, `parent* = shop`.
+- From **E**: `<-`, a message that is sent and not waited for.
+
+What was added is little: `? 'what it does'` after a slot's name, which people and
+models read, and `addSlot:` with a slot written after it.
+
+```
+account := (|
+    parent* = traits object.
+    balance := 0.
+    deposit: n = ? 'Put n in, and answer what there is' (
+        balance := balance + n.
+        ^ balance ).
+|).
+account deposit: 10.
+```
+
+Nor is much else in Skep new. What is, is having these in one small system.
 
 | From | What was taken | What is different here |
 |---|---|---|
-| **Smalltalk** | Everything is an object and everything is done by messages, control flow included. The image, which is the program and is saved whole. A debugger that keeps the failed computation, so that it is mended and goes on. The workspace (do it, print it, inspect it), filing in and out. Most of the syntax | There are no classes. A method that does not say what it answers answers `nil`, not `self`. No globals |
-| **Self** | Objects without classes: slots, cloning, and parents that messages are passed on to. Reading a slot is a message. Mirrors: looking into an object is a right of its own. The outliner, which the editor is. In the VM, maps and inline caches | One assignable slot has one setter message and there is no `super` or resend yet |
+| **Smalltalk** | Everything is an object and everything is done by messages, control flow included. The image, which is the program and is saved whole. A debugger that keeps the failed computation, so that it is mended and goes on. The workspace (do it, print it, inspect it), filing in and out. The syntax of messages, blocks and statements | There are no classes. A method that does not say what it answers answers `nil`, not `self`. No globals |
+| **Self** | Objects without classes: slots, cloning, and parents that messages are passed on to, and the syntax they are written in. Reading a slot is a message. Mirrors: looking into an object is a right of its own. The outliner, which the editor is. In the VM, maps and inline caches | One assignable slot has one setter message and there is no `super` or resend yet |
 | **E** | Vats: a heap, a queue and one turn at a time. The eventual send `<-`, which answers a promise at once, so a remote call never looks like a local one. Messages to promises, and promises that break. Object capabilities: a reference is the right to use it, and nothing is reachable by name alone. References across machines that cannot be guessed | Every agent has a vat. Mostly references cross and not copies; what may be copied cannot be declared yet |
 | **Erlang** | Supervisors, which hear of errors that nobody took. Heaps that share nothing and are collected each by itself. Turns set down after an amount of work and not of time | A vat holds many objects, not one process's loop, and is asked by sending to any it has given out |
 
@@ -111,6 +137,10 @@ and you should not either. Know this before you start:
   the vat that loads it, and for a method or a piece of code that a model writes:
   what an agent was handed is what it is told about and has at hand, and not yet
   the most it could reach.
+- **Who is given a reference to an agent is given its vat.** A far reference, also
+  one over a link to another machine, takes every message its object understands,
+  and by those an agent's slots can be read and set, and code run beside it.
+  Publish an address only to whom you would let do that.
 - Whoever reaches the editor or an environment that is served has all it can do,
   the files and commands of the machine among it. Both are for your own machine.
 - Nobody from outside has looked at the encryption of links.
