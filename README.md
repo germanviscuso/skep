@@ -266,3 +266,7 @@ method to read. The tutorial has both (section 13).
 
 `make live` runs four programs whose methods are all written by a model and
 checks the results; `tests/run_live.skep` says how to point it at an endpoint.
+
+## Licence
+
+MIT (`LICENSE`).

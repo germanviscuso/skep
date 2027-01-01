@@ -855,5 +855,4 @@ host's compiler for nothing. Weighed against what Skep is:
   abandoned block.
 - The string library is thin: no reverse, no search, no comparison with
   `<`. Strings are bytes, so `at:` splits characters outside ASCII.
-- No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.
