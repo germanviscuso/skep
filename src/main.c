@@ -2694,6 +2694,7 @@ static void usage(void)
     fprintf(stderr,
             "usage: skep [options] [file.skep]\n"
             "  -e CODE        run CODE and print each result\n"
+            "  --version      print which Skep this is, and stop\n"
             "  --fuel N       sends and loop turns per run slice (default 100000)\n"
             "  --threads N    run the vats on up to N threads (default 1, and\n"
             "                 then the order of turns is the same on every run)\n"
@@ -2738,7 +2739,7 @@ int main(int argc, char **argv)
     cfg.host.halted = host_halted;
     cfg.host.seal = host_seal;
     int64_t fuel = 100000;
-    int stats = 0, failed = 0, keep_going = 0;
+    int stats = 0, failed = 0, keep_going = 0, version = 0;
     const char *file = NULL, *code = NULL;
     const char *driver = NULL, *replay = NULL, *record = NULL;
     model.drivers = 4;
@@ -2815,6 +2816,10 @@ int main(int argc, char **argv)
             model.show = 1;
         } else if (!strcmp(argv[i], "-e") && i + 1 < argc) {
             code = argv[++i];
+        } else if (!strcmp(argv[i], "--version")) {
+            /* The version is Skep's to say (kernel/environment.skep). */
+            version = 1;
+            code = "('skep ' , environment version) printLine";
         } else if (argv[i][0] == '-') {
             usage();
             return 2;
@@ -3030,7 +3035,7 @@ int main(int argc, char **argv)
     } else if (no_more) {
         /* It is there to be saved, or for what it printed. */
     } else if (code) {
-        failed = run_text(vat, code, strlen(code), fuel, 1, keep_going);
+        failed = run_text(vat, code, strlen(code), fuel, !version, keep_going);
     } else if (file) {
         size_t len;
         char *src = read_file(file, &len);

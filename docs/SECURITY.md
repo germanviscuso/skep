@@ -6,9 +6,9 @@ object-capability system: authority is a reference, and there is no other way to
 were considered. [TOUR.md](TOUR.md#22-attacking-an-agent-from-another-vat) has three
 sessions that attack it, which the tests run.
 
-Skep is an experiment, and no third party has reviewed this. Do not make it the only
-barrier between hostile code and something of value: use a container or a virtual machine
-as well.
+Skep is in alpha. An independent review of this model is a condition for 1.0
+([`RELEASES.md`](RELEASES.md)) and has not been made yet, so code that you take to be
+hostile belongs in a container or a virtual machine as well.
 
 ## Threat model
 

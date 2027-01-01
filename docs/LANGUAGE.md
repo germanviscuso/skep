@@ -64,6 +64,7 @@ build/skep --journal my.j  lose nothing: keep a journal (section 15)
 build/skep --threads 4 f.skep   run the vats on up to four threads (section 12)
 build/skep --serve PATH    keep the environment up and answer at PATH (section 15)
 build/skep --ask PATH      speak to an environment that is served (section 15)
+build/skep --version       which Skep this is (also `environment version`)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -4103,7 +4104,7 @@ is a prompt for the served environment, with the line editor and its history:
 
 ```
 $ build/skep --ask /tmp/hive
-Skep 0.3. Type exit or press Ctrl-D to leave.
+Skep 1.0.0-alpha.1. Type exit or press Ctrl-D to leave.
 skep> shop stock
 3
 skep> p := (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21.
@@ -4209,7 +4210,7 @@ you can say them yourself:
 
 ```
 $ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eval","arguments":{"code":"shop sell: 1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | build/skep tools/mcp.skep /tmp/hive
-{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"2\n"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"2\n"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"1.0.0-alpha.1"}}}}
 ```
 
 The agent, you at a prompt and any other asker are in one environment
@@ -4474,7 +4475,7 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
 the vat's printing goes. `environment exit` ends the program, and `environment
-exit: 1` with that status. The environment: `save:` `vats` `text` (section 15).
+exit: 1` with that status. The environment: `save:` `vats` `text` `version` (section 15).
 The editor: `open` `openOn:` `address` `opensBrowser:` `changes` `show:as:` `hide:`
 `close` (section 19). `traits chat`: `over:` `over:settings:` `named:` `models`
 `names` (section 13). `http`: `at:` `only:` `with:` `withKey:` `promised`

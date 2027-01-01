@@ -1,0 +1,36 @@
+# Every push to main and every pull request: the whole suite on Linux and macOS,
+# and once more under the sanitizers on Linux.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make
+      - run: make test
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [san, tsan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The thread sanitizer needs its addresses where it expects them.
+      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - run: make ${{ matrix.check }}

@@ -1,0 +1,73 @@
+"What a release has to download for this machine: the program and what it is
+ used with, packed.
+
+     build/skep tools/dist.skep PROGRAM FOLDER [TAG]
+
+ It leaves in FOLDER
+
+     skep-VERSION-SYSTEM-MACHINE.tgz          one directory of that name
+     skep-VERSION-SYSTEM-MACHINE.tgz.sha256   its sum, as `shasum -c` reads it
+     notes.md                                 what CHANGELOG.md says of VERSION
+
+ The version is the program's own. With a TAG it has to be that of the version,
+ `v` and the number, or nothing is made: so a release cannot be called one
+ thing and say that it is another. `make dist` runs this, and so does GitHub for a
+ tag that is pushed (.github/workflows/release.yml, docs/RELEASES.md)."
+
+"What goes into it, from the repository. The tests are those that the tour uses."
+parts := {
+    'README.md'. 'LICENSE'. 'THIRD-PARTY.md'. 'CHANGELOG.md'.
+    'SPEC.md'. 'ROADMAP.md'. 'RESEARCH.md'.
+    'docs'. 'demos'. 'examples'. 'editors'.
+    'tools/driver.skep'. 'tools/mcp.skep'.
+    'tests/synthesis.skep'. 'tests/synthesis.replies'.
+    'tests/journal/race/race.skep' }.
+
+stop := [ :why | ('dist: ' , why) printLine. environment exit: 1 ].
+"Run a command that has to go well, and answer what it wrote."
+do := [ :command | | it |
+    it := processes run: command , ' 2>&1'.
+    it succeeded ifFalse: [ it output show. self error: 'this failed: ' , command ].
+    it text ].
+quoted := [ :text | processes quote: text ].
+
+told := console arguments.
+told size < 2 ifTrue: [ stop value: 'usage: skep tools/dist.skep PROGRAM FOLDER [TAG]' ].
+program := told at: 1.
+folder := told at: 2.
+root := console folder , '/..'.
+
+said := do value: (quoted value: program) , ' --version'.
+version := said copyFrom: 'skep ' size + 1 to: said size.
+(told size > 2 and: [ (told at: 3) ~= ('v' , version) ]) ifTrue: [
+    stop value: 'the tag is ' , (told at: 3) , ', and this is Skep ' , version ].
+
+"The changelog has to have something to say of it."
+log := files read: root , '/CHANGELOG.md'.
+begins := log indexOf: '\n## ' , version , ' '.
+begins = 0 ifTrue: [ stop value: 'CHANGELOG.md says nothing of ' , version ].
+rest := log copyFrom: begins + 1 to: log size.
+rest := rest copyFrom: (rest indexOf: '\n') + 1 to: rest size.
+ends := rest indexOf: '\n## '.
+notes := (ends = 0 ifTrue: [ rest ] ifFalse: [ rest copyFrom: 1 to: ends ]) trimmed.
+
+system := do value: 'uname -s'.
+system = 'Darwin' ifTrue: [ system := 'macos' ].
+system = 'Linux' ifTrue: [ system := 'linux' ].
+machine := do value: 'uname -m'.
+machine = 'aarch64' ifTrue: [ machine := 'arm64' ].
+name := 'skep-' , version , '-' , system , '-' , machine.
+
+place := folder , '/' , name.
+do value: 'rm -rf ' , (quoted value: place) , ' && mkdir -p ' , (quoted value: place , '/bin').
+do value: 'cp ' , (quoted value: program) , ' ' , (quoted value: place , '/bin/skep').
+parts do: [ :each | | under |
+    under := place , '/' , each.
+    do value: 'mkdir -p "$(dirname ' , (quoted value: under) , ')" && cp -R ' ,
+        (quoted value: root , '/' , each) , ' ' , (quoted value: under) ].
+"(On a Mac, tar would put a file beside each for what the Finder knows of it.)"
+do value: 'cd ' , (quoted value: folder) , ' && COPYFILE_DISABLE=1 tar -czf ' , name , '.tgz ' , name ,
+    ' && (shasum -a 256 ' , name , '.tgz 2>/dev/null || sha256sum ' , name , '.tgz) > ' , name , '.tgz.sha256'.
+do value: 'rm -rf ' , (quoted value: place).
+files write: notes , '\n' to: folder , '/notes.md'.
+(folder , '/' , name , '.tgz') printLine.

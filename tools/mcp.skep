@@ -111,7 +111,7 @@ told := console arguments.
 path := told isEmpty ifTrue: [ env value: 'SKEP_ASK' ] ifFalse: [ told first ].
 hive := traits asker at: path sockets: sockets.
 
-server := traits mcpServer named: 'skep' version: '0.3'.
+server := traits mcpServer named: 'skep' version: environment version.
 server instructions: primer.
 server add: (|
     name = 'eval'.

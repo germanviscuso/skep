@@ -3,6 +3,18 @@
 State file. Update it when a milestone item is finished or the plan changes.
 The design behind each item is in `SPEC.md`.
 
+## The path to beta
+
+The version is 1.0.0-alpha.1. `docs/RELEASES.md` has the stages and the conditions of each.
+What beta requires, in order of weight, with its number in the list below:
+
+- [ ] environments that survive an upgrade (20)
+- [ ] a settled language: resend (16), copies and guards (18), radix literals (17), and the
+      open decisions of `SPEC.md`, section 10
+- [ ] timers, and a limit on waiting for a promise (4)
+- [ ] limits on the vats of a package and on the messages that wait for a vat (26)
+- [ ] the suite on every push, on Linux and macOS; releases to download (27)
+
 ## What is next, and how large it is
 
 Written anew 1 January 2027. The sizes are guesses made before the work:
@@ -78,6 +90,11 @@ HTTP and searching:
     Small, medium, medium.
 25. What is still C and need not be: the text of traces and of the journal's
     listing. Small.
+26. Limits on how many vats a vat may have started, those they start included, and on how
+    many messages may wait for one. Small to medium: what a sender is told when a mailbox
+    is full has to be decided.
+27. The suite and the sanitizers run by GitHub on every push, and releases built there
+    from a tag. Written (`.github/workflows`, `tools/dist.skep`); done when both have run.
 
 ## Ideas from other languages (looked at 30 December 2026)
 

@@ -116,6 +116,7 @@ lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
 lib/mcpclient.skep  MCP, the side that uses the tools other programs
                 offer, each a command that is started and spoken to
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
+docs/RELEASES.md  versions, and what has to be true for beta and for 1.0
 docs/SECURITY.md  the security model: what is isolated, by what, and what is not
 docs/TOUR.md    short sessions to try, three of them attacks on the walls. `make test` runs those that
                 show an answer, and the answer has to be that
@@ -132,6 +133,7 @@ tools/kernel.skep  compiles the kernel and the libraries with the compiler
                 runs it
 tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
                 program that has curl carry the request
+tools/dist.skep  packs what a release has to download (`make dist`)
 tools/mcp.skep  an MCP server for a served environment: one tool, `eval`. A
                 change to the language a model must know is a change to
                 its primer
@@ -193,6 +195,9 @@ make live       run tests/live against a real model (needs an endpoint and
                 endpoint has; with neither, the newest of each kind of
                 the LiteLLM endpoint's, several at once
                 Each of these says how long it took when it is over.
+make dist       pack the program for a release, in build/dist. A tag `vVERSION`
+                that is pushed has GitHub do it on four systems and publish
+                (.github/workflows/release.yml)
 make bench      time every benchmark against Python, Lua and Node, and the
                 programs of many vats on one thread and on several
                 (bench/run.skep, bench/threads.skep)
@@ -402,6 +407,12 @@ another.
 `make live` talks to whatever endpoint `.env.local` or the environment
 names. Never run it against a paid endpoint without being asked to, and
 never commit `.env.local` or anything under `tests/live/out/`.
+
+## Versions
+
+Skep is in alpha. `docs/RELEASES.md` has the numbering and the conditions of each
+stage. The version is written once, in `kernel/environment.skep`. A change that breaks a
+program goes into `CHANGELOG.md` in the same commit, with what to write instead.
 
 ## Code from elsewhere
 

@@ -15,19 +15,19 @@ error: line 1: expected an expression
 error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 2
 {2. 4}
-Skep 0.3. Type exit or press Ctrl-D to leave.
+Skep 1.0.0-alpha.1. Type exit or press Ctrl-D to leave.
 skep> 2
 skep> a promise
 skep> a promise for 42
 skep> 
-{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"skep","version":"0.3"},"instructions":"..."}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"skep","version":"1.0.0-alpha.1"},"instructions":"..."}}
 {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"1\n"}],"isError":false}}
-{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"1\n1\nerror: 'bar' is not understood by an object\n  in <top>\nhalted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+{"jsonrpc":"2.0","id":3,"result":{"resultType":"complete","content":[{"type":"text","text":"1\n1\nerror: 'bar' is not understood by an object\n  in <top>\nhalted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.\n"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"1.0.0-alpha.1"}}}}
 1
 skep: an environment is already served at PATH
 stopped 0
 skep: no environment is served at PATH
-{"jsonrpc":"2.0","id":4,"result":{"resultType":"complete","content":[{"type":"text","text":"error: no environment is served at PATH"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
+{"jsonrpc":"2.0","id":4,"result":{"resultType":"complete","content":[{"type":"text","text":"error: no environment is served at PATH"}],"isError":true,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"1.0.0-alpha.1"}}}}
 with a journal:
 41
 41

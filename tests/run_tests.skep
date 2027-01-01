@@ -318,6 +318,14 @@ shown = '{''one''. ''two words''. ''--threads''. ''''}\n4\nstatus 4' ifFalse: [
     fail value: 'a program told its arguments'.
     shown printLine ].
 
+"Which Skep it is, as the program says it and as the environment does."
+count := count + 1.
+version := chomp value: (processes run: skep , ' -e "environment version printLine" | head -1') output.
+shown := (processes run: skep , ' --version; echo "status $?"') output.
+shown = ('skep ' , version , '\nstatus 0\n') ifFalse: [
+    fail value: 'the version'.
+    shown printLine ].
+
 "A text is run a statement at a time by the environment's own runner
  (kernel/runner.skep). With -e what each answers is shown. The first
  statement that fails is the last, and the program's status says that
@@ -501,7 +509,7 @@ refused := there value: '-e "[ traits host run: lobby how: ''e'' ] onError: [ :e
 "A prompt is part of its environment. Saved from inside, the environment goes
  on at the prompt it had, in a program that prompts; in one that is given
  something to run, the prompt stays as it was and shows nothing."
-banner := 'Skep 0.3. Type exit or press Ctrl-D to leave.\n'.
+banner := 'Skep ' , version , '. Type exit or press Ctrl-D to leave.\n'.
 typed := [ :arguments :text |
     (processes run: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) , ' ' , arguments , ' 2>&1'
         input: text) output ].
@@ -686,6 +694,22 @@ sections do: [ :section | | all typing wanted got place |
             fail value: 'docs/TOUR.md, ' , section lines first.
             files write: wanted , '\n' to: tmp , '/skep-test.wanted'.
             (processes run: 'diff ' , (quoted value: tmp , '/skep-test.wanted') , ' - | head -20' input: got) output show ] ] ].
+
+"What a release has to download (tools/dist.skep): packed, unpacked somewhere
+ else, and run there. A tag that is not the version's makes nothing."
+count := count + 1.
+packs := (quoted value: abin) , ' ' , (quoted value: adir , '/../tools/dist.skep') ,
+    ' ' , (quoted value: abin) , ' . '.
+shown := (processes run: 'mkdir ' , (quoted value: tmp , '/dist') , ' && cd ' , (quoted value: tmp , '/dist') ,
+    ' && ' , packs , 'v0.1; echo "status $?"; ls; ' , packs , 'v' , version , ' > /dev/null' ,
+    ' && (shasum -c *.sha256 || sha256sum -c *.sha256) > /dev/null 2>&1 && tar -xzf *.tgz && rm *.tgz && cd skep-*' ,
+    ' && bin/skep --version && LC_ALL=C ls && cd examples && ../bin/skep -e "stock := packages load: ''stock'' granting: #(clock). stock shelf sell: 3" 2>&1') output.
+shown = ('dist: the tag is v0.1, and this is Skep ' , version , '\nstatus 1\nskep ' , version ,
+    '\nCHANGELOG.md\nLICENSE\nREADME.md\nRESEARCH.md\nROADMAP.md\nSPEC.md\nTHIRD-PARTY.md\nbin\ndemos\ndocs\neditors\nexamples\ntests\ntools\n' ,
+    '(| shelf. till |)\n4\n') ifFalse: [
+    fail value: 'what a release has to download'.
+    shown show ].
+
 processes run: 'rm -rf ' , (quoted value: tmp).
 
 failed

@@ -20,13 +20,14 @@ properties of the runtime:
 | **Reflection** | Compiler, debugger, prompt and editor are written in Skep and live in the environment they operate on. Mirrors give access to objects, methods, bytecode, contexts and vats, to code and to agents alike |
 | **Virtual machine** | C99, no dependencies. A stackless bytecode interpreter with maps and inline caches, a copying collector for each vat, a bytecode verifier, preemption by fuel and not by time, deterministic scheduling |
 
-It is a research system, built since December 2026: complete enough to write programs
-in, and not ready for production ([Status and limitations](#status-and-limitations)).
+It is a programming environment, made public Jan 1 2027: complete enough to write programs
+in, and in alpha status right now ([Status and limitations](#status-and-limitations)).
 
-A skep is a woven straw beehive: one container, holding a colony.
+"A skep is a woven straw beehive: one container, holding a colony."
 
 - [What a model can do](#what-a-model-can-do)
 - [Language and lineage](#language-and-lineage)
+- [Download](#download)
 - [Build](#build)
 - [Demo: an LLM benchmark run by agents](#demo-an-llm-benchmark-run-by-agents)
 - [A tour](#a-tour)
@@ -122,9 +123,26 @@ combinators, BM25 for search, the Noise protocol for links (over
 [Monocypher](https://monocypher.org/)), and MCP for tools. [`SPEC.md`](SPEC.md)
 records each decision with its reason, and what was considered and rejected.
 
+## Download
+
+[Releases](https://github.com/germanviscuso/skep/releases) have a `.tgz` for each system:
+`macos-arm64`, `macos-x86_64`, `linux-x86_64` and `linux-arm64`. It holds the program, the
+documents, the demo and the examples, and needs no installation:
+
+```
+curl -L https://github.com/germanviscuso/skep/releases/download/v1.0.0-alpha.1/skep-1.0.0-alpha.1-macos-arm64.tgz | tar xz
+cd skep-1.0.0-alpha.1-macos-arm64
+bin/skep
+```
+
+Where the documents say `build/skep`, it is `bin/skep` here. Each archive has its SHA-256
+beside it. macOS 13 or later; on Linux, glibc 2.35 or later. A Mac refuses to open a
+program that a *browser* downloaded and that Apple has not been sent:
+`xattr -dr com.apple.quarantine skep-*` allows it.
+
 ## Build
 
-A C99 compiler and `make`:
+From source, with a C99 compiler and `make`:
 
 ```
 make
@@ -417,7 +435,15 @@ HTTP, the editor.
 
 ## Status and limitations
 
-Skep is an experiment. Nobody uses it in production, and you should not either.
+Skep is in **alpha**: the current version is **1.0.0-alpha.1**. Versions follow Semantic
+Versioning, and lead through beta to 1.0.0. [`docs/RELEASES.md`](docs/RELEASES.md) says
+what each stage promises and what has to be true to reach the next. In short:
+
+| Stage | What it means |
+|---|---|
+| **Alpha** (now) | Everything below works and is tested. The language can still change, and the changelog says what to change with it |
+| **Beta** | The language is settled, and an environment saved by one version opens in the next |
+| **1.0** | Isolation and encryption independently reviewed, and compatibility kept throughout 1.x |
 
 Implemented:
 
@@ -431,39 +457,39 @@ Implemented:
 - Libraries for collections, streams, dates, JSON, HTTP (both sides), sockets, files,
   processes, parsing, search and tests
 
-Not implemented, or not stable:
+Not there yet (those marked β are planned for beta):
 
-**Stability**
+**Compatibility**
 
-- Syntax and names may change, with no promise of compatibility between versions.
-- An image can be loaded only by the build that saved it. Source, in files and packages,
-  is the durable form.
+- Syntax and names can change between alpha versions.
+- An image is loaded by the build that saved it. Until environments can be upgraded (β),
+  source, in files and packages, is the durable form.
 
 **Language**
 
-- No `super` or resend; no static or gradual types; no checks on what a method takes and
-  answers
-- No radix literals (`16rFF`); identifiers are ASCII
-- No user-defined pass-by-copy between vats: numbers, strings, symbols and arrays are
+- `super` or resend (β); checks on what a method takes and answers (β); static or gradual
+  types
+- Radix literals, `16rFF` (β); identifiers beyond ASCII
+- User-defined pass-by-copy between vats (β): numbers, strings, symbols and arrays are
   copied, all other objects are references
 
 **Libraries**
 
-- No timers, and so no timeouts of a program's own; no named time zones, regular
-  expressions, database access, or streaming of files
-- HTTP servers speak HTTP/1.1 without TLS or compression: put a proxy in front. HTTPS
+- Timers, and with them a program's own timeouts (β); named time zones, regular
+  expressions, database access, streaming of files
+- TLS and compression in HTTP servers, which speak HTTP/1.1: put a proxy in front. HTTPS
   clients go through `curl`
 
 **Tools**
 
-- No breakpoints, no evaluation in a debugger's context, no completion, no editor for a
-  remote environment
+- Breakpoints, evaluation in a debugger's context, completion, an editor for a remote
+  environment
 
 **Platform and performance**
 
-- 64-bit Linux and macOS. No Windows and no 32-bit targets; not yet measured on an edge
-  board
-- Interpreted, with no JIT. On microbenchmarks it takes one to two and a half times as
+- Runs on 64-bit Linux and macOS. Windows, 32-bit targets, and measurements on an edge board
+  are to come
+- A compiled tier. Skep is interpreted: on microbenchmarks it takes one to two and a half times as
   long as CPython, and a seventh as long in the two that exercise messages and promises
   between actors (`ring`, `asks`; `make bench`).
 
@@ -478,6 +504,8 @@ Not implemented, or not stable:
   to try against it
 - [`SPEC.md`](SPEC.md): the design. Each decision with its rationale, and measurements
 - [`RESEARCH.md`](RESEARCH.md): a survey of virtual machine techniques behind it
+- [`docs/RELEASES.md`](docs/RELEASES.md): versions, and the path to beta and 1.0.
+  [`CHANGELOG.md`](CHANGELOG.md) has what changed in each
 - [`ROADMAP.md`](ROADMAP.md): what is done, what is planned, what is known to be missing
 - [`demos/`](demos/README.md): complete programs
 - [`CLAUDE.md`](CLAUDE.md): a map of the source, its commands and its invariants, for

@@ -6,6 +6,7 @@
 #   make live       run the model-written tests against a real endpoint
 #   make bench      time the benchmarks, against Python, Lua and Node
 #   make bench-against REF=commit   the same on two builds, run in turn
+#   make dist       what a release has to download for this machine, in build/dist
 #   make seed       compile the kernel a build starts from anew
 #   make clean
 #
@@ -144,6 +145,12 @@ $(BOOT): $(BUILD)/kernel.parts
 $(BUILD)/skep: $(OBJS) $(BUILTIN) $(BOOT) $(BUILD)/no_seed.c
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(BUILTIN) $(BOOT) $(BUILD)/no_seed.c $(LDLIBS)
 
+# The program and what it is used with as a .tgz, for a release. With
+# TAG=v1.2.3 that has to be the version (docs/RELEASES.md).
+dist: $(BUILD)/skep
+	@mkdir -p $(BUILD)/dist
+	@$(BUILD)/skep tools/dist.skep $(BUILD)/skep $(BUILD)/dist $(if $(TAG),'$(TAG)')
+
 ifneq ($(MAKELEVEL),0)
 # The suite runs on the program as built, which starts from its boot
 # environment, and it must really have started from it. Then the fixed point: the
@@ -233,4 +240,4 @@ endif
 clean:
 	rm -rf build build-san build-tsan
 
-.PHONY: all test san tsan live bench bench-against seed clean
+.PHONY: all test san tsan live bench bench-against seed dist clean

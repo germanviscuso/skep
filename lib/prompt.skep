@@ -124,7 +124,7 @@ traits promptRemote addSlots: (|
 traits promptTerminal addSlots: (|
     consoles = traits console.
     editors = traits lineEditor.
-    banner = 'Skep 0.3. Type exit or press Ctrl-D to leave.'.
+    banner = ( 'Skep ' , _Traits environment version , '. Type exit or press Ctrl-D to leave.' ).
 
     start: aPort environment: anEnvironmentPort listener: aListener kept: aCount = (
         console := consoles on: aPort.

@@ -1,4 +1,4 @@
-Skep 0.3. Type exit or press Ctrl-D to leave.
+Skep 1.0.0-alpha.1. Type exit or press Ctrl-D to leave.
 skep>   ...   ...   ...   ...   ... (| total. add: |)
 skep> error: 'withTax' is not understood by the integer 100
   in add:

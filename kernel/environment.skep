@@ -5,6 +5,10 @@ traits environment addSlots: (|
     hasSlots = ( false ).
     proto = traits environment.
     port = nil.
+    "Which Skep this is: a Semantic Version. docs/RELEASES.md says what the
+     parts mean and how it is raised. It is written here and nowhere else in
+     the program."
+    version = ( '1.0.0-alpha.1' ).
     "Every vat there is, for who was handed the environment: this asks with
      its port, and no program can make one."
     vats = ( port _EnvironmentVats ).
