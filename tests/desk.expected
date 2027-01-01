@@ -30,4 +30,4 @@ vat 3 halted: 'zork' is not understood by an object
 vat 3 halted: 'zork' is not understood by an object
   in twice:
   in deliver:to:with:
-20 run, 20 passed
+21 run, 21 passed

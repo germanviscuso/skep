@@ -199,6 +199,30 @@ pressing := (|
             self press: 'Save' in: 'changes' after: 'files-stock'.
             (self shows: '1 slot saved in stock' in: 'work') whenResolved: [ :y |
                 self until: [ ((self part: 'changes') includesSubstring: 'shelf sell: changed') not ] ] ] ).
+    growing = traits list.
+    testFiling = ? 'A method filed out by where it is, the changes as what does them again, and a file looked at' ( | kept |
+        kept := growing new.
+        desk packages: (|
+            kept = kept.
+            cards = ( ^ {} <- yourself ).
+            fileOut: aName of: aPath = ( ^ aPath , '-' , aName asString ).
+            keep: aText as: words = ( kept add: aText. ^ 'changes.skep' ).
+            folder: aPath = ( ^ aPath = '.' ifTrue: [ { { 'sub' }. {} } ] ifFalse: [ { {}. { 'a.skep' } } ] ).
+            textOf: aPath = ( ^ 'text of ' , aPath ) |).
+        desk show: 'top'.
+        ^ self openShop whenResolved: [ :x |
+            desk panes do: [ :each | each toggle: #sell: ].
+            desk show: 'panes'.
+            self press: 'Accept' in: 'panes' after: 'data-key="openslot-sell:"' with: { 'source'. 'sell: n = ( ^ 0 )' }.
+            (self shows: 'sell:' in: 'changes') whenResolved: [ :a |
+            self press: 'File out' in: 'panes' after: 'data-key="openslot-sell:"'.
+            (self shows: '<pre>filed out to shop-sell:</pre>' in: 'work') whenResolved: [ :y |
+                self press: 'File out' in: 'changes' after: 'Changes'.
+                self press: 'File in' in: 'top' after: 'built in'.
+                (self shows: 'sub/' in: 'files') whenResolved: [ :z |
+                    self assert: kept asArray equals: { 'shop addSlots: (|\n    sell: n = ( ^ 0 ).\n|).\n' }.
+                    self press: 'sub/' in: 'files' after: 'folder-sub/'.
+                    (self shows: 'a.skep' in: 'files') whenResolved: [ :w | nil ] ] ] ] ] ).
     testOldButton = ? 'What is pressed on a page that has changed since is not done' ( | html |
         ^ self openShop whenResolved: [ :x |
             html := self part: 'panes'.

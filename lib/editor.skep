@@ -197,7 +197,7 @@ traits editorDesk addSlots: (|
     files = traits editorPage.
     jsons = traits json.
     sources = traits sourceReader.
-    regions = #('top' 'vats' 'found' 'turns' 'panes' 'work' 'changes').
+    regions = #('top' 'vats' 'found' 'files' 'turns' 'panes' 'work' 'changes').
     "How many results of the workspace are kept on the page, and changes."
     most = 20.
     "And how many of those that have or send a message."
@@ -221,6 +221,9 @@ traits editorDesk addSlots: (|
              found := nil.
              "Those of the first vat, and what they last said of themselves."
              packages := nil. shelf := {}.
+             "The folder that is looked at: { its path. the folders in it. the
+              files of Skep. the one that is open, or nil. its text }."
+             folder := nil.
              showsAll := false |) ).
     main: aVat evaluator: anEvaluator lobby: aLobby given: names mirror: aMirror clock: aPort = (
         given := names , #(#doIt).
@@ -320,6 +323,7 @@ traits editorDesk addSlots: (|
         aRegion = 'top' ifTrue: [ self paintTop: p ].
         aRegion = 'vats' ifTrue: [ self paintVats: p ].
         aRegion = 'found' ifTrue: [ self paintFound: p ].
+        aRegion = 'files' ifTrue: [ self paintFiles: p ].
         aRegion = 'turns' ifTrue: [ self paintTurns: p ].
         aRegion = 'panes' ifTrue: [ panes do: [ :each | self paint: each on: p ] ].
         aRegion = 'work' ifTrue: [ self paintWork: p ].
@@ -341,6 +345,9 @@ traits editorDesk addSlots: (|
         p button: 'The top level' does: [ :f | self look: lobbyMirror as: 'the top level' isMain: true after: nil ].
         p button: 'What is built in' does: [ :f |
             self seek: (mainVat traits <- mirror) with: [ :m | m <- on: mainVat traits ] as: 'traits' isMain: true ].
+        packages isNil ifFalse: [
+            p button: 'File in' does: [ :f |
+                folder isNil ifTrue: [ self open: '.' ] ifFalse: [ folder := nil. self show: 'files' ] ] ].
         p form: 'find' do: [
             p line: 'message' hint: 'Find a message: sell:'.
             p button: 'Find' does: [ :f | self find: (f at: 'message') ] ] ).
@@ -589,6 +596,105 @@ traits editorDesk addSlots: (|
             whenBroken: [ :e | self complain: e message ].
         ^ nil ).
 
+    "------------------------------------------------------------ files"
+
+    "As in Smalltalk: what is shown is written to a file by where it is shown
+     (*File out*), and a file is run from a list of files (lib/filing.skep)."
+    isFound: pane = (
+        ^ packages notNil and: [ pane isMain and: [ self isPath: pane path ] ] ).
+    isPath: aString = (
+        ^ aString ~= 'the top level' and: [
+            aString substrings allSatisfy: [ :word | (word past: inName from: 1) > word size ] ] ).
+    inName = traits compiler inName.
+    fileOut: aPromise = (
+        aPromise
+            whenResolved: [ :name |
+                self result: 'filed out to ' , name ok: true.
+                folder isNil ifFalse: [ self open: (folder at: 1) ] ]
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
+    open: aPath = (
+        (packages <- folder: aPath)
+            whenResolved: [ :all | folder := { aPath. all at: 1. all at: 2. nil. nil }. self show: 'files' ]
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
+    in: aFolder at: aName = ( ^ aFolder = '.' ifTrue: [ aName ] ifFalse: [ aFolder , '/' , aName ] ).
+    above: aFolder = ( | all |
+        all := aFolder substrings: '/'.
+        (aFolder = '.' or: [ all last = '..' ]) ifTrue: [ ^ self in: aFolder at: '..' ].
+        all size = 1 ifTrue: [ ^ '.' ].
+        ^ aFolder copyFrom: 1 to: aFolder size - all last size - 1 ).
+    paintFiles: p = ( | path |
+        folder isNil ifTrue: [ ^ self ].
+        path := folder at: 1.
+        p tag: 'div' class: 'card' key: 'files' do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: nil say: 'File in'.
+                p tag: 'span' class: 'dim' say: (path = '.' ifTrue: [ 'the folder this image runs in' ] ifFalse: [ path ]).
+                p tag: 'span' class: 'end' do: [ p aside: 'Close' does: [ :f | folder := nil. self show: 'files' ] ] ].
+            self paintFolder: '..' goes: (self above: path) on: p.
+            (folder at: 2) do: [ :each | self paintFolder: each , '/' goes: (self in: path at: each) on: p ].
+            (folder at: 3) isEmpty ifTrue: [ p tag: 'p' class: 'dim' say: 'No file of Skep is here.' ].
+            (folder at: 3) do: [ :each | self paintFile: each at: (self in: path at: each) on: p ] ] ).
+    paintFolder: label goes: aPath on: p = (
+        p button: [
+                p tag: 'span' class: nil say: ''.
+                p tag: 'span' class: 'value' say: label ]
+            class: 'row code' key: 'folder-' , label hint: nil does: [ :f | self open: aPath ] ).
+    paintFile: aName at: aPath on: p = ( | isOpen |
+        isOpen := (folder at: 4) = aName.
+        p button: [
+                p tag: 'span' class: 'dim' say: (isOpen ifTrue: [ '-' ] ifFalse: [ '+' ]).
+                p tag: 'span' class: nil say: aName ]
+            class: 'row code' key: 'file-' , aName hint: nil
+            does: [ :f |
+                isOpen
+                    ifTrue: [ folder at: 4 put: nil. self show: 'files' ]
+                    ifFalse: [
+                        (packages <- textOf: aPath)
+                            whenResolved: [ :text | folder isNil ifFalse: [ folder at: 4 put: aName. folder at: 5 put: text. self show: 'files' ] ]
+                            whenBroken: [ :e | self complain: e message ] ] ].
+        isOpen ifTrue: [
+            p tag: 'div' class: 'open' key: 'openfile-' , aName do: [
+                p code: (folder at: 5) at: nil.
+                p tag: 'div' class: 'acts' do: [
+                    p button: 'File in' does: [ :f | self fileIn: aPath ] ] ] ] ).
+    "As a statement of the workspace, so that what goes wrong in it is kept
+     and what it prints is shown."
+    fileIn: aPath = ( | text |
+        text := 'packages fileIn: ' , aPath printString.
+        self note: nil of: nil from: nil to: text.
+        running := running + 1.
+        (evaluator <- evaluateInTurns: text showing: false) whenResolved: [ :it |
+            running := running - 1.
+            (it at: 2) isEmpty ifFalse: [ self result: (it at: 2) ok: (it at: 1) ].
+            (it at: 1) ifTrue: [ self result: 'filed in ' , aPath ok: true ].
+            self show: 'work'.
+            self look ].
+        self show: 'work'.
+        ^ nil ).
+    "All that is listed under Changes, in order, as statements that do it
+     again: what Smalltalk calls a change set. What was done in another vat,
+     or with something else than the top level as self, is a comment."
+    sourceOfChanges = ( | out |
+        out := ''.
+        log do: [ :it | | text isSlot isTop |
+            isTop := it where = 'the top level'.
+            isSlot := it name notNil and: [ it before notNil or: [ it after notNil ] ].
+            text := (isSlot not and: [ isTop and: [ it isMain ] ]) ifTrue: [ it after ].
+            (isSlot and: [ it isMain and: [ isTop or: [ self isPath: it where ] ] ]) ifTrue: [ | owner |
+                owner := isTop ifTrue: [ 'lobby' ] ifFalse: [ it where ].
+                text := it after isNil
+                    ifTrue: [ '(traits mirror on: ' , owner , ') removeSlot: #' , it name ]
+                    ifFalse: [ owner , ' addSlots: (|\n    ' , it after , '.\n|)' ] ].
+            text isNil
+                ifTrue: [
+                    text := it where , ': ' , (it after ifNil: [ 'without ' , it name ]).
+                    out := out , '"Not here: ' , (text copyReplaceAll: '"' with: '''') , '"\n' ]
+                ifFalse: [
+                    out := out , text , ((text trimmed endsWith: '.') ifTrue: [ '\n' ] ifFalse: [ '.\n' ]) ] ].
+        ^ out ).
+
     "------------------------------------------------------------ outlines"
 
     "Show what a mirror is on, below another outline or at the top. What is
@@ -724,6 +830,8 @@ traits editorDesk addSlots: (|
                             ifTrue: [ { true. 'every example of ' , name asString , ' holds'. nil } ]
                             ifFalse: [ { false. 'this does not hold:\n' , (bad inject: '' into: [ :all :each | all , each , '\n' ]). nil } ]) ] ] ].
             p aside: 'Who has it, who sends it' does: [ :f | self find: name asString ].
+            (self isFound: pane) ifTrue: [
+                p aside: 'File out' does: [ :f | self fileOut: (packages <- fileOut: name of: pane path) ] ].
             p aside: 'Remove' does: [ :f | self drop: name in: pane ] ] ).
     paintValue: entry of: pane on: p = ( | place isWritten |
         place := entry at: 1.
@@ -737,6 +845,8 @@ traits editorDesk addSlots: (|
                 (self ask: pane mirror to: #mirrorAt: with: { place })
                     whenResolved: [ :m | self look: m as: (self path: entry in: pane) isMain: pane isMain after: pane ]
                     whenBroken: [ :e | self trouble: e in: pane ] ].
+            (packages notNil and: [ pane path = 'the top level' and: [ (given includes: place) not ] ]) ifTrue: [
+                p aside: 'File out' does: [ :f | self fileOut: (packages <- fileOut: place) ] ].
             ((entry at: 2) == #thing or: [ (entry at: 2) == #parent ]) ifFalse: [
                 p aside: 'Remove' does: [ :f | self drop: place in: pane ] ] ] ).
     path: entry in: pane = ( | label |
@@ -771,7 +881,13 @@ traits editorDesk addSlots: (|
                 (pane data notNil and: [ (pane data at: 2) == #far ]) ifTrue: [
                     p button: 'Go where it leads' does: [ :f | self follow: pane ] ].
                 (pane adding or: [ pane data isNil or: [ (pane data at: 2) ~~ #object ] ]) ifFalse: [
-                    p aside: 'Add a slot' does: [ :f | pane adding: true. self show: 'panes' ] ] ] ] ).
+                    p aside: 'Add a slot' does: [ :f | pane adding: true. self show: 'panes' ] ].
+                (packages notNil and: [ pane path = 'the top level' and: [ pane data notNil ] ]) ifTrue: [
+                    p aside: 'File out' does: [ :f | | own |
+                        own := ((pane data at: 4) collect: [ :each | each at: 1 ]) reject: [ :each | given includes: each ].
+                        own isEmpty
+                            ifTrue: [ self complain: 'nothing has been given a name here yet' ]
+                            ifFalse: [ self fileOut: (packages <- fileOut: own asArray as: 'top-level') ] ] ] ] ] ).
     trouble: e in: pane = ( pane trouble: e message. self show: 'panes'. ^ nil ).
     "What is to happen when a mirror has done something, and what is said if
      it could not. Then the outline is made anew."
@@ -976,6 +1092,9 @@ traits editorDesk addSlots: (|
             shelf do: [ :each | self paintPackage: each on: p ] ].
         log isEmpty ifTrue: [ ^ self ].
         p tag: 'h2' class: nil say: 'Changes'.
+        packages isNil ifFalse: [
+            p tag: 'div' class: 'acts' key: 'fileout' do: [
+                p aside: 'File out' does: [ :f | self fileOut: (packages <- keep: self sourceOfChanges as: #('changes')) ] ] ].
         n := log size.
         n to: (n - most max: 1) by: -1 do: [ :i | self paintChange: (log at: i) number: i on: p ] ).
     paintChange: it number: i on: p = ( | isSlot |

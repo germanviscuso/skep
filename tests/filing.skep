@@ -1,0 +1,87 @@
+"Source filed out of an image, and in again (lib/filing.skep)."
+traits vat current spare: true.
+dir := (processes run: 'mktemp -d /tmp/skep-filing.XXXXXX') output trimmed.
+tick := clock.
+far := traits vat spawn: (| n := 1 |).
+filing := (|
+    parent* = traits testCase.
+    name = 'filing'.
+    "A top level of its own: what is made in it and by whom is then plain."
+    top := nil. packages := nil. there = files in: dir. makers = traits packages. kinds = traits. lists = traits list.
+    clock = tick. far = far. mirrors = traits mirror.
+    setUp = (
+        (there list: '.') do: [ :each | there remove: each ].
+        top := (| traits = kinds. clock = clock. files = there |).
+        packages := makers on: top.
+        top addSlots: (| shop := nil. far := nil |).
+        top shop: (|
+            left := 7.
+            tick = clock.
+            items := lists withAll: { 1. 2 }.
+            sell: n = ? 'Take some' example: (sell: 0) = 7 ( left := left - n. ^ left ) |).
+        top far: far ).
+    message: aBlock = ( ^ [ aBlock value. nil ] onError: [ :e | e message ] ).
+
+    testObject = ? 'What the host gave goes by its name' (
+        self assert: (packages fileOut: #shop) equals: 'shop.skep'.
+        self assert: (there read: 'shop.skep') equals:
+'shop := (|
+    left := 7.
+    tick = clock.
+    items := traits list withAll: { 1. 2 }.
+    sell: n = ? ''Take some'' example: (sell: 0) = 7 ( left := left - n. ^ left ).
+|).
+' ).
+    testNothingIsLost = ? 'A file that says something else is left as it is' (
+        packages fileOut: #shop.
+        self assert: (packages fileOut: #shop) equals: 'shop.skep'.
+        top shop sell: 2.
+        self assert: (packages fileOut: #shop) equals: 'shop-2.skep'.
+        self assert: ((there read: 'shop.skep') includesSubstring: 'left := 7').
+        self assert: ((there read: 'shop-2.skep') includesSubstring: 'left := 5').
+        self assert: (packages fileOut: #shop to: 'shop.skep') equals: 'shop.skep'.
+        self assert: (there read: 'shop.skep') equals: (there read: 'shop-2.skep') ).
+    testSlot = (
+        self assert: (packages fileOut: #sell: of: 'shop') equals: 'shop-sell.skep'.
+        self assert: (there read: 'shop-sell.skep') equals:
+'shop addSlots: (|
+    sell: n = ? ''Take some'' example: (sell: 0) = 7 ( left := left - n. ^ left ).
+|).
+'.
+        self assert: (self message: [ packages fileOut: #sell: of: 'shop zork' ]) equals: 'nothing is found by ''shop zork'''.
+        self assert: (self message: [ packages fileOut: #zork of: 'shop' ]) equals: 'shop has no slot zork'.
+        self assert: (self message: [ packages fileOut: #zork ]) equals: 'the top level has no zork' ).
+    testLeftOut = ? 'A name for what no text makes is not made nil by who reads the file' (
+        top shop addSlots: (| b := [ 3 ] |).
+        self assert: (packages fileOut: #(shop far)) equals: 'shop-far.skep'.
+        self assert: ((there read: 'shop-far.skep') endsWith: '    b := nil.
+|).
+"Left out, since no text makes it: shop b (block) and far (far)."
+') ).
+    testFileIn = (
+        packages fileOut: #shop.
+        packages fileOut: #sell: of: 'shop'.
+        top shop: nil.
+        self assert: (packages fileIn: 'shop.skep') equals: 1.
+        self assert: (top shop sell: 3) equals: 4.
+        self assert: top shop tick == clock.
+        top shop addSlots: (| sell: n = ( ^ 0 ) |).
+        self assert: (packages fileIn: 'shop-sell.skep') equals: 1.
+        self assert: (top shop sell: 1) equals: 3.
+        there write: 'a := 1.\nb := a + 1.\nc := b zork.\nd := 4' to: 'bad.skep'.
+        self assert: (self message: [ packages fileIn: 'bad.skep' ]) equals: '''zork'' is not understood by the integer 2'.
+        self assert: top b equals: 2.
+        self deny: (top understands: #d).
+        there write: 'a := 1.\nb := )' to: 'bad.skep'.
+        self assert: ((self message: [ packages fileIn: 'bad.skep' ]) startsWith: 'line 2: ') ).
+    testFolder = (
+        there makeDirectory: 'sub'.
+        there write: '1' to: 'sub/x.skep'.
+        there write: '1' to: 'notes.txt'.
+        self assert: (packages folder: '.') equals: { { 'sub' }. {} }.
+        self assert: (packages folder: 'sub') equals: { {}. { 'x.skep' } }.
+        there remove: 'sub/x.skep' ).
+|).
+r := (traits testSuite of: { filing }) run.
+processes run: 'rm -r ' , (processes quote: dir).
+r check.

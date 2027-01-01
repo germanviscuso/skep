@@ -1,0 +1,109 @@
+"Filing out and in, as in Smalltalk: a file of source for one object, for one
+ method, or for everything that was made; and a file of source run.
+
+     packages fileOut: #shop                  'shop.skep'
+     packages fileOut: #(shop cart)           'shop-cart.skep'
+     packages fileOut: #sell: of: 'shop'      'shop-sell.skep'
+     packages fileOut: #half of: 'traits integer'
+     packages fileIn: 'shop.skep'
+
+ A package (lib/package.skep) is for source that is kept: it has files, and
+ an image saves into those. This is for what is handed on: a file that stands
+ by itself, and no tie between it and the image afterwards."
+
+traits packages addSlots: (|
+    "Names of the top level, each as the statement that makes it again.
+     Answers the name of the file, which is a new one: what is there
+     already is left as it is, unless it is the same."
+    fileOut: what = ( | names |
+        names := what isArray ifTrue: [ what ] ifFalse: [ { what } ].
+        ^ self fileOut: names as: names ).
+    fileOut: names as: aName = (
+        ^ self keep: (self sourceOf: names) as: (aName isArray ifTrue: [ aName ] ifFalse: [ { aName } ]) ).
+    fileOut: what to: aPath = (
+        self files write: (self sourceOf: (what isArray ifTrue: [ what ] ifFalse: [ { what } ])) to: aPath.
+        ^ aPath ).
+    "One slot of an object that is found from the top level by the names of
+     slots, 'shop' or 'traits integer'."
+    fileOut: aName of: aPath = ( | path m w text |
+        path := aPath asString substrings.
+        m := mirrors on: lobby.
+        path do: [ :each |
+            (m kind == #object and: [ (m names includes: each asSymbol) and: [ (m kindOf: each asSymbol) ~~ #method ] ]) ifFalse: [
+                ^ self error: 'nothing is found by ' , aPath asString printString kind: #missing ].
+            m := m mirrorAt: each asSymbol ].
+        (m kind == #object and: [ m names includes: aName asSymbol ]) ifFalse: [
+            ^ self error: aPath asString , ' has no slot ' , aName asString kind: #missing ].
+        w := self writer.
+        text := w slot: aName asSymbol of: m at: w nowhere indent: 4.
+        ^ self keep: aPath asString , ' addSlots: (|\n    ' , text , '.\n|).\n' , (self notes: w) as: path , { aName } ).
+
+    "A writer that calls what the host handed the top level by its name."
+    writer = ( | w |
+        w := writers new.
+        given do: [ :each |
+            ((lobby understands: each) and: [ (mirrors typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
+                w know: (lobby perform: each with: {}) as: each asString ] ].
+        ^ w ).
+    sourceOf: names = ( | w texts |
+        w := self writer.
+        texts := w writeAll: (names collect: [ :each |
+            (lobby understands: each) ifFalse: [ ^ self error: 'the top level has no ' , each asString kind: #missing ].
+            { each. lobby perform: each with: {} } ]).
+        "(One that is left out whole is not to be made nil by who reads it.)"
+        texts := texts reject: [ :each | w lost anySatisfy: [ :it | each = ((it at: 1) , ' := nil.') ] ].
+        ^ (texts inject: '' into: [ :all :each | all isEmpty ifTrue: [ each , '\n' ] ifFalse: [ all , '\n' , each , '\n' ] ]) , (self notes: w) ).
+    "What no text makes (a block, a promise, what is in another vat) is nil in
+     the file, or not there if it is a name's whole value, and the file says so."
+    notes: w = (
+        w lost isEmpty ifTrue: [ ^ '' ].
+        ^ '"Left out, since no text makes it: ' ,
+            (self listed: (w lost collect: [ :each | (each at: 1) , ' (' , (each at: 2) , ')' ])) , '."\n' ).
+    "Under a name made of these, in the folder the image runs in, with a
+     number if that is taken."
+    keep: aText as: words = ( | base name n |
+        base := words inject: '' into: [ :all :each | | word |
+            word := self plain: each asString.
+            word isEmpty ifTrue: [ all ] ifFalse: [ all isEmpty ifTrue: [ word ] ifFalse: [ all , '-' , word ] ] ].
+        base isEmpty ifTrue: [ base := 'source' ].
+        base size > 80 ifTrue: [ base := base copyFrom: 1 to: 80 ].
+        name := base , '.skep'.
+        n := 1.
+        [ self files exists: name ] whileTrue: [
+            ((self files isFile: name) and: [ (self files read: name) = aText ]) ifTrue: [ ^ name ].
+            n := n + 1.
+            name := base , '-' , n printString , '.skep' ].
+        self files write: aText to: name.
+        ^ name ).
+    "The letters and digits of a name, as it can be in a file's."
+    plain: aString = ( | out c |
+        out := ''.
+        1 to: aString size do: [ :i |
+            c := aString codeAt: i.
+            ((c between: 48 and: 57) or: [ (c between: 65 and: 90) or: [ (c between: 97 and: 122) or: [ c = 95 or: [ c = 45 ] ] ] ]) ifTrue: [
+                out := out , (aString at: i) ] ].
+        ^ out ).
+
+    "Run a file's statements at the top level, as if they were typed there, and
+     answer how many there were. One that goes wrong stops there, and what
+     was done before it stays done; kept in the debugger, it can be put right
+     and the rest goes on."
+    fileIn: aPath = ( | text at made n |
+        text := self files read: aPath.
+        at := 0.
+        n := 0.
+        [ made := compilers statement: text from: at. made notNil ] whileTrue: [
+            compilers run: (made at: 1) in: lobby.
+            at := made at: 2.
+            n := n + 1 ].
+        ^ n ).
+
+    "------------------------------------------------------------ for an editor"
+
+    "What is in a folder: { the folders in it. the files of Skep }."
+    folder: aPath = ( | all |
+        all := self files list: aPath.
+        ^ { all select: [ :each | (each startsWith: '.') not and: [ self files isDirectory: aPath , '/' , each ] ].
+            all select: [ :each | each endsWith: '.skep' ] } ).
+    textOf: aPath = ( ^ self files read: aPath ).
+|).

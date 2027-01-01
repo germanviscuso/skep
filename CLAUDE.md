@@ -85,6 +85,8 @@ lib/place.skep  which part of a text a halted context is at: the text compiled
                 again, by a compiler that notes where each message came from
 lib/package.skep  packages: folders of source that an image loads, changes,
                 writes and takes out
+lib/filing.skep an object, a method or all that was made written to a file as
+                source, and such a file run
 lib/editor.skep the editor in a browser: the desk, a vat that has what is
                 on the page, makes it and does what is pressed
 lib/editpage.skep  its page: HTML, style, and the script a browser runs

@@ -21,7 +21,7 @@ traits editorPage addSlots: (|
 <header id="top"></header>
 <main>
 <nav id="vats"></nav>
-<div><section id="found"></section><section id="turns"></section><section id="panes"></section></div>
+<div><section id="found"></section><section id="files"></section><section id="turns"></section><section id="panes"></section></div>
 <aside><section id="work"></section><section id="changes"></section></aside>
 </main>
 <p id="gone" hidden>The image does not answer. This page goes on when it does.</p>
