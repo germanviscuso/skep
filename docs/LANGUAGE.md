@@ -4880,6 +4880,18 @@ terminal, a machine you reached with `ssh`, one without a screen) you are told
 the address instead, as you are after `editor opensBrowser: false`. `editor
 address` answers it at any time, for another browser.
 
+No prompt is needed. The page shows one process, the `skep` that was started,
+and what you run in the workspace runs there, in the first vat of its image,
+where the statements of a prompt would. Started like this it has an editor
+and no prompt, and stays up for as long as the editor is open:
+
+```
+build/skep --load work.image -e "editor open"
+```
+
+`image save: 'work.image'` and then `image leave`, in the workspace, save it
+and end it. Closing the page ends nothing.
+
 `editor openOn: 9000` takes another port and `editor openOn: 0` any that is
 free; `editor close` ends it, and `editor open` in an image that was saved
 with an editor in it goes on with what was on the page.
@@ -4950,8 +4962,8 @@ is open in an outline has *Who has it, who sends it* for the same.
 
 **Packages** that are loaded (section 20) are listed under the vats, and
 open as the top level they have. Beside the changes each says what it has
-that its files do not, with *Write into its files*, *Take back*, and *Read
-its files again* for when they were edited elsewhere.
+that its files do not, with *Save*, *Revert*, and *Reload* for when
+the files were edited elsewhere.
 
 **Changes** lists all that was done from the page, statements too, the
 newest first. A change to a slot shows how it was written before and after,
@@ -5050,7 +5062,7 @@ a promise for 5
 ## 20. Packages
 
 A package is a folder of Skep source with a description. An image runs it,
-and can write what was changed in it since back into its files. Two are in
+and can save what was changed in it since back into its files. Two are in
 `examples/`; this is a session in a copy of that folder.
 
 ### Loading one
@@ -5129,7 +5141,7 @@ skep> (traits mirror on: stock shelf) define: 'price = 4'
 {{#price. 'price = 3'. 'price = 4'}}
 skep> p changes
 {shelf price changed. shelf sellOne added}
-skep> p write
+skep> p save
 {shelf price changed. shelf sellOne added}
 ```
 
@@ -5165,7 +5177,7 @@ skep> p changes
 The same message has the package take a slot that you gave to what is built
 in: `p keep: #half of: traits array`.
 
-`revert` puts back what the files say, and `update` takes in what was changed
+`revert` puts back what the files say, and `reload` takes in what was changed
 in them since, in another editor or by another person. It changes the slots
 that are written differently now and leaves the rest alone: what slots hold
 stays, and so does what you changed and they did not. (So a new first value

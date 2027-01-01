@@ -1,11 +1,12 @@
-"Packages: source with a name, which an image can run, change and write again.
+"Packages: source with a name, which an image can run, change and save again.
 
      stock := packages load: 'stock'.     run what is in the folder `stock`
      stock shelf sell: 3.                 what it offers
      p := packages at: 'stock'.           the package itself
      p changes                            what was changed in the image since
-     p write                              written into its files
-     p update                             what was changed in the files since
+     p save                               that, written into its files
+     p revert                             or undone
+     p reload                             what was changed in the files since
      packages make: 'stock' of: #(shop)   a new one, of names of the top level
      packages remove: 'stock'
 
@@ -207,10 +208,10 @@ traits packages addSlots: (|
         ^ (loaded values collect: [ :p |
             { p name. p version. [ p changes collect: [ :each | each printString ] ] onError: [ :e | { e message } ].
               (mirrors on: p top) within: p top } ]) asArray ).
-    "Have a package #write, #revert or #update, and answer { true. how many
+    "Have a package #save, #revert or #reload, and answer { true. how many
      slots that was }, or { false. what went wrong }."
     have: aName do: selector = (
-        (#(write revert update) includes: selector) ifFalse: [ ^ { false. 'a package does not ' , selector asString } ].
+        (#(save revert reload) includes: selector) ifFalse: [ ^ { false. 'a package does not ' , selector asString } ].
         ^ [ { true. ((self at: aName) perform: selector with: {}) size } ] onError: [ :e | { false. e message } ] ).
     printString = ( 'the packages: ' , (self listed: self names) ).
 |).
@@ -655,9 +656,9 @@ traits package addSlots: (|
     "------------------------------------------------------------ writing"
 
     "Write what was changed into the files. Answers the changes."
-    write = ( | all |
+    save = ( | all |
         self sameOnDisk ifFalse: [
-            ^ self error: 'the files of ' , self name , ' were changed since they were read: `update` takes that in' kind: #refused ].
+            ^ self error: 'the files of ' , self name , ' were changed since they were read: `reload` takes that in' kind: #refused ].
         all := self takeIn.
         sources doWithIndex: [ :each :i |
             each text = (disk at: i) ifFalse: [
@@ -701,9 +702,9 @@ traits package addSlots: (|
     "Change what runs to what the files say now: what is new or another
      there, slot by slot, and nothing else. What slots that can be assigned
      hold stays, and so does what was changed here and not there. What was
-     changed in both is an error, and then nothing is done: `write` and
+     changed in both is an error, and then nothing is done: `save` and
      `revert` are the ways out. Answers the changes."
-    update = ( | other mine theirs |
+    reload = ( | other mine theirs |
         other := proto read: folder from: maker.
         other name = self name ifFalse: [ ^ self error: folder , ' has another package now: ' , other name kind: #argument ].
         other asks do: [ :each |
@@ -757,7 +758,7 @@ traits package addSlots: (|
         self hold: mine.
         ^ done asArray ).
     wordsOf: statement in: aSource = ( aSource text copyFrom: statement from + 1 to: statement to ).
-    "Undo what was changed here and not written."
+    "Undo what was changed here and not saved."
     revert = ( | done |
         done := lists new.
         claimed removeAll.

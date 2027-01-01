@@ -188,16 +188,16 @@ pressing := (|
                     self assert: (self part: 'turns') equals: was.
                     self press: 'Give it up' in: 'turns' after: 'halted'.
                     (self until: [ desk look. (self part: 'turns') isEmpty ]) whenResolved: [ :w | v end ] ] ] ] ).
-    testPackages = ? 'What a package has that its files do not say is written from the page' (
+    testPackages = ? 'What a package has that its files do not say is saved from the page' (
         desk packages: (|
             cards = ( ^ { { 'money'. '1.4'. {}. nil }. { 'stock'. '1.0'. (written ifTrue: [ {} ] ifFalse: [ { 'shelf sell: changed' } ]). nil } } ).
             written := false.
-            have: aName do: selector = ( written := true. ^ { aName = 'stock' and: [ selector == #write ]. 1 } ) |).
+            have: aName do: selector = ( written := true. ^ { aName = 'stock' and: [ selector == #save ]. 1 } ) |).
         desk look.
         ^ (self shows: 'shelf sell: changed' in: 'changes') whenResolved: [ :x |
             self assert: ((self part: 'vats') includesSubstring: '1 changed').
-            self press: 'Write into its files' in: 'changes' after: 'files-stock'.
-            (self shows: '1 slot written into the files of stock' in: 'work') whenResolved: [ :y |
+            self press: 'Save' in: 'changes' after: 'files-stock'.
+            (self shows: '1 slot saved in stock' in: 'work') whenResolved: [ :y |
                 self until: [ ((self part: 'changes') includesSubstring: 'shelf sell: changed') not ] ] ] ).
     testOldButton = ? 'What is pressed on a page that has changed since is not done' ( | html |
         ^ self openShop whenResolved: [ :x |

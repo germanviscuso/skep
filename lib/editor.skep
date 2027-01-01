@@ -954,13 +954,13 @@ traits editorDesk addSlots: (|
         p tag: 'div' class: 'card' key: 'files-' , (each at: 1) do: [
             p tag: 'div' class: 'head' do: [
                 p tag: 'b' class: nil say: (each at: 1).
-                p tag: 'span' class: 'dim' say: ((each at: 3) isEmpty ifTrue: [ 'as its files have it' ] ifFalse: [ 'not in its files yet:' ]) ].
+                p tag: 'span' class: 'dim' say: ((each at: 3) isEmpty ifTrue: [ 'saved' ] ifFalse: [ 'not saved yet:' ]) ].
             (each at: 3) do: [ :line | p tag: 'pre' class: nil say: line ].
             p tag: 'div' class: 'acts' do: [
                 (each at: 3) isEmpty ifFalse: [
-                    p button: 'Write into its files' does: [ :f | self have: each do: #write and: 'written into the files of ' ].
-                    p button: 'Take back' does: [ :f | self have: each do: #revert and: 'taken back in ' ] ].
-                p button: 'Read its files again' does: [ :f | self have: each do: #update and: 'changed by the files of ' ] ] ] ).
+                    p button: 'Save' does: [ :f | self have: each do: #save and: 'saved in ' ].
+                    p button: 'Revert' does: [ :f | self have: each do: #revert and: 'reverted in ' ] ].
+                p button: 'Reload' does: [ :f | self have: each do: #reload and: 'reloaded in ' ] ] ] ).
     have: each do: selector and: aText = (
         (packages <- have: (each at: 1) do: selector)
             whenResolved: [ :it |

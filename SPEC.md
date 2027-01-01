@@ -3945,6 +3945,12 @@ image that has been running for weeks takes in a new version without losing
 what its objects hold. It is done in an attempt ("An attempt"), all of it or
 nothing.
 
+**The names** are those Smalltalks have for a package: Cuis has *Save* and
+Monticello *Save*, *Load*, *Changes* and *Revert*, and so has this (`save`,
+`load:`, `changes`, `revert`), with `reload` for files that somebody else
+changed. *File out* and *file in* are not used: there they are for code put
+into a file of its own, and a package here has files already.
+
 **What it costs**: to load `examples/stock`, with what it needs, 11 ms; to
 compare, 0.3.
 

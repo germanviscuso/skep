@@ -63,7 +63,7 @@ packaging := (|
         (mirrors on: p top) define: 'crate := (| full = false. by := shelf |)' in: p top.
         self assert: self changed equals: {
             'shelf price changed'. 'shelf sell: changed'. 'shelf sellOne added'. 'shelf other added'. 'till worth removed'. 'crate added' }.
-        p write.
+        p save.
         self assert: self changed equals: {}.
         self assert: (there read: 'stock/shelf.skep') equals: '"The shelf."
 
@@ -109,7 +109,7 @@ shelf addSlots: (|
         stock shelf addSlots: (| box = (| back := nil. deep = (| up := nil |) |) |).
         stock shelf box back: stock shelf.
         stock shelf box deep up: stock shelf box.
-        p write.
+        p save.
         self assert: self changed equals: {}.
         self assert: ((there read: 'stock/till.skep') includesSubstring: '\nann := (|\n    friend := bob.\n    bag := traits list withAll: { bob. nil. shelf }.\n|).\n').
         packages remove: 'stock'.
@@ -123,7 +123,7 @@ shelf addSlots: (|
         stock shelf sell: 3.
         p keep: #left of: stock shelf.
         self assert: self changed equals: { 'shelf left changed' }.
-        p write.
+        p save.
         self assert: ((there read: 'stock/shelf.skep') includesSubstring: '    left := 4.\n').
         stock shelf sell: 1.
         self assert: self changed equals: {}.
@@ -131,14 +131,14 @@ shelf addSlots: (|
         self assert: self changed equals: {}.
         p keep: #half of: kinds array.
         self assert: self changed equals: { 'traits array half added' }.
-        p write.
+        p save.
         self assert: ((there read: 'stock/till.skep') includesSubstring: '[ :a :b | a + b ] ). half = ( ^ self size // 2 ) |).').
         packages remove: 'stock'.
         self deny: (#() understands: #half) ).
     testCannotBeWritten = (
         stock shelf addSlots: (| later = [ 3 ]. one = 1 |).
         self assert: self changed equals: { 'shelf later added, and cannot be written: shelf later is block'. 'shelf one added' }.
-        p write.
+        p save.
         self assert: self changed equals: { 'shelf later added, and cannot be written: shelf later is block' }.
         self assert: ((there read: 'stock/shelf.skep') includesSubstring: '    one = 1.\n') ).
     testUpdate = ? 'What the files say now, and what slots hold stays' (
@@ -148,8 +148,8 @@ shelf addSlots: (|
         swap value: 'stock/till.skep' value: 'total =' value: 'sum ='.
         put value: 'stock/till.skep' value: (there read: 'stock/till.skep') , '\ncrate := (| n = 2 |).\n'.
         stock till addSlots: (| mine = ( ^ 1 ) |).
-        self assert: (self message: [ p write ]) equals: 'the files of stock were changed since they were read: `update` takes that in'.
-        self assert: (p update collect: [ :each | each printString ]) equals: {
+        self assert: (self message: [ p save ]) equals: 'the files of stock were changed since they were read: `reload` takes that in'.
+        self assert: (p reload collect: [ :each | each printString ]) equals: {
             'shelf more added'. 'shelf price changed'. 'crate added'. 'traits array sum added' }.
         self assert: stock shelf more equals: 5.
         self assert: stock till worth printString equals: '20 EUR'.
@@ -157,20 +157,20 @@ shelf addSlots: (|
         self deny: (#() understands: #total).
         self assert: p top crate n equals: 2.
         self assert: self changed equals: { 'till mine added' }.
-        self assert: p update equals: {} ).
+        self assert: p reload equals: {} ).
     testBothChanged = (
         (mirrors on: stock till) define: 'worth = ( ^ 6 )'.
         swap value: 'stock/till.skep' value: '^ euros of: shelf left * shelf price' value: '^ 7'.
-        self assert: (self message: [ p update ]) equals: 'changed in the files and here: till worth'.
+        self assert: (self message: [ p reload ]) equals: 'changed in the files and here: till worth'.
         self assert: stock till worth equals: 6.
         self assert: (p revert collect: [ :each | each printString ]) equals: { 'till worth changed' }.
         self assert: stock till worth printString equals: '21 EUR'.
-        p update.
+        p reload.
         self assert: stock till worth equals: 7.
         "The same in both is no quarrel."
         (mirrors on: stock till) define: 'worth = ( ^ 8 )'.
         swap value: 'stock/till.skep' value: '^ 7' value: '^ 8'.
-        p update.
+        p reload.
         self assert: self changed equals: {} ).
     testRevert = ? 'Also what is gone, with all that was in it' (
         (mirrors on: p top) drop: #shelf.
@@ -182,10 +182,10 @@ shelf addSlots: (|
     testUpdateFails = ? 'All of it or nothing' (
         swap value: 'stock/shelf.skep' value: 'price = 3' value: 'price = 5'.
         swap value: 'stock/till.skep' value: 'euros = money euros' value: 'euros = money yen'.
-        self assert: (self message: [ p update ]) equals: 'stock stays as it was: ''yen'' is not understood by an object'.
+        self assert: (self message: [ p reload ]) equals: 'stock stays as it was: ''yen'' is not understood by an object'.
         self assert: stock shelf price equals: 3.
         put value: 'stock/till.skep' value: 'till := (|'.
-        self assert: (self message: [ p update ])
+        self assert: (self message: [ p reload ])
             equals: 'stock/till.skep: line 1: expected a slot definition' ).
 
     broken: about files: text = (
@@ -244,7 +244,7 @@ pup addSlots: (| me := pup |).
 '.
         self assert: ((there read: 'pet/package.skep') includesSubstring: 'asks = #( clock ).').
         top pup addSlots: (| name = 'Rex' |).
-        q write.
+        q save.
         packages remove: 'pet'.
         pet := packages load: 'pet' granting: #(clock).
         self assert: pet dog name equals: 'Rex'.
@@ -257,7 +257,7 @@ pup addSlots: (| me := pup |).
         m define: 'empty = ( ^ shelf left = 0 )'.
         m intentOf: #empty put: 'Whether all is sold'.
         m examplesOf: #empty put: { 'empty = false' }.
-        p write.
+        p save.
         self assert: ((there read: 'stock/till.skep') includesSubstring:
             '    empty = ? ''Whether all is sold'' example: (empty = false) ( ^ shelf left = 0 ).\n').
         self assert: self changed equals: {} ).

@@ -653,8 +653,8 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] Halted turns of every vat on its page: contexts, variables, a method
       mended and started again, stepping
 - [x] Who has a message and who sends it, in every vat
-- [x] What was changed in a package written into its files, taken back,
-      or the files read again, from the page
+- [x] What was changed in a package saved into its files, reverted,
+      or the files reloaded, from the page
 - [x] Smalltalk's commands and their keys: do it, print it, inspect it,
       debug it, accept
 - [x] The message a turn is at, marked in the text of each context
