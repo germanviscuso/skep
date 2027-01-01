@@ -107,6 +107,10 @@ z := 1.
         s := texts reading: 'a := (|\n    b = 1\n|)' named: 'a'.
         s := s changed: { s addition: 'c = 2' to: (self node: #(a) in: s). s addition: 'd = 3' to: (self node: #(a) in: s) } and: {}.
         self assert: s text equals: 'a := (|\n    b = 1.\n    c = 2.\n    d = 3\n|)' ).
+    testElsewhere = ? 'In a vat that shares what is built in, which reading does not change' ( | v |
+        v := vats spawn: (| sources = texts. vats = vats. go = ( ^ { (sources reading: 'a := (| b = 1 |)' named: 'a') written size. vats current isSharing } ) |).
+        ^ self promise: (v <- go) equals: { 2. true } ).
+    vats = traits vat.
     testWrong = ( self should: [ texts reading: 'a := ' named: 'a' ] raise: #syntax ).
 
     testAsSource = (
@@ -160,7 +164,8 @@ shop deep addSlots: (| up := shop |).
         self assert: (writers method: #a of: m) equals: 'a = ? ''It is three'' example: (a = 3) ( ^ 3 )'.
         self assert: (writers method: #b: of: m) equals: 'b: n = ( ^ n )' ).
 |).
-sources run check.
+done := sources run.
+done check.
 "What is written of an object makes one like it, here with other names at hand."
 once := (traits mirror on: shop) asSource: #again.
 place := (| traits = traits |).

@@ -10,13 +10,15 @@
  The first is for who changes a slot and wants the text changed with it: the
  rest of the text, its comments and its layout, stays as somebody wrote it
  (lib/package.skep). The second is for what was never written in a file."
-traits addSlots: (| source = (| |). sourceReader = (| |). sourceWriter = (| |) |).
+"(The reader is a compiler of its own and does not inherit from the other: what
+ it reads goes into its slots, and those of what is built in belong to every
+ vat.)"
+traits addSlots: (| source = (| |). sourceReader = traits compiler clone. sourceWriter = (| |) |).
 
 "The compiler, which also keeps where each object that is written at the top
  of a statement begins and ends, and each slot in it. What is written in
  methods and blocks is part of those."
 traits sourceReader addSlots: (|
-    parent* = traits compiler.
     proto = traits sourceReader.
     "(`lists` is another thing in the compiler.)"
     growing = traits list.

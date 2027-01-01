@@ -97,25 +97,65 @@ function fields(from) {
   const form = from.closest("[data-form]"), said = {};
   if (form) for (const each of form.querySelectorAll("[data-name]")) {
     said[each.dataset.name] = textOf(each);
-    const chosen = selectionIn(each);
-    if (chosen) said.chosen = chosen;
+    const at = placeIn(each);
+    if (at) {
+      asked.set(++asks, [each, textOf(each)]);
+      asked.delete(asks - 20);
+      Object.assign(said, { from: at[0], to: at[1], page: page, ask: asks });
+    }
   }
   return said;
 }
-/* (A browser may put a line in an element of its own, or end it with one.) */
-function textOf(node) {
-  let text = "";
+/* The text of an element, and which piece of it begins where. (A browser may
+   put a line in an element of its own, or end it with one.) */
+function read(node, it = { text: "", pieces: [] }) {
+  const start = it.text.length;
   for (const each of node.childNodes) {
-    if (each.nodeType === 3) text += each.data;
-    else if (each.nodeName === "BR") text += newline;
-    else text += (text && !text.endsWith(newline) ? newline : "") + textOf(each);
+    if (each.nodeType === 3) { it.pieces.push([each, it.text.length]); it.text += each.data; }
+    else if (each.nodeName === "BR") it.text += newline;
+    else {
+      if (it.text.length > start && !it.text.endsWith(newline)) it.text += newline;
+      read(each, it);
+    }
   }
-  return text;
+  return it;
 }
-function selectionIn(editor) {
+const textOf = (node) => read(node).text;
+/* Where the cursor or the selection is in a text, counted in characters as
+   the image counts them, and back. */
+const page = Math.random().toString(36).slice(2), asked = new Map();
+let asks = 0;
+const count = (text) => [...text].length;
+function placeIn(editor) {
   const s = getSelection();
-  return s.rangeCount && editor.contains(s.anchorNode) && editor.contains(s.focusNode) ? s.toString() : "";
+  if (!s.rangeCount || !editor.contains(s.anchorNode) || !editor.contains(s.focusNode)) return null;
+  const chosen = s.getRangeAt(0), before = new Range();
+  before.setStart(editor, 0);
+  before.setEnd(chosen.startContainer, chosen.startOffset);
+  const from = count(textOf(before.cloneContents()));
+  return [from, from + count(textOf(chosen.cloneContents()))];
 }
+function choose(editor, from, to) {
+  const r = new Range(), { text, pieces } = read(editor), all = [...text];
+  const unit = (n) => all.slice(0, n).join("").length, first = unit(from), last = unit(to);
+  const a = pieces.filter((x) => x[1] <= first).pop(), b = pieces.find((x) => last <= x[1] + x[0].length);
+  if (!a || !b) return;
+  r.setStart(a[0], Math.min(first - a[1], a[0].length));
+  r.setEnd(b[0], Math.max(last - b[1], 0));
+  editor.focus({ preventScroll: true });
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+}
+/* What a command was about, and what is to be put beside it. */
+events.addEventListener("place", (e) => {
+  const it = JSON.parse(e.data), [editor, text] = asked.get(it.ask) || [];
+  if (it.page !== page || !editor || !editor.isConnected || textOf(editor) !== text) return;
+  choose(editor, it.from, it.to);
+  if (it.text === null) return;
+  getSelection().collapseToEnd();
+  document.execCommand("insertText", false, " " + it.text);
+  choose(editor, it.to, it.to + 1 + count(it.text));
+});
 function tell(what, more) {
   return fetch("/do", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ act: what, fields: more || {} }) }).catch(() => {});
@@ -130,8 +170,10 @@ addEventListener("click", (e) => {
   if (button) press(button);
 });
 
-/* The keys: with Ctrl or Cmd, S and Enter press the first button of the form
-   and P the second. */
+/* The keys, as in Smalltalk: with Ctrl, or Cmd on a Mac (where Ctrl moves the
+   cursor), D does it, P prints it, I inspects it, Shift and D debug it, and S
+   accepts what was written. */
+const mac = navigator.platform.startsWith("Mac");
 addEventListener("keydown", (e) => {
   const editor = e.target.closest && e.target.closest("[data-name]");
   if (!editor) return;
@@ -140,13 +182,17 @@ addEventListener("keydown", (e) => {
     document.execCommand("insertText", false, "    ");
     return;
   }
-  if (editor.dataset.line !== undefined ? e.key !== "Enter" : !(e.ctrlKey || e.metaKey) || e.altKey) return;
-  const which = { s: 0, Enter: 0, p: 1 }[e.key];
-  if (which === undefined) return;
-  const button = editor.closest("[data-form]").querySelectorAll("[data-act]:not([data-aside])")[which];
-  if (!button) return;
+  const form = editor.closest("[data-form]");
+  if (editor.dataset.line !== undefined) {
+    if (e.key === "Enter") { e.preventDefault(); press(form.querySelector("[data-act]")); }
+    return;
+  }
+  if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey) return;
+  const letter = e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase();
+  if (!["d", "p", "i", "D", "s"].includes(letter)) return;
   e.preventDefault();
-  press(button);
+  const button = form.querySelector("[data-short=" + letter + "]");
+  if (button) press(button);
 });
 addEventListener("input", (e) => {
   const editor = e.target.closest("[data-name]");

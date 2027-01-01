@@ -4,4 +4,20 @@ vat 5 halted: 'zork' is not understood by an object
 vat 7 halted: 'zork' is not understood by an object
   in add:
   in deliver:to:with:
-23 run, 23 passed
+vat 9 halted: halt
+  in halt
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 9 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 9 stopped at a step
+  in debug:
+  in deliver:to:with:
+25 run, 25 passed

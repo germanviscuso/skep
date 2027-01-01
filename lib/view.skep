@@ -196,6 +196,33 @@ traits mirror addSlots: (|
                 from := made at: 2 ].
             { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ]
                 onError: [ :e | { false. (e is: #syntax) ifTrue: [ e message ] ifFalse: [ e message , '\n' , (self upToTop: e trace) ]. nil } ] ).
+    "Run statements like that, and stop before the first message they send:
+     the turn is kept, as one that failed is, and stepped through from there
+     (`turns`). Answers what `evaluate:` does, once it has gone to its end.
+     `begin` is asked right after, by who asked this: it takes the turn to
+     that first message. (A step from a halt sends the message that comes
+     next, and that is `yourself`.)"
+    debug: aText = ( | made answer |
+        made := [ compilers statement: '[ self halt. self yourself. ' , aText , '\n] value' from: 0 ] onError: [ :e | ^ { false. e message. nil } ].
+        made := made at: 1.
+        "The block is what is looked at, and has the text to show."
+        (made at: 6) do: [ :each |
+            ((self typeOf: each) == #array and: [ (each at: 1) == #method ]) ifTrue: [ (each at: 2) at: 8 put: aText ] ].
+        vats current haltOnError: true.
+        answer := { self run: (self methodFrom: made) on: subject }.
+        ^ { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ).
+    begin = ( | all |
+        all := vats current halted.
+        (all isEmpty not and: [ (self isDebugging: all last) and: [ all last reason == #halt ] ]) ifTrue: [ all last step ].
+        ^ nil ).
+    isDebugging: aTurn = ( ^ aTurn wholeStack anySatisfy: [ :c | c selector == #debug: ] ).
+    "A step that took such a turn past the end of its statements stopped in
+     what ran them. There is nothing to look at: it goes on."
+    isPast: aTurn = (
+        ^ aTurn reason == #step and: [ (self isDebugging: aTurn) and: [
+            (aTurn wholeStack anySatisfy: [ :c | c selector asString = '<top>' ]) not ] ] ).
+    "What the subject prints as, as far as it goes in a text."
+    inFull = ( self printed: subject most: 10000 ).
     upToTop: aTrace = ( | out |
         out := ''.
         aTrace lines do: [ :line |
@@ -215,13 +242,15 @@ traits mirror addSlots: (|
      The turn crosses as a reference and is given back to say which is
      meant."
     turns = (
-        ^ vats current halted collect: [ :turn |
+        vats current halted do: [ :turn | (self isPast: turn) ifTrue: [ (self <- retry: turn) whenBroken: [ :e | nil ] ] ].
+        ^ (vats current halted reject: [ :turn | self isPast: turn ]) collect: [ :turn |
             { turn. turn message. turn where. turn canRetry. turn canProceed.
               (self stackOf: turn) collect: [ :each | self contextEntry: each ] } ] ).
     "Without what handed the vat the message, which is no part of what it was
      asked."
     stackOf: aTurn = ( | all |
         all := aTurn stack.
+        (self isDebugging: aTurn) ifTrue: [ ^ all reject: [ :c | c isStatement ] ].
         ^ (all last selector == #deliver:to:with:) ifTrue: [ all copyFrom: 1 to: all size - 1 ] ifFalse: [ all ] ).
     contextEntry: c = ( ^ {
         c printString.

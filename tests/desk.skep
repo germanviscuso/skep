@@ -9,9 +9,14 @@ shop := nil.
 page := (|
     parts := nil.
     gone := false.
+    "Where it was to select or to write: { from. to. what }."
+    told := nil.
     dictionaries = traits dictionary.
-    new = ( | d | d := dictionaries new. ^ (| parent* = self. parts := d. gone := false |) ).
-    event: it named: aName = ( parts at: (it at: 'id') put: (it at: 'html'). ^ (true <- yourself) ).
+    lists = traits list.
+    new = ( | d l | d := dictionaries new. l := lists new. ^ (| parent* = self. parts := d. told := l. gone := false |) ).
+    event: it named: aName = (
+        aName = 'place' ifTrue: [ told add: { it at: 'from'. it at: 'to'. it at: 'text' }. ^ (true <- yourself) ].
+        parts at: (it at: 'id') put: (it at: 'html'). ^ (true <- yourself) ).
     close = ( gone := true ).
 |).
 pressing := (|
@@ -65,7 +70,7 @@ pressing := (|
         ^ (self shows: '>shop<' in: 'panes') whenResolved: [ :x |
             self press: 'shop' in: 'panes' after: 'slot-shop'.
             (self shows: 'openslot-shop' in: 'panes') whenResolved: [ :y |
-                self press: 'Look at it' in: 'panes' after: 'openslot-shop'.
+                self press: 'Inspect it' in: 'panes' after: 'openslot-shop'.
                 self shows: '<b>shop</b>' in: 'panes' ] ] ).
 
     testTopLevel = (
@@ -84,7 +89,7 @@ pressing := (|
             desk panes do: [ :each | each toggle: #sell: ].
             desk show: 'panes'.
             self assert: ((self part: 'panes') includesSubstring: '>sell: n = ? ''Take so many''').
-            self press: 'Save' in: 'panes' after: 'openslot-sell:' with: { 'source'. 'sell: n = ( ^ ''sold'' )' }.
+            self press: 'Accept' in: 'panes' after: 'openslot-sell:' with: { 'source'. 'sell: n = ( ^ ''sold'' )' }.
             (self shows: '>shop<' in: 'changes') whenResolved: [ :y |
                 self assert: (top shop sell: 3) equals: 'sold'.
                 self assert: (desk changes last copyFrom: 2 to: 5)
@@ -96,7 +101,7 @@ pressing := (|
     testWrongIsSaid = (
         ^ self openShop whenResolved: [ :x |
             self press: 'Add a slot' in: 'panes' after: '<b>shop</b>'.
-            self press: 'Save' in: 'panes' after: 'data-key="add"' with: { 'source'. 'b = ( 1' }.
+            self press: 'Accept' in: 'panes' after: 'data-key="add"' with: { 'source'. 'b = ( 1' }.
             (self shows: 'class="bad"' in: 'panes') whenResolved: [ :y |
                 self assert: desk changes size equals: 0.
                 self assert: ((self part: 'panes') includesSubstring: 'data-key="add"') ] ] ).
@@ -104,24 +109,47 @@ pressing := (|
         ^ self openShop whenResolved: [ :x |
             self press: 'Sell one' in: 'panes' after: '<b>shop</b>'.
             (self until: [ top shop left = 6 ]) whenResolved: [ :y | self shows: '>6<' in: 'panes' ] ] ).
-    testHere = (
+    at: from to: to in: aText as: aName = ( ^ { aName. aText. 'from'. from. 'to'. to. 'page'. 'p'. 'ask'. 1 } ).
+    testHere = ? 'Run with an object as self: for what it does, and printed' (
         ^ self openShop whenResolved: [ :x |
-            self press: 'Do it' in: 'panes' after: '<b>shop</b>' with: { 'here'. 'self sell: 5. left' }.
-            self shows: '<pre>2</pre>' in: 'panes' ] ).
-    testWorkspace = (
-        self press: 'Do it' in: 'work' after: 'Workspace' with: { 'text'. 'shop left: 3. shop left + 1'. 'chosen'. '' }.
-        ^ (self shows: '\n4\n</pre>' in: 'work') whenResolved: [ :x |
-            self press: 'Do it' in: 'work' after: 'Workspace' with: { 'text'. 'shop zork. 5'. 'chosen'. 'shop zork' }.
-            (self shows: '<pre class="bad">error: ''zork'' is not understood by an object' in: 'work') whenResolved: [ :y |
-                self press: 'Look at it' in: 'work' after: 'Workspace' with: { 'text'. '{ 1. #b }' }.
-                self shows: '<b>{ 1. #b }</b>' in: 'panes' ] ] ).
+            self press: 'Do it' in: 'panes' after: '<b>shop</b>' with: { 'here'. 'self sell: 5' }.
+            (self until: [ top shop left = 2 ]) whenResolved: [ :y |
+                self press: 'Print it' in: 'panes' after: '<b>shop</b>' with: (self at: 0 to: 4 in: 'left zork' as: 'here').
+                (self until: [ seen told isEmpty not ]) whenResolved: [ :z |
+                    self assert: seen told asArray equals: { { 0. 4. '2' } } ] ] ] ).
+    testWorkspace = ? 'What is selected, or the statement the cursor is in' ( | text |
+        text := 'shop left: 3.\n\nshop\n  left + 1. "a"\nshop zork'.
+        self press: 'Do it' in: 'work' after: 'Workspace' with: (self at: 2 to: 2 in: text as: 'text').
+        ^ (self until: [ top shop left = 3 ]) whenResolved: [ :x |
+            self press: 'Print it' in: 'work' after: 'Workspace' with: (self at: 21 to: 21 in: text as: 'text').
+            (self until: [ seen told size = 3 ]) whenResolved: [ :y |
+                self assert: seen told asArray equals: { { 0. 12. nil }. { 15. 30. nil }. { 15. 30. '4' } }.
+                self deny: ((self part: 'work') includesSubstring: 'class="result"').
+                self press: 'Inspect it' in: 'work' after: 'Workspace' with: { 'text'. '{ 1. #b }' }.
+                (self shows: '<b>{ 1. #b }</b>' in: 'panes') whenResolved: [ :z |
+                    self press: 'Do it' in: 'work' after: 'Workspace' with: (self at: 36 to: 45 in: text as: 'text').
+                    self shows: '<pre class="bad">error: ''zork'' is not understood by an object' in: 'work' ] ] ] ).
+    testPrinted = ? 'What a statement prints is shown, and what it answers is not' (
+        self press: 'Do it' in: 'work' after: 'Workspace' with: { 'text'. '''said'' printLine. 7' }.
+        ^ self shows: '<pre>said\n</pre>' in: 'work' ).
+    testDebugIt = ? 'It stops before the first message, and what it comes to is shown in the end' (
+        self press: 'Debug it' in: 'work' after: 'Workspace' with: { 'text'. 'shop sell: 1. shop left + 30' }.
+        ^ (self shows: 'Step by step' in: 'turns') whenResolved: [ :x |
+            self assert: ((self part: 'turns') includesSubstring: 'is about to send shop to').
+            self assert: top shop left equals: 7.
+            self press: 'Step over' in: 'turns' after: 'Step by step'.
+            (self until: [ desk look. (self part: 'turns') includesSubstring: 'is about to send sell: to' ]) whenResolved: [ :y |
+                self press: 'Go on' in: 'turns' after: 'Step by step'.
+                (self shows: '<pre>36</pre>' in: 'work') whenResolved: [ :z |
+                    vats current haltOnError: false.
+                    self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ] ).
     testFind = ? 'Who sends a message is found, and changed there' (
         self press: 'Find' in: 'top' after: 'data-key="find"' with: { 'message'. ' #sell: ' }.
         ^ (self shows: 'find-sends1' in: 'found') whenResolved: [ :x |
             self assert: ((self part: 'found') includesSubstring: 'Has it: 1<').
             self press: 'sellOne' in: 'found' after: 'find-sends1'.
             (self shows: '>sellOne = ( ^ self sell: 1 )<' in: 'found') whenResolved: [ :y |
-                self press: 'Save' in: 'found' after: 'openfind-sends1' with: { 'source'. 'sellOne = ( ^ self sell: 2 )' }.
+                self press: 'Accept' in: 'found' after: 'openfind-sends1' with: { 'source'. 'sellOne = ( ^ self sell: 2 )' }.
                 (self shows: '>sellOne = ( ^ self sell: 2 )<' in: 'found') whenResolved: [ :z |
                     self assert: top shop sellOne equals: 5 ] ] ] ).
     testStatement = ? 'A statement that fails is kept as well, and has no text to mend' (
@@ -130,7 +158,7 @@ pressing := (|
             self press: 'Do it' in: 'work' after: 'data-key="work"' with: { 'text'. 'nil zork' }.
             (self shows: '&lt;top&gt;' in: 'turns') whenResolved: [ :y |
                 vats current haltOnError: false.
-                self deny: ((self part: 'turns') includesSubstring: 'Save and start').
+                self deny: ((self part: 'turns') includesSubstring: 'Accept and start').
                 self press: 'Give it up' in: 'turns' after: 'card halted'.
                 self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ).
     testHalted = ? 'A turn that is kept is on the page, and its method is mended there' ( | v |
@@ -139,7 +167,7 @@ pressing := (|
         p := v root <- twice: 4.
         ^ (self until: [ desk look. (self part: 'turns') includesSubstring: 'class="card halted"' ]) whenResolved: [ :x |
             self assert: ((self part: 'turns') includesSubstring: '''zork'' is not understood by an object').
-            self press: 'Save and start it again' in: 'turns' after: 'opencontext-' with: { 'source'. 'twice: n = ( ^ n * 2 )' }.
+            self press: 'Accept and start it again' in: 'turns' after: 'opencontext-' with: { 'source'. 'twice: n = ( ^ n * 2 )' }.
             p whenResolved: [ :n |
                 v end.
                 self assert: n equals: 8.
@@ -178,7 +206,7 @@ pressing := (|
             (self shows: '>n<' in: 'panes') whenResolved: [ :y |
                 desk panes first toggle: #n.
                 desk show: 'panes'.
-                self press: 'Save' in: 'panes' after: 'openslot-n' with: { 'source'. 'n := 2' }.
+                self press: 'Accept' in: 'panes' after: 'openslot-n' with: { 'source'. 'n := 2' }.
                 (self until: [ desk changes size = 1 ]) whenResolved: [ :z |
                     ((v root <- n) whenResolved: [ :n | v end. self assert: n equals: 2 ]) ] ] ] ).
 |).

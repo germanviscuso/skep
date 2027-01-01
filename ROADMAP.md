@@ -655,6 +655,8 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] Who has a message and who sends it, in every vat
 - [x] What was changed in a package written into its files, taken back,
       or the files read again, from the page
+- [x] Smalltalk's commands and their keys: do it, print it, inspect it,
+      debug it, accept
 - [ ] And after: an outline of an image over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person

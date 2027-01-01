@@ -159,6 +159,21 @@ away := (|
             self promise: (m <- try: #define:for:at: with: { 'a = ( 1 ] )'. (all at: 1) at: 1. 1 }) equals: { false. 'line 1: expected ''.'' between statements or '')'' to close the method'. #syntax }.
             (m <- on: 6) whenResolved: [ :six | m <- proceed: ((all at: 1) at: 1) with: six ].
             p whenResolved: [ :n | v end. self assert: n equals: 10 ] ] ).
+    testDebug = ? 'Stopped before the first message, stepped to the end, and then answered' ( | v m where done |
+        v := vats start: (| n := 1. bump = ( n := n + 1. ^ n ) |).
+        where := [ :all | all collect: [ :each | { each at: 3. ((each at: 6) at: 1) at: 3 } ] ].
+        (v traits <- mirror) whenResolved: [ :x | m := x ].
+        ^ (v root <- bump) whenResolved: [ :two | (m <- on: two) whenResolved: [ :on |
+            done := on <- debug: '3. self + 1'.
+            on <- begin.
+            (on <- turns) whenResolved: [ :all |
+                self assert: (where value: all) equals: { { 'a block in <top> is about to send + to 2'. '3. self + 1' } }.
+                on <- stepOver: ((all at: 1) at: 1).
+                (on <- turns) whenResolved: [ :none |
+                    self assert: none equals: {}.
+                    done whenResolved: [ :it | v end. self assert: (it copyFrom: 1 to: 2) equals: { true. '3' } ] ] ] ] ] ).
+    testDebugWrong = (
+        self promise: ((self mirror <- debug: '3 +') whenResolved: [ :it | it at: 1 ]) equals: false ).
     testBuiltIn = ? 'What every vat shares is changed in none that may not have its own' (
         self promise: ((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- title ]) equals: 'traits'.
         self promise: (((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- mirrorAt: #integer ]) <- define: 'one = 1') breaks: #shared ).

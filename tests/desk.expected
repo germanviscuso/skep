@@ -1,3 +1,22 @@
+vat 0 halted: halt
+  in halt
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 0 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 0 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
 vat 0 halted: 'zork' is not understood by nil
   in <top>
   in runKept
@@ -5,4 +24,4 @@ vat 0 halted: 'zork' is not understood by nil
 vat 2 halted: 'zork' is not understood by an object
   in twice:
   in deliver:to:with:
-15 run, 15 passed
+17 run, 17 passed

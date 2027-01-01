@@ -3818,7 +3818,7 @@ image it is part of (`lib/view.skep`, `lib/editor.skep`,
   screen.
 - *The page is made in Skep.* What is shown is HTML made by the desk and sent
   as events; what is pressed comes back as the number of a block. The script
-  in the browser (about 150 lines, `lib/editpage.skep`) puts HTML into the
+  in the browser (about 200 lines, `lib/editpage.skep`) puts HTML into the
   page without disturbing what is being typed, reports what was pressed,
   and colours text. It knows nothing of objects. No library is used.
   Webside, an editor in React for several Smalltalks, asks for some hundred
@@ -3859,6 +3859,17 @@ painted, which is in one method.
 reference to be given back. Who has a turn go on becomes that turn, so what
 the desk asked for may never be answered; it asks for the turns again at
 once, which the vat gets to when the turn has stopped or is over.
+
+**The commands** are Smalltalk's, with its keys: do, print, inspect, debug,
+accept. The page sends where the selection begins and ends, and the desk
+takes from the text what is meant: what is selected, or the statement around
+the cursor, which the compiler finds (a text it cannot read is taken by
+lines). To select that, and to put what was printed after it, the desk sends
+the page a place in a text, numbered as the question was, and the page does
+it only if the text is still what it was. *Debug it* is `aMirror debug: aText`:
+the statements in a block that halts first, so that stepping is the one there
+is (section 11) and the VM has nothing new. What ran the block is not shown,
+and a step past the end of the statements goes on by itself.
 
 Not there: the line a context is at, and code run in one (the VM has
 neither).

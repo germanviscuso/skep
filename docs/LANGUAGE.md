@@ -4876,9 +4876,9 @@ openOn: 0` any that is free; `editor close` ends it, and `editor open` in an
 image that was saved with an editor in it goes on with what was on the page.
 
 **Outlines.** An object is shown as its slots, one to a line. Click one to
-open it: a method shows its text, which is changed and saved where it
-stands; a data slot shows what it holds, with *Look at it* for an outline of
-that. An array, a list or a dictionary shows what it holds as well. *Add a
+open it: a method shows its text, which is changed where it stands, and
+*Accept* makes it the object's; a data slot shows what it holds, with
+*Inspect it* for an outline of that. An array, a list or a dictionary shows what it holds as well. *Add a
 slot* takes slots as they are written in an object, several if you like:
 
 ```
@@ -4886,7 +4886,7 @@ total := 0.
 sellAll = ( self sell: left. ^ total )
 ```
 
-What is saved is in the object at once, for whoever uses it. At the bottom
+What is accepted is in the object at once, for whoever uses it. At the bottom
 of an outline statements are run with the object as `self`.
 
 The outline named *the top level* has what you gave a name; *What is built
@@ -4896,13 +4896,33 @@ looked at and changed there as in the first vat, but for what vats share
 (section 12), which a vat changes only if it was started with
 `startOwning:`. An outline of a far reference has *Go where it leads*.
 
-**The workspace** runs statements at the top level, all of what is written
-there or what is selected, and shows what the prompt would have shown. *Look
-at it* opens an outline of what the last one answered.
+**The workspace** is for statements that are run at the top level, by the
+commands Smalltalk has for it, each a button and a key. Hold Ctrl, or Cmd on
+a Mac:
+
+| Command | Key | |
+|---|---|---|
+| *Do it* | `D` | runs it, and shows nothing of what it answers |
+| *Print it* | `P` | runs it, and writes what the answer prints as after it, selected: the next key you type replaces it |
+| *Inspect it* | `I` | runs it, and opens an outline of the answer |
+| *Debug it* | Shift and `D` | stops before the first message it sends, to be stepped through |
+| *Accept* | `S` | makes what was written the object's: a slot, a method |
+
+They are about what is selected or, with nothing selected, about the
+statement the cursor is in. With `3 + 4` there, *Print it* makes it
+`3 + 4 7`. What a statement prints and what goes wrong are shown beneath.
+
+The keys work in every text on the page that is code. In a method's text and
+at the bottom of an outline what is run has that object as `self`, so a part
+of a method can be tried where it is written.
+
+What *Debug it* stopped is a card like those of the turns that failed, called
+*Step by step*: *Step*, *Step over* and *Step out* are those of section 11,
+and *Go on* runs the rest. What it comes to is shown where it was asked for.
 
 **A turn that failed** is kept, as at the prompt, and shown above the
 outlines: what went wrong, and each method that was running with its
-variables. The text of a method can be mended there; *Save and start it
+variables. The text of a method can be mended there; *Accept and start it
 again* gives the new one to its object and has the turn go on from the start
 of that method. *Retry*, *Step*, *Step over* and *Step out* are those of
 section 11, *Go on with this* has the send that failed answer what is
@@ -4927,8 +4947,8 @@ data: for each `{ when. where. the slot. before. after }`, when being
 microseconds since 1970. The image is what holds your program. Save it
 (section 15), or the changes are gone when it ends.
 
-In a text, Ctrl or Cmd with `S` or Enter presses the first button beneath
-it, and with `P` the second. Tab puts in four spaces.
+Tab puts four spaces into a text. In a field of one line, Enter presses the
+button beside it.
 
 Things to know:
 
@@ -4939,7 +4959,7 @@ Things to know:
 - What is shown is asked for again every two seconds while the page is in
   view, and `printString` is run for it. A vat that is busy is waited for,
   and the rest of the page goes on.
-- Code that is saved from the page is like all code that arrives while the
+- Code that is accepted on the page is like all code that arrives while the
   image runs: it can name no primitive.
 - It needs a browser from 2025 or later.
 

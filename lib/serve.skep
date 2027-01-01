@@ -47,7 +47,7 @@ traits evaluator addSlots: (|
     most = 7.
     on: aLobby = (
         (| parent* = proto. lobby = aLobby. first := nil. last := nil. busy := false.
-           text := ''. pos := 0. ok := true. out := nil. old := nil. resolver := nil.
+           text := ''. pos := 0. ok := true. out := nil. old := nil. resolver := nil. shows := true.
            method := nil. held := nil. done := false. seen := {}.
            capturing := true. settler := nil. keepsAll := true. answer := nil |) ).
     "(`method` holds the statement's method inside an array, and `held`
@@ -107,9 +107,12 @@ traits evaluator addSlots: (|
      go on (`debug retry`), which shows what the statement would have
      shown. Texts are run one after another, each to its end, however
      they arrive. In a vat that does not halt nothing is kept."
-    evaluateInTurns: aText = ( | r asked |
+    evaluateInTurns: aText = ( ^ self evaluateInTurns: aText showing: true ).
+    "With false what the statements answer is not among what was shown: that
+     is what they printed, and what went wrong. `answered` has the last."
+    evaluateInTurns: aText showing: aBoolean = ( | r asked |
         r := resolvers new.
-        asked := (| text = aText. resolver = r. next := nil |).
+        asked := (| text = aText. resolver = r. shows = aBoolean. next := nil |).
         last isNil ifTrue: [ first := asked ] ifFalse: [ last next: asked ].
         last := asked.
         busy ifFalse: [ self begin ].
@@ -122,6 +125,7 @@ traits evaluator addSlots: (|
         answer := nil.
         text := asked text.
         resolver := asked resolver.
+        shows := asked shows.
         out := streams new.
         capturing ifTrue: [
             old := mirrors output.
@@ -238,6 +242,7 @@ traits evaluator addSlots: (|
         value := held at: 1.
         answer := held.
         held := nil.
+        shows ifFalse: [ ^ nil ].
         shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
         shown isString ifTrue: [ (shown , '\n') print ] ).
     "A mirror on what the last statement answered, for who wants to look
