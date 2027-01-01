@@ -208,7 +208,7 @@ header b { font-weight: 600; }
 main { display: grid; grid-template-columns: 200px minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; padding: 16px; align-items: start; }
 @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
 h2 { font-size: 13px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
-[data-key=found] h2 { margin-top: 10px; }
+[data-key=found] h2, nav h2:not(:first-child) { margin-top: 14px; }
 aside { display: grid; gap: 16px; min-width: 0; align-content: start; }
 @media (min-width: 901px) { nav, aside { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; min-width: 0; }

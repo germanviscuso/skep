@@ -1,0 +1,471 @@
+"Source and objects: what is written where in a text of Skep, and the text
+ that makes an object.
+
+     s := traits source reading: 'shop := (| left := 7. sell: n = ( left := left - n ) |).' named: 'shop.skep'.
+     s statements              each with what it makes and where it stands
+     s written                 each slot that is written there
+
+     (traits mirror on: shop) asSource      text that makes it again
+
+ The first is for who changes a slot and wants the text changed with it: the
+ rest of the text, its comments and its layout, stays as somebody wrote it
+ (lib/package.skep). The second is for what was never written in a file."
+traits addSlots: (| source = (| |). sourceReader = (| |). sourceWriter = (| |) |).
+
+"The compiler, which also keeps where each object that is written at the top
+ of a statement begins and ends, and each slot in it. What is written in
+ methods and blocks is part of those."
+traits sourceReader addSlots: (|
+    parent* = traits compiler.
+    proto = traits sourceReader.
+    "(`lists` is another thing in the compiler.)"
+    growing = traits list.
+    "The object whose slots are being read, and the one read last."
+    within := nil.
+    latest := nil.
+
+    atTop = ( fn isToplevel and: [ fn isBlock not ] ).
+    "Where the token before this one ends."
+    lastEnd = ( (starts at: tokAt - 1) + (lens at: tokAt - 1) ).
+    newNode = ( | l |
+        l := growing new.
+        ^ (| from = tokStart. to := 0. at = tokAt. slots = l. isOpen := true |) ).
+    parseObject = ( | was node |
+        self atTop ifFalse: [ ^ self readObject ].
+        was := within.
+        node := self newNode.
+        within := node.
+        self readObject.
+        within := was.
+        node to: self lastEnd.
+        latest := node ).
+    "`addSlot:`, which is an object of one slot without its brackets."
+    parseDefine = ( | was node |
+        self atTop ifFalse: [ ^ self readDefine ].
+        was := within.
+        node := self newNode.
+        node isOpen: false.
+        within := node.
+        self readDefine.
+        within := was.
+        node to: self lastEnd.
+        latest := node ).
+    parseSlot: shape = ( | start number made end object |
+        (within notNil and: [ self atTop ]) ifFalse: [ ^ self readSlot: shape ].
+        start := tokStart.
+        number := tokAt.
+        latest := nil.
+        self readSlot: shape.
+        end := self lastEnd.
+        made := shape items at: shape count.
+        "An object, if that is all that is written for its value."
+        object := (latest notNil and: [ latest isOpen and: [ latest to = end and: [ latest at - number <= 3 ] ] ])
+            ifTrue: [ latest ] ifFalse: [ nil ].
+        within slots add: (|
+            name = made at: 1.
+            kind = self kindOf: (made at: 2) at: number.
+            from = start.
+            to = end.
+            node = object |) ).
+    kindOf: flags at: number = ( | type |
+        flags = 0 ifFalse: [ ^ flags = 2 ifTrue: [ #assignable ] ifFalse: [ #parent ] ].
+        (types at: number) == #ident ifFalse: [ ^ #method ].
+        "A name, `=`, and a bracket that is no object's or a `?`."
+        type := types at: number + 2.
+        (type == #binop and: [ (values at: number + 2) == #? ]) ifTrue: [ ^ #method ].
+        (type == #lparen and: [ (types at: number + 3) ~~ #bar or: [ latest isNil ] ]) ifTrue: [ ^ #method ].
+        ^ #constant ).
+
+    "What a statement is, after its first `start` characters, or nil at the
+     end: what it is for (#make, `name := ...`; #add, `path addSlots: ...`;
+     or #other), the path of names, the object written in it, where it
+     stands, where the next may begin, and its parts."
+    statementAfter: start of: aText = ( | r | r := proto clone. ^ r readStatement: aText from: start ).
+    readStatement: aText from: start = ( | made k path |
+        within := nil.
+        latest := nil.
+        made := self statementIn: aText from: start.
+        made isNil ifTrue: [ ^ nil ].
+        ((types at: 1) == #ident and: [ (types at: 2) == #assign ]) ifTrue: [
+            ^ self statement: #make path: { values at: 1 } at: 3 made: made ].
+        k := 1.
+        path := growing new.
+        [ (types at: k) == #ident ] whileTrue: [
+            path add: (values at: k).
+            k := k + 1 ].
+        ((types at: k) == #keyword and: [ (values at: k) == #addSlots: or: [ (values at: k) == #addSlot: ] ]) ifTrue: [
+            (path isEmpty not and: [ (path at: 1) == #self ]) ifTrue: [ path removeFirst ].
+            (latest notNil and: [ latest at = (k + 1) or: [ latest isOpen not ] ]) ifTrue: [
+                latest to = self lastEnd ifTrue: [ ^ self statement: #add path: path asArray at: latest at made: made ] ] ].
+        ^ self statement: #other path: {} at: 0 made: made ).
+    statement: what path: aPath at: number made: made = ( | begin finish object |
+        begin := starts at: 1.
+        finish := self lastEnd.
+        object := (latest notNil and: [ number > 0 and: [ latest at = number and: [ latest to = finish ] ] ]) ifTrue: [ latest ] ifFalse: [ nil ].
+        ^ (|
+            kind = what.
+            path = aPath.
+            from = begin.
+            to = finish.
+            node = object.
+            parts = made at: 1.
+            next = made at: 2 |) ).
+|).
+#((parseObject readObject) (parseDefine readDefine) (parseSlot: readSlot:)) do: [ :each |
+    (traits mirror on: traits sourceReader)
+        install: ((traits mirror on: traits compiler) method: (each at: 1))
+        as: (each at: 2) ].
+
+"A text, and what is written in it. An error if it is no Skep."
+traits source addSlots: (|
+    proto = traits source.
+    readers = traits sourceReader.
+    lists = traits list.
+    reading: aText named: aString = ( | s at all |
+        all := lists new.
+        at := 0.
+        [ s := readers statementAfter: at of: aText. s notNil ] whileTrue: [
+            all add: s.
+            at := s next ].
+        ^ (| parent* = proto. text = aText asText. name = aString. statements = all. writing := nil |) ).
+    "Each slot that is written here and can be told by where it is, in the
+     order of the text. `path` leads to the object that has it, from the top
+     level by the names of slots; what a name at the top is made with is a
+     slot as well. What is written in an array, or is handed to a message, is
+     part of the slot it is in."
+    written = ( | out |
+        writing notNil ifTrue: [ ^ writing ].
+        out := lists new.
+        statements doWithIndex: [ :s :i |
+            s kind == #make ifTrue: [
+                out add: (self slot: (s path at: 1) at: {} kind: #assignable from: s from to: s to node: s node statement: i in: nil ).
+                s node isNil ifFalse: [ self write: s node at: s path statement: i into: out ] ].
+            s kind == #add ifTrue: [ self write: s node at: s path statement: i into: out ] ].
+        writing := out.
+        ^ out ).
+    write: node at: path statement: i into: out = (
+        node slots do: [ :each |
+            out add: (self slot: each name at: path kind: each kind from: each from to: each to node: each node statement: i in: node).
+            each node isNil ifFalse: [
+                self write: each node at: path , { each name } statement: i into: out ] ] ).
+    slot: aName at: aPath kind: aKind from: start to: end node: aNode statement: i in: another = (
+        ^ (|
+            name = aName.
+            path = aPath.
+            kind = aKind.
+            from = start.
+            to = end.
+            "The object written there, if it is one; the one it is written
+             in, which is none for a name at the top."
+            node = aNode.
+            within = another.
+            statement = i.
+            "The number of the statement in all that is read with this."
+            order := i.
+            source = self.
+            text = text copyFrom: start + 1 to: end |) ).
+    "The objects written here for a path, the last one last: where a slot
+     more can go."
+    nodesAt: aPath = ( | out |
+        out := lists new.
+        statements doWithIndex: [ :s :i |
+            (s node notNil and: [ s path = aPath ]) ifTrue: [ out add: { s node. i } ] ].
+        self written do: [ :each |
+            (each within notNil and: [ each node notNil and: [ each path , { each name } = aPath ] ])
+                ifTrue: [ out add: { each node. each statement } ] ].
+        ^ out asArray sorted: [ :a :b | (a at: 1) from <= (b at: 1) from ] ).
+
+    "------------------------------------------------- what is to be changed
+
+     Each of these answers { where it begins. where it ends. what is to be
+     there }, for `changed:`."
+
+    change: slot to: aText = ( ^ { slot from. slot to. aText } ).
+    "With the comment that stands right above it, and its full stop."
+    removal: slot = ( | from to |
+        from := self startOf: slot from.
+        to := slot to.
+        (to < text size and: [ (text codeAt: to + 1) = 46 ]) ifTrue: [ to := to + 1 ].
+        [ to < text size and: [ self isBlank: to + 1 ] ] whileTrue: [ to := to + 1 ].
+        (to < text size and: [ (text codeAt: to + 1) = 10 and: [ self isLineStart: from ] ])
+            ifTrue: [ to := to + 1. from := self lineStart: from ]
+            ifFalse: [
+                (from > 0 and: [ self isBlank: from ]) ifFalse: [
+                    [ to > slot to and: [ self isBlank: to ] ] whileTrue: [ to := to - 1 ] ] ].
+        ^ { from. to. '' } ).
+    isBlank: i = ( | c | c := text codeAt: i. ^ c = 32 or: [ c = 9 ] ).
+    "Whether there is nothing before a place but the line's indentation."
+    isLineStart: place = ( | i |
+        i := self lineStart: place.
+        [ i < place ] whileTrue: [
+            (self isBlank: i + 1) ifFalse: [ ^ false ].
+            i := i + 1 ].
+        ^ true ).
+    lineStart: place = ( | i |
+        i := place.
+        [ i > 0 and: [ (text codeAt: i) ~= 10 ] ] whileTrue: [ i := i - 1 ].
+        ^ i ).
+    "Where the comments begin that belong to what begins at a place: those
+     above it with no empty line between."
+    startOf: place = ( | start line end |
+        start := place.
+        [ true ] whileTrue: [
+            line := self lineStart: start.
+            (line = 0 or: [ (self isLineStart: start) not ]) ifTrue: [ ^ start ].
+            end := line - 1.
+            (end > 0 and: [ (text codeAt: end) = 34 ]) ifFalse: [ ^ start ].
+            "A comment ends there: it begins at the quote before."
+            end := end - 1.
+            [ end > 0 and: [ (text codeAt: end) ~= 34 ] ] whileTrue: [ end := end - 1 ].
+            (end = 0 or: [ (self isLineStart: end - 1) not ]) ifTrue: [ ^ start ].
+            start := end - 1 ] ).
+    "A slot more at the end of an object, on a line of its own if the last
+     one is. `aText` has no full stop."
+    addition: aText to: node = ( | last place stop indent inner |
+        node slots isEmpty ifTrue: [
+            inner := self column: node from.
+            ^ { node from. node to. '(|\n' , (self blanks: inner + 4) , aText , '.\n' , (self blanks: inner) , '|)' } ].
+        last := node slots at: node slots size.
+        place := last to.
+        stop := place < text size and: [ (text codeAt: place + 1) = 46 ].
+        stop ifTrue: [ place := place + 1 ].
+        (self isLineStart: last from) ifFalse: [
+            ^ { place. place. (stop ifTrue: [ ' ' ] ifFalse: [ '. ' ]) , aText , (stop ifTrue: [ '.' ] ifFalse: [ '' ]) } ].
+        indent := last from - (self lineStart: last from).
+        ^ { place. place. (stop ifTrue: [ '\n' ] ifFalse: [ '.\n' ]) , (self blanks: indent) , aText , (stop ifTrue: [ '.' ] ifFalse: [ '' ]) } ).
+    "How far the line that has a place is indented."
+    column: place = ( | i from |
+        from := self lineStart: place.
+        i := from.
+        [ i < text size and: [ self isBlank: i + 1 ] ] whileTrue: [ i := i + 1 ].
+        ^ i - from ).
+    blanks: n = ( | s | s := ''. n timesRepeat: [ s := s , ' ' ]. ^ s ).
+    "The text with these done, and more statements at its end."
+    changed: edits and: more = ( | out at |
+        out := lists new.
+        at := 0.
+        (edits sorted: [ :a :b | (a at: 1) < (b at: 1) or: [ (a at: 1) = (b at: 1) and: [ (a at: 2) <= (b at: 2) ] ] ]) do: [ :each |
+            "(What is in something that goes as a whole goes with it.)"
+            (each at: 1) >= at ifTrue: [
+                out add: (text copyFrom: at + 1 to: (each at: 1)).
+                out add: (each at: 3).
+                at := each at: 2 ] ].
+        out add: (text copyFrom: at + 1 to: text size).
+        more isEmpty ifFalse: [
+            (text isEmpty or: [ text endsWith: '\n' ]) ifFalse: [ out add: '\n' ].
+            more do: [ :each | out add: each , '\n' ] ].
+        ^ self reading: (out inject: '' into: [ :all :each | all , each ]) named: name ).
+    printString = ( 'the source ' , name ).
+|).
+
+"Writes what makes an object again. It is told of the objects that have a name
+ already (`know:as:`), and writes the others where it meets them.
+
+ An object that is made while something else is being made cannot name that
+ yet. So what leads back is written after, as a statement of its own (`later`).
+ What no text can make, a promise, a port, a block, what is in another vat, is
+ nil in the text and told of in `lost`."
+traits sourceWriter addSlots: (|
+    proto = traits sourceWriter.
+    mirrors = traits mirror.
+    kinds = traits.
+    lists = traits list.
+    new = ( | w all |
+        all := mirrors on: kinds.
+        w := (| parent* = proto. known = lists new. names = lists new. later = lists new. lost = lists new. statements = lists new. used = lists new. tooEarly := false |).
+        w know: kinds as: 'traits'.
+        all names do: [ :name |
+            (mirrors typeOf: (all valueOf: name)) == #object ifTrue: [ w know: (all valueOf: name) as: 'traits ' , name asString ] ].
+        ^ w ).
+    "An object by what is written for it, and whether that can be used yet."
+    know: object as: aText = ( ^ self know: object as: aText ready: true ).
+    know: object as: aText ready: aBoolean = ( | it |
+        it := (| object = object. expression = aText. isReady := aBoolean |).
+        known add: it.
+        ^ it ).
+    knownAs: object = ( | m |
+        m := mirrors on: object.
+        known do: [ :each | (m isOn: each object) ifTrue: [ ^ each ] ].
+        ^ nil ).
+
+    "Statements that make names at the top level, and all they need of each
+     other first. `all` is an array of { name. value }."
+    writeAll: all = (
+        all do: [ :each | self name: (each at: 1) holds: (each at: 2) ].
+        names do: [ :each | self writeName: each ].
+        ^ self finish ).
+    name: aName holds: object = (
+        names add: (| name = aName. value = object. state := #waiting. text := nil |) ).
+    "One object, under a name."
+    write: object as: aName = ( ^ self writeAll: { { aName. object } } ).
+    finish = (
+        ^ (statements asArray , (later collect: [ :each | each value ]) asArray) select: [ :each | each notNil ] ).
+    writeName: each = ( | text from |
+        each state == #waiting ifFalse: [ ^ nil ].
+        each state: #open.
+        from := known size.
+        text := each name asString , ' := ' ,
+            (self value: each value at: (self place: each name asString owner: nil name: each name mark: ' := ') indent: 0) , '.'.
+        from + 1 to: known size do: [ :i | (known at: i) isReady: true ].
+        each state: #done.
+        each text: (text copyFrom: 1 to: text size - 1).
+        statements add: text ).
+
+    "Where a value is being written: what it can be called by once it is there,
+     and how it is put there: a slot of an owner, or a place in an array."
+    place: aText owner: anOwner name: aName mark: aMark = (
+        ^ (|
+            expression = aText.
+            owner = anOwner.
+            start = aName asString , aMark.
+            put: what = (
+                owner isNil ifTrue: [ ^ start , what , '.' ].
+                ^ owner , ' addSlots: (| ' , start , what , ' |).' ) |) ).
+    place: aPlace at: i = ( | e inside |
+        e := aPlace expression.
+        e isNil ifTrue: [ ^ self nowhere ].
+        inside := (e includesSubstring: ':') ifTrue: [ self receiver: e ] ifFalse: [ e ].
+        ^ (|
+            expression = self receiver: inside , ' at: ' , i printString.
+            start = inside , ' at: ' , i printString , ' put: '.
+            put: what = ( ^ start , what , '.' ) |) ).
+    nowhere = ( (| expression = nil. put: what = ( ^ nil ) |) ).
+    receiver: aText = ( '(' , aText , ')' ).
+    "A slot's value that began with a bracket would be a method."
+    unbracketed: aText = (
+        ((aText startsWith: '(') and: [ (aText startsWith: '(|') not ]) ifTrue: [ ^ '{ ' , aText , ' } first' ].
+        ^ aText ).
+
+    value: v at: place indent: n = ( | what |
+        what := mirrors typeOf: v.
+        what == #object ifTrue: [ ^ self object: v at: place indent: n ].
+        what == #array ifTrue: [ ^ self array: v at: place indent: n ].
+        what == #symbol ifTrue: [ ^ self symbol: v ].
+        what == #float ifTrue: [ ^ self float: v ].
+        (#(#integer #string #bytes #nil #boolean) includes: what) ifTrue: [ ^ v printString ].
+        ^ self lose: place because: what asString ).
+    lose: place because: aText = (
+        lost add: { place expression ifNil: [ 'somewhere in it' ]. aText }.
+        ^ 'nil' ).
+    "(A name that is not written as one is made from its text.)"
+    symbol: v = ( | made |
+        made := [ (kinds sourceReader statementAfter: 0 of: '#' , v asString) parts at: 6 ] onError: [ :e | nil ].
+        (made notNil and: [ made size = 1 and: [ (made at: 1) == v ] ]) ifTrue: [ ^ v printString ].
+        ^ v asString printString , ' asSymbol' ).
+    float: v = (
+        v = v ifFalse: [ ^ '1.0e300 * 1.0e300 * 0.0' ].
+        (v - v) = 0.0 ifFalse: [ ^ v > 0.0 ifTrue: [ '1.0e300 * 1.0e300' ] ifFalse: [ '-1.0e300 * 1.0e300' ] ].
+        ^ v printString ).
+    "What an array of more than this is made by is not one array written out:
+     the compiler takes 255 things between brackets."
+    mostWritten = 200.
+    array: v at: place indent: n = (
+        v isEmpty ifTrue: [ ^ '{}' ].
+        v size > mostWritten ifTrue: [
+            ^ self pieces: v at: place indent: n ].
+        ^ '{ ' , (self things: v from: 1 to: v size at: place indent: n) , ' }' ).
+    things: v from: from to: to at: place indent: n = ( | out |
+        out := lists new.
+        from to: to do: [ :i | out add: (self value: (v at: i) at: (self place: place at: i) indent: n) ].
+        ^ self join: out with: (self between: out indent: n) ).
+    "On one line what is short, and else a thing to a line."
+    between: texts indent: n = ( | size |
+        size := 0.
+        texts do: [ :each |
+            (each includesSubstring: '\n') ifTrue: [ ^ '.\n' , (self blanks: n + 4) ].
+            size := size + each size + 2 ].
+        ^ size > 90 ifTrue: [ '.\n' , (self blanks: n + 4) ] ifFalse: [ '. ' ] ).
+    join: texts with: aText = ( | out |
+        out := nil.
+        texts do: [ :each | out := out isNil ifTrue: [ each ] ifFalse: [ out , aText , each ] ].
+        ^ out ifNil: [ '' ] ).
+    pieces: v at: place indent: n = ( | out from |
+        out := lists new.
+        from := 1.
+        [ from <= v size ] whileTrue: [
+            out add: '{ ' , (self things: v from: from to: (v size min: from + mostWritten - 1) at: place indent: n) , ' }'.
+            from := from + mostWritten ].
+        ^ self join: out with: ' ,\n' , (self blanks: n + 4) ).
+    blanks: n = ( | s | s := ''. n timesRepeat: [ s := s , ' ' ]. ^ s ).
+
+    object: v at: place indent: n = ( | it |
+        it := self knownAs: v.
+        it notNil ifTrue: [
+            it expression isNil ifTrue: [ ^ self lose: place because: 'an object that is in two places' ].
+            it isReady ifTrue: [ used add: it expression. ^ it expression ].
+            tooEarly := true.
+            place expression isNil ifTrue: [ ^ self lose: place because: 'what leads back to ' , it expression ].
+            later add: [ place put: (self unbracketed: it expression) ].
+            ^ 'nil' ].
+        "One that is to have a name of its own is written under it."
+        names do: [ :each |
+            (each state == #waiting and: [ (mirrors on: v) isOn: each value ]) ifTrue: [
+                (place expression = each name asString) ifFalse: [
+                    self writeName: each.
+                    ^ self object: v at: place indent: n ] ] ].
+        self know: v as: place expression ready: false.
+        ^ self made: v at: place indent: n ).
+    "An object may say itself what makes it, with `storedAs`: an array of
+     texts, each followed by a value that is written after it."
+    made: v at: place indent: n = ( | m all out |
+        m := mirrors on: v.
+        (m holderOf: #storedAs) notNil ifTrue: [
+            all := v storedAs.
+            out := ''.
+            1 to: all size do: [ :i |
+                out := out , (i % 2 = 1
+                    ifTrue: [ all at: i ]
+                    ifFalse: [ self value: (all at: i) at: (all size = 2 ifTrue: [ place ] ifFalse: [ self nowhere ]) indent: n ]) ].
+            ^ out ].
+        out := lists new.
+        m names do: [ :name | out add: (self slot: name of: m at: place indent: n + 4) ].
+        out isEmpty ifTrue: [ ^ '(| |)' ].
+        (out size = 1 and: [ ((out at: 1) includesSubstring: '\n') not and: [ (out at: 1) size < 80 ] ])
+            ifTrue: [ ^ '(| ' , (out at: 1) , ' |)' ].
+        ^ '(|\n' , (self blanks: n + 4) , (self join: out with: '.\n' , (self blanks: n + 4)) , '.\n' , (self blanks: n) , '|)' ).
+    "A slot, as it is written in an object. What a method is for and its
+     examples are part of that."
+    slot: name of: m at: place indent: n = ( | how mark |
+        how := m kindOf: name.
+        (how == #method or: [ how == #unwritten ]) ifTrue: [ ^ self method: name of: m ].
+        mark := how == #parent ifTrue: [ '* = ' ] ifFalse: [ how == #assignable ifTrue: [ ' := ' ] ifFalse: [ ' = ' ] ].
+        ^ name asString , mark , (self unbracketed: (self value: (m valueOf: name)
+            at: (self place: (place expression isNil ifTrue: [ nil ] ifFalse: [ place expression , ' ' , name asString ])
+                owner: place expression name: name mark: mark)
+            indent: n)) ).
+    method: name of: m = ( | text intent head |
+        text := m sourceOf: name.
+        intent := m intentOf: name.
+        intent isNil ifTrue: [ ^ text ].
+        head := m signatureOf: name.
+        ((text copyFrom: (head size + 1 min: text size) to: text size) trimmed startsWith: '= ?') ifTrue: [ ^ text ].
+        ^ head , ' = ? ' , intent printString ,
+            ((m examplesOf: name) inject: '' into: [ :all :each | all , ' example: (' , each , ')' ]) , ' ' ,
+            (text copyFrom: (text indexOf: '(') to: text size) ).
+    printString = ( 'a writer of source' ).
+|).
+
+traits mirror addSlots: (|
+    "Text that makes the subject again. What else it leads to is written in
+     it, and what is built in goes by its name. `asSource: #shop` has it make
+     that name."
+    asSource = ( self asSource: #it ).
+    asSource: aName = ( | w |
+        w := kinds sourceWriter new.
+        ^ (w write: subject as: aName) inject: '' into: [ :all :each | all , each , '\n' ] ).
+|).
+
+traits list addSlots: (| storedAs = ( ^ { 'traits list withAll: '. self asArray } ) |).
+traits set addSlots: (| storedAs = ( ^ { 'traits set withAll: '. self asArray } ) |).
+traits dictionary addSlots: (|
+    "From an array of a key, what is under it, the next key and so on."
+    newFromPairs: pairs = ( | d |
+        d := self new.
+        1 to: pairs size - 1 by: 2 do: [ :i | d at: (pairs at: i) put: (pairs at: i + 1) ].
+        ^ d ).
+    storedAs = ( | out n |
+        out := {} new: self size * 2.
+        n := 0.
+        self keysAndValuesDo: [ :key :each | out at: n + 1 put: key. out at: n + 2 put: each. n := n + 2 ].
+        ^ { 'traits dictionary newFromPairs: '. out } ).
+|).

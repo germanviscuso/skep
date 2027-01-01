@@ -43,6 +43,7 @@ traits editor addSlots: (|
             vats current haltOnError: true.
             desk <- main: vats current evaluator: (evaluators on: lobby)
                 lobby: lobby given: given mirror: (mirrors on: lobby) clock: lobby clockPort ].
+        (lobby understands: #packages) ifTrue: [ desk <- packages: lobby packages ].
         key := lobby random hex: 16.
         (desk <- listenOn: aNumber key: key sockets: lobby sockets port)
             whenResolved: [ :address | ('the editor is at ' , address) printLine ]
@@ -175,6 +176,8 @@ traits editorDesk addSlots: (|
              kept = h. contexts = i.
              "The message looked for, who has it, who sends it, and which are open."
              found := nil.
+             "Those of the first vat, and what they last said of themselves."
+             packages := nil. shelf := {}.
              showsAll := false |) ).
     main: aVat evaluator: anEvaluator lobby: aLobby given: names mirror: aMirror clock: aPort = (
         given := names , #(#doIt).
@@ -277,6 +280,7 @@ traits editorDesk addSlots: (|
     look = (
         self lookAtVats.
         self lookAtTurns.
+        self lookAtPackages.
         panes do: [ :each | self refresh: each ].
         ^ nil ).
 
@@ -399,7 +403,16 @@ traits editorDesk addSlots: (|
         hidden > 0 ifTrue: [
             p tag: 'div' class: 'acts' key: 'more' do: [
                 p aside: (showsAll ifTrue: [ 'Hide those of the system' ] ifFalse: [ 'Show ' , hidden printString , ' of the system' ])
-                    does: [ :f | showsAll := showsAll not. self show: 'vats' ] ] ] ).
+                    does: [ :f | showsAll := showsAll not. self show: 'vats' ] ] ].
+        shelf isEmpty ifTrue: [ ^ nil ].
+        p tag: 'h2' class: nil say: 'Packages'.
+        shelf do: [ :each |
+            p button: [
+                    p tag: 'span' class: nil say: (each at: 1).
+                    p tag: 'span' class: 'value' say: (each at: 2).
+                    p tag: 'span' class: 'care' say: ((each at: 3) isEmpty ifTrue: [ '' ] ifFalse: [ (each at: 3) size printString , ' changed' ]) ]
+                class: 'row vat' key: 'package-' , (each at: 1) hint: nil
+                does: [ :f | self look: (each at: 4) as: (each at: 1) isMain: false after: nil ] ] ).
     isHidden: aVat = ( ^ (cards at: aVat id ifAbsent: [ { ''. true } ]) at: 2 ).
     paintVat: v on: p = ( | id title how |
         id := v id.
@@ -804,7 +817,36 @@ traits editorDesk addSlots: (|
             after = after |).
         self show: 'changes' ).
     changes = ( ^ log asArray collect: [ :each | { each micros. each where. each name. each before. each after } ] ).
+    lookAtPackages = (
+        packages isNil ifTrue: [ ^ nil ].
+        (packages <- cards)
+            whenResolved: [ :all | shelf := all. self show: 'vats'. self show: 'changes' ]
+            whenBroken: [ :e | nil ] ).
+    "What each package has that its files do not say."
+    paintPackage: each on: p = (
+        p tag: 'div' class: 'card' key: 'files-' , (each at: 1) do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: nil say: (each at: 1).
+                p tag: 'span' class: 'dim' say: ((each at: 3) isEmpty ifTrue: [ 'as its files have it' ] ifFalse: [ 'not in its files yet:' ]) ].
+            (each at: 3) do: [ :line | p tag: 'pre' class: nil say: line ].
+            p tag: 'div' class: 'acts' do: [
+                (each at: 3) isEmpty ifFalse: [
+                    p button: 'Write into its files' does: [ :f | self have: each do: #write and: 'written into the files of ' ].
+                    p button: 'Take back' does: [ :f | self have: each do: #revert and: 'taken back in ' ] ].
+                p button: 'Read its files again' does: [ :f | self have: each do: #update and: 'changed by the files of ' ] ] ] ).
+    have: each do: selector and: aText = (
+        (packages <- have: (each at: 1) do: selector)
+            whenResolved: [ :it |
+                (it at: 1)
+                    ifTrue: [ self result: ((it at: 2) = 1 ifTrue: [ '1 slot ' ] ifFalse: [ (it at: 2) printString , ' slots ' ]) , aText , (each at: 1) ok: true ]
+                    ifFalse: [ self complain: (it at: 2) ].
+                self look ]
+            whenBroken: [ :e | self complain: e message ].
+        ^ nil ).
     paintChanges: p = ( | n |
+        shelf isEmpty ifFalse: [
+            p tag: 'h2' class: nil say: 'Packages'.
+            shelf do: [ :each | self paintPackage: each on: p ] ].
         log isEmpty ifTrue: [ ^ self ].
         p tag: 'h2' class: nil say: 'Changes'.
         n := log size.

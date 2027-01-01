@@ -43,6 +43,11 @@ traits host addSlots: (|
             and: [ aLobby understands: #sockets ] ]) ifTrue: [
                 aLobby addSlots: (| web := nil |).
                 aLobby web: (kinds web on: aLobby sockets) ].
+        "And of the files, for packages."
+        ((kinds understands: #packages) and: [ (aLobby understands: #packages) not
+            and: [ aLobby understands: #files ] ]) ifTrue: [
+                aLobby addSlots: (| packages := nil |).
+                aLobby packages: (kinds packages on: aLobby) ].
         "And of all of them, for the editor."
         ((kinds understands: #editor) and: [ (aLobby understands: #editor) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [

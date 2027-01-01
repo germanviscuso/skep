@@ -1,0 +1,794 @@
+"Packages: source with a name, which an image can run, change and write again.
+
+     stock := packages load: 'stock'.     run what is in the folder `stock`
+     stock shelf sell: 3.                 what it offers
+     p := packages at: 'stock'.           the package itself
+     p changes                            what was changed in the image since
+     p write                              written into its files
+     p update                             what was changed in the files since
+     packages make: 'stock' of: #(shop)   a new one, of names of the top level
+     packages remove: 'stock'
+
+ A package is a folder. Its files are Skep as any program is, a text of
+ statements. What is different is the top level they run at: it is the
+ package's own, and has `traits`, the packages it needs under their names, and
+ what it asks for and was given. It has nothing else, and sees nothing of the
+ top level of who loads it. What the files name there is what the package is
+ made of, and what it offers is some of those names.
+
+ `package.skep` in the folder says what it is, and is never run:
+
+     (|
+         name = 'stock'.
+         version = '1.0'.
+         intent = 'What is on the shelves, and who bought it'.
+         files = #( 'shelf.skep' 'till.skep' ).
+         needs = #( 'money 1.2' ).
+         asks = #( clock files ).
+         offers = #( shelf till ).
+     |)
+
+ The image has the objects, and the package remembers the text. So a method
+ that was changed in the editor, at the prompt or by a model is found by
+ comparing, whoever changed it, and written where the text has it: comments,
+ order and layout stay. What a slot that can be assigned holds is not source
+ but what has happened since, and is left out unless `keep:of:` says so."
+traits addSlots: (| package = (| |). packages = (| |) |).
+
+"What the top level has under the name `packages`."
+traits packages addSlots: (|
+    proto = traits packages.
+    makers = traits package.
+    lists = traits list.
+    dictionaries = traits dictionary.
+    compilers = traits compiler.
+    mirrors = traits mirror.
+    writers = traits sourceWriter.
+    description = 'package.skep'.
+
+    "`names` are those the top level had from the host: what a package may
+     ask for."
+    on: aLobby = ( | l d |
+        l := lists new.
+        l add: '.'.
+        d := dictionaries new.
+        ^ (| parent* = proto. lobby = aLobby. given = aLobby slotNames. places = l. loaded = d |) ).
+    "Folders in which packages are looked for by name, in this order. One
+     that another needs is looked for beside that first."
+    files = ( lobby files ).
+    at: aName = (
+        ^ loaded at: aName asString ifAbsent: [
+            self error: 'no package named ' , aName asString , ' is loaded' kind: #missing ] ).
+    includes: aName = ( loaded includesKey: aName asString ).
+    do: aBlock = ( loaded do: aBlock. ^ self ).
+    names = ( loaded keys ).
+
+    "------------------------------------------------------------ loading"
+
+    "Run a package, and what it needs, and answer what it offers. One that is
+     there already is only answered. If it asks for anything, this is an
+     error that says for what, and `load:granting:` is the answer."
+    load: aString = ( self load: aString granting: {} ).
+    "`what` is names of the top level, #(clock files), or an object that has
+     something under the names that are asked for: `(| files = files in:
+     'data' |)` gives less."
+    load: aString granting: what = ( | plan grants asked |
+        plan := lists new.
+        self plan: aString beside: nil path: {} into: plan.
+        plan isEmpty ifTrue: [ ^ (self at: (self lastOf: aString)) offered ].
+        grants := self grantsOf: what.
+        asked := lists new.
+        plan do: [ :p | p asks do: [ :each |
+            ((grants understands: each) or: [ asked includes: each ]) ifFalse: [ asked add: each ] ] ].
+        asked isEmpty ifFalse: [
+            ^ self error: aString , ' asks for ' , (self listed: asked) , ': give it with packages load: ' , aString printString ,
+                ' granting: #( ' , (self spaced: asked) , ' )' kind: #refused ].
+        plan do: [ :p |
+            p runWith: grants.
+            loaded at: p name put: p ].
+        ^ plan last offered ).
+    lastOf: aPath = ( | all |
+        all := aPath substrings: '/'.
+        ^ all last ).
+    grantsOf: what = ( | m out |
+        what isArray ifFalse: [ ^ what ].
+        m := mirrors on: (| |).
+        what do: [ :each |
+            ((given includes: each) and: [ lobby understands: each ]) ifFalse: [
+                ^ self error: 'the top level was not handed anything named ' , each asString kind: #missing ].
+            m install: (lobby perform: each with: {}) as: each ].
+        ^ m subject ).
+    "The package and all it needs that is not there yet, those that are needed
+     first. Nothing is run until every text has been read."
+    plan: aString beside: aFolder path: names into: plan = ( | folder p wanted |
+        wanted := aString substrings.
+        (self suits: (self lastOf: (wanted at: 1)) as: wanted in: plan) ifTrue: [ ^ nil ].
+        folder := self folderOf: (wanted at: 1) beside: aFolder.
+        p := makers read: folder from: self.
+        self check: p against: wanted.
+        (names includes: p name) ifTrue: [
+            ^ self error: 'these packages need each other: ' , (self listed: names) kind: #argument ].
+        (loaded includesKey: p name) ifTrue: [ ^ nil ].
+        p needs do: [ :each | self plan: each beside: folder path: names , { p name } into: plan ].
+        plan add: p ).
+    "Whether it is there, or is going to be. One of another version is an
+     error: an image has one package of a name."
+    suits: aName as: wanted in: plan = ( | p |
+        p := loaded at: aName ifAbsent: [ (plan select: [ :each | each name = aName ]) inject: nil into: [ :all :each | each ] ].
+        p isNil ifTrue: [ ^ false ].
+        self check: p against: wanted.
+        ^ true ).
+    "What is wanted is a name, the lowest version that will do, and the
+     beginning of its fingerprint; the last two may be left out."
+    check: p against: wanted = (
+        (wanted size > 1 and: [ (self version: p version isFrom: (wanted at: 2)) not ]) ifTrue: [
+            ^ self error: p name , ' ' , (wanted at: 2) , ' is needed, and this is ' , p version kind: #argument ].
+        (wanted size > 2 and: [ (p fingerprint startsWith: (wanted at: 3)) not ]) ifTrue: [
+            ^ self error: p name , ' is not the one that is needed: ' , (wanted at: 3) , ' is, and this is ' ,
+                (p fingerprint copyFrom: 1 to: 8) kind: #argument ] ).
+    "1.4 will do for 1.2, and 2.0 will not: a first number that is another
+     says that something works in another way."
+    version: aString isFrom: another = ( | a b n |
+        a := self numbersOf: aString.
+        b := self numbersOf: another.
+        (a at: 1) = (b at: 1) ifFalse: [ ^ false ].
+        n := a size max: b size.
+        1 to: n do: [ :i | | x y |
+            x := i > a size ifTrue: [ 0 ] ifFalse: [ a at: i ].
+            y := i > b size ifTrue: [ 0 ] ifFalse: [ b at: i ].
+            x = y ifFalse: [ ^ x > y ] ].
+        ^ true ).
+    numbersOf: aString = (
+        ^ (aString copyReplaceAll: '.' with: '\n') lines collect: [ :each |
+            [ each asInteger ] onError: [ :e |
+                ^ self error: 'a version is numbers with points between, and this is ' , aString printString kind: #syntax ] ] ).
+    folderOf: aPath beside: aFolder = ( | tried |
+        tried := lists new.
+        aFolder isNil ifFalse: [ tried add: aFolder , '/../' , aPath ].
+        places do: [ :each | tried add: ((each = '.' or: [ aPath startsWith: '/' ]) ifTrue: [ aPath ] ifFalse: [ each , '/' , aPath ]) ].
+        tried do: [ :each | (self files isFile: each , '/' , description) ifTrue: [ ^ each ] ].
+        ^ self error: 'there is no package at ' , (self listed: tried) kind: #missing ).
+    listed: all = ( | out |
+        out := ''.
+        all asArray doWithIndex: [ :each :i |
+            out := out , (i = 1 ifTrue: [ '' ] ifFalse: [ i = all size ifTrue: [ ' and ' ] ifFalse: [ ', ' ] ]) , each asString ].
+        ^ out ).
+    spaced: all = ( ^ all inject: '' into: [ :out :each | out isEmpty ifTrue: [ each asString ] ifFalse: [ out , ' ' , each asString ] ] ).
+
+    "------------------------------------------------------------ taking out"
+
+    "Take a package out: what it gave to what is built in is gone, or is again
+     what was there before. Who has an object of it keeps that."
+    remove: aName = ( | p |
+        p := self at: aName.
+        loaded do: [ :each |
+            (each needs anySatisfy: [ :n | (self lastOf: (n substrings at: 1)) = p name ]) ifTrue: [
+                ^ self error: each name , ' needs ' , p name kind: #refused ] ].
+        p takeBack.
+        loaded removeKey: p name.
+        ^ nil ).
+
+    "------------------------------------------------------------ making one"
+
+    "A package of names of the top level, in a new folder of that name. They
+     stay where they are too. What the host handed the top level and they
+     hold is asked for."
+    make: aName of: names = ( self make: aName of: names in: aName asString ).
+    make: aName of: names in: aFolder = ( | w texts asks text p |
+        (self files exists: aFolder) ifTrue: [ ^ self error: 'there is something at ' , aFolder , ' already' kind: #refused ].
+        (loaded includesKey: aName asString) ifTrue: [ ^ self error: aName asString , ' is loaded already' kind: #refused ].
+        w := writers new.
+        given do: [ :each |
+            ((lobby understands: each) and: [ (mirrors typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
+                w know: (lobby perform: each with: {}) as: each asString ] ].
+        texts := w writeAll: (names collect: [ :each |
+            (lobby understands: each) ifFalse: [ ^ self error: 'the top level has no ' , each asString kind: #missing ].
+            { each. lobby perform: each with: {} } ]).
+        w lost isEmpty ifFalse: [
+            ^ self error: 'no text makes ' , (self listed: (w lost collect: [ :each | (each at: 1) , ' (' , (each at: 2) , ')' ])) kind: #argument ].
+        asks := (given select: [ :each | w used includes: each asString ]) reject: [ :each | each == #traits or: [ each == #lobby ] ].
+        text := '(|\n    name = ' , aName asString printString , '.\n    version = ''0.1''.\n    intent = ''''.\n    files = #( ' ,
+            (aName asString , '.skep') printString , ' ).\n    needs = #( ).\n    asks = #( ' , (asks isEmpty ifTrue: [ '' ] ifFalse: [ (self spaced: asks) , ' ' ]) ,
+            ').\n    offers = #( ' , (self spaced: names) , ' ).\n|)\n'.
+        self files makeDirectory: aFolder.
+        self files write: text to: aFolder , '/' , description.
+        self files write: (texts inject: '' into: [ :all :each | all isEmpty ifTrue: [ each , '\n' ] ifFalse: [ all , '\n' , each , '\n' ] ])
+            to: aFolder , '/' , aName asString , '.skep'.
+        p := makers read: aFolder from: self.
+        p adopt: (names collect: [ :each | { each. lobby perform: each with: {} } ]) with: (self grantsOf: asks asArray).
+        loaded at: p name put: p.
+        ^ p ).
+    "------------------------------------------------------------ for an editor"
+
+    "Each that is loaded, as what can be shown in another vat: { its name. its
+     version. what was changed in it. a mirror on its top level }. What is
+     given to a slot through that mirror sees the names the package has."
+    cards = (
+        ^ (loaded values collect: [ :p |
+            { p name. p version. [ p changes collect: [ :each | each printString ] ] onError: [ :e | { e message } ].
+              (mirrors on: p top) within: p top } ]) asArray ).
+    "Have a package #write, #revert or #update, and answer { true. how many
+     slots that was }, or { false. what went wrong }."
+    have: aName do: selector = (
+        (#(write revert update) includes: selector) ifFalse: [ ^ { false. 'a package does not ' , selector asString } ].
+        ^ [ { true. ((self at: aName) perform: selector with: {}) size } ] onError: [ :e | { false. e message } ] ).
+    printString = ( 'the packages: ' , (self listed: self names) ).
+|).
+
+"One slot that is not as the text has it."
+traits packages addSlots: (| change = (|
+    "How it is written in the files, how it is now (nil if it is not there),
+     and what there is of it that no text makes, or nil."
+    kind = ( before isNil ifTrue: [ ^ #added ]. ^ after isNil ifTrue: [ #removed ] ifFalse: [ #changed ] ).
+    key = ( ^ self where , name asString ).
+    where = ( ^ path inject: '' into: [ :all :each | all , each asString , ' ' ] ).
+    printString = (
+        ^ self where , name asString , ' ' , self kind asString ,
+            (trouble isNil ifTrue: [ '' ] ifFalse: [ ', and cannot be written: ' , trouble ]) ).
+|) |).
+
+"A package: what its folder says, the text of its files, and what came of
+ running them."
+traits package addSlots: (|
+    proto = traits package.
+    kinds = traits.
+    lists = traits list.
+    dictionaries = traits dictionary.
+    compilers = traits compiler.
+    mirrors = traits mirror.
+    texts = traits source.
+    writers = traits sourceWriter.
+    changeKind = traits packages change.
+    "What is not said of a package."
+    plain = (| version = '0'. intent = ''. files = {}. needs = {}. asks = {}. offers = nil |).
+    "What the description is made with: nothing that is a message to anyone."
+    still = #(pushNil pushTrue pushFalse pushInt pushLiteral makeObject makeArray return).
+
+    "------------------------------------------------------------ reading"
+
+    read: aFolder from: aMaker = ( | reach about all |
+        reach := aMaker files in: aFolder.
+        about := self describedBy: (reach read: aMaker description) at: aFolder.
+        all := lists new.
+        about files do: [ :each | all add: (self reading: (reach read: each) named: each of: about name) ].
+        ^ (| parent* = proto. maker = aMaker. folder = aFolder. reach = reach. about := about. sources := all.
+             "The text of each file when it was last read or written."
+             disk := all collect: [ :each | each text ].
+             aboutText := reach read: aMaker description.
+             top := nil. offered := nil. index := nil.
+             "What each slot that is not a method held when it had been made,
+              by where it is: { that }, since a slot with a method runs it."
+             held := nil.
+             "What the package gave to objects that are not its own."
+             guests := nil.
+             claimed := nil |) ).
+    reading: aText named: aFile of: aName = (
+        ^ [ texts reading: aText named: aFile ] onError: [ :e |
+            self error: aName , '/' , aFile , ': ' , e message kind: #syntax ] ).
+    describedBy: aText at: aFolder = ( | made parts ops code pc what it |
+        made := [ compilers statement: aText from: 0 ] onError: [ :e |
+            ^ self error: aFolder , '/package.skep: ' , e message kind: #syntax ].
+        made isNil ifTrue: [ ^ self error: aFolder , '/package.skep is empty' kind: #syntax ].
+        parts := made at: 1.
+        ops := mirrors instructions.
+        code := parts at: 5.
+        pc := 1.
+        [ pc <= code size ] whileTrue: [
+            what := ops at: (code at: pc) + 1.
+            (still includes: (what at: 1)) ifFalse: [ ^ self isNoDescription: aFolder ].
+            pc := pc + (what at: 2) ].
+        (parts at: 6) do: [ :each |
+            ((mirrors typeOf: each) == #array and: [ (each at: 1) == #method ]) ifTrue: [ ^ self isNoDescription: aFolder ] ].
+        it := mirrors run: (mirrors methodFrom: parts) on: nil.
+        (mirrors typeOf: it) == #object ifFalse: [ ^ self isNoDescription: aFolder ].
+        made := mirrors on: (| parent* = plain |).
+        made give: it.
+        it := made subject.
+        ((made names includes: #name) and: [ it name isString and: [ self isName: it name ] ]) ifFalse: [
+            ^ self error: aFolder , '/package.skep gives no name, which is letters and digits' kind: #syntax ].
+        #(files needs asks) do: [ :each |
+            (mirrors typeOf: (it perform: each with: {})) == #array ifFalse: [
+                ^ self error: aFolder , '/package.skep: ' , each asString , ' is an array, as in #( ''one'' ''two'' )' kind: #syntax ] ].
+        ^ it ).
+    isNoDescription: aFolder = (
+        self error: aFolder , '/package.skep is to be one object, (| name = ''...''. ... |), that holds numbers, strings and arrays' kind: #syntax ).
+    isName: aString = (
+        ^ [ ((kinds sourceReader statementAfter: 0 of: aString , ' := 1') path at: 1) asString = aString ] onError: [ :e | false ] ).
+    name = ( about name ).
+    version = ( about version ).
+    intent = ( about intent ).
+    needs = ( about needs ).
+    asks = ( about asks ).
+    "SHA-256 of all its text, as hex: two packages with the same one are the
+     same."
+    fingerprint = ( | out |
+        out := aboutText asBytes size printString , '\n' , aboutText.
+        sources do: [ :each | out := out , each name , ' ' , each text asBytes size printString , '\n' , each text ].
+        ^ out sha256 asHex ).
+
+    "------------------------------------------------------------ running"
+
+    "Its top level: what it is handed is behind it, and what it makes in it."
+    topWith: grants = ( | g m |
+        m := mirrors on: (| |).
+        m install: kinds as: #traits.
+        about needs do: [ :each | | p |
+            p := maker at: (maker lastOf: (each substrings at: 1)).
+            m install: p offered as: p name asSymbol ].
+        about asks do: [ :each | m install: (grants perform: each with: {}) as: each ].
+        g := m subject.
+        ^ (| given* = g |) ).
+    runWith: grants = (
+        top := self topWith: grants.
+        claimed := dictionaries new.
+        held := dictionaries new.
+        offered := (| |).
+        self lookIn: sources.
+        guests := lists new.
+        self meetGuests.
+        [ sources do: [ :s | s statements do: [ :each | self run: each of: s ] ].
+          self offer ] onError: [ :e |
+            self takeBack.
+            self error: e message kind: e kind ].
+        self hold: {}.
+        ^ self ).
+    run: statement of: aSource = (
+        ^ [ mirrors run: (mirrors methodFrom: statement parts) on: top ] onError: [ :e |
+            self error: self name , '/' , aSource name , ' line ' , (self lineOf: statement from in: aSource text) printString , ': ' , e message
+                kind: e kind ] ).
+    lineOf: place in: aText = ( | n |
+        n := 1.
+        1 to: place do: [ :i | (aText codeAt: i) = 10 ifTrue: [ n := n + 1 ] ].
+        ^ n ).
+    "What it offers, as constant slots of an object that has nothing else:
+     who has that has not what the package was handed."
+    offer = ( | names m had |
+        m := mirrors on: offered.
+        had := (mirrors on: top) names.
+        names := about offers ifNil: [ had reject: [ :each | each == #given ] ].
+        names do: [ :each |
+            (had includes: each) ifFalse: [ ^ self error: self name , ' offers ' , each asString , ', and makes nothing of that name' kind: #missing ].
+            m install: ((mirrors on: top) valueOf: each) as: each ].
+        m names do: [ :each | (names includes: each) ifFalse: [ m removeSlot: each ] ] ).
+    "For a package that is made of what is there already."
+    adopt: all with: grants = ( | m |
+        top := self topWith: grants.
+        m := mirrors on: top.
+        "(A name that a statement makes can be assigned.)"
+        all do: [ :each | self run: (texts reading: (each at: 1) asString , ' := nil' named: 'made') statements first of: sources first.
+            m install: (each at: 2) as: (each at: 1) ].
+        claimed := dictionaries new.
+        held := dictionaries new.
+        guests := lists new.
+        offered := (| |).
+        self lookIn: sources.
+        self offer.
+        self hold: {}.
+        ^ self ).
+
+    "------------------------------------------------------------ what is where"
+
+    key: path name: aName = ( ^ (path inject: '' into: [ :all :each | all , each asString , ' ' ]) , aName asString ).
+    "For each path that has slots in the text, in order: { path. the slots by
+     name }. Of a slot that is written twice the last counts."
+    lookIn: all = ( index := self indexOf: all ).
+    indexOf: all = ( | out n |
+        out := dictionaries new.
+        n := 0.
+        all do: [ :s |
+            s written do: [ :each | | k |
+                each order: n + each statement.
+                k := self key: each path name: ''.
+                (out includesKey: k) ifFalse: [ out at: k put: { each path. dictionaries new } ].
+                ((out at: k) at: 2) at: each name put: each ].
+            n := n + s statements size ].
+        ^ out ).
+    writtenAt: path name: aName in: anIndex = ( | it |
+        it := anIndex at: (self key: path name: '') ifAbsent: [ ^ nil ].
+        ^ (it at: 2) at: aName ifAbsent: [ nil ] ).
+    "A mirror on the object a path leads to now, or nil."
+    mirrorAt: path = ( | m |
+        m := mirrors on: top.
+        path doWithIndex: [ :each :i | | how |
+            (i = 1 and: [ (m names includes: each) not ]) ifTrue: [ m := mirrors on: top given ].
+            how := (m names includes: each) ifTrue: [ m kindOf: each ] ifFalse: [ nil ].
+            (how isNil or: [ how == #method or: [ how == #unwritten ] ]) ifTrue: [ ^ nil ].
+            m := mirrors on: (m valueOf: each) ].
+        ^ m ).
+    "Whether a path begins with a name that the text makes."
+    isOwn: path in: anIndex = (
+        ^ path isEmpty or: [ (self writtenAt: {} name: (path at: 1) in: anIndex) notNil ] ).
+    isData: how = ( ^ (how == #method or: [ how == #unwritten ]) not ).
+
+    "Remember what there is before the text is run in the places that are not
+     the package's own."
+    meetGuests = (
+        index do: [ :it |
+            (self isOwn: (it at: 1) in: index) ifFalse: [ | m |
+                m := self mirrorAt: (it at: 1).
+                m isNil ifFalse: [
+                    (it at: 2) keysDo: [ :each | self meetGuest: each of: m at: (it at: 1) ] ] ] ] ).
+    meetGuest: aName of: m at: aPath = ( | k there |
+        k := self key: aPath name: aName.
+        (guests anySatisfy: [ :each | each key = k ]) ifTrue: [ ^ nil ].
+        there := m names includes: aName.
+        guests add: (|
+            key = k.
+            name = aName.
+            mirror = m.
+            wasThere := there.
+            was := there ifTrue: [ { m valueOf: aName } ] ifFalse: [ nil ].
+            mine := nil |) ).
+    takeBack = (
+        guests reverseDo: [ :each | self takeBack: each ].
+        guests removeAll ).
+    "Unless somebody has put something else there since."
+    takeBack: guest = (
+        (guest mirror names includes: guest name) ifFalse: [ ^ nil ].
+        (guest mine isNil or: [ (guest mirror textOf: guest name) = guest mine ]) ifFalse: [ ^ nil ].
+        guest wasThere
+            ifTrue: [ guest mirror install: (guest was at: 1) as: guest name ]
+            ifFalse: [ guest mirror removeSlot: guest name ] ).
+    "Remember what the slots hold as the text makes them, but for those with
+     these keys."
+    hold: keys = (
+        guests do: [ :each |
+            (each mirror names includes: each name) ifTrue: [ each mine: (each mirror textOf: each name) ] ].
+        index do: [ :it | | m |
+            m := self mirrorAt: (it at: 1).
+            m isNil ifFalse: [
+                (it at: 2) do: [ :each | | k |
+                    k := self key: each path name: each name.
+                    (keys includes: k) ifFalse: [
+                        ((m names includes: each name) and: [ self isData: (m kindOf: each name) ])
+                            ifTrue: [ held at: k put: { m valueOf: each name } ]
+                            ifFalse: [ held removeKey: k ifAbsent: [ nil ] ] ] ] ] ] ).
+    isHeld: k by: m at: aName = ( | now was |
+        was := held at: k ifAbsent: [ ^ false ].
+        now := mirrors on: (m valueOf: aName).
+        (now isOn: (was at: 1)) ifTrue: [ ^ true ].
+        ^ (m isWritten: now subject depth: 0) and: [ (m isWritten: (was at: 1) depth: 0) and: [
+            now subject printString = (was at: 1) printString ] ] ).
+
+    "What it has given to objects that are not its own, each as where it is,
+     and whether something else was there, which is put back when the package
+     is taken out."
+    extensions = ( ^ (guests collect: [ :each | { each key. each wasThere } ]) asArray ).
+
+    "------------------------------------------------------------ what was changed"
+
+    "What the slots of the package are now and the text does not say: each a
+     change, which has a `path`, a `name`, and how it was written `before` and
+     is to be `after`."
+    changes = ( ^ (self rewritten at: 2) asArray ).
+    "Have a slot that the text has no reason to have written as it is now: what
+     one that can be assigned holds from now on when the package is run, or a
+     slot given to what is built in."
+    keep: aName of: anObject = ( | path m |
+        path := self pathOf: anObject.
+        m := self mirrorAt: path.
+        (m names includes: aName asSymbol) ifFalse: [ ^ self error: 'there is no slot ' , aName asString kind: #missing ].
+        claimed at: (self key: path name: aName) put: { path. aName asSymbol }.
+        ^ self ).
+    pathOf: anObject = ( | it |
+        (mirrors on: top) subject == anObject ifTrue: [ ^ {} ].
+        it := (self writerBefore: nil) knownAs: anObject.
+        it isNil ifTrue: [ ^ self error: 'that is no object the package has a name for' kind: #missing ].
+        ^ it expression substrings collect: [ :each | each asSymbol ] ).
+    differences = ( | out done |
+        out := lists new.
+        done := dictionaries new.
+        self compare: {} isOwn: true into: out done: done.
+        index do: [ :it |
+            (done includesKey: (self key: (it at: 1) name: '')) ifFalse: [ self compare: (it at: 1) isOwn: false into: out done: done ] ].
+        "What was claimed in places that the text does not speak of."
+        claimed do: [ :it |
+            (done includesKey: (self key: (it at: 1) name: '')) ifFalse: [ self compare: (it at: 1) isOwn: false into: out done: done ] ].
+        ^ out ).
+    compare: path isOwn: aBoolean into: out done: done = ( | m slots k |
+        k := self key: path name: ''.
+        done at: k put: true.
+        m := self mirrorAt: path.
+        m isNil ifTrue: [ ^ nil ].
+        slots := (index at: k ifAbsent: [ { path. dictionaries new } ]) at: 2.
+        slots do: [ :each | | how |
+            how := (m names includes: each name) ifTrue: [ m kindOf: each name ] ifFalse: [ nil ].
+            (how notNil and: [ each node notNil and: [ (self isData: how) and: [
+                (mirrors typeOf: (m valueOf: each name)) == #object and: [ path isEmpty or: [ how == each kind ] ] ] ] ])
+                    ifTrue: [ self compare: path , { each name } isOwn: true into: out done: done ]
+                    ifFalse: [
+                        (self is: each as: m how: how) ifFalse: [
+                            out add: (self change: each name at: path written: each of: (how isNil ifTrue: [ nil ] ifFalse: [ m ])) ] ] ].
+        m names do: [ :each |
+            ((slots includesKey: each) or: [ each == #doIt or: [ path isEmpty and: [ each == #given ] ] ]) ifFalse: [
+                (aBoolean or: [ claimed includesKey: (self key: path name: each) ]) ifTrue: [
+                    out add: (self change: each at: path written: nil of: m) ] ] ] ).
+    "Whether a slot is what the text has for it."
+    is: w as: m how: how = ( | k |
+        how isNil ifTrue: [ ^ false ].
+        (self isData: how) ifFalse: [ ^ w kind == #method and: [ (m textOf: w name) = w text ] ].
+        w path isEmpty ifFalse: [ how == w kind ifFalse: [ ^ false ] ].
+        k := self key: w path name: w name.
+        (claimed includesKey: k) ifTrue: [
+            ^ (self slotOf: (self change: w name at: w path written: w of: m) with: (self writerBefore: nil)) = w text ].
+        how == #assignable ifTrue: [ ^ true ].
+        ^ self isHeld: k by: m at: w name ).
+    change: aName at: aPath written: w of: m = (
+        ^ (| parent* = changeKind. path = aPath. name = aName. written = w. mirror = m.
+             before := w isNil ifTrue: [ nil ] ifFalse: [ w text ]. after := nil. trouble := nil |) ).
+
+    "A writer that knows the names of all that is there, and can use what is
+     made before a statement, given by its number: all of it, with nil."
+    writerBefore: n = ( | w |
+        w := writers new.
+        (mirrors on: top given) names do: [ :each | | v |
+            v := (mirrors on: top given) valueOf: each.
+            (mirrors typeOf: v) == #object ifTrue: [
+                w know: v as: each asString.
+                (each == #traits) ifFalse: [
+                    (maker includes: each) ifTrue: [
+                        (mirrors on: v) names do: [ :name | | inner |
+                            inner := (mirrors on: v) valueOf: name.
+                            (mirrors typeOf: inner) == #object ifTrue: [ w know: inner as: each asString , ' ' , name asString ] ] ] ] ] ].
+        index do: [ :it | | m |
+            (self isOwn: (it at: 1) in: index) ifTrue: [
+                m := self mirrorAt: (it at: 1).
+                m isNil ifFalse: [
+                    (it at: 2) do: [ :each |
+                        ((m names includes: each name) and: [ (self isData: (m kindOf: each name)) and: [
+                            (mirrors typeOf: (m valueOf: each name)) == #object and: [ (w knownAs: (m valueOf: each name)) isNil ] ] ]) ifTrue: [
+                                w know: (m valueOf: each name) as: (self key: each path name: each name) ready: (n isNil or: [ each order < n ]) ] ] ] ] ].
+        ^ w ).
+
+    "The sources as they would be with every change written in them, and the
+     changes: { sources. changes }."
+    rewritten = ( | all end more news edits now last names |
+        all := self differences.
+        all isEmpty ifTrue: [ ^ { sources. all } ].
+        end := self writerBefore: nil.
+        more := lists new.
+        "New names at the top first: what else is new may name them."
+        news := all select: [ :each | each written isNil and: [ each path isEmpty ] ].
+        names := self writeNames: news into: more.
+        names isNil
+            ifTrue: [ news do: [ :each | self write: each with: end into: more ] ]
+            ifFalse: [ end := names ].
+        "What goes and what is another, each where it stands."
+        edits := sources collect: [ :each | lists new ].
+        (all select: [ :each | each written notNil ]) do: [ :each | | i |
+            i := sources indexOf: each written source.
+            each mirror isNil
+                ifTrue: [ (edits at: i) add: (each written source removal: each written) ]
+                ifFalse: [
+                    (self textOf: each before: each written order) ifTrue: [
+                        (edits at: i) add: (each written source change: each written to: each after) ] ifFalse: [
+                            self write: each with: end into: more.
+                            each trouble isNil ifTrue: [ (edits at: i) add: (each written source removal: each written) ] ] ] ].
+        now := sources.
+        1 to: sources size do: [ :i |
+            (edits at: i) isEmpty ifFalse: [
+                now == sources ifTrue: [ now := sources asArray copy ].
+                now at: i put: ((now at: i) changed: (edits at: i) and: {}) ] ].
+        "And what is added, each at the end of the object it is added to."
+        (all select: [ :each | each written isNil and: [ each path isEmpty not ] ]) do: [ :each | | at |
+            at := self placeFor: each path in: now.
+            (at notNil and: [ self textOf: each before: (at at: 3) ])
+                ifTrue: [
+                    now == sources ifTrue: [ now := sources asArray copy ].
+                    now at: (at at: 1) put: ((now at: (at at: 1)) changed: { (now at: (at at: 1)) addition: each after to: (at at: 2) } and: {}) ]
+                ifFalse: [ self write: each with: end into: more ] ].
+        more := self statementsOf: more.
+        end later do: [ :each | more add: '\n' , each value ].
+        more isEmpty ifFalse: [
+            now == sources ifTrue: [ now := sources asArray copy ].
+            last := now size.
+            last = 0 ifTrue: [ ^ self error: self name , ' has no file to write in' kind: #missing ].
+            now at: last put: ((now at: last) changed: {} and: more) ].
+        ^ { now. all } ).
+    "New names at the top, each under its own and what it needs first. Answers
+     the writer, or nil if there is something in them that no text makes: then
+     they are written one by one, and those that can be are."
+    writeNames: news into: more = ( | w |
+        w := self writerBefore: nil.
+        news do: [ :each | w name: each name holds: (each mirror valueOf: each name) ].
+        w names do: [ :each | w writeName: each ].
+        w lost isEmpty ifFalse: [ ^ nil ].
+        w names do: [ :each |
+            (news select: [ :one | one name == each name ]) do: [ :one | one after: each text ] ].
+        w statements do: [ :each | more add: { nil. each copyFrom: 1 to: each size - 1 } ].
+        ^ w ).
+    "{ which file. the object in its text. the number of the statement }"
+    placeFor: path in: all = ( | found n |
+        found := nil.
+        n := 0.
+        all doWithIndex: [ :s :i |
+            (s nodesAt: path) do: [ :each |
+                (each at: 1) isOpen ifTrue: [ found := { i. each at: 1. n + (each at: 2) } ] ].
+            n := n + s statements size ].
+        ^ found ).
+    "Find out how a slot is to be written where it stands. Answers false if it
+     has to be done after: it needs what is not made yet at that place."
+    textOf: change before: n = ( | w text |
+        (self isData: (change mirror kindOf: change name)) ifFalse: [
+            change after: (writers method: change name of: change mirror).
+            ^ true ].
+        w := self writerBefore: n.
+        text := self slotOf: change with: w.
+        (w tooEarly or: [ w later isEmpty not or: [ w lost isEmpty not ] ]) ifTrue: [ ^ false ].
+        change after: text.
+        ^ true ).
+    slotOf: change with: w = ( | owner |
+        change path isEmpty ifTrue: [
+            ^ change name asString , ' := ' , (w value: (change mirror valueOf: change name)
+                at: (w place: change name asString owner: nil name: change name mark: ' := ') indent: 0) ].
+        owner := (self key: change path name: '') trimmed.
+        ^ w slot: change name of: change mirror at: (w place: owner owner: nil name: change name mark: '') indent: 4 ).
+    "The same as a statement after all others. One that no text makes is left
+     as it is, and says so."
+    write: change with: w into: more = ( | n laters known text |
+        n := w lost size.
+        known := w known size.
+        laters := w later size.
+        text := self slotOf: change with: w.
+        known + 1 to: w known size do: [ :i | (w known at: i) isReady: true ].
+        change after: text.
+        w lost size > n ifTrue: [
+            change trouble: ((w lost at: n + 1) at: 1) , ' is ' , ((w lost at: n + 1) at: 2).
+            [ w later size > laters ] whileTrue: [ w later removeLast ].
+            ^ nil ].
+        more add: { change path isEmpty ifTrue: [ nil ] ifFalse: [ self key: change path name: '' ]. text } ).
+    "What is given to one object in one statement."
+    statementsOf: more = ( | out owner inside |
+        out := lists new.
+        owner := nil.
+        inside := ''.
+        (more asArray , { { nil. nil } }) do: [ :each |
+            (owner notNil and: [ owner ~= (each at: 1) ]) ifTrue: [
+                out add: '\n' , owner , 'addSlots: (|\n' , inside , '|).'.
+                inside := '' ].
+            owner := each at: 1.
+            owner isNil
+                ifTrue: [ (each at: 2) isNil ifFalse: [ out add: '\n' , (each at: 2) , '.' ] ]
+                ifFalse: [ inside := inside , '    ' , (each at: 2) , '.\n' ] ].
+        ^ out ).
+
+    "------------------------------------------------------------ writing"
+
+    "Write what was changed into the files. Answers the changes."
+    write = ( | all |
+        self sameOnDisk ifFalse: [
+            ^ self error: 'the files of ' , self name , ' were changed since they were read: `update` takes that in' kind: #refused ].
+        all := self takeIn.
+        sources doWithIndex: [ :each :i |
+            each text = (disk at: i) ifFalse: [
+                reach write: each text to: each name.
+                disk at: i put: each text ] ].
+        ^ all asArray ).
+    sameOnDisk = (
+        sources doWithIndex: [ :each :i | (reach read: each name) = (disk at: i) ifFalse: [ ^ false ] ].
+        ^ true ).
+    "Have the text say what the image has. The files are as they were."
+    takeIn = ( | both all done was left |
+        both := self rewritten.
+        all := both at: 2.
+        done := all select: [ :each | each trouble isNil ].
+        done isEmpty ifTrue: [ ^ all ].
+        was := sources.
+        sources := both at: 1.
+        self lookIn: sources.
+        "What a model wrote has its purpose apart. In a file it is one text,
+         and from now on it is that in the image."
+        done do: [ :each |
+            (each after notNil and: [ (mirrors on: each mirror subject) names includes: each name ]) ifTrue: [
+                ((each mirror kindOf: each name) == #method and: [ (each mirror textOf: each name) ~= each after ])
+                    ifTrue: [ each mirror define: each after in: top ] ] ].
+        "What is given to others from now on goes with the package."
+        done do: [ :each |
+            (each written isNil and: [ (self isOwn: each path in: index) not ]) ifTrue: [
+                self meetGuest: each name of: each mirror at: each path.
+                guests last wasThere: false; was: nil ].
+            claimed removeKey: each key ifAbsent: [ nil ] ].
+        self hold: ((all reject: [ :each | each trouble isNil ]) collect: [ :each | each key ]).
+        left := self differences select: [ :each | done anySatisfy: [ :one | one key = each key ] ].
+        left isEmpty ifFalse: [
+            sources := was.
+            self lookIn: was.
+            ^ self error: 'the text would not say what the image has: ' , left asArray printString ].
+        ^ all ).
+
+    "------------------------------------------------------------ taking in what the files have"
+
+    "Change what runs to what the files say now: what is new or another
+     there, slot by slot, and nothing else. What slots that can be assigned
+     hold stays, and so does what was changed here and not there. What was
+     changed in both is an error, and then nothing is done: `write` and
+     `revert` are the ways out. Answers the changes."
+    update = ( | other mine theirs |
+        other := proto read: folder from: maker.
+        other name = self name ifFalse: [ ^ self error: folder , ' has another package now: ' , other name kind: #argument ].
+        other asks do: [ :each |
+            (top given understands: each) ifFalse: [
+                ^ self error: self name , ' asks for ' , each asString , ' now: take it out and load it again with that' kind: #refused ] ].
+        other needs do: [ :each | maker check: (maker at: (maker lastOf: (each substrings at: 1))) against: each substrings ].
+        mine := (self rewritten at: 2) asArray.
+        other indexSources.
+        "What was changed in both to the same is no quarrel."
+        theirs := (mine select: [ :each | | now |
+            now := self textAt: each key in: other index.
+            now ~= each before and: [ now ~= each after ] ]) collect: [ :each | each key ].
+        mine := (mine select: [ :each | (self textAt: each key in: other index) = each before ]) collect: [ :each | each key ].
+        theirs isEmpty ifFalse: [
+            ^ self error: 'changed in the files and here: ' , (maker listed: theirs) kind: #refused ].
+        ^ self attempt: [ self become: other butFor: mine ]
+            ensuring: [ true ]
+            otherwise: [ :why | self error: self name , ' stays as it was: ' , why ] ).
+    indexSources = ( self lookIn: sources ).
+    textAt: k in: anIndex = (
+        anIndex do: [ :it | (it at: 2) do: [ :each | (self key: each path name: each name) = k ifTrue: [ ^ each text ] ] ].
+        ^ nil ).
+    become: other butFor: mine = ( | old said done m |
+        old := index.
+        said := lists new.
+        sources do: [ :s | s statements do: [ :each | each kind == #other ifTrue: [ said add: (self wordsOf: each in: s) ] ] ].
+        done := lists new.
+        about := other about.
+        aboutText := other aboutText.
+        sources := other sources.
+        disk := other disk.
+        index := other index.
+        m := mirrors on: top given.
+        about needs do: [ :each | | p |
+            p := maker at: (maker lastOf: (each substrings at: 1)).
+            m install: p offered as: p name asSymbol ].
+        self meetGuests.
+        (guests select: [ :each | (self textAt: each key in: index) isNil ]) do: [ :each |
+            self takeBack: each.
+            guests remove: each ].
+        "A constant has the value its text says."
+        index do: [ :it | (it at: 2) do: [ :each | | was k |
+            k := self key: each path name: each name.
+            ((each kind == #constant or: [ each kind == #parent ]) and: [ each node isNil ]) ifTrue: [
+                was := self textAt: k in: old.
+                (was notNil and: [ was ~= each text and: [ (mine includes: k) not ] ]) ifTrue: [ held removeKey: k ifAbsent: [ nil ] ] ] ] ].
+        self bringBack: [ :each | (mine includes: each key) not ] into: done.
+        sources do: [ :s | s statements do: [ :each |
+            (each kind == #other and: [ (said includes: (self wordsOf: each in: s)) not ]) ifTrue: [ self run: each of: s ] ] ].
+        self offer.
+        self hold: mine.
+        ^ done asArray ).
+    wordsOf: statement in: aSource = ( aSource text copyFrom: statement from + 1 to: statement to ).
+    "Undo what was changed here and not written."
+    revert = ( | done |
+        done := lists new.
+        claimed removeAll.
+        self bringBack: [ :each | true ] into: done.
+        self offer.
+        ^ done asArray ).
+    "Make the slots for which the block answers true what the text says, until
+     there are no more: an object that comes back may have more slots from
+     statements further on."
+    bringBack: wanted into: done = ( | all |
+        20 timesRepeat: [
+            all := self differences select: wanted.
+            all isEmpty ifTrue: [ ^ self ].
+            all do: [ :each | self bringBack: each. done add: each ] ].
+        ^ self error: 'what the text says cannot be had: ' , all asArray printString ).
+    bringBack: change = ( | m |
+        m := self mirrorAt: change path.
+        m isNil ifTrue: [ ^ nil ].
+        change after: change before.
+        change before: (m writtenOf: change name).
+        change written isNil ifTrue: [ m removeSlot: change name. ^ nil ].
+        m define: change written text in: top.
+        self holdAt: change path name: change name.
+        "And what is in an object that came with it."
+        index do: [ :it |
+            ((it at: 1) size > change path size and: [ (self key: (it at: 1) name: '') startsWith: change key , ' ' ]) ifTrue: [
+                (it at: 2) keysDo: [ :each | self holdAt: (it at: 1) name: each ] ] ] ).
+    holdAt: path name: aName = ( | m |
+        m := self mirrorAt: path.
+        m isNil ifTrue: [ ^ nil ].
+        ((m names includes: aName) and: [ self isData: (m kindOf: aName) ]) ifTrue: [
+            held at: (self key: path name: aName) put: { m valueOf: aName } ] ).
+    printString = ( 'the package ' , self name , ' ' , self version ).
+|).

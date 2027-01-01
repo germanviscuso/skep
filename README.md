@@ -54,6 +54,10 @@ in every vat of the image, methods changed where they stand, a workspace,
 and a list of changes that can be put back. It is written in Skep and part
 of the image (section 19 of [the tutorial](docs/LANGUAGE.md)).
 
+A package is a folder of source. An image loads it, changes it while it
+runs, and writes what was changed back where the text has it (`packages
+load: 'stock'`, in `examples/`; section 20).
+
 `addSlot:` adds one slot to an object that already exists. What follows it
 is the slot as it would be written inside an object, so a method goes in as
 it stands:

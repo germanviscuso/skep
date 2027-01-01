@@ -70,6 +70,7 @@ a := { 3. 4. 5. 6 }.
 (a detect: [ :x | x > 9 ] ifNone: [ 'none' ]) printLine.
 a detect: [ :x | x > 9 ].
 { a includes: 5. a includes: 9. a anySatisfy: [ :x | x > 5 ]. a allSatisfy: [ :x | x > 5 ]. a notEmpty. {} notEmpty } printLine.
+{ '  one two\n three ' substrings. '/a//b' substrings: '/'. '' substrings } printLine.
 a doWithIndex: [ :x :i | (x * i) print. ' ' print ].
 '' printLine.
 a keysAndValuesDo: [ :i :x | (i - x) print. ' ' print ].

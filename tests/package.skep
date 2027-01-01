@@ -1,0 +1,270 @@
+"Packages: loaded, changed in the image, written, read again, taken out
+ (lib/package.skep). Those in examples/ are copied, since they are written. It compiles much,
+ which is too slow at a collection for each allocation."
+traits vat current spare: true.
+dir := (processes run: 'mktemp -d /tmp/skep-package.XXXXXX') output trimmed.
+there := files in: dir.
+examples := files in: console folder , '/../examples'.
+fill := [
+    #('stock' 'money') do: [ :each |
+        (there exists: each) ifFalse: [ there makeDirectory: each ].
+        (examples list: each) do: [ :file | there write: (examples read: each , '/' , file) to: each , '/' , file ] ] ].
+put := [ :file :text | there write: text to: file ].
+swap := [ :file :a :b | | text |
+    text := there read: file.
+    (text includesSubstring: a) ifFalse: [ self error: 'not in ' , file , ': ' , a ].
+    there write: (text copyReplaceAll: a with: b) to: file ].
+packaging := (|
+    parent* = traits testCase.
+    name = 'packaging'.
+    packages = packages. fill = fill. put = put. swap = swap. there = there. files = files. top = self. dir = dir.
+    clock = clock. kinds = traits. lists = traits list. mirrors = traits mirror.
+    stock := nil. p := nil.
+    setUp = (
+        fill value.
+        packages places removeAll.
+        packages places add: dir.
+        stock := packages load: 'stock' granting: #(clock).
+        p := packages at: 'stock' ).
+    tearDown = (
+        #('stock' 'money' 'broken' 'pet') do: [ :each | (packages includes: each) ifTrue: [ packages remove: each ] ] ).
+    changed = ( ^ p changes collect: [ :each | each printString ] ).
+    message: aBlock = ( ^ [ aBlock value. nil ] onError: [ :e | (e message copyReplaceAll: dir with: 'DIR') ] ).
+
+    testLoad = ? 'What it offers, and nothing of what it was given' (
+        self assert: stock printString equals: '(| shelf. till |)'.
+        self assert: (stock shelf sell: 3) equals: 4.
+        self assert: stock till worth printString equals: '12 EUR'.
+        self assert: #(1 2) total equals: 3.
+        self assert: (packages names) equals: { 'money'. 'stock' }.
+        self assert: (packages load: 'stock') == stock.
+        self assert: self changed equals: {} ).
+    testAsks = ? 'It has what it asks for, if it is given that' (
+        packages remove: 'stock'.
+        self assert: (self message: [ packages load: 'stock' ])
+            equals: 'stock asks for clock: give it with packages load: ''stock'' granting: #( clock )'.
+        self deny: (packages includes: 'stock').
+        self assert: (self message: [ packages load: 'stock' granting: #(key) ]) equals: 'the top level was not handed anything named key'.
+        stock := packages load: 'stock' granting: (| clock = 'mine' |).
+        self assert: stock shelf time equals: 'mine' ).
+    testRemove = ? 'What it gave to others is taken back' (
+        self assert: p extensions equals: { { 'traits array total'. false } }.
+        self assert: (self message: [ packages remove: 'money' ]) equals: 'stock needs money'.
+        packages remove: 'stock'.
+        self deny: (#() understands: #total).
+        self assert: (stock shelf sell: 1) equals: 6 ).
+
+    testWrite = ? 'Each change where the text has it, and the rest as it was' (
+        stock shelf sell: 2.
+        self assert: self changed equals: {}.
+        (mirrors on: stock shelf) define: 'sell: n = ( left := left - n. ^ left )'.
+        stock shelf addSlots: (| sellOne = ( ^ self sell: 1 ). price = 4. other = stock till |).
+        (mirrors on: stock till) drop: #worth.
+        (mirrors on: p top) define: 'crate := (| full = false. by := shelf |)' in: p top.
+        self assert: self changed equals: {
+            'shelf price changed'. 'shelf sell: changed'. 'shelf sellOne added'. 'shelf other added'. 'till worth removed'. 'crate added' }.
+        p write.
+        self assert: self changed equals: {}.
+        self assert: (there read: 'stock/shelf.skep') equals: '"The shelf."
+
+shelf := (|
+    left := 7.
+    "What one costs."
+    price = 4.
+
+    "Take so many, and answer how many are left."
+    sell: n = ( left := left - n. ^ left ).
+    time = clock.
+    sellOne = ( ^ self sell: 1 ).
+|).
+'.
+        self assert: (there read: 'stock/till.skep') equals: '"The till, which knows the shelf."
+till := (|
+    shelf = shelf.
+    euros = money euros.
+|).
+
+"Of use here."
+traits array addSlots: (| total = ( ^ self inject: 0 into: [ :a :b | a + b ] ) |).
+
+crate := (|
+    full = false.
+    by := shelf.
+|).
+
+shelf addSlots: (|
+    other = till.
+|).
+'.
+        packages remove: 'stock'.
+        stock := packages load: 'stock' granting: #(clock).
+        self assert: (stock shelf other == stock till and: [ stock shelf sellOne = 6 ]).
+        self assert: (packages at: 'stock') changes equals: {} ).
+    testLeadsBack = ? 'Objects that lead to each other, among them new ones, are the same when they are loaded' ( | t shelf |
+        (mirrors on: p top) define: 'ann := (| friend := nil. bag := traits list new |). bob := (| friend := nil |)' in: p top.
+        t := p top.
+        t ann friend: t bob.
+        t bob friend: t ann.
+        t ann bag add: t bob; add: t ann; add: stock shelf.
+        stock shelf addSlots: (| box = (| back := nil. deep = (| up := nil |) |) |).
+        stock shelf box back: stock shelf.
+        stock shelf box deep up: stock shelf box.
+        p write.
+        self assert: self changed equals: {}.
+        self assert: ((there read: 'stock/till.skep') includesSubstring: '\nann := (|\n    friend := bob.\n    bag := traits list withAll: { bob. nil. shelf }.\n|).\n').
+        packages remove: 'stock'.
+        stock := packages load: 'stock' granting: #(clock).
+        t := (packages at: 'stock') top.
+        shelf := stock shelf.
+        self assert: (t ann friend == t bob and: [ t bob friend == t ann ]).
+        self assert: ((t ann bag at: 1) == t bob and: [ (t ann bag at: 2) == t ann and: [ (t ann bag at: 3) == shelf ] ]).
+        self assert: (shelf box back == shelf and: [ shelf box deep up == shelf box ]) ).
+    testKeep = ? 'What can be assigned is state, unless it is said to be source' (
+        stock shelf sell: 3.
+        p keep: #left of: stock shelf.
+        self assert: self changed equals: { 'shelf left changed' }.
+        p write.
+        self assert: ((there read: 'stock/shelf.skep') includesSubstring: '    left := 4.\n').
+        stock shelf sell: 1.
+        self assert: self changed equals: {}.
+        kinds array addSlots: (| half = ( ^ self size // 2 ) |).
+        self assert: self changed equals: {}.
+        p keep: #half of: kinds array.
+        self assert: self changed equals: { 'traits array half added' }.
+        p write.
+        self assert: ((there read: 'stock/till.skep') includesSubstring: '[ :a :b | a + b ] ). half = ( ^ self size // 2 ) |).').
+        packages remove: 'stock'.
+        self deny: (#() understands: #half) ).
+    testCannotBeWritten = (
+        stock shelf addSlots: (| later = [ 3 ]. one = 1 |).
+        self assert: self changed equals: { 'shelf later added, and cannot be written: shelf later is block'. 'shelf one added' }.
+        p write.
+        self assert: self changed equals: { 'shelf later added, and cannot be written: shelf later is block' }.
+        self assert: ((there read: 'stock/shelf.skep') includesSubstring: '    one = 1.\n') ).
+    testUpdate = ? 'What the files say now, and what slots hold stays' (
+        stock shelf sell: 3.
+        swap value: 'stock/shelf.skep' value: 'left := 7.' value: 'left := 70.\n    more = ( ^ left + 1 ).'.
+        swap value: 'stock/shelf.skep' value: 'price = 3' value: 'price = 5'.
+        swap value: 'stock/till.skep' value: 'total =' value: 'sum ='.
+        put value: 'stock/till.skep' value: (there read: 'stock/till.skep') , '\ncrate := (| n = 2 |).\n'.
+        stock till addSlots: (| mine = ( ^ 1 ) |).
+        self assert: (self message: [ p write ]) equals: 'the files of stock were changed since they were read: `update` takes that in'.
+        self assert: (p update collect: [ :each | each printString ]) equals: {
+            'shelf more added'. 'shelf price changed'. 'crate added'. 'traits array sum added' }.
+        self assert: stock shelf more equals: 5.
+        self assert: stock till worth printString equals: '20 EUR'.
+        self assert: #(1 2) sum equals: 3.
+        self deny: (#() understands: #total).
+        self assert: p top crate n equals: 2.
+        self assert: self changed equals: { 'till mine added' }.
+        self assert: p update equals: {} ).
+    testBothChanged = (
+        (mirrors on: stock till) define: 'worth = ( ^ 6 )'.
+        swap value: 'stock/till.skep' value: '^ euros of: shelf left * shelf price' value: '^ 7'.
+        self assert: (self message: [ p update ]) equals: 'changed in the files and here: till worth'.
+        self assert: stock till worth equals: 6.
+        self assert: (p revert collect: [ :each | each printString ]) equals: { 'till worth changed' }.
+        self assert: stock till worth printString equals: '21 EUR'.
+        p update.
+        self assert: stock till worth equals: 7.
+        "The same in both is no quarrel."
+        (mirrors on: stock till) define: 'worth = ( ^ 8 )'.
+        swap value: 'stock/till.skep' value: '^ 7' value: '^ 8'.
+        p update.
+        self assert: self changed equals: {} ).
+    testRevert = ? 'Also what is gone, with all that was in it' (
+        (mirrors on: p top) drop: #shelf.
+        stock till addSlots: (| extra = 1 |).
+        self assert: self changed equals: { 'shelf removed'. 'till extra added' }.
+        p revert.
+        self assert: self changed equals: {}.
+        self assert: (stock shelf sell: 1) equals: 6 ).
+    testUpdateFails = ? 'All of it or nothing' (
+        swap value: 'stock/shelf.skep' value: 'price = 3' value: 'price = 5'.
+        swap value: 'stock/till.skep' value: 'euros = money euros' value: 'euros = money yen'.
+        self assert: (self message: [ p update ]) equals: 'stock stays as it was: ''yen'' is not understood by an object'.
+        self assert: stock shelf price equals: 3.
+        put value: 'stock/till.skep' value: 'till := (|'.
+        self assert: (self message: [ p update ])
+            equals: 'stock/till.skep: line 1: expected a slot definition' ).
+
+    broken: about files: text = (
+        (there exists: 'broken') ifFalse: [ there makeDirectory: 'broken' ].
+        put value: 'broken/package.skep' value: about.
+        put value: 'broken/a.skep' value: text.
+        ^ self message: [ packages load: 'broken' ] ).
+    testLoadFails = ? 'Then it is not there, and has changed nothing' ( | about |
+        about := '(| name = ''broken''. files = #( ''a.skep'' ) |)'.
+        self assert: (self broken: about files: 'traits array addSlots: (| bad = 1 |).\n\nb := packages.')
+            equals: 'broken/a.skep line 3: ''packages'' is not understood by an object'.
+        self deny: ((packages includes: 'broken') or: [ #() understands: #bad ]).
+        self assert: (self broken: about files: 'b := 3 _Kind.')
+            equals: 'broken/a.skep line 1: this would not be a method the VM can run: in <top> at 2: it names a primitive, which only trusted code may' ).
+    testDescription = ? 'It is read, and never run' (
+        self assert: (self broken: '(| name = ''broken''. files = [ #() ] value |)' files: '') equals:
+            'DIR/broken/package.skep is to be one object, (| name = ''...''. ... |), that holds numbers, strings and arrays'.
+        self assert: (self broken: '(| name = ( ''broken'' ) |)' files: '') equals:
+            'DIR/broken/package.skep is to be one object, (| name = ''...''. ... |), that holds numbers, strings and arrays'.
+        self assert: (self broken: '(| name = ''a b'' |)' files: '') equals:
+            'DIR/broken/package.skep gives no name, which is letters and digits'.
+        self assert: (self broken: '(| name = ''broken''. files = #( ''../stock/shelf.skep'' ) |)' files: '') equals:
+            'that is not under DIR/broken: ../stock/shelf.skep'.
+        self assert: (self broken: '(| name = ''broken''. offers = #( cat ) |)' files: '') equals:
+            'broken offers cat, and makes nothing of that name' ).
+    testNeeds = ( | say |
+        say := [ :needs | self broken: '(| name = ''broken''. needs = #( ' , needs , ' ) |)' files: '' ].
+        self assert: (say value: '''money 1.5''') equals: 'money 1.5 is needed, and this is 1.4'.
+        self assert: (say value: '''money 2''') equals: 'money 2 is needed, and this is 1.4'.
+        self assert: (say value: '''money 1.4 0000''') equals:
+            'money is not the one that is needed: 0000 is, and this is ' , ((packages at: 'money') fingerprint copyFrom: 1 to: 8).
+        self assert: (say value: '''money 1.3.9 ' , ((packages at: 'money') fingerprint copyFrom: 1 to: 12) , '''') equals: nil.
+        packages remove: 'broken'.
+        self assert: (say value: '''broken''') equals: 'these packages need each other: broken'.
+        self assert: (say value: '''nobody''') equals: 'there is no package at DIR/broken/../nobody and DIR/nobody' ).
+    testReplaces = ? 'What was there before comes back' (
+        self assert: (self broken: '(| name = ''broken''. files = #( ''a.skep'' ) |)' files: 'traits array addSlots: (| total = ( ^ 0 ) |).') equals: nil.
+        self assert: #(1 2) total equals: 0.
+        self assert: (packages at: 'broken') extensions equals: { { 'traits array total'. true } }.
+        packages remove: 'broken'.
+        self assert: #(1 2) total equals: 3 ).
+
+    testMake = ? 'Of what was made at the top level, with no text of its own' ( | pet q |
+        q := packages make: 'pet' of: #(dog pup) in: dir , '/pet'.
+        self assert: q changes equals: {}.
+        self assert: (there read: 'pet/pet.skep') equals: 'pup := (|
+    at = clock.
+    friends := traits list withAll: {}.
+    me := nil.
+    bark = ( ^ friends size ).
+|).
+
+dog := (| parent* = pup |).
+
+pup addSlots: (| me := pup |).
+'.
+        self assert: ((there read: 'pet/package.skep') includesSubstring: 'asks = #( clock ).').
+        top pup addSlots: (| name = 'Rex' |).
+        q write.
+        packages remove: 'pet'.
+        pet := packages load: 'pet' granting: #(clock).
+        self assert: pet dog name equals: 'Rex'.
+        self assert: pet pup me == pet pup.
+        self deny: pet pup == top pup.
+        self assert: (self message: [ packages make: 'pet' of: #(dog) in: dir , '/pet' ]) equals: 'there is something at DIR/pet already'.
+        self assert: (self message: [ packages make: 'two' of: #(port) in: dir , '/two' ]) equals: 'no text makes port (port)' ).
+    testModel = ? 'A method that a model wrote is ordinary source once it is written' ( | m |
+        m := mirrors on: stock till.
+        m define: 'empty = ( ^ shelf left = 0 )'.
+        m intentOf: #empty put: 'Whether all is sold'.
+        m examplesOf: #empty put: { 'empty = false' }.
+        p write.
+        self assert: ((there read: 'stock/till.skep') includesSubstring:
+            '    empty = ? ''Whether all is sold'' example: (empty = false) ( ^ shelf left = 0 ).\n').
+        self assert: self changed equals: {} ).
+|).
+pup := (| at = clock. friends := traits list new. me := nil. bark = ( ^ friends size ) |).
+pup me: pup.
+dog := (| parent* = pup |).
+port := clockPort.
+packaging run check.
+processes run: 'rm -r ' , (processes quote: dir).

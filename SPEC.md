@@ -3830,7 +3830,7 @@ the desk asked for may never be answered; it asks for the turns again at
 once, which the vat gets to when the turn has stopped or is over.
 
 Not there: the line a context is at, and code run in one (the VM has
-neither); writing out as source.
+neither).
 
 **Who has a message and who sends it** (`lib/find.skep`) is found by going
 through the objects, from the first by their slots and by what arrays hold,
@@ -3841,6 +3841,56 @@ an object was met before cannot be told by its address, which changes and
 is never shown (invariant 5). So those met are kept under a number made of
 their slots' names and of the numbers and texts in them, and compared with
 `_Eq:` with those of the same number, a hundred at most.
+
+### Packages and source
+
+Decided 1 January 2027 (`lib/source.skep`, `lib/package.skep`).
+
+**A package's file is a program.** No syntax was added, and no word for what
+is public or imported. A statement runs with the package's own top level as
+self, an object with one parent, `given`, that has what it was handed. Names
+made there are its parts. `load:` answers another object, with the offered
+ones as constants, since the top level itself leads to what the package was
+given.
+
+**The image has the objects, the package the text, and the two are
+compared.** The other way would be to note each change as it is made, as the
+editor does. But slots are changed at the prompt, by a program and by a model
+as well, and what is not noted is lost without a word. A method is the same if
+its source is, a constant if it holds the same object or what is written the
+same way. An assignable slot is never compared: a store into one is what
+programs do, and no one can tell it from a decision.
+
+**The text is changed where it says something, and not made anew.** What is
+made from objects alone loses comments, order and layout, which are half of
+what source is for. `traits sourceReader` is the compiler with three methods
+put around its own (`parseObject`, `parseSlot:`, `parseDefine`), which note
+where each object and slot begins and ends; so there is no second grammar
+that could disagree. A slot is known by the names that lead to its object, and
+what has no such path (an object in an array, one that a message made) is part
+of the slot it is in. After a write the two are compared again, and if they
+differ the text goes back to what it was and that is an error.
+
+**What can be named where.** A slot initialiser runs while its statement does,
+so it can name only what earlier statements made. A writer knows which
+statement makes what, and puts the rest in an `addSlots:` at the end. Cycles
+are closed that way too.
+
+**An update is a set of slots**, those the two texts have differently. So an
+image that has been running for weeks takes in a new version without losing
+what its objects hold. It is done in an attempt ("An attempt"), all of it or
+nothing.
+
+**What it costs**: to load `examples/stock`, with what it needs, 11 ms; to
+compare, 0.3.
+
+Not there: a package in a vat of its own. That would be the wall `asks` is
+not, since a vat that shares the built-in objects cannot change them, and has
+what it is handed and nothing else. One thing is missing for it: `traits
+image vats` needs no port, so any vat can reach every other, and end it
+(`ROADMAP.md`, L5). And: packages from elsewhere than a folder; two versions
+of one package in an image; an object that only an array leads to, written
+twice when something new names it as well.
 
 ## Libraries from elsewhere
 

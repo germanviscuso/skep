@@ -27,6 +27,8 @@ Contents
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
 18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, a web server, searching
+19. [The editor](#19-the-editor), in a browser
+20. [Packages](#20-packages): source with a name, which an image runs, changes and writes again
 
 ## 1. Starting
 
@@ -4253,7 +4255,8 @@ has, under the name Smalltalk gives the combination:
 - Every value: `~~` `ifNil:ifNotNil:` `ifNotNil:ifNil:` `assert:`.
 - Numbers and booleans: `isZero` `squared` `asInteger` `xor:`.
 - Blocks: `whileFalse`.
-- Strings: `first` `last` `notEmpty` `asLowercase` `asUppercase`.
+- Strings: `first` `last` `notEmpty` `asLowercase` `asUppercase` `substrings`
+  `substrings:`.
 
 Collections have Smalltalk's names to begin with, and its shape: `traits
 collection` holds what follows from `do:` and `size` (`inject:into:`
@@ -4912,6 +4915,11 @@ and who sends it: at the top level, in what is built in, and in what the
 other vats hold. Open one to read it and to change it there. A method that
 is open in an outline has *Who has it, who sends it* for the same.
 
+**Packages** that are loaded (section 20) are listed under the vats, and
+open as the top level they have. Beside the changes each says what it has
+that its files do not, with *Write into its files*, *Take back*, and *Read
+its files again* for when they were edited elsewhere.
+
 **Changes** lists all that was done from the page, statements too, the
 newest first. A change to a slot shows how it was written before and after,
 and can be put back. `editor changes` answers a promise for the same as
@@ -5005,3 +5013,158 @@ skep> m := (v traits <- mirror) whenResolved: [ :x | x <- on: v root ].
 skep> (m <- define: 'n := 5') whenResolved: [ :x | v root <- n ]
 a promise for 5
 ```
+
+## 20. Packages
+
+A package is a folder of Skep source with a description. An image runs it,
+and can write what was changed in it since back into its files. Two are in
+`examples/`; this is a session in a copy of that folder.
+
+### Loading one
+
+```
+skep> packages load: 'stock'
+error: stock asks for clock: give it with packages load: 'stock' granting: #( clock )
+  ...
+skep> stock := packages load: 'stock' granting: #(clock)
+(| shelf. till |)
+skep> stock shelf sell: 3
+4
+skep> stock till worth
+12 EUR
+```
+
+`load:` answers what the package offers and nothing else. It needs another,
+`money`, which was loaded first. Loading it again answers what is there.
+
+The files of a package are programs like any other, statements one after
+another. What is different is the top level they run at. It is the package's
+own, and has `traits`, each package it needs under its name, and what it asks
+for and was given. It does not see yours. `package.skep` says all this:
+
+```
+"What is sold."
+(|
+    name = 'stock'.
+    version = '1.0'.
+    intent = 'What is on the shelves, and who bought it'.
+    files = #( 'shelf.skep' 'till.skep' ).
+    needs = #( 'money 1.2' ).
+    asks = #( clock ).
+    offers = #( shelf till ).
+|)
+```
+
+- `name` is all that has to be there. The description is read and never
+  run: it holds strings, numbers, symbols and arrays.
+- `files` are run in that order.
+- `needs` names packages. After the name may come the lowest version that
+  will do: 1.4 will do for 1.2, and 2.0 will not. After that may come the
+  beginning of a fingerprint, for that very package and no other. They are
+  looked for beside this one and then in `packages places`, an ordinary list
+  of folders.
+- `asks` are names of what the host handed the top level: `clock`, `files`,
+  `processes`, `sockets` and so on. In place of names you can give an object,
+  and with it less: `granting: (| files = files in: 'data' |)`.
+- `offers` are names the files make; without it, all of them.
+
+**What `asks` is not.** It says what a package is handed. It is no wall
+around one that means harm: a package runs in your vat and can change what is
+built in there, as all code in a vat can.
+
+`traits array addSlots: ...` in a package is allowed, and remembered.
+`extensions` lists such slots, and whether something else was there before,
+which comes back when the package is taken out:
+
+```
+skep> p := packages at: 'stock'
+the package stock 1.0
+skep> p extensions
+{{'traits array total'. false}}
+```
+
+### Changing one
+
+The image has the objects and the package remembers the text. What was
+changed is found by comparing the two, so it does not matter whether it was
+done at the prompt, in the editor or by a model:
+
+```
+skep> stock shelf addSlots: (| sellOne = ( ^ self sell: 1 ) |)
+(| left. price. sell:. time. sellOne |)
+skep> (traits mirror on: stock shelf) define: 'price = 4'
+{{#price. 'price = 3'. 'price = 4'}}
+skep> p changes
+{shelf price changed. shelf sellOne added}
+skep> p write
+{shelf price changed. shelf sellOne added}
+```
+
+The file now has both, each where it belongs, and is otherwise as it was,
+comments and all:
+
+```
+shelf := (|
+    left := 7.
+    "What one costs."
+    price = 4.
+    ...
+    time = clock.
+    sellOne = ( ^ self sell: 1 ).
+|).
+```
+
+A slot that needs something made further on is written after that, in an
+`addSlots:` of its own. What no text can make (a block, a promise, what is in
+another vat) is not written, and `changes` goes on saying so.
+
+`left` is 4 by now, and the file still says 7. What a slot made with `:=`
+holds is taken for what has happened, not for source. `keep:of:` says
+otherwise, once:
+
+```
+skep> p keep: #left of: stock shelf
+the package stock 1.0
+skep> p changes
+{shelf left changed}
+```
+
+The same message has the package take a slot that you gave to what is built
+in: `p keep: #half of: traits array`.
+
+`revert` puts back what the files say, and `update` takes in what was changed
+in them since, in another editor or by another person. It changes the slots
+that are written differently now and leaves the rest alone: what slots hold
+stays, and so does what you changed and they did not. (So a new first value
+for a `:=` slot is for whoever loads the package next.) If both changed the
+same slot, it says which and does nothing. It is all or nothing in any case:
+when a statement goes wrong, the package stays as it was.
+
+`packages remove: 'stock'` takes one out. Who has an object of it keeps that.
+
+### Making one
+
+Of what you made at the prompt:
+
+```
+skep> cup := (| colour = #blue. filled := false. fill = ( filled := true ) |)
+(| colour. filled. fill |)
+skep> packages make: 'kitchen' of: #(cup)
+the package kitchen 0.1
+```
+
+There is a folder `kitchen` now, with a description and `kitchen.skep`:
+
+```
+cup := (|
+    colour = #blue.
+    filled := false.
+    fill = ( filled := true ).
+|).
+```
+
+The same text, for any object, is what a mirror answers to `asSource` and
+`asSource: #cup`. An object that several have is written once and named by the
+others; lists, sets and dictionaries are written as what makes them. An
+object of yours can say what makes it with `storedAs`: an array of texts, each
+followed by a value, as `{ 'traits list withAll: '. self asArray }`.

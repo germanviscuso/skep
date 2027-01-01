@@ -644,8 +644,8 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] The compiler in Skep is what compiles there (it can name no
       primitive, which is right for code that arrives from outside), and
       it has learned to compile a statement
-- [ ] Work written out as source: an object's methods to a file, and
-      back. The kernel's files stay its definition
+- [x] Work written out as source: an object's methods to a file, and
+      back (`asSource`, packages). The kernel's files stay its definition
 - [x] The editor, in Skep, in a browser: outlines of objects in every
       vat, methods changed where they stand, a workspace, and a list of
       changes that can be put back (`editor open`; `SPEC.md`, "The
@@ -653,8 +653,8 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] Halted turns of every vat on its page: contexts, variables, a method
       mended and started again, stepping
 - [x] Who has a message and who sends it, in every vat
-- [ ] Next for it: writing out as source what was changed, which is also
-      what packages need
+- [x] What was changed in a package written into its files, taken back,
+      or the files read again, from the page
 - [ ] And after: an outline of an image over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person
@@ -883,14 +883,25 @@ take one from somebody else.
 
 ### L5: packages
 
-- [ ] A package is source and a description: its name and version, the
+- [x] A package is source and a description: its name and version, the
       packages it needs, and the ports it asks to be handed. Source, not
       compiled code, so that it does not depend on a build; the compiler
       in the image compiles it on arrival
-- [ ] Installing one into a running image, and taking it out
-- [ ] A place to get them from, and versions that can be told apart
-- [ ] What a package may do is what its description asks for and its
-      user grants, and nothing else
+- [x] Installing one into a running image, changing it there, writing it,
+      taking in a newer one without losing what objects hold, and taking
+      it out (`lib/package.skep`; `SPEC.md`, "Packages and source")
+- [x] Versions that can be told apart: a number, and a fingerprint of the
+      text
+- [x] What a package is handed is what its description asks for and its
+      user grants
+- [ ] And nothing else: a package in a vat of its own (`packages start:`),
+      which is what makes that true of one that means harm
+- [ ] For that, and worth having anyway: `traits image vats` answers every
+      vat to whoever has `traits`, which is everybody, and who has a vat can
+      end it. It should need the image's port, as saving does. To be
+      decided: programs may use it without, and the editor does
+- [ ] A place to get them from: an address, or another image over a link
+- [ ] Two versions of one package side by side
 
 ## Code that hardens
 

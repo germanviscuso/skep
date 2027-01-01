@@ -1,0 +1,12 @@
+"What one euro is worth in others."
+rate := (| dollars = 1.1 |).
+
+euros := (|
+    amount = 0.
+    of: n = ( | a |
+        a := n.
+        ^ (| parent* = self. amount = a |) ).
+    inDollars = ( ^ amount * rates dollars ).
+    rates = rate.
+    printString = ( ^ amount printString , ' EUR' ).
+|).

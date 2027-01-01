@@ -1,0 +1,175 @@
+"Where things stand in a text, and the text that makes an object
+ (lib/source.skep). It compiles much, which is too slow at a collection for
+ each allocation."
+traits vat current spare: true.
+text := 'shop := (|
+    left := 7.
+    "What is sold."
+    "And more."
+    sell: n = ? ''Take so many'' example: (sell: 0) = 7 (
+        left := left - n ).
+    + other = ( ^ (| deep = other |) ).
+    parent* = base.
+    deep = (| one = 1. two = (| x = 3 |) |).
+    all = { (| inner = 1 |) }.
+    three = 3
+|).
+
+"A note."
+shop addSlots: (| sellOne = ( self sell: 1 ) |).
+traits array addSlot: foo = ( 5 ).
+self addSlots: (| more = 1 |).
+total := shop sell: 2.
+e := (| |).
+(3 + 4) printLine.
+'.
+shop := (|
+    left := 7.
+    items := traits list withAll: #(tea 'green tea').
+    deep = (| one = 1. up := nil |).
+    sell: n = ? 'Take so many' example: (sell: 0) = 7 (
+        left := left - n.
+        ^ left ).
+    kinds = traits array.
+|).
+shop deep up: shop.
+sources := (|
+    parent* = traits testCase.
+    name = 'sources'.
+    read = ( ^ texts reading: text named: 'a.skep' ).
+    texts = traits source.
+    text = text.
+    shop = shop.
+    mirrors = traits mirror.
+    writers = traits sourceWriter.
+    dictionaries = traits dictionary.
+    sets = traits set.
+    slot: aName in: s = ( ^ (s written select: [ :each | each name == aName ]) asArray at: 1 ).
+    node: path in: s = ( ^ (s nodesAt: path) last at: 1 ).
+    shown: each = ( ^ { self join: each path. each name. each kind. each node notNil. each statement } ).
+    join: path = ( ^ path inject: '' into: [ :all :each | all isEmpty ifTrue: [ each asString ] ifFalse: [ all , ' ' , each asString ] ] ).
+
+    testStatements = (
+        self assert: (self read statements collect: [ :s | { s kind. self join: s path. s node notNil } ]) asArray equals: {
+            { #make. 'shop'. true }. { #add. 'shop'. true }. { #add. 'traits array'. true }. { #add. ''. true }.
+            { #make. 'total'. false }. { #make. 'e'. true }. { #other. ''. false } } ).
+    testWritten = ? 'Each slot is where it is, and what is in an array or a method is not' (
+        self assert: (self read written collect: [ :each | self shown: each ]) asArray equals: {
+            { ''. #shop. #assignable. true. 1 }.
+            { 'shop'. #left. #assignable. false. 1 }.
+            { 'shop'. #sell:. #method. false. 1 }.
+            { 'shop'. #+. #method. false. 1 }.
+            { 'shop'. #parent. #parent. false. 1 }.
+            { 'shop'. #deep. #constant. true. 1 }.
+            { 'shop deep'. #one. #constant. false. 1 }.
+            { 'shop deep'. #two. #constant. true. 1 }.
+            { 'shop deep two'. #x. #constant. false. 1 }.
+            { 'shop'. #all. #constant. false. 1 }.
+            { 'shop'. #three. #constant. false. 1 }.
+            { 'shop'. #sellOne. #method. false. 2 }.
+            { 'traits array'. #foo. #method. false. 3 }.
+            { ''. #more. #constant. false. 4 }.
+            { ''. #total. #assignable. false. 5 }.
+            { ''. #e. #assignable. true. 6 } }.
+        self assert: (self slot: #sell: in: self read) text
+            equals: 'sell: n = ? ''Take so many'' example: (sell: 0) = 7 (\n        left := left - n )'.
+        self assert: (self slot: #three in: self read) text equals: 'three = 3' ).
+    testChanged = ? 'What is not changed stays as it was written' ( | s |
+        s := self read.
+        s := s changed: {
+            s change: (self slot: #left in: s) to: 'left := 9'.
+            s removal: (self slot: #sell: in: s).
+            s removal: (self slot: #one in: s).
+            s removal: (self slot: #total in: s).
+            s addition: 'four = 4' to: (self node: #(shop deep) in: s).
+            s addition: 'five = ( 5 )' to: (self node: #(shop) in: s).
+            s addition: 'six = 6' to: (self node: #(e) in: s) } and: { 'z := 1.' }.
+        self assert: s text equals: 'shop := (|
+    left := 9.
+    + other = ( ^ (| deep = other |) ).
+    parent* = base.
+    deep = (| two = (| x = 3 |). four = 4 |).
+    all = { (| inner = 1 |) }.
+    three = 3
+|).
+
+"A note."
+shop addSlots: (| sellOne = ( self sell: 1 ). five = ( 5 ) |).
+traits array addSlot: foo = ( 5 ).
+self addSlots: (| more = 1 |).
+e := (|
+    six = 6.
+|).
+(3 + 4) printLine.
+z := 1.
+' ).
+    testAddedOnALine = ( | s |
+        s := texts reading: 'a := (|\n    b = 1\n|)' named: 'a'.
+        s := s changed: { s addition: 'c = 2' to: (self node: #(a) in: s). s addition: 'd = 3' to: (self node: #(a) in: s) } and: {}.
+        self assert: s text equals: 'a := (|\n    b = 1.\n    c = 2.\n    d = 3\n|)' ).
+    testWrong = ( self should: [ texts reading: 'a := ' named: 'a' ] raise: #syntax ).
+
+    testAsSource = (
+        self assert: ((mirrors on: shop) asSource: #shop) equals: 'shop := (|
+    left := 7.
+    items := traits list withAll: { #tea. ''green tea'' }.
+    deep = (|
+        one = 1.
+        up := nil.
+    |).
+    sell: n = ? ''Take so many'' example: (sell: 0) = 7 (
+        left := left - n.
+        ^ left ).
+    kinds = traits array.
+|).
+shop deep addSlots: (| up := shop |).
+' ).
+    testWritesEachOnce = ? 'What several have is written once, first, and named after' ( | w a b |
+        a := (| n = 1 |).
+        b := (| parent* = a. both := { a. nil }. s := (sets withAll: #(1)). d := (dictionaries newFromPairs: { #k. a. 'x y'. -2.5 }) |).
+        b both at: 2 put: b.
+        w := writers new.
+        self assert: (w writeAll: { { #b. b }. { #a. a } }) equals: {
+            'a := (| n = 1 |).'.
+            'b := (|
+    parent* = a.
+    both := { a. nil }.
+    s := traits set withAll: { 1 }.
+    d := traits dictionary newFromPairs: { #k. a. ''x y''. -2.5 }.
+|).'.
+            'b both at: 2 put: b.' }.
+        self assert: w lost isEmpty ).
+    testValues = ( | w |
+        w := writers new.
+        #(#at:put: #+ 1 'it''s' 1.5 nil true ()) do: [ :each |
+            self assert: (w value: each at: w nowhere indent: 0) equals: each printString ].
+        self assert: (w value: 'a b' asSymbol at: w nowhere indent: 0) equals: '''a b'' asSymbol'.
+        self assert: (w value: '1' asSymbol at: w nowhere indent: 0) equals: '''1'' asSymbol'.
+        self assert: (w value: 1.0e300 * 1.0e300 at: w nowhere indent: 0) equals: '1.0e300 * 1.0e300'.
+        self assert: (w value: ({} new: 450) at: w nowhere indent: 0) lines size equals: 450.
+        self assert: w lost isEmpty ).
+    testLost = ? 'What no text makes is told of' ( | w |
+        w := writers new.
+        self assert: (w write: (| a = { 1. [ 3 ] } |) as: #x) equals: { 'x := (| a = { 1. nil } |).' }.
+        self assert: w lost asArray equals: { { '(x a at: 2)'. 'block' } } ).
+    testWhatAModelWrote = ? 'The purpose of a method is part of it' ( | o m |
+        o := (| a = ( ^ 3 ). b: n = ( ^ n ) |).
+        m := mirrors on: o.
+        m intentOf: #a put: 'It is three'.
+        m examplesOf: #a put: { 'a = 3' }.
+        self assert: (writers method: #a of: m) equals: 'a = ? ''It is three'' example: (a = 3) ( ^ 3 )'.
+        self assert: (writers method: #b: of: m) equals: 'b: n = ( ^ n )' ).
+|).
+sources run check.
+"What is written of an object makes one like it, here with other names at hand."
+once := (traits mirror on: shop) asSource: #again.
+place := (| traits = traits |).
+((traits mirror on: place) evaluate: once) first printLine.
+(((traits mirror on: place again) asSource: #again) = once) printLine.
+(place again sell: 3) printLine.
+(place again deep up == place again) printLine.
+"The libraries are read as they are written."
+#('kernel/array.skep' 'lib/find.skep' 'lib/source.skep' 'lib/package.skep') do: [ :each | | s |
+    s := traits source reading: (files read: console folder , '/../' , each) named: each.
+    (s written allSatisfy: [ :w | w text = (s text copyFrom: w from + 1 to: w to) and: [ w text size > 0 ] ]) printLine.
+    ((s changed: {} and: {}) text = s text) printLine ].

@@ -1,0 +1,14 @@
+"The shelf."
+
+shelf := (|
+    left := 7.
+    "What one costs."
+    price = 3.
+
+    "Take so many, and answer how many are left."
+    sell: n = (
+        n > left ifTrue: [ ^ self error: 'only ' , left printString , ' left' ].
+        left := left - n.
+        ^ left ).
+    time = clock.
+|).

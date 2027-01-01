@@ -1,0 +1,10 @@
+"What is sold."
+(|
+    name = 'stock'.
+    version = '1.0'.
+    intent = 'What is on the shelves, and who bought it'.
+    files = #( 'shelf.skep' 'till.skep' ).
+    needs = #( 'money 1.2' ).
+    asks = #( clock ).
+    offers = #( shelf till ).
+|)

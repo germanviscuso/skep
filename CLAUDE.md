@@ -79,6 +79,10 @@ lib/noise.skep  the handshake two images begin with (Noise, NK)
 lib/view.skep   an object as data for whoever is to show it, and what is
                 changed in it as text: mirrors, also from another vat
 lib/find.skep   who has a message and who sends it, looked for in the objects
+lib/source.skep where things stand in a text of Skep, that text with some of it
+                changed, and the text that makes an object
+lib/package.skep  packages: folders of source that an image loads, changes,
+                writes and takes out
 lib/editor.skep the editor in a browser: the desk, a vat that has what is
                 on the page, makes it and does what is pressed
 lib/editpage.skep  its page: HTML, style, and the script a browser runs
@@ -116,6 +120,7 @@ tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
 tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
                 change to the language a model must know is a change to
                 its primer
+examples/       packages to try, and what tests/package.skep copies
 tests/          *.skep with *.expected; NAME.replies answers the `model`
                 port for test NAME; libraries.txt names the tests that
                 need something from lib/. run_*.skep are not tests but

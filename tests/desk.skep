@@ -145,6 +145,17 @@ pressing := (|
                 self assert: n equals: 8.
                 self assert: (desk changes last at: 3) equals: 'twice:'.
                 self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ).
+    testPackages = ? 'What a package has that its files do not say is written from the page' (
+        desk packages: (|
+            cards = ( ^ { { 'money'. '1.4'. {}. nil }. { 'stock'. '1.0'. (written ifTrue: [ {} ] ifFalse: [ { 'shelf sell: changed' } ]). nil } } ).
+            written := false.
+            have: aName do: selector = ( written := true. ^ { aName = 'stock' and: [ selector == #write ]. 1 } ) |).
+        desk look.
+        ^ (self shows: 'shelf sell: changed' in: 'changes') whenResolved: [ :x |
+            self assert: ((self part: 'vats') includesSubstring: '1 changed').
+            self press: 'Write into its files' in: 'changes' after: 'files-stock'.
+            (self shows: '1 slot written into the files of stock' in: 'work') whenResolved: [ :y |
+                self until: [ ((self part: 'changes') includesSubstring: 'shelf sell: changed') not ] ] ] ).
     testOldButton = ? 'What is pressed on a page that has changed since is not done' ( | html |
         ^ self openShop whenResolved: [ :x |
             html := self part: 'panes'.

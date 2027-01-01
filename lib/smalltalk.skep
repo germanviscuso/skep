@@ -81,6 +81,18 @@ traits string addSlots: (|
     notEmpty = ( self isEmpty not ).
     first = ( self at: 1 ).
     last = ( self at: self size ).
+    "The pieces between the characters of a text, or between spaces and the
+     ends of lines; none of them is empty."
+    substrings: marks = ( | out from set |
+        set := self setOf: marks.
+        out := {}.
+        from := 1.
+        1 to: self size + 1 do: [ :i |
+            (i > self size or: [ self is: i in: set ]) ifTrue: [
+                i > from ifTrue: [ out := out , { self copyFrom: from to: i - 1 } ].
+                from := i + 1 ] ].
+        ^ out ).
+    substrings = ( ^ self substrings: ' \t\r\n' ).
     "In small letters, and in capitals: those of the Latin alphabet as Europe
      writes it, of Greek and of Cyrillic. What has no other form stays, and so
      does a letter that would become two. Of bytes only the letters of ASCII

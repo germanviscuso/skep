@@ -155,7 +155,11 @@ traits mirror addSlots: (|
      if there was none. how it is now }. What a data slot is to hold is
      worked out with `traits` and the subject's own slots at hand; code
      that comes this way can name no primitive."
-    define: aText = ( self define: aText in: (| |) ).
+    define: aText = ( self define: aText in: place ).
+    "The object whose slots are at hand then, for this mirror and those it
+     answers: none, unless it was told of one."
+    place = (| |).
+    within: anObject = ( (| parent* = self. place = anObject |) ).
     "The same, with the slots of another object at hand too: the top
      level's, for one."
     define: aText in: aPlace = ( | whole parts made names before |

@@ -1,0 +1,8 @@
+"Sums of money."
+(|
+    name = 'money'.
+    version = '1.4'.
+    intent = 'Sums that know what they are of, and print so'.
+    files = #( 'money.skep' ).
+    offers = #( rate euros ).
+|)

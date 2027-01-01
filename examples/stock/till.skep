@@ -1,0 +1,9 @@
+"The till, which knows the shelf."
+till := (|
+    shelf = shelf.
+    euros = money euros.
+    worth = ( ^ euros of: shelf left * shelf price ).
+|).
+
+"Of use here."
+traits array addSlots: (| total = ( ^ self inject: 0 into: [ :a :b | a + b ] ) |).
