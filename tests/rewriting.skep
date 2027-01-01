@@ -53,11 +53,11 @@ synth attempts: 1.
 "The check runs inside the attempt, where a port is refused unless it
  was named."
 [ shop rewrite: #price: because: 'no reason'
-       ensuring: [ (imagePort ask: 'leaving') = '0' ] ]
+       ensuring: [ (imagePort ask: 'exiting') = '0' ] ]
     onError: [ :e | e message printLine ].
 (shop rewrite: #price: because: 'say that it answers'
       asking: { imagePort }
-      ensuring: [ (imagePort ask: 'leaving') = '0' ]) printLine.
+      ensuring: [ (imagePort ask: 'exiting') = '0' ]) printLine.
 
 "The model is asked outside the attempt. Inside one of the caller's own
  it is a port like any other: refused, or named. And a rewrite that was

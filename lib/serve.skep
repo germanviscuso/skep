@@ -306,7 +306,7 @@ traits server addSlots: (|
      that holds the image is told to end."
     stop = (
         door close.
-        image leave.
+        image exit.
         ^ nil ).
     printString = ( 'a server' ).
 |).

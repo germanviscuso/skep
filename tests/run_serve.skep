@@ -143,4 +143,4 @@ failed ifFalse: [
             failed := true ] ].
 server notNil ifTrue: [ processes run: 'kill ' , server , ' 2>/dev/null' ].
 processes run: 'rm -rf ' , (processes quote: tmp).
-image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

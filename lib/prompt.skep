@@ -89,7 +89,7 @@ traits prompt addSlots: (|
     ask: aPath file: aName in: aLobby = ( | text |
         text := [ aLobby files read: aName ] onError: [ :e |
             aLobby console complain: 'skep: cannot read ' , aName , '\n'.
-            ^ aLobby image leave: 1 ].
+            ^ aLobby image exit: 1 ].
         ^ self ask: aPath eval: text in: aLobby ).
     "`skep --ask PATH --stop`: have the server end."
     stop: aPath in: aLobby = (
@@ -100,13 +100,13 @@ traits prompt addSlots: (|
             (e message startsWith: 'no image is served')
                 ifTrue: [ ^ self nobodyAt: aPath in: aLobby ].
             aLobby console complain: 'skep: the image no longer answers\n'.
-            ^ aLobby image leave: 1 ].
+            ^ aLobby image exit: 1 ].
         (r at: 2) print.
-        (r at: 1) ifFalse: [ aLobby image leave: 1 ].
+        (r at: 1) ifFalse: [ aLobby image exit: 1 ].
         ^ nil ).
     nobodyAt: aPath in: aLobby = (
         aLobby console complain: 'skep: no image is served at ' , aPath , '\n'.
-        ^ aLobby image leave: 1 ).
+        ^ aLobby image exit: 1 ).
     printString = ( 'a prompt' ).
 |).
 
@@ -116,7 +116,7 @@ traits promptRemote addSlots: (|
     evaluateInTurns: aText = ( | r |
         r := [ asker evaluate: aText ] onError: [ :e |
             console complain: 'skep: the image no longer answers\n'.
-            image leave: 1.
+            image exit: 1.
             ^ { false. ''. 0 } ].
         ^ { r at: 1. r at: 2. 0 } ).
 |).
@@ -184,10 +184,10 @@ traits promptTerminal addSlots: (|
                 self after ] ).
     "The image may have been told to leave by what was just run."
     after = (
-        (imagePort ask: 'leaving') = '1' ifTrue: [ ^ self over ].
+        (imagePort ask: 'exiting') = '1' ifTrue: [ ^ self over ].
         ^ self next ).
     leave = (
-        imagePort ask: 'leave'.
+        imagePort ask: 'exit'.
         ^ self over ).
     over = (
         own ifTrue: [ vats current end ].

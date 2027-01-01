@@ -123,19 +123,19 @@ pinger := traits vat start: (|
 "A port is not asked inside an attempt, unless the attempt names it: what
  a port does could not be undone. Every attempt that is open must have
  named it."
-(shop attempt: [ imagePort ask: 'leaving' ]
+(shop attempt: [ imagePort ask: 'exiting' ]
     ensuring: [ true ]
     otherwise: [ :why | why ]) printLine.
-(shop attempt: [ imagePort ask: 'leaving' ]
+(shop attempt: [ imagePort ask: 'exiting' ]
     asking: { imagePort }
     ensuring: [ true ]
     otherwise: [ :why | why ]) printLine.
-(shop attempt: [ image isLeaving ]
+(shop attempt: [ image isExiting ]
     asking: { image }
     ensuring: [ true ]
     otherwise: [ :why | why ]) printLine.
 (shop attempt: [
-        shop attempt: [ imagePort ask: 'leaving' ]
+        shop attempt: [ imagePort ask: 'exiting' ]
             asking: { imagePort }
             ensuring: [ true ]
             otherwise: [ :why | why ] ]

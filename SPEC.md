@@ -2680,7 +2680,7 @@ answers of a port and not names put into the image by the host, so
 nothing new enters an image that does not ask, and a journal has them
 like any answer.
 
-`image leave: N` ends the program with status N, and `image leave` with
+`image exit: N` ends the program with status N, and `image exit` with
 0. Leaving takes effect when the statement that asked has been run:
 what is left of a file is not read. (It was read to its end before, and
 only a prompt or a served image took any notice.)
@@ -2996,7 +2996,7 @@ What made it possible, each of which is there for its own sake too:
   done with it is Skep code. It is each vat's own and is in a saved
   image.
 - *Streams* (`lib/stream.skep`), for the text an answer is built from.
-- *`image leave`*, by which an image tells the program that holds it to
+- *`image exit`*, by which an image tells the program that holds it to
   end: what `stop` comes to.
 
 **What a statement from outside may do.** Its method is made from parts,
@@ -4200,9 +4200,9 @@ chat.
    synthesiser, and through it the port.
 6. Garbage cycles that span vats. Current plan: vats have explicit lifetimes
    under supervisors, as in Erlang.
-7. The name. No programming language is called Skep, but a small tool for
-   sandboxing coding agents was published on PyPI as `skep` in November 2026
-   and installs a `skep` command.
+7. The name. Decided 1 January 2027: it stays Skep. No programming language is
+   called that, but a small tool for sandboxing coding agents was published on
+   PyPI as `skep` in November 2026 and installs a `skep` command.
 8. Conditions. Inlined control flow accepts only `true` and `false`
    (section 4). The alternative is to fall back to a real send for any
    other receiver, which costs a little speed and keeps every object free

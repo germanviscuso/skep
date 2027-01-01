@@ -621,7 +621,7 @@ other kind. The steps, each of which leaves something that can be used:
 - [x] For it: a top-level statement compiled by the compiler in Skep
       (`statement:from:`, `run:in:`), where a vat's printing goes as
       something Skep code sets (`traits mirror output:`), streams
-      (`lib/stream.skep`), `image leave`
+      (`lib/stream.skep`), `image exit`
 - [x] A statement that fails in a served image kept for the debugger, as
       at the prompt: each statement has a turn of its own
       (`evaluateInTurns:`), the next asker finds the failed one as
@@ -695,7 +695,7 @@ a journal records.
 - [ ] Files that keep to a directory whatever links are in it (the host
       must do it); a file read or written in pieces; watching for change
 - [x] What a program is told: `console arguments`, `console program`,
-      `console folder`; `image leave: status`
+      `console folder`; `image exit: status`
 - [ ] The environment as something asked for (tools read it by running
       `printf`)
 - [ ] Timers, and a clock that only counts forward
@@ -900,7 +900,7 @@ take one from somebody else.
       several numbers taken as one, texts brought to one form (NFC), and
       names in a program with letters beyond ASCII
 - [ ] Ports of what exists, where the licence allows and with its
-      notice kept: from other Smalltalks (collections, streams, a test
+      notice kept (`THIRD-PARTY.md`): from other Smalltalks (collections, streams, a test
       framework), and from Python where a library is mostly logic
 
 ### L5: packages
@@ -1112,5 +1112,4 @@ host's compiler for nothing. Weighed against what Skep is:
 
 - Errors can be caught but there is no cleanup on the way out of an
   abandoned block.
-- No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

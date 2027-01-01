@@ -1915,12 +1915,12 @@ static size_t run_text_len;
  * is. Saving is something done, not something learned, so it is done for
  * real under --replay too.
  *
- * Asked "leave", the program is to end when the statement that is
+ * Asked "exit", the program is to end when the statement that is
  * running has been run: a file is read no further, a prompt stops
- * asking, a served image stops serving. "leave N" is the same with N as
+ * asking, a served image stops serving. "exit N" is the same with N as
  * the program's status, which is how a tool says that something failed.
  *
- * Asked "leaving", it answers 1 if the program has been asked to end
+ * Asked "exiting", it answers 1 if the program has been asked to end
  * and 0 if not.
  *
  * Asked "settled", it answers nothing, and not at once: when the image
@@ -1963,16 +1963,16 @@ static const char *save_image(const char *path, uint64_t asker)
 static void serve_image(SkepVat *vat, const char *text, size_t len)
 {
     char path[1024];
-    if (len >= 5 && memcmp(text, "leave", 5) == 0 &&
-        (len == 5 || (len <= 9 && text[5] == ' '))) {
+    if (len >= 4 && memcmp(text, "exit", 4) == 0 &&
+        (len == 4 || (len <= 8 && text[4] == ' '))) {
         int status = 0;
-        for (size_t i = 6; i < len; i++) {
+        for (size_t i = 5; i < len; i++) {
             if (text[i] < '0' || text[i] > '9')
                 status = 256;
             else if (status < 256)
                 status = status * 10 + (text[i] - '0');
         }
-        if (len == 6 || status > 255) {
+        if (len == 5 || status > 255) {
             skep_reply_error(vat, "a program's status is from 0 to 255");
             return;
         }
@@ -1981,7 +1981,7 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         skep_reply(vat, "", 0);
         return;
     }
-    if (len == 7 && memcmp(text, "leaving", 7) == 0) {
+    if (len == 7 && memcmp(text, "exiting", 7) == 0) {
         skep_reply(vat, leaving ? "1" : "0", 1);
         return;
     }
@@ -2013,7 +2013,7 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
     }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
         skep_reply_error(vat, "the image port is asked 'save FILE', "
-                              "'leave', 'leave N', 'leaving', 'settled', "
+                              "'exit', 'exit N', 'exiting', 'settled', "
                               "'text', 'next', 'report TEXT', 'failed' "
                               "or 'statement N'");
     } else if (len - 5 >= sizeof path) {
@@ -2140,7 +2140,7 @@ static int is_settled(const char *text, size_t len)
  * is a reply of a model's. */
 static int is_runners(const char *text, size_t len)
 {
-    return (len == 7 && memcmp(text, "leaving", 7) == 0) ||
+    return (len == 7 && memcmp(text, "exiting", 7) == 0) ||
            (len == 6 && memcmp(text, "failed", 6) == 0) ||
            (len == 4 && memcmp(text, "text", 4) == 0) ||
            (len == 11 && memcmp(text, "statement ", 10) == 0) ||

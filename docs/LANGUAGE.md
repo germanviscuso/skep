@@ -3051,7 +3051,7 @@ options and all. `console arguments` answers it:
 ```
 $ cat greet.skep
 told := console arguments.
-told isEmpty ifTrue: [ 'usage: skep greet.skep NAME...' printLine. image leave: 2 ].
+told isEmpty ifTrue: [ 'usage: skep greet.skep NAME...' printLine. image exit: 2 ].
 told do: [ :each | ('hello, ' , each) printLine ].
 $ build/skep greet.skep Ada "Grace Hopper"
 hello, Ada
@@ -3061,8 +3061,8 @@ usage: skep greet.skep NAME...
 status 2
 ```
 
-`image leave: 2` ends the program with that status once the statement it
-is in has been run: nothing more of the file is read. `image leave` is
+`image exit: 2` ends the program with that status once the statement it
+is in has been run: nothing more of the file is read. `image exit` is
 the same with status 0. `console program` is the file as the command
 line had it, and `console folder` the directory it is in, which is how a
 tool finds what lies beside it.
@@ -4155,7 +4155,7 @@ It answers whether every statement went well and what a prompt would
 have shown. The statements are compiled by the compiler in Skep (section
 8), one at a time: `traits compiler statement: text from: 0` answers the
 parts of the first and how far it read, and `run: parts in: lobby` runs
-them at that top level. `image leave` ends the program that holds the
+them at that top level. `image exit` ends the program that holds the
 image when the statement is done; it is what a served image does when it
 is told to stop.
 
@@ -4395,8 +4395,8 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
-the vat's printing goes. `image leave` ends the program, and `image
-leave: 1` with that status. The image: `save:` `vats` `text` (section 15).
+the vat's printing goes. `image exit` ends the program, and `image
+exit: 1` with that status. The image: `save:` `vats` `text` (section 15).
 An error: `message` `trace` `wholeTrace` `summary` (section 10). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
@@ -4898,7 +4898,7 @@ and no prompt, and stays up for as long as the editor is open:
 build/skep --load work.image -e "editor open"
 ```
 
-`image save: 'work.image'` and then `image leave`, in the workspace, save it
+`image save: 'work.image'` and then `image exit`, in the workspace, save it
 and end it. Closing the page ends nothing.
 
 `editor openOn: 9000` takes another port and `editor openOn: 0` any that is

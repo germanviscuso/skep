@@ -27,7 +27,7 @@
 told := console arguments.
 told isEmpty ifTrue: [
     'usage: skep tests/run_tests.skep path/to/skep [--update | --kernel]' printLine.
-    image leave: 2 ].
+    image exit: 2 ].
 bin := told at: 1.
 mode := told size > 1 ifTrue: [ told at: 2 ] ifFalse: [ '' ].
 alone := mode = '--kernel'.
@@ -145,14 +145,14 @@ names do: [ :name | | file port |
                             name , ' (' , (how at: 1) , ')'.
                             skep , ' --keep-going ' , (how at: 2) , port , file.
                             dir , '/' , name , '.expected' } ] ] ] ].
-mode = '--update' ifTrue: [ processes run: 'rm -rf ' , (quoted value: tmp). image leave ].
+mode = '--update' ifTrue: [ processes run: 'rm -rf ' , (quoted value: tmp). image exit ].
 together value: asked contents.
 alone ifTrue: [
     processes run: 'rm -rf ' , (quoted value: tmp).
     failed
         ifTrue: [ 'some tests FAILED' printLine ]
         ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
-    image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]) ].
+    image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]) ].
 
 "What --stats says of a run: its last line that counts things."
 stats := [ :flags | | line |
@@ -633,4 +633,4 @@ processes run: 'rm -rf ' , (quoted value: tmp).
 failed
     ifTrue: [ 'some tests FAILED' printLine ]
     ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
-image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

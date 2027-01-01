@@ -18,7 +18,7 @@
 told := console arguments.
 told size < 2 ifTrue: [
     'usage: skep bench/against.skep path/to/skep-before path/to/skep-after [RUNS]' printLine.
-    image leave: 2 ].
+    image exit: 2 ].
 before := told at: 1.
 after := told at: 2.
 runs := told size > 2 ifTrue: [ (told at: 3) asInteger ] ifFalse: [ 11 ].

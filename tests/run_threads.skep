@@ -23,7 +23,7 @@
 told := console arguments.
 told isEmpty ifTrue: [
     'usage: skep tests/run_threads.skep path/to/skep [TIMES]' printLine.
-    image leave: 2 ].
+    image exit: 2 ].
 bin := told at: 1.
 times := told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 5 ].
 dir := console folder , '/threads'.
@@ -121,4 +121,4 @@ processes run: 'rm -rf ' , (quoted value: tmp).
 failed
     ifTrue: [ 'some thread tests FAILED' printLine ]
     ifFalse: [ ('ok: ' , count printString , ' runs on several threads') printLine ].
-image leave: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
