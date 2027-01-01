@@ -203,7 +203,7 @@ traits mirror addSlots: (|
      that first message. (A step from a halt sends the message that comes
      next, and that is `yourself`.)"
     debug: aText = ( | made answer |
-        made := [ compilers statement: '[ self halt. self yourself. ' , aText , '\n] value' from: 0 ] onError: [ :e | ^ { false. e message. nil } ].
+        made := [ compilers statement: placers opening , aText , placers closing from: 0 ] onError: [ :e | ^ { false. e message. nil } ].
         made := made at: 1.
         "The block is what is looked at, and has the text to show."
         (made at: 6) do: [ :each |
@@ -211,6 +211,7 @@ traits mirror addSlots: (|
         vats current haltOnError: true.
         answer := { self run: (self methodFrom: made) on: subject }.
         ^ { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ).
+    placers = traits placer.
     begin = ( | all |
         all := vats current halted.
         (all isEmpty not and: [ (self isDebugging: all last) and: [ all last reason == #halt ] ]) ifTrue: [ all last step ].
@@ -237,7 +238,11 @@ traits mirror addSlots: (|
      and a context, the running one first, as
 
      { what it is. on what it runs. its text. its variables, each { name. what
-       it holds }. can its method be changed from here }.
+       it holds }. can its method be changed from here. where the message it
+       is at begins in the text. and where that ends }.
+
+     with nil for the last two if nobody can say, as in those further down
+     than somebody will look.
 
      The turn crosses as a reference and is given back to say which is
      meant."
@@ -245,20 +250,31 @@ traits mirror addSlots: (|
         vats current halted do: [ :turn | (self isPast: turn) ifTrue: [ (self <- retry: turn) whenBroken: [ :e | nil ] ] ].
         ^ (vats current halted reject: [ :turn | self isPast: turn ]) collect: [ :turn |
             { turn. turn message. turn where. turn canRetry. turn canProceed.
-              (self stackOf: turn) collect: [ :each | self contextEntry: each ] } ] ).
+              self contextsOf: turn } ] ).
+    contextsOf: aTurn = ( | all out |
+        all := self stackOf: aTurn.
+        out := all copy.
+        1 to: all size do: [ :n | out at: n put: (self contextEntry: (all at: n) of: aTurn number: n) ].
+        ^ out ).
     "Without what handed the vat the message, which is no part of what it was
      asked."
     stackOf: aTurn = ( | all |
         all := aTurn stack.
         (self isDebugging: aTurn) ifTrue: [ ^ all reject: [ :c | c isStatement ] ].
         ^ (all last selector == #deliver:to:with:) ifTrue: [ all copyFrom: 1 to: all size - 1 ] ifFalse: [ all ] ).
-    contextEntry: c = ( ^ {
-        c printString.
-        self shown: c receiver most: 60.
-        "(What the workspace runs keeps no text.)"
-        ([ c source ] onError: [ :e | nil ]) ifNil: [ '' ].
-        c names collect: [ :name | { name asString. self shown: (c tempNamed: name) most: mostText } ].
-        (self homeOf: c) notNil } ).
+    contextEntry: c of: aTurn number: n = ( | place |
+        "(A statement keeps no text.)"
+        place := n > mostPlaces ifTrue: [ nil ] ifFalse: [ [ aTurn placeOf: c ] onError: [ :e | nil ] ].
+        place isNil ifTrue: [ place := { ([ c source ] onError: [ :e | nil ]) ifNil: [ '' ]. nil. nil } ].
+        ^ {
+            c printString.
+            self shown: c receiver most: 60.
+            place at: 1.
+            c names collect: [ :name | { name asString. self shown: (c tempNamed: name) most: mostText } ].
+            (c isBlock or: [ (self homeOf: c) isNil ]) not.
+            place at: 2.
+            place at: 3 } ).
+    mostPlaces = 20.
     "A mirror on the object that has the method a context runs, or nil: there
      is none for a statement, or if the slot has another method by now."
     homeOf: c = ( | holder |

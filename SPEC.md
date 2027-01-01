@@ -3854,6 +3854,13 @@ pages of other sites post. The page may load nothing from elsewhere and run
 no script but its own, and what comes from objects is escaped where it is
 painted, which is in one method.
 
+**Opening it.** `open` has the machine's browser go there (`open` on a Mac,
+`xdg-open` elsewhere; a command, so no primitive and nothing in the host),
+if its console is a terminal, which was not reached with `ssh`, and there is
+a screen. What a command is told can be seen by whoever else uses the
+machine. So the browser is given a ticket in place of the key: it is as good
+as the key the first time and nothing after.
+
 **Halted turns** are asked of each vat that has any, by its mirror:
 `turns` answers them with their contexts as data, and the turn itself as a
 reference to be given back. Who has a turn go on becomes that turn, so what
@@ -3871,8 +3878,23 @@ the statements in a block that halts first, so that stepping is the one there
 is (section 11) and the VM has nothing new. What ran the block is not shown,
 and a step past the end of the statements goes on by itself.
 
-Not there: the line a context is at, and code run in one (the VM has
-neither).
+**Where a context is** is marked in its text (`lib/place.skep`): the message
+it is about to send, or waits for, from what it is sent to until its last
+argument. That is narrower than a line, and an expression over several lines
+is marked whole. The VM has a place in the code and knows of no text, and a
+method keeps no table from the one to the other: it would be in every method
+of every image for what is asked of a few, when something is debugged. The
+compiler is deterministic, so the text is compiled again, by a clone of the
+compiler that writes down for each message which part of the text it was made
+from, and what comes out is believed only if it is the same code to the byte.
+`tests/place.skep` does that to every method that is built in. A block's
+method is found among those in the text by its code. Two that are written
+alike are told apart by which of them is in the message that the method
+around them waits for; if both are, nobody can say, and nothing is marked.
+The page marks with the browser's highlights and not with the selection,
+which belongs to who is writing. It took no C.
+
+Not there: code run in a context (the VM has no such thing).
 
 **Who has a message and who sends it** (`lib/find.skep`) is found by going
 through the objects, from the first by their slots and by what arrays hold,

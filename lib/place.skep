@@ -1,0 +1,176 @@
+"Where a turn stands in the text of what it runs.
+
+     aTurn placeOf: aContext      { text. from. to }, or nil if nobody can say
+
+ The text is that of the context's method, and what stands between the two
+ places, counted from 0, is the message the context is at: the one it is
+ about to send or, if something it called is still running, the one it waits
+ for.
+
+ A method does not keep where its instructions came from. The compiler reads
+ the same text the same way every time, so the text is read again, by a
+ compiler that writes down what each message it compiles is written as. Only
+ code that is the same to the byte is believed."
+"(It is a clone of the compiler for the reason lib/source.skep gives.)"
+traits addSlots: (| placer = traits compiler clone |).
+
+traits placer addSlots: (|
+    proto = traits placer.
+    growing = traits list.
+    "What a text that is debugged stands in (`debug:`, lib/view.skep): a
+     block that halts before its first message."
+    opening = '[ self halt. self yourself. '.
+    closing = '\n] value'.
+    "Where the expression that is being read begins, and the function that
+     was begun first, which is the one around all others."
+    began := 0.
+    outermost := nil.
+
+    lastEnd = ( (starts at: tokAt - 1) + (lens at: tokAt - 1) ).
+    "The instruction that begins at a place in the code is what is written
+     from `began` to where the text has been read."
+    note: at = ( self forget: at. fn places add: { at. began. self lastEnd } ).
+    forget: at = ( | all |
+        all := fn places.
+        [ all isEmpty not and: [ (all last at: 1) >= at ] ] whileTrue: [ all removeLast ] ).
+
+    "--------------------------------------------- what the compiler does, noted"
+
+    noteSend: name args: argc = ( | at l |
+        at := fn ncode.
+        self oldSend: name args: argc.
+        self note: at.
+        "A loop that is written out counts, and that is shown as the head of
+         the loop, where it compares: the body is over by then."
+        (name == #+ and: [ (types at: tokAt - 1) == #rbrack ]) ifTrue: [
+            l := fn places last.
+            fn places do: [ :each | (each size = 4 and: [ (each at: 2) = began ]) ifTrue: [ l at: 3 put: (each at: 3) ] ] ].
+        ((name == #<= or: [ name == #< ]) and: [ (types at: tokAt - 1) == #keyword or: [ (types at: tokAt - 1) == #bar ] ]) ifTrue: [
+            l := fn places removeLast.
+            fn places add: { l at: 1. l at: 2. l at: 3. name } ] ).
+    notePrim: name args: argc = ( | at | at := fn ncode. self oldPrim: name args: argc. self note: at ).
+    noteUnary = ( | was | was := began. began := tokStart. self oldUnary. began := was ).
+    noteBinary = ( | was | was := began. began := tokStart. self oldBinary. began := was ).
+    noteKeyword = ( | was | was := began. began := tokStart. self oldKeyword. began := was ).
+    "An assignment to a slot is a message as well."
+    noteExpr = ( | was assigns name |
+        was := began.
+        began := tokStart.
+        assigns := tokType == #ident and: [ self peekIsAssign ].
+        name := tokValue.
+        self oldExpr.
+        (assigns and: [ (self resolve: name) isNil ]) ifTrue: [ self note: fn ncode - 4 ].
+        began := was ).
+    "One of a cascade is shown without what it is sent to."
+    noteMessage = ( began := tokStart. ^ self oldMessage ).
+    noteCascade = ( | was all at |
+        was := began.
+        all := fn places.
+        at := sendRecvAt.
+        "The compiler puts two bytes in there."
+        all := all select: [ :each | (each at: 1) >= at ].
+        self oldCascade.
+        all do: [ :each | each at: 1 put: (each at: 1) + 2 ].
+        began := was ).
+    noteEventual = ( | was | was := began. self oldEventual. began := was. self note: fn ncode - 3 ).
+    noteEnd: cp = ( | stands |
+        stands := self oldEnd: cp.
+        stands ifFalse: [ self forget: fn ncode ].
+        ^ stands ).
+    noteBlock = ( | from b |
+        from := tokStart.
+        self oldBlock.
+        b := fn lits at: fn lits size.
+        b from: from.
+        b to: self lastEnd ).
+    noteFunction: enclosing block: block = ( | f l |
+        f := self oldFunction: enclosing block: block.
+        l := growing new.
+        f addSlots: (| places = l. from := 0. to := 0 |).
+        outermost isNil ifTrue: [ outermost := f ].
+        ^ f ).
+
+    "--------------------------------------------- and what is asked of it"
+
+    in: aTurn at: c = ( ^ proto clone find: c in: aTurn ).
+    find: c in: aTurn = ( | read text home main isOpened shift f here |
+        read := self textOf: c.
+        read isNil ifTrue: [ ^ nil ].
+        text := read at: 1.
+        home := read at: 2.
+        isOpened := home notNil and: [ home isBlock ].
+        main := [ self functionOf: text isOpened: isOpened ] onError: [ :e | ^ { text. nil. nil } ].
+        shift := isOpened ifTrue: [ opening size ] ifFalse: [ 2 ].
+        f := c == home ifTrue: [ main ] ifFalse: [ self blockOf: c in: main of: home of: aTurn ].
+        (f notNil and: [ self is: f of: c ]) ifFalse: [ ^ { text. nil. nil } ].
+        here := self entryOf: f for: c in: aTurn.
+        here isNil ifTrue: [ ^ { text. nil. nil } ].
+        ^ { text. (here at: 2) - shift. (here at: 3) - shift } ).
+    "{ the text that a context's code was written in. the context whose text
+     it is }. A block has none of its own, unless it is one that is debugged:
+     its text is in that of the method around it, which may be over by now.
+     The object has the method, then."
+    textOf: c = ( | h m holder |
+        c source isNil ifFalse: [ ^ { c source. c } ].
+        c isBlock ifFalse: [ ^ nil ].
+        h := c sender.
+        [ h isNil ] whileFalse: [
+            (h selector == c selector and: [ h receiver == c receiver and: [ h source notNil ] ]) ifTrue: [ ^ { h source. h } ].
+            h := h sender ].
+        holder := (mirrors on: c receiver) holderOf: c selector.
+        holder isNil ifTrue: [ ^ nil ].
+        m := (mirrors on: holder) sourceOf: c selector.
+        ^ m isNil ifTrue: [ nil ] ifFalse: [ { m. nil } ] ).
+    functionOf: text isOpened: aBoolean = (
+        aBoolean ifTrue: [ self statementIn: opening , text , closing from: 0 ] ifFalse: [ self object: text runtime: false ].
+        ^ (self within: outermost) at: 1 ).
+    "The methods and blocks written in one, without those in them."
+    within: f = ( | all |
+        all := growing new.
+        1 to: f lits size do: [ :i | (f kinds at: i) = 4 ifTrue: [ all add: (f lits at: i) ] ].
+        ^ all ).
+    blocksIn: f to: all = (
+        (self within: f) do: [ :each |
+            each isBlock ifTrue: [ all add: each. self blocksIn: each to: all ] ].
+        ^ all ).
+    "Blocks written alike have the same code. The one that runs is then the
+     one in the message that its method waits for, as a rule."
+    blockOf: c in: main of: home of: aTurn = ( | all at |
+        all := (self blocksIn: main to: growing new) select: [ :each | self is: each of: c ].
+        all size = 1 ifTrue: [ ^ all at: 1 ].
+        (all isEmpty or: [ home isNil or: [ (self is: main of: home) not ] ]) ifTrue: [ ^ nil ].
+        at := self entryOf: main for: home in: aTurn.
+        at isNil ifTrue: [ ^ nil ].
+        all := all select: [ :each | each from >= (at at: 2) and: [ each to <= (at at: 3) ] ].
+        ^ all size = 1 ifTrue: [ all at: 1 ] ifFalse: [ nil ] ).
+    is: f of: c = (
+        (c codeAt: f ncode) isNil ifFalse: [ ^ false ].
+        1 to: f ncode do: [ :i | (c codeAt: i - 1) = (f code at: i) ifFalse: [ ^ false ] ].
+        1 to: f lits size do: [ :i |
+            ((f kinds at: i) < 4 and: [ ((c literalAt: i - 1) = (f lits at: i)) not ]) ifTrue: [ ^ false ] ].
+        ^ true ).
+    "A turn stopped before an instruction that is to run, unless it asked to
+     be stopped; what called that waits after the one it ran."
+    entryOf: f for: c in: aTurn = ( | pc last |
+        pc := c pc.
+        (c == aTurn context and: [ aTurn reason ~~ #halt and: [ aTurn canRetry ] ]) ifTrue: [
+            f places do: [ :each | (each at: 1) >= pc ifTrue: [ ^ each ] ].
+            ^ nil ].
+        f places do: [ :each | (each at: 1) < pc ifTrue: [ last := each ] ].
+        ^ last ).
+|).
+
+{ { #emitSend:args:. #oldSend:args:. #noteSend:args: }. { #emitPrim:args:. #oldPrim:args:. #notePrim:args: }.
+  { #parseUnary. #oldUnary. #noteUnary }. { #parseBinary. #oldBinary. #noteBinary }.
+  { #parseKeyword. #oldKeyword. #noteKeyword }. { #parseExprInner. #oldExpr. #noteExpr }.
+  { #message. #oldMessage. #noteMessage }. { #parseCascade. #oldCascade. #noteCascade }.
+  { #parseEventual. #oldEventual. #noteEventual }. { #parseBlock. #oldBlock. #noteBlock }.
+  { #inlineEnd:. #oldEnd:. #noteEnd: }. { #newFunction:block:. #oldFunction:block:. #noteFunction:block: } } do: [ :names | | m |
+    m := traits mirror on: traits placer.
+    m install: (m method: (names at: 1)) as: (names at: 2).
+    m install: (m method: (names at: 3)) as: (names at: 1) ].
+
+traits halt addSlots: (|
+    placers = traits placer.
+    placeOf: aContext = ( ^ placers in: self at: aContext )
+|).

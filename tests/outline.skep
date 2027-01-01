@@ -144,7 +144,7 @@ away := (|
         ^ (m <- turns) whenResolved: [ :all | | turn |
             turn := all at: 1.
             self assert: (turn copyFrom: 2 to: 5) equals: { '''zork'' is not understood by an object'. 'add: could not send zork to (| n. add: |)'. true. true }.
-            self assert: (turn at: 6) equals: { { 'add:'. '(| n. add: |)'. 'add: k = ( | sum | sum := k + 1. ^ sum + self zork )'. { { 'k'. '4' }. { 'sum'. '5' } }. true } }.
+            self assert: (turn at: 6) equals: { { 'add:'. '(| n. add: |)'. 'add: k = ( | sum | sum := k + 1. ^ sum + self zork )'. { { 'k'. '4' }. { 'sum'. '5' } }. true. 41. 50 } }.
             self promise: ((m <- mirrorOn: #sum in: (turn at: 1) at: 1) <- title) equals: '5'.
             (m <- define: 'add: k = ( ^ k * n )' for: (turn at: 1) at: 1) whenResolved: [ :did |
                 self assert: ((did at: 2) at: 1) last equals: 'add: k = ( ^ k * n )'.

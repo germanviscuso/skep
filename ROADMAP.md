@@ -657,6 +657,8 @@ other kind. The steps, each of which leaves something that can be used:
       or the files read again, from the page
 - [x] Smalltalk's commands and their keys: do it, print it, inspect it,
       debug it, accept
+- [x] The message a turn is at, marked in the text of each context
+- [x] `editor open` has the machine's browser open it
 - [ ] And after: an outline of an image over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person

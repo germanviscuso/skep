@@ -24,4 +24,10 @@ vat 0 halted: 'zork' is not understood by nil
 vat 2 halted: 'zork' is not understood by an object
   in twice:
   in deliver:to:with:
-17 run, 17 passed
+vat 3 halted: 'zork' is not understood by an object
+  in twice:
+  in deliver:to:with:
+vat 3 halted: 'zork' is not understood by an object
+  in twice:
+  in deliver:to:with:
+20 run, 20 passed

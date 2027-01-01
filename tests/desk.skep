@@ -136,6 +136,7 @@ pressing := (|
         self press: 'Debug it' in: 'work' after: 'Workspace' with: { 'text'. 'shop sell: 1. shop left + 30' }.
         ^ (self shows: 'Step by step' in: 'turns') whenResolved: [ :x |
             self assert: ((self part: 'turns') includesSubstring: 'is about to send shop to').
+            self assert: ((self part: 'turns') includesSubstring: '<pre data-code data-at="0 4 here">shop sell: 1. shop left + 30</pre>').
             self assert: top shop left equals: 7.
             self press: 'Step over' in: 'turns' after: 'Step by step'.
             (self until: [ desk look. (self part: 'turns') includesSubstring: 'is about to send sell: to' ]) whenResolved: [ :y |
@@ -173,6 +174,20 @@ pressing := (|
                 self assert: n equals: 8.
                 self assert: (desk changes last at: 3) equals: 'twice:'.
                 self until: [ desk look. (self part: 'turns') isEmpty ] ] ] ).
+    testAgain = ? 'One that fails as it did before is another turn, and the same button is for that' ( | v |
+        v := vats start: (| twice: n = ( ^ self zork ) |).
+        v haltOnError: true.
+        p := v root <- twice: 4.
+        p whenBroken: [ :e | nil ].
+        ^ (self until: [ desk look. (self part: 'turns') includesSubstring: 'class="card halted"' ]) whenResolved: [ :x | | was |
+            was := self part: 'turns'.
+            self press: 'Retry' in: 'turns' after: 'halted'.
+            (v traits <- yourself) whenResolved: [ :y |
+                desk look.
+                (v traits <- yourself) whenResolved: [ :z |
+                    self assert: (self part: 'turns') equals: was.
+                    self press: 'Give it up' in: 'turns' after: 'halted'.
+                    (self until: [ desk look. (self part: 'turns') isEmpty ]) whenResolved: [ :w | v end ] ] ] ] ).
     testPackages = ? 'What a package has that its files do not say is written from the page' (
         desk packages: (|
             cards = ( ^ { { 'money'. '1.4'. {}. nil }. { 'stock'. '1.0'. (written ifTrue: [ {} ] ifFalse: [ { 'shelf sell: changed' } ]). nil } } ).
@@ -237,6 +252,44 @@ let := (|
                 (web post: place , 'do' text: '{"act":"look"}' type: 'application/json') whenResolved: [ :b |
                     self assert: b status equals: 403.
                     (desk <- close) whenResolved: [ :x | nil ] ] ] ] ).
+    "What a browser is told: (Our own client would go where it is sent.)"
+    told: aKey by: number = ( | c line all |
+        c := plain connectTo: 'localhost' port: number.
+        c write: 'GET /?key=' , aKey , ' HTTP/1.1\r\nHost: localhost:' , number printString , '\r\nConnection: close\r\n\r\n'.
+        all := growing new.
+        [ line := c readLine. line notNil and: [ line trimmed isEmpty not ] ] whileTrue: [
+            ((line startsWith: 'HTTP/') or: [ line startsWith: 'Set-Cookie' ]) ifTrue: [ all add: line trimmed ] ].
+        c close.
+        ^ all asArray ).
+    plain = sockets.
+    growing = traits list.
+    testTicket = ? 'What a browser is opened with lets in once' ( | desk |
+        desk := vats spawn: desks new.
+        ^ (desk <- listenOn: 0 key: 'sesame' sockets: port) whenResolved: [ :address | | number cookie |
+            number := (address copyFrom: 18 to: (address indexOf: '/' from: 9) - 1) asInteger.
+            cookie := 'Set-Cookie: skep-' , number printString , '=sesame; HttpOnly; SameSite=Strict; Path=/'.
+            (desk <- ticket: 'once') whenResolved: [ :x |
+                self assert: (self told: 'once' by: number) equals: { 'HTTP/1.1 303 See Other'. cookie }.
+                self assert: (self told: 'once' by: number) equals: { 'HTTP/1.1 403 Forbidden' }.
+                self assert: (self told: 'sesame' by: number) equals: { 'HTTP/1.1 303 See Other'. cookie }.
+                (desk <- close) whenResolved: [ :y | nil ] ] ] ).
+    editors = traits editor.
+    machine = processes.
+    testBrowser = ? 'A browser is asked for only where somebody sees it' ( | top |
+        top := (|
+            seen := true.
+            said := nil.
+            console = ( | s | s := seen. ^ (| isTerminal = s |) ).
+            quoting = machine.
+            processes = ( ^ self ).
+            quote: a = ( ^ quoting quote: a ).
+            run: a = ( said := a. ^ (| succeeded = true |) ) |).
+        self assert: ((editors on: top) browse: 'http://here/?key=it''s').
+        self assert: (top said startsWith: 'u=''http://here/?key=it''\\''''s''').
+        top said: nil.
+        top seen: false.
+        self deny: ((editors on: top) browse: 'http://here/').
+        self assert: top said isNil ).
 |).
 r := (traits testSuite of: { pressing. let }) run.
 r check.

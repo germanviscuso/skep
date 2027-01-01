@@ -41,6 +41,7 @@ traits context addSlots: (|
     pc = ( _CtxPc ).
     depth = ( _CtxDepth ).
     codeAt: n = ( _CtxCodeAt: n ).
+    literalAt: n = ( _CtxLiteralAt: n ).
     stackAt: n = ( _CtxStackAt: n ).
     instruction = ( | op |
         op := self codeAt: self pc.
@@ -52,7 +53,7 @@ traits context addSlots: (|
         argc := self codeAt: pc + 2.
         arguments := { } new: argc.
         1 to: argc do: [ :i | arguments at: i put: (self stackAt: argc - i + 1) ].
-        ^ { _CtxLiteralAt: (self codeAt: pc + 1). self stackAt: argc + 1. arguments } ).
+        ^ { self literalAt: (self codeAt: pc + 1). self stackAt: argc + 1. arguments } ).
     tempNamed: name = ( _CtxLocal: (self placeOf: name) ).
     tempNamed: name put: value = ( _CtxLocal: (self placeOf: name) Put: value ).
     "Whether it is a statement of the top level: what was entered at a

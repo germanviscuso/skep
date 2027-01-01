@@ -1,7 +1,9 @@
 "An editor for the image that is running, in a browser.
 
-     editor open.            the editor is at http://localhost:8017/?key=...
+     editor open.            a browser opens it, or you are told where it is
      editor openOn: 9000     another port; 0 is any that is free
+     editor address          http://localhost:8017/?key=...
+     editor opensBrowser: false      to be told only
      editor changes          a promise for all that was changed with it
      editor close
 
@@ -19,7 +21,7 @@
 
  Who can open the page has everything this image has, the machine's commands
  among it. So the site listens on this machine alone, and is only for who
- comes with the key that `open` tells, once; the browser keeps it. The text
+ comes with the key that is in its address, once; the browser keeps it. The text
  of objects is never taken for HTML, and the page may fetch nothing from
  elsewhere."
 traits addSlots: (| editor = (| |). editorDesk = (| |). editorPane = (| |). painter = (| |) |).
@@ -34,9 +36,10 @@ traits editor addSlots: (|
     "What the top level had when this was made is what the program was
      handed, and is shown apart."
     on: aLobby = (
-        (| parent* = proto. lobby = aLobby. desk := nil. given = aLobby slotNames |) ).
+        (| parent* = proto. lobby = aLobby. desk := nil. given = aLobby slotNames.
+           address := nil. opensBrowser := true |) ).
     open = ( self openOn: 8017 ).
-    openOn: aNumber = ( | key |
+    openOn: aNumber = ( | key ticket |
         desk isNil ifTrue: [
             desk := vats spawn: desks new.
             "A turn that fails is kept, as at the prompt, to be looked at."
@@ -45,11 +48,29 @@ traits editor addSlots: (|
                 lobby: lobby given: given mirror: (mirrors on: lobby) clock: lobby clockPort ].
         (lobby understands: #packages) ifTrue: [ desk <- packages: lobby packages ].
         key := lobby random hex: 16.
+        ticket := lobby random hex: 16.
         (desk <- listenOn: aNumber key: key sockets: lobby sockets port)
-            whenResolved: [ :address | ('the editor is at ' , address) printLine ]
+            whenResolved: [ :it |
+                address := it.
+                desk <- ticket: ticket.
+                (opensBrowser and: [ self browse: (it copyReplaceAll: key with: ticket) ])
+                    ifTrue: [ 'the editor is open in your browser (`editor address` is where)' printLine ]
+                    ifFalse: [ ('the editor is at ' , it) printLine ] ]
             whenBroken: [ :e | ('the editor could not be opened: ' , e message) printLine ].
         ^ self ).
-    close = ( desk isNil ifFalse: [ desk <- close ]. ^ self ).
+    "Have the machine's browser go to an address, and answer whether there was
+     one to ask: nobody may be there to see it, or may be on another machine.
+     (Others on this one can see what a command is told, so the address is
+     one that lets in once.)"
+    browse: aString = ( | p |
+        ((lobby understands: #processes) and: [ (lobby understands: #console) and: [ lobby console isTerminal ] ]) ifFalse: [ ^ false ].
+        p := lobby processes.
+        ^ (p run: 'u=' , (p quote: aString) , '
+            [ -z "$SSH_CONNECTION" ] || exit 1
+            if [ "$(uname)" = Darwin ]; then exec open "$u" > /dev/null 2>&1; fi
+            [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v xdg-open > /dev/null || exit 1
+            $(command -v setsid) xdg-open "$u" > /dev/null 2>&1 < /dev/null &') succeeded ).
+    close = ( desk isNil ifFalse: [ desk <- close ]. address := nil. ^ self ).
     "Each as { when, in microseconds since 1970. where. what. how it was
      written before. and after }: the oldest first."
     changes = ( ^ desk isNil ifTrue: [ {} <- yourself ] ifFalse: [ desk <- changes ] ).
@@ -119,11 +140,17 @@ traits painter addSlots: (|
     "A place to write in. While something is typed there it is left alone,
      until `saved` is another number."
     edit: aText name: aName saved: aNumber class: aClass hint: aHint = (
+        ^ self edit: aText name: aName saved: aNumber class: aClass hint: aHint at: nil ).
+    "The same with a place in it to be seen: see `placed:`."
+    edit: aText name: aName saved: aNumber class: aClass hint: aHint at: aPlace = (
         ^ self raw: '<div contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="true"';
             attribute: 'aria-label' is: aHint; attribute: 'data-hint' is: aHint;
             attribute: 'class' is: aClass; attribute: 'data-name' is: aName; attribute: 'data-key' is: aName;
             attribute: 'data-rev' is: aText hash printString; attribute: 'data-saved' is: aNumber printString;
-            raw: '>'; say: aText; raw: '</div>' ).
+            attribute: 'data-at' is: aPlace; raw: '>'; say: aText; raw: '</div>' ).
+    "A text of Skep to read, with a place in it or nil."
+    code: aText at: aPlace = (
+        ^ self raw: '<pre data-code'; attribute: 'data-at' is: aPlace; raw: '>'; say: aText; raw: '</pre>' ).
     "One line of it: Enter presses the button."
     line: aName hint: aHint = (
         ^ self raw: '<div contenteditable="plaintext-only" spellcheck="false" role="textbox" data-line';
@@ -178,7 +205,7 @@ traits editorDesk addSlots: (|
     new = ( | a b c d e f g h i |
         a := lists new. b := lists new. c := lists new. d := lists new.
         e := dictionaries new. f := dictionaries new. g := dictionaries new. h := dictionaries new. i := dictionaries new.
-        ^ (| parent* = proto. site := nil. key := nil.
+        ^ (| parent* = proto. site := nil. key := nil. ticket := nil.
              mainVat := nil. evaluator := nil. lobby := nil. lobbyMirror := nil. clock := nil. given := {}. showsGiven := false.
              readers = a. panes = b. lastPane := 0. results = c. lastResult := 0. running := 0. log = d.
              "What the page has of each part: { its version. the HTML. what the buttons do }."
@@ -217,6 +244,7 @@ traits editorDesk addSlots: (|
         site get: '/events' do: [ :r | self welcome: r events ].
         site post: '/do' do: [ :r | self do: r json. nil ].
         key := aKey.
+        ticket := nil.
         site listenOn: aNumber.
         ^ 'http://localhost:' , site number printString , '/?key=' , aKey ).
     close = (
@@ -232,10 +260,12 @@ traits editorDesk addSlots: (|
             header: 'Referrer-Policy' is: 'no-referrer' ).
     "A cookie is for a name and not for a port, so the port is in it."
     cookie = ( 'skep-' , site number printString ).
-    "The key comes once in the address and then as a cookie."
+    "The key comes once in the address and then as a cookie. A ticket is as
+     good as the key, the first time."
     stranger: r = ( | given |
         given := r query: 'key'.
-        (given notNil and: [ r path = '/' and: [ self isKey: given ] ]) ifTrue: [
+        (given notNil and: [ r path = '/' and: [ (self isKey: given) or: [ ticket notNil and: [ given sha256 = ticket sha256 ] ] ] ]) ifTrue: [
+            given = ticket ifTrue: [ ticket := nil ].
             ^ (r goTo: '/') header: 'Set-Cookie' is: self cookie , '=' , key , '; HttpOnly; SameSite=Strict; Path=/' ].
         given := (r header: 'cookie' ifAbsent: '') copyReplaceAll: '; ' with: '\n'.
         given lines do: [ :each |
@@ -275,7 +305,11 @@ traits editorDesk addSlots: (|
     show: aRegion = ( | was painter |
         was := painted at: aRegion ifAbsent: [ { 0. nil. nil } ].
         painter := self paint: aRegion version: (was at: 1).
-        painter contents = (was at: 2) ifTrue: [ ^ nil ].
+        "What looks the same may be about another thing: a turn that failed
+         again as it had before."
+        painter contents = (was at: 2) ifTrue: [
+            painted at: aRegion put: { was at: 1. was at: 2. painter acts }.
+            ^ nil ].
         painter := self paint: aRegion version: (was at: 1) + 1.
         painted at: aRegion put: { (was at: 1) + 1. painter contents. painter acts }.
         (readers select: [ :each | each gone ]) asArray do: [ :each | readers remove: each ].
@@ -474,7 +508,7 @@ traits editorDesk addSlots: (|
         "(One that is stepped through is not in trouble.)"
         isStep := (turn at: 2) = 'stopped by a step'.
         id := (it at: 1) id printString.
-        p tag: 'div' class: (isStep ifTrue: [ 'card' ] ifFalse: [ 'card halted' ]) key: 'turn' , id , (turn at: 3) do: [
+        p tag: 'div' class: (isStep ifTrue: [ 'card' ] ifFalse: [ 'card halted' ]) key: 'turn' , id , (isStep ifTrue: [ ' step ' , ((it at: 3) indexOf: turn) printString ] ifFalse: [ turn at: 3 ]) do: [
             p tag: 'div' class: 'head' do: [
                 p tag: 'b' class: (isStep ifTrue: [ nil ] ifFalse: [ 'bad' ]) say: (isStep ifTrue: [ 'Step by step' ] ifFalse: [ turn at: 2 ]).
                 p tag: 'span' class: 'dim' say: 'vat ' , id.
@@ -493,7 +527,10 @@ traits editorDesk addSlots: (|
                 ((turn at: 5) and: [ isStep not ]) ifTrue: [ p edit: 'nil' name: 'value' saved: 0 class: 'edit' hint: 'What the send that failed is to have answered' ] ] ] ).
     "One that is running is open unless it was closed, and another closed
      unless it was opened."
-    paintContext: context number: n of: turn of: it on: p = ( | key isOpen |
+    paintContext: context number: n of: turn of: it on: p = ( | key isOpen place |
+        "What it is about to send, or what it waits for the answer to."
+        (context at: 6) isNil ifFalse: [
+            place := (context at: 6) printString , ' ' , (context at: 7) printString , (n = 1 ifTrue: [ ' here' ] ifFalse: [ ' called' ]) ].
         key := (it at: 1) id printString , '-' , ((it at: 3) indexOf: turn) printString , '-' , n printString.
         isOpen := (n = 1) ~= (contexts includesKey: key).
         p button: [
@@ -505,7 +542,7 @@ traits editorDesk addSlots: (|
                 (contexts includesKey: key) ifTrue: [ contexts removeKey: key ] ifFalse: [ contexts at: key put: true ].
                 self show: 'turns' ].
         isOpen ifTrue: [
-            p tag: 'div' class: 'open' key: 'opencontext-' , key do: [
+            p tag: 'div' class: 'open' key: 'opencontext-' , key , '-' , (context at: 1) do: [
                 (context at: 4) do: [ :each |
                     p button: [
                             p tag: 'span' class: nil say: ''.
@@ -515,8 +552,8 @@ traits editorDesk addSlots: (|
                         does: [ :f | self look: (each at: 1) asSymbol in: turn at: n of: it as: (each at: 1) , ' in ' , (context at: 1) ] ].
                 p form: 'f' do: [
                     (context at: 5)
-                        ifTrue: [ p edit: (context at: 3) name: 'source' saved: 0 class: 'edit' hint: 'The method' ]
-                        ifFalse: [ (context at: 3) isEmpty ifFalse: [ p tag: 'pre' class: nil say: (context at: 3) ] ].
+                        ifTrue: [ p edit: (context at: 3) name: 'source' saved: 0 class: 'edit' hint: 'The method' at: place ]
+                        ifFalse: [ (context at: 3) isEmpty ifFalse: [ p code: (context at: 3) at: place ] ].
                     p tag: 'div' class: 'acts' do: [
                         (context at: 5) ifTrue: [
                             p button: 'Accept and start it again' key: 's' does: [ :f | self mend: f in: turn at: n of: it ] ].
@@ -693,7 +730,7 @@ traits editorDesk addSlots: (|
         isWritten := entry at: 5.
         isWritten
             ifTrue: [ p edit: (entry at: 4) name: 'source' saved: pane saved class: 'edit' hint: 'The slot' ]
-            ifFalse: [ p tag: 'pre' class: nil say: (entry at: 4) ].
+            ifFalse: [ p code: (entry at: 4) at: nil ].
         p tag: 'div' class: 'acts' do: [
             isWritten ifTrue: [ p button: 'Accept' key: 's' does: [ :f | self save: (f at: 'source') in: pane ] ].
             p button: 'Inspect it' key: 'i' does: [ :f |

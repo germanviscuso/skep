@@ -81,6 +81,8 @@ lib/view.skep   an object as data for whoever is to show it, and what is
 lib/find.skep   who has a message and who sends it, looked for in the objects
 lib/source.skep where things stand in a text of Skep, that text with some of it
                 changed, and the text that makes an object
+lib/place.skep  which part of a text a halted context is at: the text compiled
+                again, by a compiler that notes where each message came from
 lib/package.skep  packages: folders of source that an image loads, changes,
                 writes and takes out
 lib/editor.skep the editor in a browser: the desk, a vat that has what is

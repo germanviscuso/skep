@@ -43,7 +43,10 @@ function become(old, now) {
   }
   /* A text that is being written stays, unless it was saved. */
   const typed = old.dataset.name !== undefined, kept = old.dataset.saved === now.dataset.saved;
-  if (typed && kept && (old.dataset.rev === now.dataset.rev || old.dataset.typed !== undefined)) return;
+  if (typed && kept && (old.dataset.rev === now.dataset.rev || old.dataset.typed !== undefined)) {
+    if (now.dataset.at) old.dataset.at = now.dataset.at; else delete old.dataset.at;
+    return;
+  }
   if (typed) delete old.dataset.typed;
   for (const a of [...old.attributes]) if (!now.hasAttribute(a.name)) old.removeAttribute(a.name);
   for (const a of now.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
@@ -69,11 +72,13 @@ function become(old, now) {
     at = found.nextSibling;
   }
   while (at) { const next = at.nextSibling; at.remove(); at = next; }
+  if (old.dataset.code !== undefined) colour(old);
 }
 
 function fresh(node) {
   if (node.nodeType !== 1) return;
-  for (const each of node.matches("[data-name]") ? [node] : node.querySelectorAll("[data-name]")) colour(each);
+  const texts = "[data-name], [data-code]";
+  for (const each of node.matches(texts) ? [node] : node.querySelectorAll(texts)) colour(each);
   const first = node.matches("[data-look]") ? node : node.querySelector("[data-look]");
   if (first) first.scrollIntoView({ block: "nearest" });
 }
@@ -86,6 +91,7 @@ events.addEventListener("part", (e) => {
   const now = old.cloneNode(false);
   now.innerHTML = it.html;
   become(old, now);
+  show();
 });
 events.onopen = () => { gone.hidden = true; };
 events.onerror = () => { gone.hidden = false; };
@@ -135,13 +141,18 @@ function placeIn(editor) {
   const from = count(textOf(before.cloneContents()));
   return [from, from + count(textOf(chosen.cloneContents()))];
 }
-function choose(editor, from, to) {
+function rangeOf(editor, from, to) {
   const r = new Range(), { text, pieces } = read(editor), all = [...text];
   const unit = (n) => all.slice(0, n).join("").length, first = unit(from), last = unit(to);
   const a = pieces.filter((x) => x[1] <= first).pop(), b = pieces.find((x) => last <= x[1] + x[0].length);
-  if (!a || !b) return;
+  if (!a || !b) return null;
   r.setStart(a[0], Math.min(first - a[1], a[0].length));
   r.setEnd(b[0], Math.max(last - b[1], 0));
+  return r;
+}
+function choose(editor, from, to) {
+  const r = rangeOf(editor, from, to);
+  if (!r) return;
   editor.focus({ preventScroll: true });
   getSelection().removeAllRanges();
   getSelection().addRange(r);
@@ -199,6 +210,7 @@ addEventListener("input", (e) => {
   if (!editor) return;
   editor.dataset.typed = "";
   colour(editor);
+  show();
 });
 
 /* Colours: ranges the browser is told of, so that the text stays a text. */
@@ -233,6 +245,30 @@ function colour(editor) {
   for (const each of spans.keys()) if (!each.isConnected) spans.delete(each);
   for (const kind of kinds)
     CSS.highlights.set(kind, new Highlight(...[...spans.values()].flat().filter((x) => x[0] === kind).map((x) => x[1])));
+}
+
+/* Where a turn stands in the texts of what it runs: in the first, what it is
+   about to do, which is brought into view when it is another than before. */
+let stood = "";
+function show() {
+  if (!CSS.highlights) return;
+  const ranges = { here: [], called: [] };
+  let where = "";
+  for (const each of document.querySelectorAll("[data-at]")) {
+    if (each.dataset.typed !== undefined) continue;
+    const [from, to, what] = each.dataset.at.split(" "), r = rangeOf(each, +from, +to);
+    if (!r) continue;
+    ranges[what].push(r);
+    if (what === "here" && !where) {
+      where = each.dataset.at + each.textContent;
+      if (where !== stood) {
+        const box = r.getBoundingClientRect();
+        if (box.top < 0 || box.bottom > innerHeight) scrollBy({ top: box.top - innerHeight / 3, behavior: "smooth" });
+      }
+    }
+  }
+  stood = where;
+  for (const what in ranges) CSS.highlights.set(what, new Highlight(...ranges[what]));
 }
 
 /* While somebody looks, the image is asked now and then whether what is shown
@@ -298,5 +334,7 @@ header [data-form] { display: flex; gap: 6px; align-items: center; margin-left: 
 ::highlight(symbol), ::highlight(number), ::highlight(known) { color: var(--care); }
 ::highlight(keyword) { color: var(--mark); }
 ::highlight(assign) { color: var(--dim); }
+::highlight(here) { background: light-dark(#ffe08a, #6b5200); text-decoration: underline 2px var(--care); }
+::highlight(called) { background: light-dark(#ecebe6, #3a3a38); }
 '.
 |).

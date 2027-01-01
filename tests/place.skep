@@ -1,0 +1,84 @@
+"Where a turn stands in the text of what it runs (lib/place.skep)."
+traits vat current spare: true.
+checked := (|
+    sends := 0.
+    wrong := 0.
+    placer = traits placer.
+    mirrors = traits mirror.
+    lists = traits list.
+    ops = traits mirror instructions.
+    seen := traits list new.
+    say: what of: name = ( wrong := wrong + 1. (name asString , ': ' , what) printLine ).
+    "A method or a block, read again, against the parts of what runs."
+    compare: f to: parts in: text of: name = ( | code pc entry place said word inner |
+        code := parts at: 5.
+        f ncode = code size ifFalse: [ ^ self say: 'another length' of: name ].
+        1 to: f ncode do: [ :i | (f code at: i) = (code at: i) ifFalse: [ ^ self say: 'another code' of: name ] ].
+        pc := 0.
+        [ pc < code size ] whileTrue: [
+            entry := ops at: (code at: pc + 1) + 1.
+            (entry at: 1) == #send ifTrue: [
+                sends := sends + 1.
+                word := (f lits at: (code at: pc + 2) + 1) asString.
+                (word indexOf: ':') = 0 ifFalse: [ word := word copyFrom: 1 to: (word indexOf: ':') ].
+                place := f places select: [ :each | (each at: 1) = pc ].
+                place size = 1
+                    ifFalse: [ self say: 'no one place for ' , word of: name ]
+                    ifTrue: [
+                        said := text copyFrom: ((place at: 1) at: 2) - 1 to: ((place at: 1) at: 3) - 2.
+                        "(A loop that is written out compares and adds, and says neither.)"
+                        ((said includesSubstring: word) or: [ (#(+ < <=) indexOf: word asSymbol) > 0 and: [
+                            (said includesSubstring: 'do:') or: [ said includesSubstring: 'timesRepeat:' ] ] ]) ifFalse: [
+                                self say: word , ' is not in ' , said of: name ] ] ].
+            pc := pc + (entry at: 2) ].
+        inner := (parts at: 6) select: [ :each | each isArray and: [ each size = 2 and: [ (each at: 1) == #method ] ] ].
+        (placer within: f) doWithIndex: [ :each :i | self compare: each to: ((inner at: i) at: 2) in: text of: name ] ).
+    methodsOf: anObject = ( | m |
+        m := mirrors on: anObject.
+        (m kind == #object and: [ (seen anySatisfy: [ :each | each == anObject ]) not ]) ifFalse: [ ^ nil ].
+        seen add: anObject.
+        m names do: [ :name |
+            (m kindOf: name) == #method ifTrue: [ | text |
+                text := m sourceOf: name.
+                text isNil ifFalse: [
+                    self compare: (placer clone functionOf: text isOpened: false) to: (m partsOf: name) in: text of: name ] ] ] ).
+|).
+"Every method that is built in, compiled again: to the same code, and each
+ message it sends has a place, with its first word in it."
+(traits mirror on: traits) names do: [ :name | checked methodsOf: (traits perform: name) ].
+checked wrong printLine.
+(checked sends > 10000) printLine.
+
+"One step after another: what is about to be sent, and for each context what
+ it is at in its text."
+told := (|
+    at: entry = (
+        ^ '  ' , (entry at: 1) , '  ' , ((entry at: 6) isNil
+            ifTrue: [ 'nobody can say' ]
+            ifFalse: [ (entry at: 6) printString , ' ' , ((entry at: 3) copyFrom: (entry at: 6) + 1 to: (entry at: 7)) ]) ).
+    step: m = ( ^ (m <- turns) whenResolved: [ :all |
+        all isEmpty ifFalse: [
+            (((all at: 1) at: 6) inject: '-' into: [ :said :each | said , '\n' , (self at: each) ]) printLine.
+            m <- step: ((all at: 1) at: 1).
+            self step: m ] ] ).
+    run: aText on: anObject = ( | v |
+        v := vats start: anObject.
+        (v traits <- mirror) whenResolved: [ :m | (m <- on: v root) whenResolved: [ :it |
+            it <- debug: aText.
+            it <- begin.
+            self step: it ] ] ).
+    vats = traits vat.
+|).
+shop := (|
+    n := 0.
+    kept := nil.
+    both: a with: b = ( ^ a value + b value ).
+    twice: aBlock = ( aBlock value: 1. aBlock value: 2 ).
+    keep = ( | k | k := 'ñandú' size. kept := [ k + 1 ] ).
+    other: k = ( n := k ).
+|).
+told run: 'self twice: [ :k | self other: k; n ]. self twice: [ :k | self other: k; n ]' on: shop copy.
+'--- one that is over, and two that are alike' printLine.
+told run: 'self keep. kept value. self both: [ n + 1 ] with: [ n + 1 ]' on: shop copy.
+'--- written out' printLine.
+told run: '1 to: 1 do: [ :i | n := n + i ]. [ n > 0 ] whileTrue: [ n := n - 1 ]. n = 0 ifTrue: [ | t | t := n + 2. kept := [ t ] ]. kept value' on: shop copy.

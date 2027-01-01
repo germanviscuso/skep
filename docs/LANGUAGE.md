@@ -878,6 +878,8 @@ skep[1]> debug context names
 {#price}
 skep[1]> debug context tempNamed: #price
 100
+skep[1]> debug placeOf: debug context
+{'add: price = ( total := total + price withTax. ^ total )'. 32. 45}
 skep[1]> traits integer addSlot: withTax = ( self + (self // 10) )
 skep[1]> debug retry
 110
@@ -885,7 +887,9 @@ skep> shop total
 110
 ```
 
-`debug` is the turn that halted last. It can go on in four ways:
+`placeOf:` answers the text a context was written in, and where the message
+it is at begins and ends there: `price withTax`. (The editor, section 19,
+marks it.) `debug` is the turn that halted last. It can go on in four ways:
 
 | | |
 |---|---|
@@ -4863,17 +4867,22 @@ agent's memory (section 13) finds its notes with one.
 ## 19. The editor
 
 The image can be looked at and changed in a browser while it runs. Ask for
-the page at the prompt, or in a program that stays up:
+it at the prompt:
 
 ```
 skep> shop := (| left := 7. sell: n = ( left := left - n. ^ left ) |).
 skep> editor open.
-the editor is at http://localhost:8017/?key=c8e7b406c52502b420c0eec8c71e217f
+the editor is open in your browser (`editor address` is where)
 ```
 
-Open that address. `editor openOn: 9000` takes another port and `editor
-openOn: 0` any that is free; `editor close` ends it, and `editor open` in an
-image that was saved with an editor in it goes on with what was on the page.
+Your browser opens the page. Where nobody would see it (a program without a
+terminal, a machine you reached with `ssh`, one without a screen) you are told
+the address instead, as you are after `editor opensBrowser: false`. `editor
+address` answers it at any time, for another browser.
+
+`editor openOn: 9000` takes another port and `editor openOn: 0` any that is
+free; `editor close` ends it, and `editor open` in an image that was saved
+with an editor in it goes on with what was on the page.
 
 **Outlines.** An object is shown as its slots, one to a line. Click one to
 open it: a method shows its text, which is changed where it stands, and
@@ -4919,10 +4928,14 @@ of a method can be tried where it is written.
 What *Debug it* stopped is a card like those of the turns that failed, called
 *Step by step*: *Step*, *Step over* and *Step out* are those of section 11,
 and *Go on* runs the rest. What it comes to is shown where it was asked for.
+In the text the message that comes next is marked, with what it is sent to
+and its arguments, and the mark moves with each step. Open a context further
+down and the message that is waited for is marked in grey. A block is shown
+in the text of its method.
 
 **A turn that failed** is kept, as at the prompt, and shown above the
 outlines: what went wrong, and each method that was running with its
-variables. The text of a method can be mended there; *Accept and start it
+variables and the message it failed at, marked in its text. The text of a method can be mended there; *Accept and start it
 again* gives the new one to its object and has the turn go on from the start
 of that method. *Retry*, *Step*, *Step over* and *Step out* are those of
 section 11, *Go on with this* has the send that failed answer what is

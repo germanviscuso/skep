@@ -1,0 +1,478 @@
+0
+true
+vat 2 halted: halt
+  in halt
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 2 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  twice:  18 aBlock value: 1
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  19 self other: k
+  twice:  18 aBlock value: 1
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  34 n
+  twice:  18 aBlock value: 1
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  twice:  35 aBlock value: 2
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  19 self other: k
+  twice:  35 aBlock value: 2
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  34 n
+  twice:  35 aBlock value: 2
+  a block in <top>  0 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  twice:  18 aBlock value: 1
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  58 self other: k
+  twice:  18 aBlock value: 1
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  73 n
+  twice:  18 aBlock value: 1
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  twice:  35 aBlock value: 2
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  58 self other: k
+  twice:  35 aBlock value: 2
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in a block in <top>
+  in twice:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  73 n
+  twice:  35 aBlock value: 2
+  a block in <top>  39 self twice: [ :k | self other: k; n ]
+vat 2 stopped at a step
+  in debug:
+  in deliver:to:with:
+--- one that is over, and two that are alike
+vat 3 halted: halt
+  in halt
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 3 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  0 self keep
+vat 3 stopped at a step
+  in keep
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  keep  20 'ñandú' size
+  a block in <top>  0 self keep
+vat 3 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  11 kept
+vat 3 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  11 kept value
+vat 3 stopped at a step
+  in a block in keep
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in keep  44 k + 1
+  a block in <top>  11 kept value
+vat 3 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  both:with:  22 a value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in a block in <top>
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  nobody can say
+  both:with:  22 a value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in a block in <top>
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  nobody can say
+  both:with:  22 a value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  both:with:  32 b value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in a block in <top>
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  nobody can say
+  both:with:  32 b value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in a block in <top>
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  nobody can say
+  both:with:  32 b value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in both:with:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  both:with:  22 a value + b value
+  a block in <top>  23 self both: [ n + 1 ] with: [ n + 1 ]
+vat 3 stopped at a step
+  in debug:
+  in deliver:to:with:
+--- written out
+vat 4 halted: halt
+  in halt
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  0 1 to: 1 do: [ :i |
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  24 n
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  24 n + i
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  0 1 to: 1 do: [ :i |
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  0 1 to: 1 do: [ :i |
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  35 n
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  35 n > 0
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  61 n
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  61 n - 1
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  35 n
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  35 n > 0
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  70 n
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  70 n = 0
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  70 n = 0 ifTrue: [ | t | t := n + 2. kept := [ t ] ]
+vat 4 stopped at a step
+  in ifTrue:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  ifTrue:  14 t value
+  a block in <top>  70 n = 0 ifTrue: [ | t | t := n + 2. kept := [ t ] ]
+vat 4 stopped at a step
+  in a block in <top>
+  in ifTrue:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  97 n
+  ifTrue:  14 t value
+  a block in <top>  70 n = 0 ifTrue: [ | t | t := n + 2. kept := [ t ] ]
+vat 4 stopped at a step
+  in a block in <top>
+  in ifTrue:
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  97 n + 2
+  ifTrue:  14 t value
+  a block in <top>  70 n = 0 ifTrue: [ | t | t := n + 2. kept := [ t ] ]
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  121 kept
+vat 4 stopped at a step
+  in a block in <top>
+  in <top>
+  in run:on:
+  in debug:
+  in deliver:to:with:
+-
+  a block in <top>  121 kept value
+vat 4 stopped at a step
+  in debug:
+  in deliver:to:with:
