@@ -1267,6 +1267,20 @@ static long long first_deadline(void)
     return first;
 }
 
+/* Whether a read that gives up in the end is one that a statement is not
+ * over before. It is, unless nothing waits for it ("wait N 0"): a server
+ * gives up on a connection that is only kept open as well, and as long as a
+ * browser has a page of it there is always one of those. */
+static int deadline_counts(void)
+{
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        for (int k = 0; k < parked_count; k++)
+            if (sockets[i].fd && sockets[i].until && sockets[i].wants &&
+                parked[k].fd == sockets[i].fd)
+                return 1;
+    return 0;
+}
+
 /* Wait until something `parked` has come, or a read gives up. */
 static int wait_parked(void)
 {
@@ -1886,6 +1900,7 @@ static char *random_bytes(const char *text, size_t len, size_t *blen,
 /* --------------------------------------------------------- the image port */
 
 static int leaving; /* the image has asked for the program to end */
+static int at_prompt; /* and it is one that has nothing to run */
 static int leave_status; /* and with what status, if it said */
 static int run_failed; /* and a statement of it failed */
 static const char *run_text_now; /* the text, while the image may ask for it */
@@ -2462,7 +2477,9 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                     main_waits = 1;
             }
             if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
-                if (model.out || first_deadline() || parked_owed) {
+                /* At a prompt, leaving is not put off by what might come. */
+                int going = leaving && at_prompt;
+                if (!going && (model.out || deadline_counts() || parked_owed)) {
                     /* A model answers in the end, and a read that waits
                      * for so long and no longer comes to an end, so what
                      * waits for either is not at rest: a statement is
@@ -2498,7 +2515,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                 }
                 /* Nothing can go on but what waits for a socket or for
                  * input. */
-                if (!main_waits)
+                if (!main_waits || going)
                     return result;
                 wait_parked();
             }
@@ -3029,6 +3046,7 @@ int main(int argc, char **argv)
         /* The prompt is Skep code. It is started, and the image is kept
          * going for as long as its terminal waits for something to be
          * typed; it says when to leave. */
+        at_prompt = 1;
         if (leaving) {
             /* One that came with the image has been and is over. */
         } else if (!skep_send(vat, "prompt:", NULL, 0)) {

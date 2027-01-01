@@ -1,0 +1,16 @@
+"A connection that somebody only keeps open, as a browser does, is given up
+ after some seconds. No statement waits for that."
+site := web site.
+site get: '/' do: [ :r | r text: 'hello' ].
+site listenOn: 0.
+idle := sockets connectTo: 'localhost' port: site number.
+t := clock now micros.
+'this runs at once' printLine.
+(clock now micros - t < 5000000) printLine.
+idle write: 'GET / HTTP/1.1\r\nHost: here\r\n\r\n'.
+idle readLine printLine.
+t := clock now micros.
+'and so does this' printLine.
+(clock now micros - t < 5000000) printLine.
+idle close.
+site close.

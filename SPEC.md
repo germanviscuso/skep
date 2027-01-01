@@ -2573,7 +2573,14 @@ a rerun gives up where the run did without waiting. It decides one more
 thing: a statement is over when every vat that is left waits for a
 socket, but one that waits for no longer than so much is waited for, as
 one that waits for a model is. Otherwise what an agent in another vat was
-asked would be answered after the statement that asked was over.
+asked would be answered after the statement that asked was over. What it
+waits for has to be looked for, though. A browser keeps its connection open
+when it has nothing more to ask, and the web server gives such a one up
+after some seconds; while that was waited for, no statement at the prompt
+was over as long as a page was open. So the host counts a wait with an end
+only if the socket is one a read or a write is held up on
+(`deadline_counts` in `src/main.c`, `tests/idle.skep`). `quit` at the prompt
+leaves without waiting for anything of the kind.
 
 Asked `feed N`, with a command of N bytes and then any bytes at all on
 the next line, the port runs the command with those bytes to read. A
