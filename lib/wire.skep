@@ -1,4 +1,4 @@
-"Values as text, for an image elsewhere: another build, another machine.
+"Values as text, for an environment elsewhere: another build, another machine.
 
      text := traits wire write: { 3. 'a'. #b } with: aTable.
      traits wire read: text with: aTable
@@ -26,7 +26,7 @@
      o7;            the writer's own 7
      u7;            the reader's own 7
 
- (Inside an image vats use a format of the VM's, src/wire.c. This one is
+ (Inside an environment vats use a format of the VM's, src/wire.c. This one is
  for bytes that may come from anywhere, so what is read is doubted: every
  length, every number and every letter, and an error of the kind #syntax
  is all that can come of a text that is wrong.)
@@ -51,22 +51,22 @@ traits wire addSlots: (|
         kind := value _Kind.
         kind == #integer ifTrue: [
             value bitLength > mostBits ifTrue: [
-                ^ self error: 'an integer of more than 16384 bits cannot leave its image' kind: #crossing ].
+                ^ self error: 'an integer of more than 16384 bits cannot leave its environment' kind: #crossing ].
             ^ out nextPutAll: 'i'; nextPutAll: value printString; nextPutAll: ';' ].
         kind == #string ifTrue: [ ^ self put: value as: 's' on: out ].
         kind == #bytes ifTrue: [ ^ self put: value as: 'b' on: out ].
         kind == #symbol ifTrue: [ ^ self put: value asString as: 'y' on: out ].
         kind == #array ifTrue: [
             depth = deepest ifTrue: [
-                ^ self error: 'an array nested this deeply, or in itself, cannot leave its image' kind: #crossing ].
+                ^ self error: 'an array nested this deeply, or in itself, cannot leave its environment' kind: #crossing ].
             out nextPutAll: 'a'; nextPutAll: value size printString; nextPutAll: ':'.
             1 to: value size do: [ :i | self put: (value at: i) on: out with: aTable depth: depth + 1 ].
             ^ self ].
         kind == #nil ifTrue: [ ^ out nextPutAll: 'n' ].
         kind == #boolean ifTrue: [ ^ out nextPutAll: (value ifTrue: [ 't' ] ifFalse: [ 'f' ]) ].
         kind == #float ifTrue: [ ^ out nextPutAll: 'd'; nextPutAll: (self said: value); nextPutAll: ';' ].
-        kind == #port ifTrue: [ ^ self error: 'a port is of its own image, and cannot leave it' kind: #crossing ].
-        kind == #vat ifTrue: [ ^ self error: 'a vat is of its own image, and cannot leave it' kind: #crossing ].
+        kind == #port ifTrue: [ ^ self error: 'a port is of its own environment, and cannot leave it' kind: #crossing ].
+        kind == #vat ifTrue: [ ^ self error: 'a vat is of its own environment, and cannot leave it' kind: #crossing ].
         said := aTable refer: value.
         out nextPutAll: ((said at: 1) ifTrue: [ 'o' ] ifFalse: [ 'u' ]);
             nextPutAll: (said at: 2) printString; nextPutAll: ';' ).

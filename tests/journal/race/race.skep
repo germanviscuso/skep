@@ -11,7 +11,7 @@ far := traits vat spawn: log.
  makes a vat of its own and copies another, and writes for itself."
 racer := (|
     vats = traits vat.
-    image = image.
+    environment = environment.
     work: n = ( n < 2 ifTrue: [ ^ n ]. ^ (self work: n - 1) + (self work: n - 2) ).
     see: aVat = ( ^ aVat id printString , (aVat state asString copyFrom: 1 to: 1) , aVat queued printString ,
         ':' , aVat heapUsed printString ).
@@ -19,7 +19,7 @@ racer := (|
         1 to: 5 do: [ :i |
             self work: 8 + i.
             aLog <- add: name , i printString.
-            image vats do: [ :each |
+            environment vats do: [ :each |
                 each isEnded ifFalse: [ aLog <- add: name , (self see: each) ] ].
             (name , i printString , ' ') print ].
         own := vats start: (| hello = ( ^ 'hello' ) |).

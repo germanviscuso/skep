@@ -39,7 +39,7 @@
 told := console arguments.
 told isEmpty ifTrue: [
     'usage: skep tests/run_live.skep path/to/skep [model ...]' printLine.
-    image exit: 2 ].
+    environment exit: 2 ].
 bin := told first.
 skep := processes quote: bin.
 dir := console folder , '/live'.
@@ -51,7 +51,7 @@ given := 'env_file=${SKEP_ENV_FILE:-' , (processes quote: root , '/.env.local') 
 (processes run: given , 'printf %s "$SKEP_MODEL_URL"') output isEmpty ifTrue: [
     'live tests: set SKEP_MODEL_URL (or LITELLM_ENDPOINT), in the' printLine.
     ('environment or in ' , root , '/.env.local') printLine.
-    image exit: 2 ].
+    environment exit: 2 ].
 
 "The words of a text, which spaces and line ends part."
 words := [ :text | | out from |
@@ -81,7 +81,7 @@ asked := [ | r known |
 
 "Whether one can talk to it, as far as its name tells."
 talks := [ :name |
-    #('embed' 'image' 'imagine' 'video' 'audio' 'speech' 'voice' 'tts' 'whisper' 'transcribe'
+    #('embed' 'environment' 'imagine' 'video' 'audio' 'speech' 'voice' 'tts' 'whisper' 'transcribe'
       'realtime' 'rerank' 'guard' 'moderation' 'ocr' 'multi-agent' '*')
         allSatisfy: [ :part | (name includesSubstring: part) not ] ].
 "A name as { its line. the numbers in it }: 'google.gemini-2.5-pro' is
@@ -123,16 +123,16 @@ models isEmpty ifTrue: [ models := words value: (processes run: 'printf %s "$SKE
 free := (processes run: 'v=${SKEP_MODEL_URL-}; ' , given , '[ -z "$v" ] && [ "$SKEP_MODEL_URL" = "$LITELLM_ENDPOINT" ]') succeeded.
 models = { 'list' } ifTrue: [ | known taken |
     known := asked value.
-    known isNil ifTrue: [ image exit: 1 ] ifFalse: [
+    known isNil ifTrue: [ environment exit: 1 ] ifFalse: [
         taken := free ifTrue: [ picked value: known ] ifFalse: [ {} ].
         known sorted do: [ :each |
             ((taken includes: each) ifTrue: [ '* ' , each ] ifFalse: [ '  ' , each ]) printLine ].
-        image exit: 0 ] ].
+        environment exit: 0 ] ].
 (models isEmpty or: [ models = { 'all' } ]) ifTrue: [
     free ifFalse: [
         'live tests: SKEP_MODEL_URL is an endpoint of your own choice, which may cost money.' printLine.
         'Name the models: make live MODELS="..."  (MODELS=list shows what it has)' printLine.
-        image exit: 2 ].
+        environment exit: 2 ].
     free ifTrue: [ | known |
         known := asked value.
         models := known isNil
@@ -241,4 +241,4 @@ atOnce := (processes run: 'printf %s "${SKEP_LIVE_JOBS:-4}"') output asInteger.
 '' printLine.
 summary do: [ :each | each printLine ].
 failed ifTrue: [ 'see tests/live/out/ for transcripts and recordings' printLine ].
-image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+environment exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

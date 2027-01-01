@@ -9,7 +9,7 @@ counter printLine.
 "The promise is there at once; the answer is not."
 (counter <- add: 3) printLine.
 
-"Each statement typed here is a turn, and the image is left to finish
+"Each statement typed here is a turn, and the environment is left to finish
  everything it started before the next one is read."
 p := counter <- add: 4.
 p printLine.

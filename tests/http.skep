@@ -1,6 +1,6 @@
 "HTTP (lib/http.skep), against a server that does what a client may meet,
  by the machine's sockets and by way of curl. The server is a vat of this
- image: each side writes and reads bytes as if the other were elsewhere."
+ environment: each side writes and reads bytes as if the other were elsewhere."
 webServer := (|
     listeners = traits listener.
     json = traits json.

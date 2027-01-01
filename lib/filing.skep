@@ -8,8 +8,8 @@
      packages fileIn: 'shop.skep'
 
  A package (lib/package.skep) is for source that is kept: it has files, and
- an image saves into those. This is for what is handed on: a file that stands
- by itself, and no tie between it and the image afterwards."
+ an environment saves into those. This is for what is handed on: a file that
+ stands by itself, and no tie between it and the environment afterwards."
 
 traits packages addSlots: (|
     "Names of the top level, each as the statement that makes it again.
@@ -59,7 +59,7 @@ traits packages addSlots: (|
         w lost isEmpty ifTrue: [ ^ '' ].
         ^ '"Left out, since no text makes it: ' ,
             (self listed: (w lost collect: [ :each | (each at: 1) , ' (' , (each at: 2) , ')' ])) , '."\n' ).
-    "Under a name made of these, in the folder the image runs in, with a
+    "Under a name made of these, in the folder the environment runs in, with a
      number if that is taken."
     keep: aText as: words = ( | base name n |
         base := words inject: '' into: [ :all :each | | word |

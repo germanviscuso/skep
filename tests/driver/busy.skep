@@ -5,7 +5,7 @@ place := console arguments first.
 n := (files isFile: place) ifTrue: [ (files read: place) size ] ifFalse: [ 0 ].
 files write: (n = 0 ifTrue: [ 'x' ] ifFalse: [ (files read: place) , 'x' ]) to: place.
 [ console readLine notNil ] whileTrue: [ ].
-n < 2 ifTrue: [ '{"detail":"throttled"}\n429' show. image exit ].
-n = 2 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"","tool_calls":[]}}]}\n200' show. image exit ].
-n = 3 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"here I am"}}]}\n200' show. image exit ].
+n < 2 ifTrue: [ '{"detail":"throttled"}\n429' show. environment exit ].
+n = 2 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"","tool_calls":[]}}]}\n200' show. environment exit ].
+n = 3 ifTrue: [ '{"choices":[{"finish_reason":"stop","message":{"content":"here I am"}}]}\n200' show. environment exit ].
 '{"detail":"throttled"}\n429' show.

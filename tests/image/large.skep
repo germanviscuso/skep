@@ -1,8 +1,8 @@
-"Large integers in an image that is saved: in a slot, in a method, on
+"Large integers in an environment that is saved: in a slot, in a method, on
  their way to another vat, and in an answer that is waited for."
 n := 340282366920938463463374607431768211456.
 keep := (| of: x = ( x + 340282366920938463463374607431768211456 ) |).
 p := (traits vat start: keep) root <- of: 0 - n.
 q := (traits vat start: keep) root <- of: n.
-image save: 'skep-test.image'.
+environment save: 'skep-test.image'.
 { n. keep of: 1. p. q } printLine.

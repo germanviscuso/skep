@@ -10,10 +10,10 @@
 
      { where the object is. the slot's name. a mirror on the object }
 
- There is no list of all methods to look in, as an image of classes has: an
- object that nothing leads to is not found, and one that a block or a waiting
- turn holds is not either. What the compiler does itself, `ifTrue:` with a
- block written there for one, is not sent and has no senders."
+ There is no list of all methods to look in, as an environment of classes has:
+ an object that nothing leads to is not found, and one that a block or a
+ waiting turn holds is not either. What the compiler does itself, `ifTrue:`
+ with a block written there for one, is not sent and has no senders."
 traits mirror addSlots: (|
     lists = traits list.
     dictionaries = traits dictionary.

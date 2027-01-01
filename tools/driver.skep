@@ -7,7 +7,7 @@
  route, which covers hosted gateways and the local servers used on edge
  boards. SKEP_MODEL_KEY, if set, is sent as a bearer token.
 
- That is one model, or as many as that server has: an image may ask for
+ That is one model, or as many as that server has: an environment may ask for
  one by name (lib/task.skep, `traits model`), and is given
  SKEP_MODEL_NAME when it names none. SKEP_MODELS is the path of a file
  that says which names there are, each with what it stands for:
@@ -20,25 +20,25 @@
 
  (in the file with double quotes, as JSON has them; a comment cannot).
  With no `url` it is at SKEP_MODEL_URL, with that key. With one, `key` is
- the name of the variable of the environment that holds the key for it;
+ the name of the environment variable that holds the key for it;
  a key is never in the file, and none is sent if none is named.
  `settings` go into the request as they are, and null takes out what
  would be there. With the file, no other name can be asked for: it says
- what an image may spend. The first in it is taken when none is named
+ what an environment may spend. The first in it is taken when none is named
  and SKEP_MODEL_NAME is not set.
 
- The VM knows nothing about models. What an image asks is one of two
+ The VM knows nothing about models. What an environment asks is one of two
  things. A request for a method (see lib/agent.skep, `traits
  synthesiser`) is turned into a prompt here, and the method is sent
  back. A conversation with tools to use (lib/task.skep, `traits
  model`) is put into the endpoint's words and what the model says next
- is put back into the image's. Frames on standard input and output are
+ is put back into the environment's. Frames on standard input and output are
  described in src/main.c.
 
  This is a Skep program. It reads the frames with `console`, makes and
  reads JSON with `traits json`, and has `curl` carry the request, run
  through `processes`. The address and the key are named in the command
- and filled in by the shell, so the key is never in this image. Another
+ and filled in by the shell, so the key is never in this environment. Another
  command can stand in for curl: SKEP_MODEL_COMMAND is run with the request
  as its input and is to write the endpoint's answer, a line's end, and the
  HTTP status (tests/driver/ has one that needs no network)."
@@ -356,8 +356,8 @@ outward := [ :m | | o calls |
     (m at: 'role') = 'tool' ifTrue: [ o at: 'tool_call_id' put: (m at: 'id') ].
     o ].
 
-"What the model said, in the image's words. Arguments that are not a JSON
- object go on as the text they are, for the image to tell the model."
+"What the model said, in the environment's words. Arguments that are not a JSON
+ object go on as the text they are, for the environment to tell the model."
 inward := [ :message :by :tokens | | calls |
     calls := message at: 'tool_calls'.
     json object: {
@@ -433,7 +433,7 @@ path size > 0 ifTrue: [
 wrong notNil ifTrue: [ wrong := 'the file of models (' , path , ') cannot be used: ' , wrong ].
 
 "Where a model is, how it is asked and what it is called there; or a
- text that says why it cannot be asked. `asked` is nil when the image
+ text that says why it cannot be asked. `asked` is nil when the environment
  named none."
 place := [ :asked | | called what at known |
     called := asked.

@@ -15,7 +15,7 @@
  The program is started when it is first needed and is spoken to by lines
  of JSON, one message to a line. It goes on running until `close`, or
  until this program ends. One that has ended, or that belonged to an
- image as it was when it was saved, is started again when it is next
+ environment as it was when it was saved, is started again when it is next
  needed.
 
  What an agent makes of it is what it makes of anything in its `tools`: a
@@ -27,8 +27,8 @@
                                        arguments as the JSON text they are
      files instructions                what the server says of itself
 
- The program is not given the environment this one has, where the keys to
- models are, but only HOME, PATH and their like, and what is named:
+ The program is not given the environment variables this one has, where the
+ keys to models are, but only HOME, PATH and their like, and what is named:
 
      files passing: #('GITHUB_TOKEN').
 
@@ -71,7 +71,7 @@ traits mcpClient addSlots: (|
             connect = ( starter start: self commandLine ).
             called = ( command ).
         |) ).
-    "Variables of the environment, by their names, that the program is to
+    "Environment variables, by their names, that the program is to
      have beside the ordinary ones."
     passing: names = (
         names do: [ :each |

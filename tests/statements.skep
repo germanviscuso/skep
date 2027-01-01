@@ -1,5 +1,5 @@
 "Statements at the top level, compiled by the compiler in Skep and run in
- a lobby (kernel/compiler.skep), and the evaluator a served image has
+ a lobby (kernel/compiler.skep), and the evaluator a served environment has
  (lib/serve.skep), which shows what a prompt would."
 c := traits compiler.
 text := 'x := 3 + 4. y := x * 2. { x. y }. [ :k | z := k ] value: 9. ^ ''caret''. x foo'.

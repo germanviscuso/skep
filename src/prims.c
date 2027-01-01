@@ -1390,7 +1390,7 @@ const PrimDef skep_prims[] = {
     {"_VatStart:Supervisor:Owning:", 3, outside_vat_start_prim},
     {"_VatCurrent", 0, vat_current_prim},
     {"_HostTurn", 0, prim_host_turn},
-    {"_ImageVats", 0, vat_all_prim},
+    {"_EnvironmentVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},
     {"_VatTraits", 0, vat_traits_prim},

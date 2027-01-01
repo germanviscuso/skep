@@ -1,5 +1,5 @@
-"An image with a shop in it, for tests/links_apart.skep, which starts it as
- a process of its own, reads the address it prints and ends it."
+"An environment with a shop in it, for tests/links_apart.skep, which starts it
+ as a process of its own, reads the address it prints and ends it."
 stock := console arguments first asInteger.
 shop := (|
     left := stock.
@@ -13,8 +13,8 @@ shop := (|
         put: x = ( things := things , { x }. ^ things size ).
         at: n = ( ^ things at: n )
     |) ).
-    "Orders from another shop, which may be in an image this one has never
-     heard of: it is handed a reference and uses it."
+    "Orders from another shop, which may be in an environment this one has
+     never heard of: it is handed a reference and uses it."
     order: n from: other = ( ^ (other <- sell: n) whenResolved: [ :rest |
         left := left + n.
         { left. rest } ] ).

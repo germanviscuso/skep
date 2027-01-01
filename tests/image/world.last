@@ -1,4 +1,4 @@
-"And from the image that one saved in its turn."
+"And from the environment that one saved in its turn."
 counter bump printLine.
 gone isEnded printLine.
 w isEnded printLine.

@@ -1,6 +1,7 @@
-"Links: images that talk to each other, on one machine or across machines.
+"Links: environments that talk to each other, on one machine or across
+ machines.
 
- In the image that has something for others:
+ In the environment that has something for others:
 
      door := links listenOn: 7000.
      door publish: shop                'skep://q8Jc...@127.0.0.1:7000/Zk3v...'
@@ -34,13 +35,13 @@
 
      links open: address over: (processes start: 'ssh -W 127.0.0.1:7000 mac')
 
- When a link is lost (the other image ended, the network went) what was
+ When a link is lost (the other environment ended, the network went) what was
  waited for over it is broken with an error of the kind #lost, and so is
  all that is sent over it later. An address outlasts that: open it again.
 
  How it is made. A link is a vat at each end (`traits link`), and another
  that waits for what comes and hands it over. For an object of the other
- image it has a stand-in, and what programs hold is a plain far reference
+ environment it has a stand-in, and what programs hold is a plain far reference
  to that. Whatever a stand-in is sent it passes on. The VM knows nothing
  of links. SPEC.md has what is said over one (Links)."
 traits addSlots: (|
@@ -151,7 +152,7 @@ traits links addSlots: (|
                 whenResolved: [ :facts | { each at: 1. facts } ]
                 whenBroken: [ :e | known remove: each ifAbsent: [ nil ]. { each at: 1. { { #lost. e message } } } ] ]) ).
     secret = ( (random bytes: 16) asBase64Url ).
-    printString = ( 'the links to other images' ).
+    printString = ( 'the links to other environments' ).
 |).
 
 "A place where others come in, and what is published there, which is
@@ -179,8 +180,8 @@ traits linkDoor addSlots: (|
     "Its public key, as an address has it."
     name = ( (maker noise publicOf: key) asBase64Url ).
     "Listen again after a close, at the same place and with the
-     same things published: also in an image that was saved, or that went on from its
-     journal, whose sockets are gone."
+     same things published: also in an environment that was saved, or that went
+     on from its journal, whose sockets are gone."
     reopen = (
         listener isNil ifFalse: [ self close ].
         listener := (opener at: 1) value: number.
@@ -601,7 +602,7 @@ traits linkReader addSlots: (|
         vats current end ).
 |).
 
-"In the place of an object of another image. It passes on whatever it is
+"In the place of an object of another environment. It passes on whatever it is
  sent, also what every object understands: the methods for that are made
  below, one for each such message. Its two slots are the only names it
  has for itself."

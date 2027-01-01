@@ -25,7 +25,7 @@
  */
 typedef uint64_t Value;
 typedef SkepVat Vat;
-typedef SkepImage Image;
+typedef SkepEnv Env;
 
 #define IS_INT(v) (((v)&1u) != 0)
 #define MK_INT(i) ((Value)(((uint64_t)(int64_t)(i) << 1) | 1u))
@@ -444,7 +444,7 @@ enum {
     WK_FAR,
     WK_PROMISE,
     WK_VAT,
-    WK_IMAGE,
+    WK_ENVIRONMENT,
     WK_CONTEXT,
     WK_HALT,
     WK_ERROR_PROTO, /* (| parent* = traits error. message. trace. summary |) */
@@ -513,7 +513,7 @@ typedef struct Template {
     int64_t epoch;
 } Template;
 
-struct SkepImage {
+struct SkepEnv {
     Template *kernel;
     int booted; /* the kernel came from a boot image, not from source */
     Vat **vats;
@@ -525,18 +525,18 @@ struct SkepImage {
     uint64_t ends;     /* how many vats have ended */
     SkepConfig cfg;
     /*
-     * The journal (journal.c). None of this is the image's state, and
+     * The journal (journal.c). None of this is the environment's state, and
      * none of it is saved with it: it says where the host's record of
-     * what entered the image has got to.
+     * what entered the environment has got to.
      */
     int journaling;    /* entries are handed to the host */
     int replaying;     /* entries are being applied; none are written */
-    int ran;           /* skep_image_run was called since the last entry */
+    int ran;           /* skep_env_run was called since the last entry */
     int ran_status;    /* what its last call answered */
     uint64_t ran_fuel; /* the fuel those calls used, together */
     /*
-     * Threads (image.c). Set only while skep_image_run is running the
-     * image on more than one thread, and, but for `threaded`, read and
+     * Threads (environment.c). Set only while skep_env_run is running the
+     * environment on more than one thread, and, but for `threaded`, read and
      * written under the host's lock. Nothing here outlasts the call.
      */
     int threaded;      /* constant while any helper is at work */
@@ -550,7 +550,7 @@ struct SkepImage {
     int t_idle;        /* threads waiting for a vat with something to do */
     int t_lookers;     /* threads waiting to look at a vat that is held */
     /*
-     * The order of a run on several threads, for the journal (image.c,
+     * The order of a run on several threads, for the journal (environment.c,
      * "The order of a run"). Recording: `order` is what has been noted in
      * this call. Following: it is an entry's text, and `o_*` say which
      * moment is next, and whether the run has gone another way.
@@ -615,8 +615,8 @@ struct SkepVat {
     Msg *in_head, *in_tail; /* the mailbox */
     int pending_error;
     int stopped, ending, ended; /* see below */
-    uint64_t ends_seen; /* image->ends when the pending table was last checked */
-    Image *image;
+    uint64_t ends_seen; /* env->ends when the pending table was last checked */
+    Env *env;
 
     /* heap: one semispace; the other is allocated only while collecting */
     uint8_t *space;
@@ -635,7 +635,7 @@ struct SkepVat {
     Value wait_request; /* what a waiting vat asked its port, or nil */
     Value wait_name;    /* and that port's name */
     Value held;         /* the host's last result, while another turn runs */
-    /* What this vat shares with others and may not change: the image's
+    /* What this vat shares with others and may not change: the environment's
      * copy of the kernel, if it does not have one of its own. Nothing in
      * there points into any vat's memory, and the collector neither
      * copies it nor looks inside. */
@@ -649,18 +649,18 @@ struct SkepVat {
     int may_own, in_run, own_retry;
     Value *own_to;
     /*
-     * Threads (image.c). `taken`: a thread holds this vat, and nobody
+     * Threads (environment.c). `taken`: a thread holds this vat, and nobody
      * else may touch its memory. `resting`: its holder is waiting inside
      * a primitive to look at another vat, so this one may be looked at.
      * `end_asked`, `collect_asked`: another vat asked for it to be ended
      * or collected, which whoever holds it next does. `locked` counts how
-     * often its holder has taken the image's lock. `out_*`: what it has
+     * often its holder has taken the environment's lock. `out_*`: what it has
      * sent in this slice, delivered when the slice ends. All but
      * `locked` and `out_*` are read and written under the lock, and none
-     * outlasts skep_image_run.
+     * outlasts skep_env_run.
      */
     int taken, resting, end_asked, collect_asked, locked;
-    int queued;     /* it is in one of the image's rings of ready vats */
+    int queued;     /* it is in one of the environment's rings of ready vats */
     int spent;      /* its last slice ended for want of fuel: it is in the
                        middle of a long turn or of a long queue of them */
     /* What was in its mailbox when the slice it is in began, taken out
@@ -672,13 +672,13 @@ struct SkepVat {
     struct Msg *got_head, *got_tail;
     struct RefNote *gotref_head, *gotref_tail;
     uint64_t ends_got;
-    uint64_t ended_at; /* the image's `ends` when this one had ended */
+    uint64_t ended_at; /* the environment's `ends` when this one had ended */
     struct SkepVat *looked; /* the vat a primitive of its is looking at */
     struct SkepVat *lead;   /* the first of the vats its thread took with
                                it; of those, one is run at a time */
     struct Msg *out_head, *out_tail;
     struct RefNote *outref_head, *outref_tail;
-    uint64_t msgs_read; /* not yet added to the image's count */
+    uint64_t msgs_read; /* not yet added to the environment's count */
     Value method_caches; /* this vat's inline caches for shared methods */
     Value exports;      /* objects other vats hold far references to */
     Value export_refs;  /* for each, how many references are out; -1 for
@@ -688,7 +688,7 @@ struct SkepVat {
     Value *fars;
     size_t nfars, capfars;
     /* Changes to export_refs that other vats have asked for, in order
-     * (image.c, refs_post). Not a mailbox: it wakes nobody. */
+     * (environment.c, refs_post). Not a mailbox: it wakes nobody. */
     struct RefNote *refs_head, *refs_tail;
     Value pending;      /* promises waiting for an answer from another vat */
     Value turn_promise; /* the running turn's promise, or nil */
@@ -740,10 +740,10 @@ struct SkepVat {
     Value halted;      /* the halted turns, oldest first: an array, or nil */
     /*
      * The attempts that are open, the innermost first: an array of AT_*,
-     * or nil (image.c, "An attempt"). What the vat has sent since the
+     * or nil (environment.c, "An attempt"). What the vat has sent since the
      * outermost began is kept here and goes out when that one is kept:
      * messages, and the counts of references that went with them or were
-     * dropped. Both lists are saved with an image.
+     * dropped. Both lists are saved with an environment.
      */
     Value attempt;
     struct Msg *held_head, *held_tail;
@@ -865,9 +865,9 @@ Value far_make(Vat *v, int vat, int64_t id, int weight);
 void fars_sweep(Vat *v);                 /* the collector, when it is done */
 void fars_release(Vat *v);               /* a vat that is ending */
 void refs_post(Vat *by, int vat, int64_t id, int64_t delta);
-/* The image's lock, for a thread that is running vat `v`. Nothing when
- * the image runs on one thread. A primitive that looks at another vat
- * comes back from finding it with the lock held (image.c, vat_of), and
+/* The environment's lock, for a thread that is running vat `v`. Nothing when
+ * the environment runs on one thread. A primitive that looks at another vat
+ * comes back from finding it with the lock held (environment.c, vat_of), and
  * the interpreter gives it up when the primitive is over. */
 void vat_lock(Vat *v);
 void vat_unlock(Vat *v);
@@ -890,8 +890,8 @@ SkepStatus vat_run(Vat *v, int64_t *fuel);
 
 /* vat.c */
 /* `by` is the vat that asks for it, or NULL when the host does. */
-Vat *vat_create_empty(Image *img, Vat *by); /* a record, no memory */
-Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
+Vat *vat_create_empty(Env *env, Vat *by); /* a record, no memory */
+Vat *vat_create(Env *env, Vat *by, size_t heap_bytes, int owning, char *err,
                 size_t errlen);
 void vat_share(Vat *v, const Template *t);
 void template_settle(Template *t);
@@ -935,14 +935,14 @@ int kernel_load(Vat *v, const char *text, size_t len);
 int opcode_length(int op);
 const char *opcode_name(int op);
 int primitives_prim(Vat *v, Value *res);
-/* snap.c: the image as bytes, and a number for the state they hold. */
-size_t snap_write(Image *img, uint64_t tag, void **bytes);
+/* snap.c: the environment as bytes, and a number for the state they hold. */
+size_t snap_write(Env *env, uint64_t tag, void **bytes);
 uint64_t snap_sum(const void *bytes, size_t len);
-/* image.c: skep_image_run, answering how much of the fuel is left. */
-SkepStatus image_run(Image *img, int64_t *fuel);
+/* environment.c: skep_env_run, answering how much of the fuel is left. */
+SkepStatus env_run(Env *env, int64_t *fuel);
 /* Run a call again that was run on `width` threads, in the order it was
  * run in. NULL, or why that could not be done. */
-const char *image_follow(Image *img, const char *order, size_t len, int width,
+const char *env_follow(Env *env, const char *order, size_t len, int width,
                          int status);
 /* journal.c: an entry for the host, unless none is kept. */
 enum {
@@ -953,13 +953,13 @@ enum {
     J_REPLY_ERROR, /*   number for the request it answers */
     J_ORDER,     /* a call on several threads: code is how it ended, vat how
                     many threads had vats in hand at once at most, aux how
-                    often one took some, the text the order (image.c) */
+                    often one took some, the text the order (environment.c) */
     J_KINDS
 };
-void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,
+void journal_note(Env *env, int kind, int vat, int64_t code, uint64_t aux,
                   const void *text, size_t len);
 uint64_t journal_sum(const void *bytes, size_t len);
-int64_t journal_settings(const Image *img);
+int64_t journal_settings(const Env *env);
 void fars_rebuild(Vat *v); /* after its memory has been read back */
 /* snap.c: a vat's memory, copied into a vat that has none. */
 int snap_copy_vat(Vat *from, Vat *to, Value *at);

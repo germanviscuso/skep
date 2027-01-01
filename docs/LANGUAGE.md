@@ -4,13 +4,17 @@ A tutorial: how to write Skep and how it behaves. Every example here was
 run, and what it prints is shown as it came out. `SPEC.md` has the design
 and the reasons for it; this document is for writing programs.
 
-Skep will look familiar to some. Its messages, blocks, image and debugger are
-**Smalltalk**'s (section 16 is for who knows it). Its objects are **Self**'s:
-slots and parents, and no classes (sections 5 to 8). What runs at the same
-time is **E**'s: vats, `<-`, promises, and that a program can do only what it
-was handed (sections 9 and 12); supervisors are **Erlang**'s. What it has for
-models (section 13) took something from the languages made for agents lately.
-The README says what came from where, and what is different here.
+Skep will look familiar to some. Its messages, blocks, environment and debugger
+are **Smalltalk**'s (section 16 is for who knows it). Its objects are
+**Self**'s: slots and parents, and no classes (sections 5 to 8). What runs at
+the same time is **E**'s: vats, `<-`, promises, and that a program can do only
+what it was handed (sections 9 and 12); supervisors are **Erlang**'s. What it
+has for models (section 13) took something from the languages made for agents
+lately. The README says what came from where, and what is different here.
+
+A running Skep is called an *environment*: everything that is in it, and all
+that is going on. Saved to a file it is an *image*, which another program can go
+on from (section 15).
 
 The syntax may still change. The behaviour described here is what the system
 does today.
@@ -31,13 +35,13 @@ Contents
 12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
 13. [Methods a model writes](#13-methods-a-model-writes)
 14. [Dates and times](#14-dates-and-times)
-15. [Saving the image](#15-saving-the-image), and a journal
+15. [Saving the environment](#15-saving-the-environment), and a journal
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
 18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, a web server, searching
 19. [The editor](#19-the-editor), in a browser
-20. [Packages](#20-packages): source with a name, which an image runs, changes and saves again;
-    and filing out and in
+20. [Packages](#20-packages): source with a name, which an environment runs,
+    changes and saves again; and filing out and in
 
 ## 1. Starting
 
@@ -49,8 +53,8 @@ build/skep -e "3 + 4"      run one piece of code and print each result
 build/skep --load my.image start from a saved image (section 15)
 build/skep --journal my.j  lose nothing: keep a journal (section 15)
 build/skep --threads 4 f.skep   run the vats on up to four threads (section 12)
-build/skep --serve PATH    keep the image up and answer at PATH (section 15)
-build/skep --ask PATH      speak to an image that is served (section 15)
+build/skep --serve PATH    keep the environment up and answer at PATH (section 15)
+build/skep --ask PATH      speak to an environment that is served (section 15)
 ```
 
 At the prompt, type an expression and its value is printed.
@@ -82,7 +86,7 @@ skep> shop sell: 2
 ```
 
 The prompt is itself a Skep program (section 15, "The prompt"). It runs
-in the image it speaks to: nothing of it is in the host but the keys.
+in the environment it speaks to: nothing of it is in the host but the keys.
 
 The prompt prints the value of every statement. In the examples below that
 line is left out where it only shows the object just made or changed, and
@@ -619,7 +623,7 @@ written in Skep is built on.
 
 ### The compiler, in Skep
 
-There is one, and it is an object in the image: `traits compiler`
+There is one, and it is an object in the environment: `traits compiler`
 (`kernel/compiler.skep`). It is the compiler that runs what you write:
 the statements of a file, what is entered at the prompt, and the methods
 a model writes. It is also what compiles the kernel when the program is
@@ -1129,7 +1133,7 @@ skep> desk sell: 1
 4
 ```
 
-An image that stays up (section 15) is asked the same thing through
+An environment that stays up (section 15) is asked the same thing through
 `--ask`: `build/skep --ask PATH -e "shop offers"`.
 
 ### When nobody is listening
@@ -1162,7 +1166,7 @@ skep> v := traits vat start: (| ping = ( 'pong' ) |).
 vat 2 (idle)
 skep> v state
 #idle
-skep> traits image vats
+skep> traits environment vats
 {vat 0 (running). vat 1 (idle). vat 2 (idle)}
 skep> v end.
 skep> v
@@ -2254,7 +2258,7 @@ is run.
 A model reads what its tools answer. That is no use for a book of a
 thousand pages, or for an object it can do nothing with but hand on, and
 it is wrong for what is nobody's business but yours. Such an answer
-stays in the image, and the model is given a name for it, `kept:1`, that
+stays in the environment, and the model is given a name for it, `kept:1`, that
 it can hand to any tool in place of the thing.
 
 **An object** is kept when a tool answers one. The model is shown how it
@@ -2510,7 +2514,7 @@ its own; anything that understands `overview`, or `overviewFor:` with the
 question, can stand in for it, and
 what else it offers with a reason is a tool.
 
-Conversations, notes and tasks are objects in the image, so they are
+Conversations, notes and tasks are objects in the environment, so they are
 there again when a saved image is loaded (section 15). Nothing has to be
 written out for it, and a task that was under way goes on.
 
@@ -2556,9 +2560,9 @@ the sections above, has whichever model the port gives when none is named.
 How often a model is asked for one task is its `rounds` (`small rounds:
 5`).
 
-What a name stands for is not known in the image. With `tools/driver.skep`
-every name goes to the one server as it is, unless `SKEP_MODELS` is the
-path of a file that says what each is:
+What a name stands for is not known in the environment. With
+`tools/driver.skep` every name goes to the one server as it is, unless
+`SKEP_MODELS` is the path of a file that says what each is:
 
 ```
 {
@@ -2575,7 +2579,7 @@ environment variable that holds the key for it. A key is never written in
 the file, and a server is never sent another's. `settings` go into the
 request as they are, and null leaves out what would otherwise be sent.
 With such a file no other name can be asked for, so it is also the list
-of what an image may use.
+of what an environment may use.
 
 ### Agents side by side
 
@@ -2923,7 +2927,7 @@ an outcome: status 0
 skep> r status
 0
 skep> r lines
-{'debug.c'. 'heap.c'. 'image.c'}
+{'debug.c'. 'heap.c'. 'environment.c'}
 skep> r micros > 0
 true
 ```
@@ -3051,7 +3055,7 @@ options and all. `console arguments` answers it:
 ```
 $ cat greet.skep
 told := console arguments.
-told isEmpty ifTrue: [ 'usage: skep greet.skep NAME...' printLine. image exit: 2 ].
+told isEmpty ifTrue: [ 'usage: skep greet.skep NAME...' printLine. environment exit: 2 ].
 told do: [ :each | ('hello, ' , each) printLine ].
 $ build/skep greet.skep Ada "Grace Hopper"
 hello, Ada
@@ -3061,8 +3065,8 @@ usage: skep greet.skep NAME...
 status 2
 ```
 
-`image exit: 2` ends the program with that status once the statement it
-is in has been run: nothing more of the file is read. `image exit` is
+`environment exit: 2` ends the program with that status once the statement it
+is in has been run: nothing more of the file is read. `environment exit` is
 the same with status 0. `console program` is the file as the command
 line had it, and `console folder` the directory it is in, which is how a
 tool finds what lies beside it.
@@ -3235,12 +3239,12 @@ this is kept
 
 (The prompt still showed what the statement answered: that is the
 prompt's doing, not the vat's printing.) Each vat has its own output,
-and it is saved with the image. `'text' show` writes a string as it is,
+and it is saved with the environment. `'text' show` writes a string as it is,
 which is what `print` does with what an object's `asString` answers.
 
 ### Sockets
 
-`sockets` connects the image to other programs, on this machine or
+`sockets` connects the environment to other programs, on this machine or
 another. One side listens and accepts, the other connects, and then each
 reads and writes:
 
@@ -3296,7 +3300,7 @@ it ends by itself.
 
 A program run from a file goes on for as long as one of its vats waits
 for a socket, so a server is a program that does not end. At the prompt
-such vats go on while it waits for you to type, and in an image kept up
+such vats go on while it waits for you to type, and in an environment kept up
 with `--serve` they go on all the time. A vat can say otherwise of a
 connection: `waited: 0` when nobody waits for what may come, `waited: 1`
 when the program goes on for it, as it does unless something is said, and
@@ -3309,7 +3313,7 @@ wait until the other end has read, and that vat only.
 Whoever holds `sockets`, or a listener or connection made from it, can
 connect anywhere the machine can: it is handed out as `processes` is,
 and with the same care. With a journal what was read is written down,
-and a rerun reads nothing; an image started again from its journal has
+and a rerun reads nothing; an environment started again from its journal has
 no sockets open, and using one that was is an error.
 
 ### JSON
@@ -3451,7 +3455,7 @@ yourself for tools that are found out while the program runs.
   5000` makes that five seconds. The server is told that it is no longer
   wanted, and an answer that comes after all is not taken for the next.
 - A server that has ended is started again when it is next needed, and so
-  is one that belonged to an image that was saved. A call that was sent
+  is one that belonged to an environment that was saved. A call that was sent
   and not answered is an error and is not made again: it may have been
   done.
 - A client in a vat of its own can be used by many agents, one call at a
@@ -3460,7 +3464,7 @@ yourself for tools that are found out while the program runs.
 - Servers of before 2026 are spoken to as they expect. The first question
   is one that only a newer server knows, and whoever refuses it, or says
   nothing for five seconds (`probing:`), is opened with `initialize`.
-- What is not text in an answer is told to the model in words: `(image,
+- What is not text in an answer is told to the model in words: `(environment,
   image/png, which is not shown)`.
 
 What a server says is not to be trusted more than the server is. The
@@ -3475,10 +3479,10 @@ you name: `shop passing: #('GITHUB_TOKEN')`.
 A server at a web address cannot be used directly yet. A program that
 stands between, such as `npx -y mcp-remote https://...`, can.
 
-## 15. Saving the image
+## 15. Saving the environment
 
-What you make at the prompt lives in the image: your objects, the vats,
-the messages on their way, the turns the debugger keeps. `image` writes
+What you make at the prompt lives in the environment: your objects, the vats,
+the messages on their way, the turns the debugger keeps. `environment` writes
 all of it to a file, and a later start goes on from there.
 
 ```
@@ -3486,7 +3490,7 @@ $ build/skep
 skep> counter := (| n := 0. bump = ( n := n + 1. ^ n ) |).
 skep> counter bump
 1
-skep> image save: 'work.image'
+skep> environment save: 'work.image'
 false
 skep> exit
 $ build/skep --load work.image
@@ -3502,7 +3506,7 @@ which of the two it is:
 
 ```
 steps := 1.
-(image save: 'checkpoint.image')
+(environment save: 'checkpoint.image')
     ifTrue: [ 'back from the file' printLine ]
     ifFalse: [ 'saved, going on' printLine ].
 steps := steps + 1.
@@ -3518,10 +3522,10 @@ back from the file
 1
 ```
 
-The image holds objects, not the rest of the file that was being read, so
+The environment holds objects, not the rest of the file that was being read, so
 the second start did not add one to `steps` again.
 
-`--save` writes the image when the program is done:
+`--save` writes the environment when the program is done:
 
 ```
 $ build/skep --save done.image -e "x := 41"
@@ -3548,7 +3552,7 @@ error: 'width' is not understood by an object
   in area
   in <top>
 halted: `debug` is this turn. Look with `debug stack`; step with `debug step`; go on with `debug retry` or drop it with `debug terminate`.
-skep[1]> image save: 'broken.image'
+skep[1]> environment save: 'broken.image'
 false
 skep[1]> exit
 $ build/skep --load broken.image
@@ -3561,8 +3565,8 @@ skep>
 ```
 
 - A question that was open. A vat that was waiting for a port when the
-  image was saved is still waiting in the image, and is answered again:
-  a method a model was writing is asked for again. The first request may
+  environment was saved is still waiting in the environment, and is answered
+  again: a method a model was writing is asked for again. The first request may
   already have reached the model, so it can arrive twice.
 
 Not in the file: the prompt's history, the program that answers `model`,
@@ -3578,7 +3582,7 @@ skep: cannot load work.image: the image was saved by another version of this pro
 
 A saved image is the system at one moment. A journal is everything that
 came into it from outside after that: each statement you entered, and each
-answer a port gave, such as the time or what a model said. What the image
+answer a port gave, such as the time or what a model said. What the environment
 does by itself follows from those, so the two together are the system at
 any later moment.
 
@@ -3602,20 +3606,20 @@ skep> started
 2026-12-27T00:15:35.739855+01:00
 ```
 
-The second start put the journal into a new image and went on, adding to
+The second start put the journal into a new environment and went on, adding to
 the same file. `started` is the instant the first run was told, not a new
 one: the clock's answer is in the journal, and nothing was asked again.
 The same holds for a model. A method it wrote yesterday is not written
 again, and an agent goes the way it went.
 
-`--show-journal` lists what an image was given, in order:
+`--show-journal` lists what an environment was given, in order:
 
 ```
 $ build/skep --show-journal day.journal
    1                       check           state b060fda60733a137
    2                       port     vat 0  model is port 1
    3                       port     vat 0  clockPort is port 2
-   4                       port     vat 0  imagePort is port 3
+   4                       port     vat 0  environmentPort is port 3
    5                       port     vat 0  processPort is port 4
    6                       port     vat 0  consolePort is port 5
    7                       port     vat 0  filePort is port 6
@@ -3631,14 +3635,14 @@ $ build/skep --show-journal day.journal
   17  384 fuel, wait       reply    vat 1  1
 ```
 
-Entries 2 to 10 are the host setting up `clock`, `image`, `processes`,
+Entries 2 to 10 are the host setting up `clock`, `environment`, `processes`,
 `console`, `files`, `sockets`, `random` and `links`, and entry 11 is it
 asking for the file to be run, whose text comes in as entry 12. The second column says how far the
-image ran before the entry came in: at entry 13 it had read the first
+environment ran before the entry came in: at entry 13 it had read the first
 statement, begun it and was waiting for the model. The replies of a single
 `1` say that a statement is over and the next may be read.
 
-`--rerun` puts a journal into an image without adding to it, and needs no
+`--rerun` puts a journal into an environment without adding to it, and needs no
 model and no clock. `--until` stops after an entry, with the system as it
 was then:
 
@@ -3655,7 +3659,7 @@ second stopped before entry 14, so nothing had been printed yet. Leave out
 `-e` and you are at the prompt in that moment, with the debugger and
 everything else.
 
-An image on several threads (section 12) does not go the same way twice.
+An environment on several threads (section 12) does not go the same way twice.
 Its journal says which way it went. Four vats that work, and say who they
 are after each piece of it:
 
@@ -3676,26 +3680,26 @@ ann cy bob dee cy ann dee ann bob dee cy bob
 ```
 
 You need not say `--threads` for the rerun: it uses as many as the run
-did. Without `-e ""` you are at the prompt after it. And the image can go
+did. Without `-e ""` you are at the prompt after it. And the environment can go
 on under the same journal on another number of threads, or on one.
 
 A journal and a saved image work together. A journal that was being kept
-when `image save:` ran has a mark at that place, and
+when `environment save:` ran has a mark at that place, and
 
 ```
 build/skep --load work.image --journal session.journal
 ```
 
-starts from the image and applies only what came after it.
+starts from the environment and applies only what came after it.
 
 What to know:
 
 - A rerun goes the way the run went. If something disagrees, it stops and
-  says where: `at entry 13 the image and the journal part ways`.
+  says where: `at entry 13 the environment and the journal part ways`.
 - What your code printed is printed again in a rerun. The values the
   prompt showed are not.
-- A journal is for the Skep that wrote it, like an image, and for the same
-  `--heap` and `--gc-stress` settings (`--gc-stress-boot` is another).
+- A journal is for the Skep that wrote it, like an environment, and for the
+  same `--heap` and `--gc-stress` settings (`--gc-stress-boot` is another).
 - It only grows. There is no way yet to drop what a saved image has made
   unnecessary. On several threads it grows with what vats say to each
   other too, by a few bytes a message at most: nothing to notice for
@@ -3706,19 +3710,19 @@ What to know:
 
 ### Who can save
 
-`image` is handed to the top level, like `clock`. A method does not see
+`environment` is handed to the top level, like `clock`. A method does not see
 it, and a vat you start cannot save unless you give it the means. Hand it
-`image`, which arrives as a far reference, and it asks with `<-`; the
+`environment`, which arrives as a far reference, and it asks with `<-`; the
 first vat then does the saving:
 
 ```
 keeper := (|
     disk := nil.
-    disk: anImage = ( disk := anImage ).
+    disk: anEnvironment = ( disk := anEnvironment ).
     checkpoint = ( ^ disk <- save: 'kept.image' ).
 |).
 k := traits vat start: keeper.
-k root <- disk: image.
+k root <- disk: environment.
 (k root <- checkpoint) whenResolved: [ :resumed | resumed printLine ].
 ```
 
@@ -3730,13 +3734,13 @@ true
 2
 ```
 
-The image was saved in the middle of that exchange. The loaded program
+The environment was saved in the middle of that exchange. The loaded program
 finished it, which is where `true` comes from, and the keeper has had its
 two turns.
 
 ### The prompt
 
-The prompt is a Skep program, and it is in the image: `skep` with
+The prompt is a Skep program, and it is in the environment: `skep` with
 nothing to run says `traits prompt startIn: lobby`, and the rest is
 `lib/prompt.skep`. Two vats do it. The one you speak to has an
 evaluator, which compiles what you enter with the compiler in Skep and
@@ -3747,10 +3751,10 @@ its brackets are closed.
 ```
 skep> prompter
 a prompt
-skep> traits image vats
+skep> traits environment vats
 {vat 0 (running). vat 1 (idle)}
 skep> prompter history
-a promise for {'prompter'. 'traits image vats'. 'prompter history'}
+a promise for {'prompter'. 'traits environment vats'. 'prompter history'}
 ```
 
 `prompter` is the prompt of this top level. Its history is in the
@@ -3758,11 +3762,11 @@ terminal's vat, so it is asked for with an eventual send and answered
 as a promise.
 
 Because the vat you speak to is not the one that waits for a key, the
-image goes on while you type: other vats run, and what they send to
+environment goes on while you type: other vats run, and what they send to
 the top level is taken.
 
 Between running a statement and showing what it answered, the prompt
-waits until nothing in the image is left to do. So a promise is shown
+waits until nothing in the environment is left to do. So a promise is shown
 as what became of it, and what a statement set off in other vats has
 been printed before the next prompt:
 
@@ -3774,11 +3778,11 @@ skep> p := w <- add: 3.
 a promise for 4
 ```
 
-The prompt is saved with its image. `image save: 'my.image'` entered
-at the prompt answers `false`; `build/skep --load my.image` then goes
+The prompt is saved with its environment. `environment save: 'my.image'`
+entered at the prompt answers `false`; `build/skep --load my.image` then goes
 on from there, at the same prompt, with `true` for that statement's
 answer and the history you had. Given a file or `-e` as well, the
-program runs that and the prompt in the image stays as it was, silent.
+program runs that and the prompt in the environment stays as it was, silent.
 
 What the host does for a prompt is small, and any program may ask for
 the same through `console`:
@@ -3792,7 +3796,7 @@ the same through `console`:
 | `console typedLine` | the next line typed, or nil |
 | `console write: aString` | the text, with no line end added |
 | `console complain: aString` | the text on standard error |
-| `image settled` | the image, once nothing in it is left to do but wait |
+| `environment settled` | the environment, once nothing in it is left to do but wait |
 
 A line editor of your own is `traits lineEditor on: console`, and
 `readLine: 'name> '` answers a line, nil at the end of input, or
@@ -3800,13 +3804,13 @@ A line editor of your own is `traits lineEditor on: console`, and
 
 ### A file
 
-A file, and the text after `-e`, are run by the image too. `skep
+A file, and the text after `-e`, are run by the environment too. `skep
 file.skep` says `traits runner runIn: lobby ...`, and the rest is
 `kernel/runner.skep`. Two vats do it, as at the prompt. Vat 0, the one
 the file's top level is in, has a runner: it runs each statement in a
 turn of its own. Vat 1 has a reader: it holds the text, compiles it a
 statement at a time with the compiler in Skep, hands the runner each as
-parts, and waits until nothing in the image is left to do before the
+parts, and waits until nothing in the environment is left to do before the
 next. So what a statement sets off, in this vat and in others, has
 happened before the next statement runs.
 
@@ -3814,15 +3818,15 @@ A program can see both, and its own text, which the reader asked the
 host for:
 
 ```
-traits image vats printLine.
+traits environment vats printLine.
 traits vat current doing printLine.
-(image text lines at: 1) printLine.
+(environment text lines at: 1) printLine.
 ```
 
 ```
 {vat 0 (running). vat 1 (idle)}
 run
-traits image vats printLine.
+traits environment vats printLine.
 ```
 
 `run` is the runner's method that runs a statement. The first vat's
@@ -3854,22 +3858,22 @@ two
 
 **A file is trusted.** Its statements may name primitives (the names
 that begin with `_`), as the kernel's code does. Nothing else that is
-compiled while the image runs may: not what is entered at a prompt, not
-what a served image is asked to run, not a method a model wrote. The
+compiled while the environment runs may: not what is entered at a prompt, not
+what a served environment is asked to run, not a method a model wrote. The
 right is not the runner's own. The host hands it an object that makes a
 method of parts, and for a file it was told to run that object lets
 primitives through. A runner handed `traits mirror` instead would refuse
 them.
 
-When an image that was saved in the middle of a file is loaded by a
+When an environment that was saved in the middle of a file is loaded by a
 program that runs another, the statement that was saving comes to its
 end, and the rest of the old file is not run: its reader is told that
 the text is no longer this program's, and ends.
 
-### Images that talk to each other
+### Environments that talk to each other
 
-A far reference can lead into another image: another process, or another
-machine. One image opens a door and publishes something there:
+A far reference can lead into another environment: another process, or another
+machine. One environment opens a door and publishes something there:
 
 ```
 skep> shop := (|
@@ -3887,8 +3891,8 @@ skep> door publish: shop
 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
 ```
 
-What `publish:` answers is an address. In the other image, which is given it
-in whatever way you like:
+What `publish:` answers is an address. In the other environment, which is given
+it in whatever way you like:
 
 ```
 skep> shop := nil
@@ -3906,21 +3910,21 @@ That is all there is to learn. `shop` is a far reference like one into
 another vat (section 12): it is sent to with `<-`, answers are promises,
 data arrives as a copy, and an object or a block you hand over arrives as
 a far reference that leads back to yours. It can be put in a slot, handed
-to any vat, or handed on to a third image. `shop <- offers` says what can
-be asked of it, with the reasons, and so an object in another image is a
+to any vat, or handed on to a third environment. `shop <- offers` says what can
+be asked of it, with the reasons, and so an object in another environment is a
 tool for an agent like any other: `tools = { #shop -> shop }`.
 
 What does not cross is a port or a vat, and an array that holds itself: an
 error of the kind `#crossing`.
 
 **An error** over there breaks the promise here, with its message, its
-kind and the methods that were running. If the other image is at a prompt
+kind and the methods that were running. If the other environment is at a prompt
 the turn is kept there instead, for `debug`, as any turn that fails at a
 prompt is, and its promise waits for what is done about it.
 
 **Waiting.** At a prompt or in a file a statement waits up to five seconds
-for an answer from another image, and then the next is run. The promise is
-settled whenever the answer comes, and a program goes on until it has.
+for an answer from another environment, and then the next is run. The promise
+is settled whenever the answer comes, and a program goes on until it has.
 
 **What an address is.** A string, `skep://KEY@WHERE/SECRET`. `WHERE` is a
 host and a port. `KEY` is the door's public key: whoever opens the address
@@ -3941,11 +3945,11 @@ addresses, `0.0.0.0` being all of them:
 door := links listenOn: 7001 host: '192.168.1.20'
 ```
 
-`links listenAt: '/tmp/shop'` is a door at a path, for images of one
+`links listenAt: '/tmp/shop'` is a door at a path, for environments of one
 machine and one user.
 
 **The same address again.** A door makes itself a key, and `publish:` a
-secret, so a program that is started again has other addresses. (An image
+secret, so a program that is started again has other addresses. (An environment
 that was saved has the same.) One that is to have the same keeps both:
 
 ```
@@ -3967,7 +3971,7 @@ links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/U
 
 `open:over:` takes any connection that leads to the door.
 
-**When a link is lost**, because the other image ended or the network
+**When a link is lost**, because the other environment ended or the network
 went, every promise that waited on it is broken with an error of the kind
 `#lost`, and so is every later message. An address is good for longer than
 a link: open it again. `door close` lets nobody new in, and `door reopen`
@@ -3980,7 +3984,7 @@ skep> links opened
 a promise for {{'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001'. {{#lost. nil}. {#waiting. 0}. {#given. 1}. {#held. 1}}}}
 ```
 
-One was opened; it is not lost, no answer is waited for, the other image
+One was opened; it is not lost, no answer is waited for, the other environment
 can reach one object of this one, and this one holds one of the other's.
 When neither holds anything of the other's the link closes by itself.
 
@@ -3995,10 +3999,10 @@ as hexadecimal digits, `random bytes:` the same as bytes, and `random
 below: 6` a whole number from 0 to 5. It is handed out as the clock is,
 and what it answered is in a journal, so a rerun is the same run.
 
-### An image that stays up
+### An environment that stays up
 
 A saved image is a system you come back to. A served one is a system that
-never went away: one process holds the image, and you speak to it from
+never went away: one process holds the environment, and you speak to it from
 anywhere on the machine.
 
 ```
@@ -4017,8 +4021,8 @@ $ build/skep --ask /tmp/hive -e "shop sell: 2"
 ```
 
 Each of those is a new process, and `shop` is there for the third because
-it is in the image, not in any of them. With no `-e` and no file, `--ask`
-is a prompt for the served image, with the line editor and its history:
+it is in the environment, not in any of them. With no `-e` and no file, `--ask`
+is a prompt for the served environment, with the line editor and its history:
 
 ```
 $ build/skep --ask /tmp/hive
@@ -4032,9 +4036,9 @@ a promise for 42
 skep> exit
 ```
 
-`exit` leaves the prompt; the image stays. A file is run there too
+`exit` leaves the prompt; the environment stays. A file is run there too
 (`build/skep --ask /tmp/hive work.skep`). What you are shown is what the
-statements printed and what each answered, as at the image's own prompt,
+statements printed and what each answered, as at the environment's own prompt,
 errors included, and the command's status is 1 if a statement failed:
 
 ```
@@ -4060,8 +4064,8 @@ nil
 ```
 
 `<top>` is your statement, and the stack ends there. Beneath it are the
-methods of the image that ran it, which `debug wholeStack` shows. The
-image keeps the seven newest such turns and gives up older ones; `debug
+methods of the environment that ran it, which `debug wholeStack` shows. The
+environment keeps the seven newest such turns and gives up older ones; `debug
 terminate` gives one up yourself.
 
 `build/skep --ask /tmp/hive --stop` ends the server. To have it keep what
@@ -4099,13 +4103,13 @@ took most of a second.
 The path is a socket only its owner can open; nothing is reachable from
 another machine.
 
-**An agent in the image.** A model's program that speaks MCP (section
-14) reaches a served image through `tools/mcp.skep`, a Skep program the
+**An agent in the environment.** A model's program that speaks MCP (section
+14) reaches a served environment through `tools/mcp.skep`, a Skep program the
 client starts. It offers one tool, `eval`, which is `--ask` for a model:
 statements in, what the prompt would show out, and a failed statement
 marked as an error so that the model tries again. It tells the model
 what Skep is, in the server's instructions. It is started with the path
-the image is served at:
+the environment is served at:
 
 ```
 $ build/skep --serve /tmp/hive &
@@ -4131,12 +4135,12 @@ $ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eval","a
 {"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"2\n"}],"isError":false,"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"skep","version":"0.3"}}}}
 ```
 
-The agent, you at a prompt and any other asker are in one image
+The agent, you at a prompt and any other asker are in one environment
 together: what one defines the others find. With `--journal` what the
-agent did is kept like anything else the image was told.
+agent did is kept like anything else the environment was told.
 
 The serving is Skep code (`lib/serve.skep`), and you can have it without
-`--serve`: `(traits server on: lobby sockets: sockets image: image)
+`--serve`: `(traits server on: lobby sockets: sockets environment: environment)
 serveAt: '/tmp/hive'` is what the option says. One vat waits at the
 socket, each asker has a vat of its own, which ends when the asker has
 gone, and the vat you made the server in runs the statements, with an
@@ -4155,22 +4159,22 @@ It answers whether every statement went well and what a prompt would
 have shown. The statements are compiled by the compiler in Skep (section
 8), one at a time: `traits compiler statement: text from: 0` answers the
 parts of the first and how far it read, and `run: parts in: lobby` runs
-them at that top level. `image exit` ends the program that holds the
-image when the statement is done; it is what a served image does when it
-is told to stop.
+them at that top level. `environment exit` ends the program that holds the
+environment when the statement is done; it is what a served environment does
+when it is told to stop.
 
 `evaluate:` runs a text in one turn and catches what fails, so nothing
-is kept. What a served image uses is `evaluateInTurns:`, which answers a
+is kept. What a served environment uses is `evaluateInTurns:`, which answers a
 promise for the same pair: a statement to a turn, with nothing to catch
 a failure, so that in a vat that halts (`haltOnError: true`, which
 serving turns on) the failed turn is kept for the debugger.
 
-The asking can be Skep code too, from another image. An *asker* is what
+The asking can be Skep code too, from another environment. An *asker* is what
 `tools/mcp.skep` is built on:
 
 ```
 skep> hive := traits asker at: '/tmp/hive' sockets: sockets.
-an asker of the image at /tmp/hive
+an asker of the environment at /tmp/hive
 skep> hive evaluate: 'shop stock'
 {true. '2
 '}
@@ -4208,7 +4212,7 @@ changed while it runs, and a debugger that keeps the failed computation.
 | `on: Error do:` | `onError:`, which catches every error, or `on: #error do:`. A kind of error is a symbol and not a class (section 10) |
 | `e signal`, `e pass` | `e pass` |
 | Processes and semaphores | Vats, `<-` and promises (section 12) |
-| `Smalltalk snapshot: true andQuit: false` | `image save: 'file'`, which answers the same way: `true` in the image that was started from the file (section 15) |
+| `Smalltalk snapshot: true andQuit: false` | `environment save: 'file'`, which answers the same way: `true` in the environment that was started from the file (section 15) |
 | Characters: `$a` | None. A one-character string |
 | `anObject class` | `(traits mirror on: anObject) kind` and `behaviour` |
 | Method categories, a browser | `editor open` (section 19); no categories |
@@ -4395,8 +4399,8 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 `traits readStream`: `on:` `next` `peek` `next:` `upTo:` `nextLine`
 `upToEnd` `skip:` `position` `atEnd` `do:` (all section 14). Arrays also
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
-the vat's printing goes. `image exit` ends the program, and `image
-exit: 1` with that status. The image: `save:` `vats` `text` (section 15).
+the vat's printing goes. `environment exit` ends the program, and `environment
+exit: 1` with that status. The environment: `save:` `vats` `text` (section 15).
 An error: `message` `trace` `wholeTrace` `summary` (section 10). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
@@ -4466,7 +4470,7 @@ Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
 
 ## 18. Libraries to build with
 
-These are in every image, like the rest of `lib/`.
+These are in every environment, like the rest of `lib/`.
 
 ### Tests
 
@@ -4834,7 +4838,7 @@ site tools: server at: '/mcp'.
 ```
 
 With Claude Code that is `claude mcp add --transport http shop
-http://127.0.0.1:8080/mcp`; for an agent in another image it is
+http://127.0.0.1:8080/mcp`; for an agent in another environment it is
 `traits mcpClient at: address over: http`, as above. `offer:` takes a far
 reference too, and a tool may answer a promise.
 
@@ -4875,8 +4879,8 @@ agent's memory (section 13) finds its notes with one.
 
 ## 19. The editor
 
-The image can be looked at and changed in a browser while it runs. Ask for
-it at the prompt:
+The environment can be looked at and changed in a browser while it runs. Ask
+for it at the prompt:
 
 ```
 skep> shop := (| left := 7. sell: n = ( left := left - n. ^ left ) |).
@@ -4890,20 +4894,20 @@ the address instead, as you are after `editor opensBrowser: false`. `editor
 address` answers it at any time, for another browser.
 
 No prompt is needed. The page shows one process, the `skep` that was started,
-and what you run in the workspace runs there, in the first vat of its image,
-where the statements of a prompt would. Started like this it has an editor
-and no prompt, and stays up for as long as the editor is open:
+and what you run in the workspace runs there, in the first vat of its
+environment, where the statements of a prompt would. Started like this it has
+an editor and no prompt, and stays up for as long as the editor is open:
 
 ```
 build/skep --load work.image -e "editor open"
 ```
 
-`image save: 'work.image'` and then `image exit`, in the workspace, save it
-and end it. Closing the page ends nothing.
+`environment save: 'work.image'` and then `environment exit`, in the workspace,
+save it and end it. Closing the page ends nothing.
 
 `editor openOn: 9000` takes another port and `editor openOn: 0` any that is
-free; `editor close` ends it, and `editor open` in an image that was saved
-with an editor in it goes on with what was on the page.
+free; `editor close` ends it, and `editor open` in an environment that was
+saved with an editor in it goes on with what was on the page.
 
 **Outlines.** An object is shown as its slots, one to a line. Click one to
 open it: a method shows its text, which is changed where it stands, and
@@ -4921,7 +4925,7 @@ of an outline statements are run with the object as `self`.
 
 The outline named *the top level* has what you gave a name; *What is built
 in* is `traits`, where every kind of value has its behaviour. On the left
-are the image's vats. Click one for its first object. Everything can be
+are the environment's vats. Click one for its first object. Everything can be
 looked at and changed there as in the first vat, but for what vats share
 (section 12), which a vat changes only if it was started with
 `startOwning:`. An outline of a far reference has *Go where it leads*.
@@ -4976,17 +4980,17 @@ the files were edited elsewhere.
 
 **Files.** *File out*, beside a name of the top level, at the bottom of that
 outline for all of them, and in a method that is open, writes source to a file
-in the folder the image runs in (section 20, "Filing out and in"). *File in* at
-the top lists the files of Skep there, and in the folders around; open one to
-read it, and *File in* beneath it runs it.
+in the folder the environment runs in (section 20, "Filing out and in"). *File
+in* at the top lists the files of Skep there, and in the folders around; open
+one to read it, and *File in* beneath it runs it.
 
 **Changes** lists all that was done from the page, statements too, the
 newest first. *File out* there writes them, the oldest first, as statements
-that do it all again in another image. A change to a slot shows how it was written before and after,
-and can be put back. `editor changes` answers a promise for the same as
-data: for each `{ when. where. the slot. before. after }`, when being
-microseconds since 1970. The image is what holds your program. Save it
-(section 15), or the changes are gone when it ends.
+that do it all again in another environment. A change to a slot shows how it
+was written before and after, and can be put back. `editor changes` answers a
+promise for the same as data: for each `{ when. where. the slot. before. after
+}`, when being microseconds since 1970. The environment is what holds your
+program. Save it (section 15), or the changes are gone when it ends.
 
 Tab puts four spaces into a text. In a field of one line, Enter presses the
 button beside it.
@@ -5001,7 +5005,7 @@ Things to know:
   view, and `printString` is run for it. A vat that is busy is waited for,
   and the rest of the page goes on.
 - Code that is accepted on the page is like all code that arrives while the
-  image runs: it can name no primitive.
+  environment runs: it can name no primitive.
 - It needs a browser from 2025 or later.
 
 ### What an object says of itself
@@ -5077,8 +5081,8 @@ a promise for 5
 
 ## 20. Packages
 
-A package is a folder of Skep source with a description. An image runs it,
-and can save what was changed in it since back into its files. Two are in
+A package is a folder of Skep source with a description. An environment runs
+it, and can save what was changed in it since back into its files. Two are in
 `examples/`; this is a session in a copy of that folder.
 
 ### Loading one
@@ -5146,7 +5150,7 @@ skep> p extensions
 
 ### Changing one
 
-The image has the objects and the package remembers the text. What was
+The environment has the objects and the package remembers the text. What was
 changed is found by comparing the two, so it does not matter whether it was
 done at the prompt, in the editor or by a model:
 

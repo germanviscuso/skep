@@ -5,7 +5,7 @@
  one file for each kind, read in the order the Makefile lists them. Names
  starting with an underscore are primitives implemented by the VM;
  everything else here is ordinary Skep that can be read, changed and
- replaced from inside the image. Nothing here needs what is in lib/."
+ replaced from inside the environment. Nothing here needs what is in lib/."
 
 "Every lookup that finds nothing else falls back to `traits object`."
 traits object _AddSlots: (|

@@ -1,6 +1,6 @@
 "What a program is told on its command line, and the status it leaves
- with. What is after `image exit:` is not run."
+ with. What is after `environment exit:` is not run."
 console arguments printLine.
 console arguments size printLine.
-image exit: console arguments size.
+environment exit: console arguments size.
 'not reached' printLine.

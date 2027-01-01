@@ -19,10 +19,10 @@ false
 99999999999999999999
 {#syntax. 'what came is no value: a number that is none at 3'}
 {#syntax. 'what came is no value: a length beyond the end at 7'}
-{#crossing. 'an array nested this deeply, or in itself, cannot leave its image'}
-{#crossing. 'a port is of its own image, and cannot leave it'}
+{#crossing. 'an array nested this deeply, or in itself, cannot leave its environment'}
+{#crossing. 'a port is of its own environment, and cannot leave it'}
 true
-{#crossing. 'an integer of more than 16384 bits cannot leave its image'}
+{#crossing. 'an integer of more than 16384 bits cannot leave its environment'}
 '61333a73343a61c3b16f62343a61c3b16f62313aff' fromHex
 {'año'. 'año' asBytes. 'ff' fromHex}
 {#syntax. 'what came is no value: a text that is none at 6'}

@@ -12,12 +12,12 @@ committed and measured. What is done is ticked in the sections below.
 
 **The wall around what is loaded**
 
-1. `traits image vats` only for who holds the image's port. Small, and first:
-   today any code can reach every vat and end it. To be decided, since
-   programs may use it without, and the editor does.
+1. `traits environment vats` only for who holds the environment's port. Small,
+   and first: today any code can reach every vat and end it. To be decided,
+   since programs may use it without, and the editor does.
 2. A package in a vat of its own (`packages start:`), with nothing but what it
    was handed. Medium. What makes it safe to run somebody else's.
-3. Packages from an address, or from another image over a link, by name,
+3. Packages from an address, or from another environment over a link, by name,
    version and fingerprint. Medium. Then two versions side by side.
 
 **More libraries from elsewhere**, each with its tests, after tests, parsers,
@@ -45,10 +45,10 @@ HTTP and searching:
 12. Code run in a context of the debugger, and breakpoints. Medium: the VM has
     neither.
 13. Names completed as they are typed. Medium.
-14. Saving the image and leaving, as buttons; the tests of a library run from
-    the page. Small.
-15. An outline of an image over a link; the same outlines at the terminal and
-    in a chat (MCP Apps). Medium.
+14. Saving the environment and leaving, as buttons; the tests of a library run
+    from the page. Small.
+15. An outline of an environment over a link; the same outlines at the terminal
+    and in a chat (MCP Apps). Medium.
 
 **The language**
 
@@ -61,8 +61,8 @@ HTTP and searching:
 
 **Under it**
 
-20. An image that outlives a change of the kernel or the VM. Large, and the
-    first thing anybody who keeps one will ask for.
+20. An environment that outlives a change of the kernel or the VM. Large, and
+    the first thing anybody who keeps one will ask for.
 21. Speed: caches with more than one entry, quick instructions for
     arithmetic, and then a compiled tier (`RESEARCH.md`). Medium, medium,
     large.
@@ -71,7 +71,7 @@ HTTP and searching:
 23. The core as WebAssembly, in a browser. Medium ("On other virtual
     machines").
 24. Looking up a machine's name without holding every vat up; links that send
-    messages ahead (pipelining), and two images introduced by a third.
+    messages ahead (pipelining), and two environments introduced by a third.
     Small, medium, medium.
 25. What is still C and need not be: the text of traces and of the journal's
     listing. Small.
@@ -89,8 +89,8 @@ L3 and packages.
       model operations and choices. Small. Done: `ask:as:`
       (`lib/answer.skep`).
 - [x] 2. **Answers kept as objects.** What a tool answers goes to the model
-      whole. Instead it can stay in the image, with the model given a name
-      for it that other tools take as an argument: for what is too long to
+      whole. Instead it can stay in the environment, with the model given a
+      name for it that other tools take as an argument: for what is too long to
       read, and for what the model should not see. From tacit's classified
       values. Medium. It settles the item on long answers under step 2. Done:
       `lib/kept.skep`, `unseen` and `seen` of a tool. Left:
@@ -118,12 +118,12 @@ L3 and packages.
       `error:kind:`, `on:do:`, `e kind`; the list is in
       `kernel/error.skep`.
 - [ ] 6. **A method known by a hash of its parts**, for the package format and
-      for images that send each other code. From Unison and Jacquard. With
-      L3 and packages, not before.
+      for environments that send each other code. From Unison and Jacquard.
+      With L3 and packages, not before.
 
 And one to keep in mind:
 
-- [x] For L3: bytes from another image are checked before they become
+- [x] For L3: bytes from another environment are checked before they become
       objects, as Goose's `from_bytes` does: every length, tag and link.
 
 Not for Skep: Goose's memory without a heap (it needs static types and the
@@ -240,15 +240,16 @@ What Skep code can see of the running system, and what it cannot yet.
       cannot ask)
 - [x] Refusing a message from its handler (`refuse:with:`)
 - [x] What runs a program's text: the runner and its reader are objects
-      in two vats that `image vats` shows, and the text is `image text`
+      in two vats that `environment vats` shows, and the text is `environment
+      text`
 - [x] The methods beneath a statement: `wholeTrace` of an error and of
       a kept turn, `wholeStack` of a kept turn
 - [ ] That a context is handling a message for the VM, and which (the VM
       notes it in the context; Skep code cannot ask)
 - [ ] `super`, or Self's resend: a method cannot yet call the one it
       overrides, so a handler passes a message on by refusing it
-- [x] Saving the image, as a message to an object the top level is handed
-      (`image save:`), which also says whether this is the saved image
+- [x] Saving the environment, as a message to an object the top level is handed
+      (`environment save:`), which also says whether this is the saved image
       going on
 - [ ] What a vat is besides its objects (the record `src/snap.c` writes):
       a vat object shows its state, limits, supervisor, counts, what it
@@ -259,19 +260,19 @@ What Skep code can see of the running system, and what it cannot yet.
       and is seen as one
 - [x] The prompt, as objects: `prompter` at the top level (its
       evaluator, its terminal's vat, `history`), the terminal's vat among
-      `traits image vats`, the line editor and its history
+      `traits environment vats`, the line editor and its history
 - [x] A halted turn's stack and trace end at the statement that was
       entered; `wholeStack` has what ran the statement beneath it
 - [ ] Which vat a copy was copied from: nothing records it
 - [ ] Loading an image from Skep code, and the images there are as
       objects
-- [ ] The journal as objects: its entries, where the image is in it, and
+- [ ] The journal as objects: its entries, where the environment is in it, and
       starting and stopping one, from Skep code through a port
 - [ ] `thisContext`: the running method as an object
 - [x] Vats as objects: what one is doing, its queue, its memory, its
       exports; stopping and ending one
 - [ ] Promises as objects for inspection: who is waiting on one
-- [x] The image: the vats it holds (`traits image vats`)
+- [x] The environment: the vats it holds (`traits environment vats`)
 - [x] Whether a vat may change the built-in objects, and whether it has
       taken its own copy of them yet (`isOwning`, `isSharing`)
 - [x] What an object can be asked, from the object itself and so from
@@ -329,7 +330,7 @@ The aim is a small VM, with the language and its environment written in
 Skep and loaded by a bootstrap that does as little as possible. Three
 words, used as Smalltalk uses them: the kernel is the Skep code that
 defines the built-in objects (the files of `kernel/`); the bootstrap is what
-makes an image from it; the VM is the C underneath. What is in C today,
+makes an environment from it; the VM is the C underneath. What is in C today,
 and where it belongs:
 
 Stays in the VM
@@ -337,7 +338,7 @@ Stays in the VM
   objects, strings and lookup (`object.c`)
 - Values as bytes between heaps (`wire.c`)
 - Mailboxes and switching turns; keeping a failed turn and putting it
-  back (`image.c`, `debug.c`)
+  back (`environment.c`, `debug.c`)
 - Primitives for arithmetic, strings and arrays, and those that show the
   VM's state
 
@@ -345,11 +346,11 @@ Moves into Skep. Decided 29 December 2026: the next four are done
 after the collections and before the agent library, in this order, each
 kept only if `make bench-against` shows it costs nothing that matters:
 the `-e` and file runner (done); code compiled at run time through the
-Skep compiler (done); promises out of `image.c` (built, measured, and
+Skep compiler (done); promises out of `environment.c` (built, measured, and
 left in C: below); the text of traces and of the journal's listing, and
 primitives that are only conveniences.
 - [x] Starting is loading an image, which the build makes.
-- [x] A file and `-e` are run by the image (`kernel/runner.skep`), with
+- [x] A file and `-e` are run by the environment (`kernel/runner.skep`), with
       the compiler in Skep, which is now part of the kernel
       (`kernel/compiler.skep`). The host's statement loop, its printing
       of results and its account of kept statements are gone from
@@ -360,7 +361,7 @@ primitives that are only conveniences.
       What this did and did not do, measured on the day:
   - The C did not get smaller: 15,777 lines before, 15,792 after. What
     left (some 110 lines) is about what came in: the trusted way of
-    making a method, five things the image port is asked, and
+    making a method, five things the environment port is asked, and
     `_ParseSlots:` for the tests. The compiler in C is what was large,
     and it went two days later
   - What it did: one compiler runs every program, the prompt and what
@@ -390,7 +391,7 @@ primitives that are only conveniences.
         130 s on the machine where it took 265 s, and 152 s before the
         runner.
         Two things did it. A vat can say that it is spared collecting
-        at every allocation (`aVat spare:`, saved with the image), and
+        at every allocation (`aVat spare:`, saved with the environment), and
         the reader says so of its own. And that mode no longer covers
         the making of the built-in objects, which every start of the
         first-stage program did at some 0.4 s a time; `--gc-stress-boot`
@@ -403,13 +404,13 @@ primitives that are only conveniences.
   - [x] `_ParseMethods:` and `_ParseSlots:` are gone with the compiler
         in C, which they were the door to
 - [x] The prompt: the line editor, the loop, what is said of a
-      statement that fails, and the asker's end of a served image. In C
+      statement that fails, and the asker's end of a served environment. In C
       it was some 650 lines of `main.c`; what the host does for it now
-      is hand over keys and say when the image has settled. What a
+      is hand over keys and say when the environment has settled. What a
       person sees is the same, byte for byte, in the sessions of
       `tests/prompt/`, which were recorded from the C prompt. Left
       over, and noted so that it is not taken for done:
-  - [x] `-e` and a file are run by the image too (above)
+  - [x] `-e` and a file are run by the environment too (above)
   - [x] the Skep compiler took about 1.2 microseconds a character, nine
         times the C one; it takes 0.4 to 0.9 now, and
         `bench/compile.skep` times it
@@ -417,19 +418,19 @@ primitives that are only conveniences.
         (`ask_open`), because it is C that unlinks the path afterwards
   - [ ] what other vats print while a line is being edited is printed
         over it; the editor could be told to draw the line again
-  - [ ] the prompt waits for the whole image to settle before it shows
+  - [ ] the prompt waits for the whole environment to settle before it shows
         an answer, as the C prompt did by never returning sooner. With a
         vat that never rests it waits for ever. A limit on the wait,
-        for a terminal, would let such an image be spoken to
+        for a terminal, would let such an environment be spoken to
   - [ ] a kernel-only build has no prompt and says so. It has the
         compiler now; what the prompt still needs of the libraries is
         streams, the console and the line editor
 - [x] The compiler (`compile.c`, the largest file, gone since 31 December
-      2026). It was a bootstrap compiler by intent. A compiler in Skep needed the image to be saved
-      and loaded first, which it now is, so that the system starts from
-      an image and not from source. The steps, after "Bootstrapping a
-      Smalltalk" (Casaccio and others, 2011; see `SPEC.md`, Defining Skep
-      in itself):
+      2026). It was a bootstrap compiler by intent. A compiler in Skep needed
+      the environment to be saved and loaded first, which it now is, so that
+      the system starts from an environment and not from source. The steps,
+      after "Bootstrapping a Smalltalk" (Casaccio and others, 2011; see
+      `SPEC.md`, Defining Skep in itself):
   - [x] The kernel by itself: it builds and runs with no library after
         it (`make LIBS=`), and `make test` runs on that program every
         test that is not about a library. Agents and the synthesiser
@@ -446,7 +447,7 @@ primitives that are only conveniences.
   - [x] A method as parts Skep code can read (code, literals, the code
         of its blocks, maps) and put together again into a method, which
         the verifier checks (`src/parts.c`; `partsOf:`, `methodFrom:`,
-        `listingOf:` on a mirror). Every method in the image that names
+        `listingOf:` on a mirror). Every method in the environment that names
         no primitive comes back the same; methods with their bytes
         changed are refused or run without harm
   - [x] Making a method that names a primitive from parts, for whoever
@@ -454,18 +455,18 @@ primitives that are only conveniences.
         names primitives can ask for; a file's runner is handed an
         object that does). The bootstrap in Skep needs it
   - [ ] The mutation test with backward jumps, run under a fuel limit
-  - [x] A compiler in Skep, in the image, written in what the C compiler
+  - [x] A compiler in Skep, in the environment, written in what the C compiler
         can compile (`lib/compiler.skep`, `traits compiler`). Of every
-        method in the image it makes what the C compiler made, part for
+        method in the environment it makes what the C compiler made, part for
         part, and of damaged text the same methods or the same refusal.
         It answers parts; that a method made at run time cannot name a
         primitive (invariant 6) stays with the VM, where parts become a
         method, and the compiler has nothing to guard
   - [x] Code compiled at run time goes through it: the prompt, a served
-        image, files and `-e`, and agents' methods and examples
+        environment, files and `-e`, and agents' methods and examples
         (`parse:`, in place of `_ParseMethods:`)
   - [x] It compiles a statement at the top level (`statement:from:`),
-        which a served image now runs on
+        which a served environment now runs on
   - [x] A way to compare what it makes of a statement with what the C
         compiler makes of it: the kernel's own statements, by the boot
         image they give
@@ -502,7 +503,7 @@ primitives that are only conveniences.
   - [ ] What is still wanted there is to see, not to move: who waits on
         a promise, and for what (the reflection list)
 - [ ] Who is told of an error nobody took (the supervisor rule, in
-      `image.c`)
+      `environment.c`)
 - [x] What happens to a message nobody answers: the default is Skep code
       (`lib/smalltalk.skep`) on top of one mechanism, refusing
 - [x] What the debugger does: into, over and out, what a context is about
@@ -512,7 +513,7 @@ primitives that are only conveniences.
 
 ## M2: many vats
 
-- [x] Several vats in one image, each with its own heap
+- [x] Several vats in one environment, each with its own heap
 - [x] `traits vat spawn:`: a vat started from a copy of an object
 - [x] Far references and export tables
 - [x] Eventual send `<-`, promises, `whenResolved:` and `whenBroken:`,
@@ -559,7 +560,7 @@ primitives that are only conveniences.
 - [ ] `freeze` for Skep code's own objects, and sharing those
 - [ ] One trait owned by a vat with the rest shared (needs lineages, M4)
 - [x] Limits: fuel for a turn, memory for a vat
-- [x] Vats as objects: `start:`, `current`, `traits image vats`; state,
+- [x] Vats as objects: `start:`, `current`, `traits environment vats`; state,
       queue and memory; `stop`, `resume`, `end`
 - [x] Supervisors: an error nobody took is sent to the vat's supervisor as
       `failed:in:`, or to the host
@@ -574,17 +575,17 @@ primitives that are only conveniences.
       from a boot image made when it is built
 - [x] A vat as bytes that depend only on its state: collected, then
       written with every pointer at a fixed address
-- [x] The whole running image saved to a file and loaded: `image save:`,
-      `--save`, `--load` (`src/snap.c`). Turns that wait, that are halted
-      or were stopped go on in the loaded image
+- [x] The whole running environment saved to a file and loaded: `environment
+      save:`, `--save`, `--load` (`src/snap.c`). Turns that wait, that are
+      halted or were stopped go on in the loaded environment
 - [ ] A test of saving at a stop for fuel in the middle of a turn (needs
       a host that saves there)
 - [ ] Starting straight from a saved image, without making a main vat
       first
-- [x] A journal of what enters the image from outside: statements,
+- [x] A journal of what enters the environment from outside: statements,
       answers of ports, ports added (`src/journal.c`, `--journal`). Each
       entry names its vat and is placed by the fuel used before it
-- [x] Replay from a new image or from one saved part of the way, checked
+- [x] Replay from a new environment or from one saved part of the way, checked
       by comparing saved files (`--rerun`, `--until`, `--show-journal`).
       The same command goes on after the program stopped without warning
 - [x] The collector runs at the same moments in a replay: a vat's space
@@ -595,7 +596,7 @@ primitives that are only conveniences.
       answers, where it cannot give the same bytes
 - [ ] With threads: the order of turns as an entry. Threads come right
       after the compiler in Skep (decided December 2026)
-- [ ] An image that outlives a change of the kernel (with lineages, M4)
+- [ ] An environment that outlives a change of the kernel (with lineages, M4)
 
 ## The living system
 
@@ -605,31 +606,31 @@ editor; GNU Smalltalk, which reads files and stops, is not that, and
 Skep as it stands is used like GNU Smalltalk though it is built like the
 other kind. The steps, each of which leaves something that can be used:
 
-### L1: an image that stays up, and an editor inside it
+### L1: an environment that stays up, and an editor inside it
 
-- [x] `skep --serve PATH`: one process that holds one image and is not
+- [x] `skep --serve PATH`: one process that holds one environment and is not
       restarted; with `--journal` nothing it was told is lost. `skep
       --ask PATH` is the other end: a statement, a file, or a prompt
 - [x] One request, `eval`, over a socket of this machine's: the answer
       is what the prompt would have shown. Inspecting, defining a method
       and looking at kept turns are Skep code, asked for by evaluating
-      it (`SPEC.md`, "An image that stays up")
+      it (`SPEC.md`, "An environment that stays up")
 - [x] Vats that wait for sockets of their own go on between requests
 - [x] The serve loop in Skep, on `sockets` (`lib/serve.skep`): a vat at
       the door, a vat for each asker, and an evaluator; a request is
-      answered when its statements have run, and the image goes on
+      answered when its statements have run, and the environment goes on
 - [x] For it: a top-level statement compiled by the compiler in Skep
       (`statement:from:`, `run:in:`), where a vat's printing goes as
       something Skep code sets (`traits mirror output:`), streams
-      (`lib/stream.skep`), `image exit`
-- [x] A statement that fails in a served image kept for the debugger, as
+      (`lib/stream.skep`), `environment exit`
+- [x] A statement that fails in a served environment kept for the debugger, as
       at the prompt: each statement has a turn of its own
       (`evaluateInTurns:`), the next asker finds the failed one as
       `debug`, and `debug retry` shows what the statement would have
       shown. The seven newest are kept. No change to the VM
 - [ ] The evaluator's own methods are in a kept statement's stack; a
       kept turn says nothing of who asked or when
-- [x] A served image that is kept in a journal answers while its vats
+- [x] A served environment that is kept in a journal answers while its vats
       compute: on one thread a turn is set down after a slice of fuel,
       and a vat that asks a port is answered when its go comes round
       (`SPEC.md`, "Order"). `fib: 32` under way, 0.85 s: askers answered
@@ -645,17 +646,17 @@ other kind. The steps, each of which leaves something that can be used:
 - [ ] An asker can be told what vats print later; a statement that does
       not end can be stopped
 - [x] The same exchange over MCP, so that an agent can be inside the
-      image too: `tools/mcp.skep`, a Skep program the agent's client
+      environment too: `tools/mcp.skep`, a Skep program the agent's client
       starts, with one tool, `eval`. The side of MCP that offers tools
       is a library (`lib/mcp.skep`: a tool is an object, a line is
       answered with a line), for clients that open with `initialize`
       and for those of 2026-07-28 that name a version in every request;
       the asking is `traits asker` (`lib/serve.skep`). Tried with the
       protocol's own clients of both kinds
-- [x] An asker's vat ends when its asker has gone (an image kept one for
+- [x] An asker's vat ends when its asker has gone (an environment kept one for
       each who had ever asked)
 - [ ] Over MCP: answers with more shape than text, made by an object in
-      the image; the tutorial as a resource; a call that can be stopped
+      the environment; the tutorial as a resource; a call that can be stopped
 - [ ] The VS Code extension attaches: saving a method changes the object
       that is running; a statement is evaluated where the cursor is; a
       halted turn is shown with its contexts
@@ -679,7 +680,7 @@ other kind. The steps, each of which leaves something that can be used:
       of changes (`lib/filing.skep`)
 - [x] The message a turn is at, marked in the text of each context
 - [x] `editor open` has the machine's browser open it
-- [ ] And after: an outline of an image over a link; the same outlines at
+- [ ] And after: an outline of an environment over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person
 
@@ -695,7 +696,7 @@ a journal records.
 - [ ] Files that keep to a directory whatever links are in it (the host
       must do it); a file read or written in pieces; watching for change
 - [x] What a program is told: `console arguments`, `console program`,
-      `console folder`; `image exit: status`
+      `console folder`; `environment exit: status`
 - [ ] The environment as something asked for (tools read it by running
       `printf`)
 - [ ] Timers, and a clock that only counts forward
@@ -706,23 +707,23 @@ a journal records.
 - [x] Sockets: `sockets` listens and connects, over TCP or at a path; a
       vat that accepts or reads and finds nothing waits by itself and
       the others run (`lib/net.skep`; `SPEC.md`, "Sockets")
-- [ ] The rest that still stops the whole image while it lasts: the
+- [ ] The rest that still stops the whole environment while it lasts: the
       console read without a terminal, a command that is running, making a
       connection
 - [x] A write to a slow reader stops only the vat that writes
-- [x] The prompt watching the image's sockets while it waits for a line
+- [x] The prompt watching the environment's sockets while it waits for a line
 - [ ] A listener or connection that can be used and not looked into: it
       holds the whole socket port in a slot (needs facets, with `freeze`)
 - [x] A command given a text to read (`processes run:input:`), and the
       program's own standard input a line at a time (`console readLine`)
-- [ ] The threads the image runs on, and which vat each holds
-- [ ] Who is speaking to a served image (`--serve`): the host knows, the
-      image does not
+- [ ] The threads the environment runs on, and which vat each holds
+- [ ] Who is speaking to a served environment (`--serve`): the host knows, the
+      environment does not
 - [ ] The sockets that are open, and which vat waits for which: the host
       has a table, and Skep code has only the numbers it was given
 - [x] HTTP, in Skep, on the socket port: asking (`lib/http.skep`)
-- [x] HTTP: serving it (`lib/web.skep`), and with it an image's tools at a
-      web address (`lib/mcpsite.skep`). Left: files of a directory; the
+- [x] HTTP: serving it (`lib/web.skep`), and with it an environment's tools at
+      a web address (`lib/mcpsite.skep`). Left: files of a directory; the
       tools of `tools/mcp.skep` (evaluating) at an address, which would
       need a key
 - [ ] Looking up a machine's name (`getaddrinfo`) still holds up every vat.
@@ -746,58 +747,59 @@ with `processes`. No Python is to be left but what Skep is timed against.
       script counted, and was tried on a copy of the tests with things
       broken in it
 - [x] `tests/run_serve.skep` and `tests/run_live.skep`, in place of the
-      two `run.sh`. The served image is a command the shell is told to
+      two `run.sh`. The served environment is a command the shell is told to
       start and not wait for; the live runner prints what the script
       printed against a stand-in for the endpoint, and has not been run
       against a real one
 - [x] The two stand-ins in `tests/driver/`, for a model and for an
       endpoint. No shell script is left
 - [ ] A command started and not waited for, as an object: the served
-      image's test has the shell do it with `&` and looks at `ps`
+      environment's test has the shell do it with `&` and looks at `ps`
 - [x] `tools/driver.skep`, which answers the `model` port from a chat
       endpoint, in place of the Python driver: frames read with
       `console`, JSON from `lib/json.skep`, and `curl` run as a command
       for HTTPS. Its primer is the Python one's, byte for byte, and
       `make live` passes with it (arith, state and text, December 2026)
-- [x] `tools/mcp.skep`, an MCP server for a served image (see L1)
+- [x] `tools/mcp.skep`, an MCP server for a served environment (see L1)
 - [x] `tests/editor.skep`: the line editor given its keys by an object,
       with no terminal, now that the editor is Skep code
 - [ ] `tests/repl/keys.py`, which types at the line editor through a
       pseudo-terminal: it waits for a way to hold one from Skep
 - [ ] `tools/embed.c` stays C: it runs before there is a `skep`
 
-### L3: images that talk to each other
+### L3: environments that talk to each other
 
-The same far references and the same `<-`, between two images. Nothing
+The same far references and the same `<-`, between two environments. Nothing
 new to write in a program.
 
 - [x] A wire format with a version, that two builds can both read
       (`lib/wire.skep`; `skep link 1`)
-- [x] A connection between two images over the socket port. A far
-      reference does not name an image: it leads to a stand-in in the vat
+- [x] A connection between two environments over the socket port. A far
+      reference does not name an environment: it leads to a stand-in in the vat
       that has the connection (`lib/links.skep`)
 - [x] References that cannot be guessed: an address ends in a secret, and
       outlasts a connection; within one only what was given can be named
 - [x] A lost connection breaks the promises that were waiting on it
       (`#lost`)
-- [x] The journal's entries for what arrives from another image: they are
+- [x] The journal's entries for what arrives from another environment: they are
       a port's answers, as they were
-- [x] What comes from another image is checked before it becomes objects
+- [x] What comes from another environment is checked before it becomes objects
 - [ ] A message to a promise sent ahead to where it will be settled
       (pipelining), which saves a round trip for each. Medium
-- [ ] Two images introduced by a third talk without it. Medium: an
+- [ ] Two environments introduced by a third talk without it. Medium: an
       address made for the one that is to come
 - [ ] A link that is opened again by itself, for a reference that is to
       last. Small, once it is decided what becomes of messages on their way
 - [ ] What was let go of over a link where nothing is said is held until
       something is. Small: it wants a timer
-- [x] An agent in one image and its tools in another: it is handed the far
-      reference, and nothing had to be written (`tests/links_agent.skep`)
+- [x] An agent in one environment and its tools in another: it is handed the
+      far reference, and nothing had to be written (`tests/links_agent.skep`)
 - [ ] The same with a real model, in `tests/live`
 - [x] Tried with a real `ssh`, both ways (`ssh -W` under `open:over:`, and
       `ssh -L`), against a server on the same machine
 - [x] Encrypted, always, with the door's key in the address
-      (`lib/noise.skep`, `src/crypt.c`; `SPEC.md`, "Links between images")
+      (`lib/noise.skep`, `src/crypt.c`; `SPEC.md`, "Links between
+      environments")
 - [ ] The two ends of a link could know each other by key, and not only the
       door: a published object that is told who asks. Small in the
       handshake (Noise's IK or XK), and to be decided what it is for
@@ -825,7 +827,7 @@ take one from somebody else.
     - [ ] an example of the method (`example:`) shown to the model with
           the tool
     - [x] waiting for several promises at once: `traits promise all:`
-  - [x] 2. Conversations and memory as objects in the image, there again
+  - [x] 2. Conversations and memory as objects in the environment, there again
         when a saved image is loaded (`ask:in:`, a slot `conversation`,
         `lib/memory.skep`; `SPEC.md`, "A task"). Left:
     - [x] one answer of a tool can be as long as it likes, and longer
@@ -853,7 +855,7 @@ take one from somebody else.
         at once (`--drivers`). Left:
     - [ ] a task that can be stopped from outside, and one that is shown
           while it goes on
-    - [ ] what a driver does is not seen from the image: how many run,
+    - [ ] what a driver does is not seen from the environment: how many run,
           which vat waits for which, for how long
     - [ ] a budget in money
     - [ ] a budget that is far away cannot hold a synthesiser, whose
@@ -908,8 +910,8 @@ take one from somebody else.
 - [x] A package is source and a description: its name and version, the
       packages it needs, and the ports it asks to be handed. Source, not
       compiled code, so that it does not depend on a build; the compiler
-      in the image compiles it on arrival
-- [x] Installing one into a running image, changing it there, writing it,
+      in the environment compiles it on arrival
+- [x] Installing one into a running environment, changing it there, writing it,
       taking in a newer one without losing what objects hold, and taking
       it out (`lib/package.skep`; `SPEC.md`, "Packages and source")
 - [x] Versions that can be told apart: a number, and a fingerprint of the
@@ -918,11 +920,11 @@ take one from somebody else.
       user grants
 - [ ] And nothing else: a package in a vat of its own (`packages start:`),
       which is what makes that true of one that means harm
-- [ ] For that, and worth having anyway: `traits image vats` answers every
-      vat to whoever has `traits`, which is everybody, and who has a vat can
-      end it. It should need the image's port, as saving does. To be
+- [ ] For that, and worth having anyway: `traits environment vats` answers
+      every vat to whoever has `traits`, which is everybody, and who has a vat
+      can end it. It should need the environment's port, as saving does. To be
       decided: programs may use it without, and the editor does
-- [ ] A place to get them from: an address, or another image over a link
+- [ ] A place to get them from: an address, or another environment over a link
 - [ ] Two versions of one package side by side
 
 ## Code that hardens
@@ -935,7 +937,7 @@ agent does not understand, is written by a model, checked, installed
 and remembered). Decided December 2026, in this order (`SPEC.md`, "Code
 that hardens"):
 
-- [x] Before these: a turn that fails in a served image is kept for
+- [x] Before these: a turn that fails in a served environment is kept for
       the debugger (L1). A kept turn is the account of a failure that a
       model is given to try again with
 - [x] **Why, as part of the code.** Intent and examples on a method
@@ -951,7 +953,7 @@ that hardens"):
       editor, history, pastes, statements over several lines, `exit`,
       kept turns and their count, all of it. The host has the terminal
       as a port (keys, the mode that hands them over, its width) and
-      one thing more, `image settled`. See "Out of C"
+      one thing more, `environment settled`. See "Out of C"
 - [x] **Where a method came from.** `originOf:` and `statusOf:` say that
       a model wrote it and what stands behind it (`#probation` with
       examples that held, `#provisional` with none, `#approved`), and
@@ -967,7 +969,7 @@ that hardens"):
       the VM's (a vat's memory copied, as loading an image does); what
       is tried and what is kept is Skep code. Left: the copy can ask the
       ports the vat could (the attempt, below, says which); another vat
-      is copied with the image's lock held, collection of the copy
+      is copied with the environment's lock held, collection of the copy
       included; nothing says which vat a copy came from
 - [x] **A change that is undone if what was to hold does not.**
       `attempt:ensuring:otherwise:` and, to name the ports it may ask,
@@ -1013,8 +1015,8 @@ that hardens"):
       away. It is the object's own account and may be defined
       otherwise, as in E. A synthesiser learns what an agent's far
       collaborators offer (`learn:`) and shows it in requests, and the
-      primer teaches `<-`. Left: across images it is `--ask` and the
-      MCP tool until images hold references into each other (L3); what
+      primer teaches `<-`. Left: across environments it is `--ask` and the
+      MCP tool until environments hold references into each other (L3); what
       was learned is as old as the asking; an example cannot yet say
       what a promise comes to, so a method that answers one is checked
       only by the call that waited; only the receiver's own slots are
@@ -1080,13 +1082,13 @@ host's compiler for nothing. Weighed against what Skep is:
   fuel, no vat saved or copied in the middle of a turn, no halted turn
   to look at as contexts, no limit on a vat's fuel or memory, and no
   rerun that executes the same instructions (invariants 4 and 5). Those
-  are what the image, the journal, the debugger and the fork stand on.
+  are what the environment, the journal, the debugger and the fork stand on.
   A host's objects are also reachable by anything that runs there,
   which is ambient authority (invariant 6).
 - **The VM on a host VM: yes, and nearly free.** The core is C99 with
   no dependencies and gets everything through `SkepHost` and ports, so
   it compiles to WebAssembly as it is. A host in JavaScript then gives
-  it ports (a console, storage for the image, `fetch` as sockets), and
+  it ports (a console, storage for the environment, `fetch` as sockets), and
   Skep runs in a browser, in Node and in any WebAssembly runtime with
   every invariant kept. This is the first thing to do of these
 - **A host's objects as far references.** What S8 gets by living inside
@@ -1104,9 +1106,9 @@ host's compiler for nothing. Weighed against what Skep is:
   suspended half way: no send to a far reference, no port, no loop
   without a safepoint check. That is a compiler with the host as its
   back end, and belongs with the compiled tier under "Later"
-- **Worth taking from S8 now**: an image that starts with only what it
+- **Worth taking from S8 now**: an environment that starts with only what it
   needs and loads the rest when asked (the kernel-only build is a first
-  step), and development from a browser against a served image
+  step), and development from a browser against a served environment
 
 ## Known gaps
 

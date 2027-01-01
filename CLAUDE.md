@@ -16,10 +16,10 @@ src/interp.c    the bytecode interpreter
 src/prims.c     primitives
 src/vat.c       vat creation, bootstrap, public API
 src/wire.c      values as bytes, for crossing between vats
-src/image.c     many vats: mailboxes, promises, the scheduler
+src/environment.c     many vats: mailboxes, promises, the scheduler
 src/debug.c     halted turns: looking at their contexts, going on from one
-src/snap.c      a whole running image as bytes, and back
-src/journal.c   what entered the image from outside, written down and
+src/snap.c      a whole environment as bytes (an image), and back
+src/journal.c   what entered the environment from outside, written down and
                 put in again
 src/verify.c    whether the interpreter can run a method without harm
 src/parts.c     a method as parts Skep code can read, and parts made
@@ -31,7 +31,7 @@ src/monocypher.c  the functions they are: Monocypher's, with what is not
                 needed taken out. Never edited: `diff` with version 4.0.2
                 has to show lines removed and none changed
 src/main.c      command-line host: the ports, and the loop that keeps an
-                image going. No prompt and no file runner: those are
+                environment going. No prompt and no file runner: those are
                 lib/prompt.skep and kernel/runner.skep, which it starts
 kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 Skep, one file for each kind; the Makefile has the order.
@@ -42,7 +42,7 @@ kernel/*.skep   the kernel: behaviour of the built-in objects, written in
                 bits, which the VM only keeps.
                 kernel/runner.skep runs a file or `-e`: a runner in the
                 vat that is spoken to, a reader with the text in vat 1.
-                kernel/host.skep is what the host says to an image
+                kernel/host.skep is what the host says to an environment
 lib/collections.skep  collections that grow: lists, dictionaries, sets;
                 order and a hash for the values they hold
 lib/agent.skep  agents and the synthesiser: methods a model writes
@@ -74,8 +74,8 @@ lib/crew.skep   agents side by side in vats of their own under one
 lib/net.skep    sockets: listeners and connections, through a port of
                 the host's
 lib/random.skep what nobody can guess, from a port of the host's
-lib/wire.skep   values as text, for another image: doubted when read
-lib/noise.skep  the handshake two images begin with (Noise, NK)
+lib/wire.skep   values as text, for another environment: doubted when read
+lib/noise.skep  the handshake two environments begin with (Noise, NK)
 lib/view.skep   an object as data for whoever is to show it, and what is
                 changed in it as text: mirrors, also from another vat
 lib/find.skep   who has a message and who sends it, looked for in the objects
@@ -83,14 +83,14 @@ lib/source.skep where things stand in a text of Skep, that text with some of it
                 changed, and the text that makes an object
 lib/place.skep  which part of a text a halted context is at: the text compiled
                 again, by a compiler that notes where each message came from
-lib/package.skep  packages: folders of source that an image loads, changes,
+lib/package.skep  packages: folders of source that an environment loads, changes,
                 writes and takes out
 lib/filing.skep an object, a method or all that was made written to a file as
                 source, and such a file run
 lib/editor.skep the editor in a browser: the desk, a vat that has what is
                 on the page, makes it and does what is pressed
 lib/editpage.skep  its page: HTML, style, and the script a browser runs
-lib/links.skep  images that talk to each other: doors, addresses, and the
+lib/links.skep  environments that talk to each other: doors, addresses, and the
                 vats at each end of a connection. Last of the libraries,
                 since it passes on every message `traits object` has
 lib/stream.skep streams to write to and to read from
@@ -104,7 +104,7 @@ lib/web.skep    a web server: a site with paths, a vat for its door and one
                 for each connection
 lib/mcpsite.skep  an MCP server (lib/mcp.skep) at a path of a site
 lib/mcpweb.skep MCP servers at a web address, for lib/mcpclient.skep
-lib/serve.skep  an image served at a socket (--serve): the evaluator,
+lib/serve.skep  an environment served at a socket (--serve): the evaluator,
                 the vats that wait for askers, and an asker
 lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
                 with a line
@@ -121,7 +121,7 @@ tools/kernel.skep  compiles the kernel and the libraries with the compiler
                 runs it
 tools/driver.skep  answers the `model` port from a chat endpoint: a Skep
                 program that has curl carry the request
-tools/mcp.skep  an MCP server for a served image: one tool, `eval`. A
+tools/mcp.skep  an MCP server for a served environment: one tool, `eval`. A
                 change to the language a model must know is a change to
                 its primer
 examples/       packages to try, and what tests/package.skep copies
@@ -145,7 +145,7 @@ tests/threads/  programs whose output does not depend on the order of
                 turns, run on several threads by tests/run_threads.skep,
                 which also keeps a journal of each and reruns it, and of
                 tests/journal/race, whose output does depend on it
-tests/serve/    an image kept up with --serve and asked with --ask, by
+tests/serve/    an environment kept up with --serve and asked with --ask, by
                 tests/run_serve.skep
 tests/net/      programs that other tests start as processes of their own:
                 a server, a shop with a door (tests/links_apart.skep)
@@ -191,8 +191,8 @@ make bench-against REF=commit   build that commit beside this one and
 build/skep      the prompt (Skep code: lib/prompt.skep)
 build/skep -e "3 + 4"
 build/skep --replay tests/synthesis.replies --show-requests tests/synthesis.skep
-build/skep --save FILE ...     write the whole image to FILE when done
-build/skep --load FILE ...     start from an image (`image save: 'FILE'`
+build/skep --save FILE ...     write the whole environment to FILE when done
+build/skep --load FILE ...     start from an image (`environment save: 'FILE'`
                                writes one from inside)
 build/skep --journal FILE ...  keep a journal; go on from one that is there
 build/skep --rerun FILE [--until N]   apply a journal
@@ -204,7 +204,7 @@ build/skep --gc-stress ...     collect at every allocation, in every vat
                                objects are made too (the suite does
                                that once)
 build/skep --threads 4 ...     run the vats on up to four threads
-build/skep --serve PATH ...    keep the image up, answering at PATH
+build/skep --serve PATH ...    keep the environment up, answering at PATH
 build/skep --ask PATH ...      speak to it: -e, a file, a prompt, --stop
 build/skep tools/mcp.skep PATH   the same for an MCP client, which
                                starts it and writes to its input
@@ -232,7 +232,7 @@ build/skep FILE ARGS...        run a program; what follows its file is
    switches vats only when a turn ends, when a vat waits, or when a turn
    has used a slice of fuel, which depends on the fuel that turn has
    used and on nothing else. Fuel is spent at the same places however
-   the host slices a run; the journal places what enters the image by
+   the host slices a run; the journal places what enters the environment by
    it. An answer the host has at once enters when the asking vat's go
    comes round; only what comes from outside in its own time enters
    where the host happens to be. `make test` reruns every program from its
@@ -259,7 +259,7 @@ build/skep FILE ARGS...        run a program; what follows its file is
 8. **The VM knows nothing about models.** Requests, prompts and checks on
    replies live in `lib/agent.skep` and in the driver.
 9. **Vats share nothing they can change.** No pointer in one heap leads
-   into another. What vats share is the image's copy of the kernel,
+   into another. What vats share is the environment's copy of the kernel,
    which nothing writes to: a primitive that changes an object must
    call `vat_frozen` for one that `is_shared` and fail at once, before it
    has changed anything and without touching a value it holds again. In
@@ -268,18 +268,18 @@ build/skep FILE ARGS...        run a program; what follows its file is
    any other it is the error. A new such primitive needs a test in a vat
    that shares and may not, and one in a vat that may
    (`tests/owning.skep`). A value leaves a vat only as bytes written by `src/wire.c`,
-   and the mailbox is the only structure two vats both touch. In `src/image.c`
-   every helper allocates: keep operands on the root stack, as its
-   comments say.
+   and the mailbox is the only structure two vats both touch. In
+   `src/environment.c` every helper allocates: keep operands on the root stack,
+   as its comments say.
 10. **A thread touches only the vat it holds.** With `--threads` several
-   threads run `work` in `src/image.c`. What belongs to the image and
-   not to one vat (the table of vats, a mailbox, the list of changes to
+   threads run `work` in `src/environment.c`. What belongs to the environment
+   and not to one vat (the table of vats, a mailbox, the list of changes to
    export counts, how many vats have ended) is read and written under
    the host's lock: `vat_lock(v)` for a thread running vat `v`. Another
    vat's record is read only after `vat_of`, which waits until nobody
    holds that vat and keeps the lock; its memory is never changed from
    outside (ask, as `end` and `collect` do). The lock is never held
-   while Skep code runs. What a vat reads of the image or of another vat
+   while Skep code runs. What a vat reads of the environment or of another vat
    in the middle of a slice has a place in the order of the run, and a
    journal has to know it: go through `vat_turn` or `vat_of`, or use what
    the slice was given as it began (`inbox_open`). A read that does
@@ -290,8 +290,8 @@ build/skep FILE ARGS...        run a program; what follows its file is
 ## Reflection
 
 The system is meant to be reflective: what the VM knows about a running
-image should be reachable from Skep code as objects, through mirrors. When
-adding something to the VM (a kind of object, a queue, a table, a piece of
+environment should be reachable from Skep code as objects, through mirrors.
+When adding something to the VM (a kind of object, a queue, a table, a piece of
 state), decide how Skep code will see it, and say so in `SPEC.md` or put it
 on the reflection list in `ROADMAP.md`. Do not add state that only C can
 see without recording that it is a gap.
@@ -305,14 +305,14 @@ A change to `src/` is compiled for a Mac as well before it is pushed, since
 a Mac's headers hide what is not POSIX: where there is no Mac, by
 `zig cc -target aarch64-macos -c` on each file (the `ziglang` package of
 pip has zig and the headers).
-`make tsan` must pass after a change to `src/image.c`, to what vats share, or to anything a thread other than
-a vat's holder could reach. A new feature needs a test in `tests/`. After
-a change that could make anything slower (the interpreter, message
-passing, the collector, lookup, a primitive, a kernel method that much
-else calls, or code moved out of C), run `make bench-against REF=HEAD`
-before committing: it builds what is committed beside what is not and
-runs every benchmark on the two in turn. The machine's noise is a few
-percent, and a change smaller than the gap between a build's own best
+`make tsan` must pass after a change to `src/environment.c`, to what vats
+share, or to anything a thread other than a vat's holder could reach. A new
+feature needs a test in `tests/`. After a change that could make anything
+slower (the interpreter, message passing, the collector, lookup, a primitive, a
+kernel method that much else calls, or code moved out of C), run `make
+bench-against REF=HEAD` before committing: it builds what is committed beside
+what is not and runs every benchmark on the two in turn. The machine's noise is
+a few percent, and a change smaller than the gap between a build's own best
 and middle time is noise. Say in the commit message what was measured. Write the expected output by reasoning about it,
 then check that the VM agrees; do not accept whatever the VM prints.
 
@@ -345,17 +345,17 @@ put a limit on that vat.
 A change to what a compiled kernel means that the boot image's stamp
 would not see (`boot_stamp` in `src/vat.c`) needs `BOOT_FORMAT` raised.
 
-A field added to `Vat` or to the image that outlasts a call of
-`skep_image_run` goes into `vat_record` or the header in `src/snap.c`, with
+A field added to `Vat` or to the environment that outlasts a call of
+`skep_env_run` goes into `vat_record` or the header in `src/snap.c`, with
 `SNAP_FORMAT` raised and a line in a test under `tests/image/` that would
-fail without it. A field left out is lost when an image is saved, and
+fail without it. A field left out is lost when an environment is saved, and
 nothing else will say so. Better: keep it in the vat's heap (invariant 4).
 The same field is either put back by `snap_restore` or left alone by it
 on purpose: that function is what an attempt's undo does, and it takes
 back what the vat holds and not what it has used (fuel, limits, counts).
 
 A new primitive that changes at once something that is not in the
-asking vat's heap (another vat, the image, a table in C) is refused
+asking vat's heap (another vat, the environment, a table in C) is refused
 inside an attempt with `OUTSIDE` in `src/prims.c`, or goes through
 `post` and `refs_post`, which hold. Otherwise what it did outlasts an
 undo. A port is refused there already.
@@ -368,7 +368,7 @@ put together. The verifier states what the interpreter
 takes on trust: if the interpreter comes to trust more, the verifier
 checks more.
 
-A new way for the host to change an image (a function in `src/skep.h`
+A new way for the host to change an environment (a function in `src/skep.h`
 that is not only a question) writes a journal entry with `journal_note`
 and is applied again in `apply` in `src/journal.c`, or a rerun will not
 do what the run did.
@@ -401,7 +401,7 @@ not Skep yet is listed in `ROADMAP.md` ("Tools in Skep") and is to move.
 The Python, Lua and JavaScript files in `bench/` are not tools: they are what Skep is
 timed against. The script in `lib/editpage.skep` is JavaScript because a
 browser runs nothing else: it is kept small, uses no library, and decides
-nothing that the image could. After a change to it, look at the page in a
+nothing that the environment could. After a change to it, look at the page in a
 browser. No shell script is left; one Python file is,
 `tests/repl/keys.py`, until Skep can hold a terminal for another program.
 

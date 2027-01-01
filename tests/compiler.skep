@@ -111,7 +111,7 @@ made name printLine.
 (traits mirror on: made) names printLine.
 [ traits compiler objectFrom: 'clone = ( _Clone )' ] onError: [ :e | e message printLine ].
 
-"A method that arrives while the image runs may say why it is there, as
+"A method that arrives while the environment runs may say why it is there, as
  long as it is written: the reason and the examples are among its parts."
 made := traits compiler objectFrom: 'double: n = ? ''Twice n''
     example: (self double: 2) = 4

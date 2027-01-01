@@ -1,15 +1,15 @@
-"Nothing was under way when exit.skep's image was saved, so there is
+"Nothing was under way when exit.skep's environment was saved, so there is
  nothing to finish first. The vat's printing went to an object in the
- image, and goes there still."
+ environment, and goes there still."
 'and more' print.
 traits mirror output: nil.
 collector got printLine.
 tally more printLine.
-image printLine.
+environment printLine.
 
-"The top level had changed no built-in object when the image was saved,
+"The top level had changed no built-in object when the environment was saved,
  so it was sharing them, and is. That it may take its own is in the
- image too."
+ environment too."
 { traits vat current isOwning. traits vat current isSharing } printLine.
 traits integer addSlot: tenfold = ( self * 10 ).
 4 tenfold printLine.

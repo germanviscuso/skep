@@ -1,4 +1,4 @@
-"A copy of a vat is a vat like any other: it is saved with the image,
+"A copy of a vat is a vat like any other: it is saved with the environment,
  with what it held and the limit it was given."
 counter := traits vat start: (| count := 0. add: n = ( count := count + n. ^ count ) |).
 (counter root <- add: 3) whenResolved: [ :n | n printLine ].
@@ -8,4 +8,4 @@ copy turnLimit: 4000.
 me := traits vat current.
 shop := (| stock := 5. sell: n = ( stock := stock - n. ^ stock ) |).
 trial := me fork: shop.
-(image save: 'skep-test.image') printLine.
+(environment save: 'skep-test.image') printLine.

@@ -1,4 +1,4 @@
-"An editor for the image that is running, in a browser.
+"An editor for the environment that is running, in a browser.
 
      editor open.            a browser opens it, or you are told where it is
      editor openOn: 9000     another port; 0 is any that is free
@@ -15,14 +15,14 @@
  and what it answered can be looked at too.
 
  The editor lives in a vat of its own, the desk, so that it answers while the
- rest of the image works. It has none of the objects it shows: for each
+ rest of the environment works. It has none of the objects it shows: for each
  outline it holds a mirror, which is in the object's vat, and asks that
  (lib/view.skep). An outline is made anew when it is looked at.
 
- Who can open the page has everything this image has, the machine's commands
- among it. So the site listens on this machine alone, and is only for who
- comes with the key that is in its address, once; the browser keeps it. The text
- of objects is never taken for HTML, and the page may fetch nothing from
+ Who can open the page has everything this environment has, the machine's
+ commands among it. So the site listens on this machine alone, and is only for
+ who comes with the key that is in its address, once; the browser keeps it. The
+ text of objects is never taken for HTML, and the page may fetch nothing from
  elsewhere."
 traits addSlots: (| editor = (| |). editorDesk = (| |). editorPane = (| |). painter = (| |) |).
 
@@ -185,7 +185,7 @@ traits editorPane addSlots: (|
 traits editorDesk addSlots: (|
     proto = traits editorDesk.
     isBackstage = ( true ).
-    images = traits image.
+    environments = traits environment.
     vats = traits vat.
     lists = traits list.
     dictionaries = traits dictionary.
@@ -370,7 +370,7 @@ traits editorDesk addSlots: (|
         it := { name. lists new. lists new. dictionaries new }.
         found := it.
         self find: it with: lobbyMirror in: nil.
-        images vats do: [ :v |
+        environments vats do: [ :v |
             (v isEnded or: [ v = mainVat or: [ self isHidden: v ] ]) ifFalse: [
                 (v traits <- mirror) whenResolved: [ :m |
                     (m <- on: v root) whenResolved: [ :root | self find: it with: root in: v ] ] ] ].
@@ -441,7 +441,7 @@ traits editorDesk addSlots: (|
     "------------------------------------------------------------ vats"
 
     lookAtVats = (
-        images vats do: [ :v | (cards includesKey: v id) ifFalse: [ self meet: v ] ].
+        environments vats do: [ :v | (cards includesKey: v id) ifFalse: [ self meet: v ] ].
         self show: 'vats' ).
     meet: aVat = ( | id |
         id := aVat id.
@@ -454,7 +454,7 @@ traits editorDesk addSlots: (|
             whenBroken: [ :e | cards removeKey: id ifAbsent: [ nil ] ] ).
     paintVats: p = ( | all hidden |
         p tag: 'h2' class: nil say: 'Vats'.
-        all := images vats select: [ :v | v isEnded not ].
+        all := environments vats select: [ :v | v isEnded not ].
         hidden := (all select: [ :v | self isHidden: v ]) size.
         all do: [ :v | (showsAll or: [ (self isHidden: v) not ]) ifTrue: [ self paintVat: v on: p ] ].
         hidden > 0 ifTrue: [
@@ -497,7 +497,7 @@ traits editorDesk addSlots: (|
 
     "Those that a vat keeps, for each vat that keeps any."
     lookAtTurns = (
-        images vats do: [ :v |
+        environments vats do: [ :v |
             v haltedCount > 0 ifTrue: [
                 "A vat that ended before it answered has none."
                 ((v traits <- mirror) whenResolved: [ :m |
@@ -630,7 +630,7 @@ traits editorDesk addSlots: (|
         p tag: 'div' class: 'card' key: 'files' do: [
             p tag: 'div' class: 'head' do: [
                 p tag: 'b' class: nil say: 'File in'.
-                p tag: 'span' class: 'dim' say: (path = '.' ifTrue: [ 'the folder this image runs in' ] ifFalse: [ path ]).
+                p tag: 'span' class: 'dim' say: (path = '.' ifTrue: [ 'the folder this environment runs in' ] ifFalse: [ path ]).
                 p tag: 'span' class: 'end' do: [ p aside: 'Close' does: [ :f | folder := nil. self show: 'files' ] ] ].
             self paintFolder: '..' goes: (self above: path) on: p.
             (folder at: 2) do: [ :each | self paintFolder: each , '/' goes: (self in: path at: each) on: p ].
@@ -857,7 +857,7 @@ traits editorDesk addSlots: (|
      is the one where it is no far reference."
     follow: pane = (
         (pane mirror <- subject) whenResolved: [ :far |
-            images vats do: [ :v |
+            environments vats do: [ :v |
                 ((v traits <- mirror) whenResolved: [ :m | m <- on: far ]) whenResolved: [ :m |
                     (m <- kind) whenResolved: [ :kind |
                         kind == #far ifFalse: [
@@ -1044,8 +1044,8 @@ traits editorDesk addSlots: (|
 
     "------------------------------------------------------------ changes"
 
-    "All that was done to the image from here, in order: the image is what
-     holds the program, and this is how it came to be what it is."
+    "All that was done to the environment from here, in order: the environment
+     is what holds the program, and this is how it came to be what it is."
     note: aName of: pane from: before to: after = (
         pane isNil ifTrue: [ ^ self note: aName where: 'the top level' mirror: nil isMain: true from: before to: after ].
         ^ self note: aName where: pane path mirror: pane mirror isMain: pane isMain from: before to: after ).

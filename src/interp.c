@@ -81,7 +81,7 @@ int vat_keeps_turn(Vat *v)
     if ((!v->halts && v->halt_kind != HALT_BY_PAUSE) || v->ctx == V_NIL)
         return 0;
     /* Not inside an attempt: the turn fails, and the attempt is undone
-     * with it (image.c). A turn set aside with an attempt open would
+     * with it (environment.c). A turn set aside with an attempt open would
      * leave the vat to run its other turns inside that attempt. */
     if (v->attempt != V_NIL)
         return 0;
@@ -135,7 +135,7 @@ static void make_caches(Vat *v)
     int64_t number = note >> 8;
     if (v->method_caches == V_NIL) {
         Obj *all = vat_alloc_values(
-            v, T_ARRAY, (size_t)v->image->kernel->nmethods);
+            v, T_ARRAY, (size_t)v->env->kernel->nmethods);
         v->method_caches = VAL(all);
     }
     if (OBJ(v->method_caches)->f[number - 1] == V_NIL) {
@@ -1241,7 +1241,7 @@ run:
     }
 
 memory:
-    /* The vat has allocated enough to be measured (image.c). */
+    /* The vat has allocated enough to be measured (environment.c). */
     SAVE();
     if (!vat_over_memory(v)) {
         LOAD();

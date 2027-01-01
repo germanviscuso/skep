@@ -5,8 +5,8 @@
  * whether the stack has room, whether a variable's number is one the
  * context has, or whether a literal is the kind of thing the instruction
  * wants. That trust was earned by the compiler being part of the VM. A
- * compiler written in Skep, in the image, can be changed from inside the
- * image, so what it makes is checked here instead: a method that passes
+ * compiler written in Skep, in the environment, can be changed from inside the
+ * environment, so what it makes is checked here instead: a method that passes
  * cannot make the interpreter read or write outside a context, a code or
  * a literal array, whatever it does.
  *

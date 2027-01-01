@@ -1,13 +1,14 @@
 "What the editor (lib/editor.skep) has a browser run: how its page looks, and
  the little it needs of JavaScript. All that is shown is made in Skep and
- comes as HTML; what is here puts it into the page, tells the image what was
- pressed, and is an editor for text.
+ comes as HTML; what is here puts it into the page, tells the environment what
+ was pressed, and is an editor for text.
 
  The script is in quotes, so it has no single quote and no backslash in it."
 traits addSlots: (| editorPage = (| |) |).
 
 traits editorPage addSlots: (|
-    "The page itself, which is empty until the image has said what is in it."
+    "The page itself, which is empty until the environment has said what is in
+     it."
     page = '<!doctype html>
 <html lang="en">
 <head>
@@ -24,14 +25,14 @@ traits editorPage addSlots: (|
 <div><section id="found"></section><section id="files"></section><section id="turns"></section><section id="panes"></section></div>
 <aside><section id="work"></section><section id="changes"></section></aside>
 </main>
-<p id="gone" hidden>The image does not answer. This page goes on when it does.</p>
+<p id="gone" hidden>The environment does not answer. This page goes on when it does.</p>
 </body>
 </html>
 '.
 
     script = '"use strict";
 
-/* What comes from the image: a part of the page, with its name. What is the
+/* What comes from the environment: a part of the page, with its name. What is the
    same stays as it is, so that a cursor and what is being typed do too. */
 const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName &&
   (a.nodeType !== 1 || (a.dataset.key || "") === (b.dataset.key || ""));
@@ -128,7 +129,7 @@ function read(node, it = { text: "", pieces: [] }) {
 }
 const textOf = (node) => read(node).text;
 /* Where the cursor or the selection is in a text, counted in characters as
-   the image counts them, and back. */
+   the environment counts them, and back. */
 const page = Math.random().toString(36).slice(2), asked = new Map();
 let asks = 0;
 const count = (text) => [...text].length;
@@ -271,7 +272,7 @@ function show() {
   for (const what in ranges) CSS.highlights.set(what, new Highlight(...ranges[what]));
 }
 
-/* While somebody looks, the image is asked now and then whether what is shown
+/* While somebody looks, the environment is asked now and then whether what is shown
    is still so. */
 setInterval(() => { if (!document.hidden && gone.hidden) tell("look"); }, 2000);
 '.

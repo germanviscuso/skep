@@ -138,7 +138,7 @@ traits site addSlots: (|
         ((vats spawn: doors new) <- wait: listener port door: listener id site: self
             within: { most. seats. patience. idle }) whenBroken: [ :e | nil ].
         ^ self ).
-    "Again where it was, after a close or in an image that was saved."
+    "Again where it was, after a close or in an environment that was saved."
     reopen = (
         place isNil ifTrue: [ ^ self error: 'the site has not listened yet' kind: #missing ].
         ^ self listenOn: (place at: 2) host: (place at: 1) ).

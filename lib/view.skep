@@ -11,8 +11,8 @@
  An object never leaves its vat, and neither does a mirror on it. But what a
  mirror answers here is made of texts, numbers and arrays, which cross as
  copies, and of other mirrors, which cross as references. So an editor in
- another vat, or in an image on another machine, does all of this with `<-`
- and has no object of its own to show:
+ another vat, or in an environment on another machine, does all of this with
+ `<-` and has no object of its own to show:
 
      ((aVat traits <- mirror) <- on: aVat root) <- outline
 

@@ -1,10 +1,11 @@
 /*
- * image.c - many vats in one image: mailboxes, promises and the scheduler.
+ * environment.c - many vats in one environment: mailboxes, promises and the
+ * scheduler.
  *
- * An image owns a set of vats. A vat runs one turn at a time, to the end:
- * a turn is one message being answered, or one block reacting to a promise.
- * What a vat has still to do is a queue in its own heap. What other vats
- * have sent it waits in its mailbox as bytes (wire.c) until the vat is
+ * An environment owns a set of vats. A vat runs one turn at a time, to the
+ * end: a turn is one message being answered, or one block reacting to a
+ * promise. What a vat has still to do is a queue in its own heap. What other
+ * vats have sent it waits in its mailbox as bytes (wire.c) until the vat is
  * between turns, and is then read into the queue. So a vat never sees
  * another vat's memory, and never sees its own state change in mid-turn.
  *
@@ -27,50 +28,50 @@
 #define SPAWN_HEAP (192u << 10)
 #define VAT_ENDED "the vat that was asked has ended"
 
-/* ------------------------------------------------------------------ image */
+/* ------------------------------------------------------------- environment */
 
 /* What was sealed has to be writable again before it is given back. */
-static void template_unseal(SkepImage *img)
+static void template_unseal(SkepEnv *env)
 {
-    if (img->kernel && img->cfg.host.seal)
-        img->cfg.host.seal(img->cfg.host.ud, img->kernel->bytes,
-                           img->kernel->sealed, 0);
+    if (env->kernel && env->cfg.host.seal)
+        env->cfg.host.seal(env->cfg.host.ud, env->kernel->bytes,
+                           env->kernel->sealed, 0);
 }
 
-SkepImage *skep_image_new(const SkepConfig *cfg, char *err, size_t errlen)
+SkepEnv *skep_env_new(const SkepConfig *cfg, char *err, size_t errlen)
 {
-    Image *img = calloc(1, sizeof *img);
-    if (!img)
+    Env *env = calloc(1, sizeof *env);
+    if (!env)
         return NULL;
     if (cfg)
-        img->cfg = *cfg;
-    img->current = img->last = -1;
-    if (!vat_create(img, NULL, img->cfg.heap_bytes, 1, err, errlen)) {
-        template_unseal(img);
-        template_free(img->kernel);
-        free(img->vats);
-        free(img);
+        env->cfg = *cfg;
+    env->current = env->last = -1;
+    if (!vat_create(env, NULL, env->cfg.heap_bytes, 1, err, errlen)) {
+        template_unseal(env);
+        template_free(env->kernel);
+        free(env->vats);
+        free(env);
         return NULL;
     }
-    return img;
+    return env;
 }
 
-void skep_image_free(SkepImage *img)
+void skep_env_free(SkepEnv *env)
 {
-    if (!img)
+    if (!env)
         return;
-    for (int i = 0; i < img->nvats; i++)
-        vat_destroy(img->vats[i]);
-    template_unseal(img);
-    template_free(img->kernel);
-    free(img->vats);
-    free(img->ready[0].at);
-    free(img->ready[1].at);
-    free(img->order);
-    free(img);
+    for (int i = 0; i < env->nvats; i++)
+        vat_destroy(env->vats[i]);
+    template_unseal(env);
+    template_free(env->kernel);
+    free(env->vats);
+    free(env->ready[0].at);
+    free(env->ready[1].at);
+    free(env->order);
+    free(env);
 }
 
-SkepVat *skep_image_main(SkepImage *img) { return img->vats[0]; }
+SkepVat *skep_env_main(SkepEnv *env) { return env->vats[0]; }
 
 /* An ended vat keeps its record and gives back everything else. */
 static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
@@ -80,7 +81,7 @@ static void hand_over(Vat *v, Msg *m);
 
 /* With several threads this runs under the lock, in the thread that
  * holds `t`, and what it sends goes out with what `t` had still to send. */
-static void ready_push(Image *img, Vat *t);
+static void ready_push(Env *env, Vat *t);
 
 static void vat_finalize(Vat *t)
 {
@@ -88,7 +89,7 @@ static void vat_finalize(Vat *t)
     attempt_forget(t);
     /* Whoever supervises it hears that it is gone. */
     if (t->sup_vat >= 0 && t->sup_vat != t->id &&
-        !t->image->vats[t->sup_vat]->ended) {
+        !t->env->vats[t->sup_vat]->ended) {
         Wire w;
         memset(&w, 0, sizeof w);
         wire_int(&w, t->id);
@@ -131,48 +132,48 @@ static void vat_finalize(Vat *t)
     /* Promises in other vats that were waiting on this one will never be
      * answered. Each vat finds its own (break_orphans), so on several
      * threads each is to be taken up. */
-    t->ended_at = ++t->image->ends;
-    if (t->image->threaded)
-        for (int i = 0; i < t->image->nvats; i++)
-            ready_push(t->image, t->image->vats[i]);
+    t->ended_at = ++t->env->ends;
+    if (t->env->threaded)
+        for (int i = 0; i < t->env->nvats; i++)
+            ready_push(t->env, t->env->vats[i]);
 }
 
 /* The vats the host is to answer are those it has been told of: see
- * image_run for when that is. */
-SkepVat *skep_image_waiting(SkepImage *img)
+ * env_run for when that is. */
+SkepVat *skep_env_waiting(SkepEnv *env)
 {
-    for (int i = 0; i < img->nvats; i++)
-        if (img->vats[i]->waiting && img->vats[i]->shown)
-            return img->vats[i];
+    for (int i = 0; i < env->nvats; i++)
+        if (env->vats[i]->waiting && env->vats[i]->shown)
+            return env->vats[i];
     return NULL;
 }
 
 static int runnable(const Vat *v);
 
-int skep_image_idle(SkepImage *img)
+int skep_env_idle(SkepEnv *env)
 {
     /* A vat the host has not been told of yet is something still to
      * come: the next call tells it. */
-    for (int i = 0; i < img->nvats; i++)
-        if (runnable(img->vats[i]) ||
-            (img->vats[i]->waiting && !img->vats[i]->shown))
+    for (int i = 0; i < env->nvats; i++)
+        if (runnable(env->vats[i]) ||
+            (env->vats[i]->waiting && !env->vats[i]->shown))
             return 0;
     return 1;
 }
 
-SkepVat *skep_image_waiting_after(SkepImage *img, SkepVat *after)
+SkepVat *skep_env_waiting_after(SkepEnv *env, SkepVat *after)
 {
-    for (int i = after ? after->id + 1 : 0; i < img->nvats; i++)
-        if (img->vats[i]->waiting && img->vats[i]->shown)
-            return img->vats[i];
+    for (int i = after ? after->id + 1 : 0; i < env->nvats; i++)
+        if (env->vats[i]->waiting && env->vats[i]->shown)
+            return env->vats[i];
     return NULL;
 }
 
-void skep_image_stats(SkepImage *img, SkepStats *out)
+void skep_env_stats(SkepEnv *env, SkepStats *out)
 {
     memset(out, 0, sizeof *out);
-    for (int i = 0; i < img->nvats; i++) {
-        Vat *v = img->vats[i];
+    for (int i = 0; i < env->nvats; i++) {
+        Vat *v = env->vats[i];
         out->gc_count += v->gc_count;
         out->sends += v->send_count;
         out->cache_hits += v->ic_hits;
@@ -185,11 +186,11 @@ void skep_image_stats(SkepImage *img, SkepStats *out)
         out->heap_used += (size_t)(v->top - v->space);
         out->heap_size += v->space_size;
     }
-    out->vats = (uint64_t)img->nvats;
-    out->messages = img->messages;
+    out->vats = (uint64_t)env->nvats;
+    out->messages = env->messages;
 }
 
-/* -------------------------------------------------------------- mailboxes */
+/* --------------------------------------------------------------- mailboxes */
 
 static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
                     const Wire *w)
@@ -209,23 +210,23 @@ static Msg *msg_new(int kind, int from, int64_t target, int64_t reply,
 }
 
 /*
- * The image's lock, when the image is run on several threads: for what
- * belongs to the image and not to one vat. A thread takes it through the
- * vat it is running, which counts, so that a primitive that has it
+ * The environment's lock, when the environment is run on several threads: for
+ * what belongs to the environment and not to one vat. A thread takes it
+ * through the vat it is running, which counts, so that a primitive that has it
  * already (vat_of) can call what takes it again.
  */
 void vat_lock(Vat *v)
 {
-    Image *img = v->image;
-    if (img->threaded && v->locked++ == 0)
-        img->cfg.host.lock(img->cfg.host.ud);
+    Env *env = v->env;
+    if (env->threaded && v->locked++ == 0)
+        env->cfg.host.lock(env->cfg.host.ud);
 }
 
 void vat_unlock(Vat *v)
 {
-    Image *img = v->image;
-    if (img->threaded && --v->locked == 0)
-        img->cfg.host.unlock(img->cfg.host.ud);
+    Env *env = v->env;
+    if (env->threaded && --v->locked == 0)
+        env->cfg.host.unlock(env->cfg.host.ud);
 }
 
 /* A primitive that looked at another vat is over. It may have given
@@ -233,7 +234,7 @@ void vat_unlock(Vat *v)
 void vat_looked(Vat *v)
 {
     if (v->looked) {
-        ready_push(v->image, v->looked);
+        ready_push(v->env, v->looked);
         v->looked = NULL;
     }
     v->locked = 1;
@@ -245,58 +246,58 @@ void vat_looked(Vat *v)
  * else the vat goes by (inbox_open). */
 static int vat_gone(Vat *v, int id)
 {
-    Image *img = v->image;
+    Env *env = v->env;
     vat_lock(v);
-    int gone = id < 0 || id >= img->nvats ||
-               (img->vats[id]->ended &&
-                (!img->threaded || img->vats[id]->ended_at <= v->ends_got));
+    int gone = id < 0 || id >= env->nvats ||
+               (env->vats[id]->ended &&
+                (!env->threaded || env->vats[id]->ended_at <= v->ends_got));
     vat_unlock(v);
     return gone;
 }
 
 /* A vat may have something to do: a thread will come for it. The lock
  * is held. */
-static void ready_push(Image *img, Vat *t)
+static void ready_push(Env *env, Vat *t)
 {
-    if (!img->threaded || t->queued || t->ended)
+    if (!env->threaded || t->queued || t->ended)
         return;
     int which = t->spent != 0;
-    if (img->ready[which].count == img->ready[which].cap) {
-        int old = img->ready[which].cap;
+    if (env->ready[which].count == env->ready[which].cap) {
+        int old = env->ready[which].cap;
         int cap = old ? old * 2 : 16;
         int *ring = malloc((size_t)cap * sizeof *ring);
         if (!ring)
             vat_fatal("out of memory");
-        for (int i = 0; i < img->ready[which].count; i++)
-            ring[i] = img->ready[which].at[(img->ready[which].head + i) &
+        for (int i = 0; i < env->ready[which].count; i++)
+            ring[i] = env->ready[which].at[(env->ready[which].head + i) &
                                            (old - 1)];
-        free(img->ready[which].at);
-        img->ready[which].at = ring;
-        img->ready[which].head = 0;
-        img->ready[which].cap = cap;
+        free(env->ready[which].at);
+        env->ready[which].at = ring;
+        env->ready[which].head = 0;
+        env->ready[which].cap = cap;
     }
     /* The size is a power of two. */
-    img->ready[which].at[(img->ready[which].head + img->ready[which].count++) &
-                         (img->ready[which].cap - 1)] = t->id;
+    env->ready[which].at[(env->ready[which].head + env->ready[which].count++) &
+                         (env->ready[which].cap - 1)] = t->id;
     t->queued = 1;
 }
 
 /* Into the mailbox. Returns 0, having dropped the message, if the vat is
  * not there. With several threads the caller has the lock. */
-static int post_now(Image *img, int to, Msg *m)
+static int post_now(Env *env, int to, Msg *m)
 {
-    if (to < 0 || to >= img->nvats || img->vats[to]->ended) {
+    if (to < 0 || to >= env->nvats || env->vats[to]->ended) {
         free(m);
         return 0;
     }
-    Vat *t = img->vats[to];
+    Vat *t = env->vats[to];
     m->next = NULL;
     if (t->in_tail)
         t->in_tail->next = m;
     else
         t->in_head = m;
     t->in_tail = m;
-    ready_push(img, t);
+    ready_push(env, t);
     return 1;
 }
 
@@ -322,8 +323,8 @@ static int post(Vat *by, int to, Msg *m)
         by->held_count++;
         return 1;
     }
-    if (!by->image->threaded)
-        return post_now(by->image, to, m);
+    if (!by->env->threaded)
+        return post_now(by->env, to, m);
     m->to = to;
     m->next = NULL;
     if (by->out_tail)
@@ -338,7 +339,7 @@ static int post(Vat *by, int to, Msg *m)
  * what was in it when this slice began. */
 static Msg *inbox_take(Vat *v)
 {
-    int threaded = v->image->threaded;
+    int threaded = v->env->threaded;
     Msg **head = threaded ? &v->got_head : &v->in_head;
     Msg **tail = threaded ? &v->got_tail : &v->in_tail;
     Msg *m = *head;
@@ -361,7 +362,7 @@ static void inbox_open(Vat *v)
     v->gotref_head = v->refs_head;
     v->gotref_tail = v->refs_tail;
     v->refs_head = v->refs_tail = NULL;
-    v->ends_got = v->image->ends;
+    v->ends_got = v->env->ends;
 }
 
 /* It is over: what the vat did not come to read goes back, before what
@@ -384,7 +385,7 @@ static void inbox_close(Vat *v)
     }
 }
 
-/* --------------------------------------------------- queues and promises */
+/* ----------------------------------------------------- queues and promises */
 
 /*
  * The helpers below take their operands from the root stack and pop them,
@@ -551,7 +552,7 @@ static void err_text_of(const Vat *v, Value error, ErrText *t)
 
 static void unhandled(Vat *v, const ErrText *t, int is_result, int to_host)
 {
-    Image *img = v->image;
+    Env *env = v->env;
     if (!to_host && v->sup_vat >= 0 && !vat_gone(v, v->sup_vat)) {
         Wire w;
         memset(&w, 0, sizeof w);
@@ -565,9 +566,9 @@ static void unhandled(Vat *v, const ErrText *t, int is_result, int to_host)
         wire_free(&w);
         return;
     }
-    if (img->cfg.host.unhandled) {
+    if (env->cfg.host.unhandled) {
         vat_says(v);
-        img->cfg.host.unhandled(img->cfg.host.ud, v->id, t->message, t->trace,
+        env->cfg.host.unhandled(env->cfg.host.ud, v->id, t->message, t->trace,
                                 is_result);
         vat_said(v);
     }
@@ -787,17 +788,17 @@ static void settle(Vat *v, int state)
     POPN(3);
 }
 
-/* ------------------------------------------------------------------ turns */
+/* ------------------------------------------------------------------- turns */
 
 /* Read the mailbox into the queue. */
 static void drain(Vat *v)
 {
     Msg *m;
     while ((m = inbox_take(v)) != NULL) {
-        if (v->image->threaded)
-            v->msgs_read++; /* added to the image's count under the lock */
+        if (v->env->threaded)
+            v->msgs_read++; /* added to the environment's count under the lock */
         else
-            v->image->messages++;
+            v->env->messages++;
         Value x = wire_decode(v, m->data, m->len, m->memo);
 
         if (m->kind == MSG_FAILED) {
@@ -898,13 +899,13 @@ static void drain(Vat *v)
     refs_apply(v);
 }
 
-static void refs_now(Image *img, RefNote *n)
+static void refs_now(Env *env, RefNote *n)
 {
-    if (n->vat < 0 || n->vat >= img->nvats || img->vats[n->vat]->ended) {
+    if (n->vat < 0 || n->vat >= env->nvats || env->vats[n->vat]->ended) {
         free(n);
         return;
     }
-    Vat *t = img->vats[n->vat];
+    Vat *t = env->vats[n->vat];
     n->next = NULL;
     if (t->refs_tail)
         t->refs_tail->next = n;
@@ -917,8 +918,8 @@ static void refs_now(Image *img, RefNote *n)
  * vat. Kept until the slice ends, like a message, on several threads. */
 void refs_post(Vat *by, int vat, int64_t id, int64_t delta)
 {
-    Image *img = by->image;
-    if (!img)
+    Env *env = by->env;
+    if (!env)
         return;
     RefNote *n = malloc(sizeof *n);
     if (!n)
@@ -939,8 +940,8 @@ void refs_post(Vat *by, int vat, int64_t id, int64_t delta)
         by->heldref_count++;
         return;
     }
-    if (!img->threaded) {
-        refs_now(img, n);
+    if (!env->threaded) {
+        refs_now(env, n);
         return;
     }
     if (by->outref_tail)
@@ -957,7 +958,7 @@ void refs_post(Vat *by, int vat, int64_t id, int64_t delta)
  */
 static void break_orphans(Vat *v)
 {
-    uint64_t ends = v->image->threaded ? v->ends_got : v->image->ends;
+    uint64_t ends = v->env->threaded ? v->ends_got : v->env->ends;
     if (v->ends_seen == ends)
         return;
     v->ends_seen = ends;
@@ -988,7 +989,7 @@ static int start_turn(Vat *v)
     /* On several threads a vat is given its mailbox once in a slice, as
      * the slice begins (inbox_open), as what it gives the others is given
      * when it ends; it reads it when it first starts a turn. */
-    if (!v->image->threaded || !v->slice_read) {
+    if (!v->env->threaded || !v->slice_read) {
         v->slice_read = 1;
         drain(v);
         break_orphans(v);
@@ -1157,7 +1158,7 @@ static void finish_host_turn(Vat *v, SkepStatus st)
     POPN(1);
 }
 
-/* ---------------------------------------------------------- halted turns */
+/* ------------------------------------------------------------ halted turns */
 
 /* A new array with the items of `array` but `item`; nil if none are left. */
 Value array_without(Vat *v, Value array, Value item)
@@ -1302,9 +1303,9 @@ static void park(Vat *v)
         v->turn_reply_vat = -1;
         v->turn_reply_id = -1;
     }
-    if (v->image->cfg.host.halted && v->halt_kind != HALT_BY_PAUSE) {
+    if (v->env->cfg.host.halted && v->halt_kind != HALT_BY_PAUSE) {
         vat_says(v);
-        v->image->cfg.host.halted(v->image->cfg.host.ud, v->id, v->err,
+        v->env->cfg.host.halted(v->env->cfg.host.ud, v->id, v->err,
                                   v->trace, !queued,
                                   v->halt_kind == HALT_BY_STEP);
         vat_said(v);
@@ -1331,7 +1332,7 @@ static void hand_over(Vat *v, Msg *m)
 {
     int asked = m->kind == MSG_SEND && m->reply >= 0;
     int64_t reply = m->reply;
-    if (!post_now(v->image, m->to, m) && asked && !v->ended) {
+    if (!post_now(v->env, m->to, m) && asked && !v->ended) {
         PUSH(pending_take(v, reply));
         if (ST(0) == V_NIL) {
             POPN(1);
@@ -1356,7 +1357,7 @@ static void hand_over(Vat *v, Msg *m)
  * and the part of its record that says which objects it has and where
  * the turn is, as bytes that mean the same wherever they lie (snap.c),
  * in an object of the vat's own heap. So a vat in the middle of an
- * attempt is collected, saved with an image and sliced like any other.
+ * attempt is collected, saved with an environment and sliced like any other.
  * The bytes are taken with the turn standing where a port's answer is
  * awaited: `_AttemptBegin:` leaves the vat waiting, and it is here that
  * it is answered, with nil.
@@ -1518,7 +1519,7 @@ int attempt_keep_prim(Vat *v, Value *res)
     v->held_head = v->held_tail = NULL;
     v->heldref_head = v->heldref_tail = NULL;
     v->held_count = v->heldref_count = 0;
-    if (v->image->threaded) {
+    if (v->env->threaded) {
         /* They join what this slice has sent, and go out with it. */
         while (m) {
             Msg *next = m->next;
@@ -1544,7 +1545,7 @@ int attempt_keep_prim(Vat *v, Value *res)
     }
     while (r) {
         RefNote *next = r->next;
-        refs_now(v->image, r);
+        refs_now(v->env, r);
         r = next;
     }
     return PRIM_OK;
@@ -1754,11 +1755,11 @@ static int runnable(const Vat *v)
     if (v->stopped)
         return 0;
     return v->q_head != V_NIL || v->in_head != NULL ||
-           v->ends_seen != v->image->ends;
+           v->ends_seen != v->env->ends;
 }
 
 /* Every way out says how much fuel is left: a journal places what enters
- * the image by the fuel used before it. */
+ * the environment by the fuel used before it. */
 #define LEAVE(status)                                                         \
     do {                                                                      \
         *fuel_left = fuel;                                                    \
@@ -1853,17 +1854,17 @@ static int run_one(Vat *v, int64_t *fuel)
  * vat has its go, on several before a thread gives the lock a turn. */
 #define SLICE 20000
 
-SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
+SkepStatus env_run(SkepEnv *env, int64_t *fuel_left)
 {
     int64_t fuel = *fuel_left;
     for (;;) {
         Vat *v = NULL;
-        if (img->current >= 0) {
-            v = img->vats[img->current];
+        if (env->current >= 0) {
+            v = env->vats[env->current];
         } else {
             int waiting = 0;
-            for (int k = 1; k <= img->nvats && !v; k++) {
-                Vat *c = img->vats[(img->last + k) % img->nvats];
+            for (int k = 1; k <= env->nvats && !v; k++) {
+                Vat *c = env->vats[(env->last + k) % env->nvats];
                 /* A vat that asked a port is the host's to answer when
                  * its go comes round again: every other vat that could
                  * run has had one go since it asked, a turn or a slice
@@ -1878,13 +1879,13 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
                     v = c;
             }
             if (!v) {
-                for (int i = 0; i < img->nvats; i++) {
-                    waiting |= img->vats[i]->waiting;
-                    img->vats[i]->shown = img->vats[i]->waiting;
+                for (int i = 0; i < env->nvats; i++) {
+                    waiting |= env->vats[i]->waiting;
+                    env->vats[i]->shown = env->vats[i]->waiting;
                 }
                 LEAVE(waiting ? SKEP_WAIT : SKEP_DONE);
             }
-            img->current = img->last = v->id;
+            env->current = env->last = v->id;
         }
 
         /*
@@ -1907,12 +1908,12 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
         if (r == R_YIELD) {
             if (v->ctx != V_NIL && v->turn_used > 0 &&
                 v->turn_used % SLICE == 0 && !v->stepping)
-                img->current = -1; /* its slice is used: the next vat */
+                env->current = -1; /* its slice is used: the next vat */
             if (fuel <= 0 || give == left)
                 LEAVE(SKEP_YIELD); /* taken up again where it stopped */
             continue;
         }
-        img->current = -1;
+        env->current = -1;
         if (r == R_ENDED)
             vat_finalize(v);
         if (r == R_ERROR)
@@ -1920,10 +1921,10 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
     }
 }
 
-/* ---------------------------------------------------------------- threads */
+/* ----------------------------------------------------------------- threads */
 
 /*
- * The same image on several threads (SPEC.md, section 8, Threads). Each
+ * The same environment on several threads (SPEC.md, section 8, Threads). Each
  * thread, the caller's and the host's helpers alike, runs `work`: take
  * the lock, choose a vat nobody holds that has something to do, hold it,
  * give the lock up, run it for a slice of fuel, take the lock again, hand
@@ -1935,7 +1936,7 @@ SkepStatus image_run(SkepImage *img, int64_t *fuel_left)
  * others. The lock is held, and this thread holds `v`. */
 static void flush(Vat *v)
 {
-    Image *img = v->image;
+    Env *env = v->env;
     while (v->out_head) {
         Msg *m = v->out_head;
         v->out_head = m->next;
@@ -1945,10 +1946,10 @@ static void flush(Vat *v)
     while (v->outref_head) {
         RefNote *n = v->outref_head;
         v->outref_head = n->next;
-        refs_now(img, n);
+        refs_now(env, n);
     }
     v->outref_tail = NULL;
-    img->messages += v->msgs_read;
+    env->messages += v->msgs_read;
     v->msgs_read = 0;
 }
 
@@ -1961,13 +1962,13 @@ static int wanted(const Vat *v)
 }
 
 /* The next vat in a ring that has something to do, or NULL. */
-static Vat *ready_pop(Image *img, int which)
+static Vat *ready_pop(Env *env, int which)
 {
-    while (img->ready[which].count) {
-        Vat *c = img->vats[img->ready[which].at[img->ready[which].head]];
-        img->ready[which].head =
-            (img->ready[which].head + 1) & (img->ready[which].cap - 1);
-        img->ready[which].count--;
+    while (env->ready[which].count) {
+        Vat *c = env->vats[env->ready[which].at[env->ready[which].head]];
+        env->ready[which].head =
+            (env->ready[which].head + 1) & (env->ready[which].cap - 1);
+        env->ready[which].count--;
         c->queued = 0;
         if (wanted(c))
             return c;
@@ -1987,17 +1988,17 @@ static Vat *ready_pop(Image *img, int which)
  * there are; one time in eight the order is the other way, so that those
  * that compute are not kept waiting for ever either.
  */
-static int take(Image *img, Vat **held, unsigned turn)
+static int take(Env *env, Vat **held, unsigned turn)
 {
     int n = 0;
     Vat *v;
-    if (turn % 8 == 7 && (v = ready_pop(img, 1)) != NULL) {
+    if (turn % 8 == 7 && (v = ready_pop(env, 1)) != NULL) {
         held[n++] = v;
         return n;
     }
-    while (n < BATCH && (v = ready_pop(img, 0)) != NULL)
+    while (n < BATCH && (v = ready_pop(env, 0)) != NULL)
         held[n++] = v;
-    if (n == 0 && (v = ready_pop(img, 1)) != NULL)
+    if (n == 0 && (v = ready_pop(env, 1)) != NULL)
         held[n++] = v;
     return n;
 }
@@ -2040,92 +2041,92 @@ typedef struct Hand {
  */
 enum { O_TAKE, O_LOOK, O_GIVE, O_OVER };
 
-static void order_put(Image *img, uint64_t n)
+static void order_put(Env *env, uint64_t n)
 {
-    if (img->o_len + 10 > img->o_cap) {
-        img->o_cap = img->o_cap ? img->o_cap * 2 : 1024;
-        img->order = realloc(img->order, img->o_cap);
-        if (!img->order)
+    if (env->o_len + 10 > env->o_cap) {
+        env->o_cap = env->o_cap ? env->o_cap * 2 : 1024;
+        env->order = realloc(env->order, env->o_cap);
+        if (!env->order)
             vat_fatal("out of memory");
     }
     while (n >= 0x80) {
-        img->order[img->o_len++] = (uint8_t)(n | 0x80);
+        env->order[env->o_len++] = (uint8_t)(n | 0x80);
         n >>= 7;
     }
-    img->order[img->o_len++] = (uint8_t)n;
+    env->order[env->o_len++] = (uint8_t)n;
 }
 
 /* The next number of the order that is followed; 0 when it ends early. */
-static uint64_t order_get(Image *img)
+static uint64_t order_get(Env *env)
 {
     uint64_t n = 0;
-    for (int shift = 0; shift < 64 && img->o_pos < img->o_len; shift += 7) {
-        uint8_t b = img->order[img->o_pos++];
+    for (int shift = 0; shift < 64 && env->o_pos < env->o_len; shift += 7) {
+        uint8_t b = env->order[env->o_pos++];
         n |= (uint64_t)(b & 0x7f) << shift;
         if (!(b & 0x80))
             return n;
     }
-    img->o_astray = 1;
+    env->o_astray = 1;
     return 0;
 }
 
-static void order_take(Image *img, const Hand *b)
+static void order_take(Env *env, const Hand *b)
 {
-    order_put(img, (uint64_t)b->n << 2 | O_TAKE);
-    order_put(img, (uint64_t)b->fuel);
+    order_put(env, (uint64_t)b->n << 2 | O_TAKE);
+    order_put(env, (uint64_t)b->fuel);
     for (int i = 0; i < b->n; i++)
-        order_put(img, (uint64_t)b->held[i]->id);
-    img->o_takes++;
-    if (++img->o_open > img->o_most)
-        img->o_most = img->o_open;
+        order_put(env, (uint64_t)b->held[i]->id);
+    env->o_takes++;
+    if (++env->o_open > env->o_most)
+        env->o_most = env->o_open;
 }
 
-static void order_give(Image *img, const Hand *b)
+static void order_give(Env *env, const Hand *b)
 {
-    order_put(img, (uint64_t)b->held[0]->id << 2 | O_GIVE);
-    order_put(img, (uint64_t)(b->fuel > 0 ? b->fuel : 0));
-    img->o_open--;
+    order_put(env, (uint64_t)b->held[0]->id << 2 | O_GIVE);
+    order_put(env, (uint64_t)(b->fuel > 0 ? b->fuel : 0));
+    env->o_open--;
 }
 
 /* The run goes another way than the order says. From here on nobody waits
  * for a turn; what vats are in hand are brought to the end of their
- * slices, and image_follow says so. */
-static void order_astray(Image *img)
+ * slices, and env_follow says so. */
+static void order_astray(Env *env)
 {
-    img->o_astray = 1;
-    img->cfg.host.wake(img->cfg.host.ud);
+    env->o_astray = 1;
+    env->cfg.host.wake(env->cfg.host.ud);
 }
 
 /* On to the next moment, which someone may be waiting for. */
-static void order_next(Image *img)
+static void order_next(Env *env)
 {
-    img->o_kind = O_OVER;
-    if (img->o_pos < img->o_len && !img->o_astray) {
-        uint64_t n = order_get(img);
-        img->o_kind = (int)(n & 3);
-        img->o_vat = (int64_t)(n >> 2);
-        img->o_fuel = img->o_kind == O_LOOK ? 0 : (int64_t)order_get(img);
-        if (img->o_kind == O_OVER ||
-            (img->o_kind != O_TAKE &&
-             (img->o_vat >= img->nvats || !img->vats[img->o_vat]->lead)))
-            img->o_astray = 1; /* it is nobody's turn */
+    env->o_kind = O_OVER;
+    if (env->o_pos < env->o_len && !env->o_astray) {
+        uint64_t n = order_get(env);
+        env->o_kind = (int)(n & 3);
+        env->o_vat = (int64_t)(n >> 2);
+        env->o_fuel = env->o_kind == O_LOOK ? 0 : (int64_t)order_get(env);
+        if (env->o_kind == O_OVER ||
+            (env->o_kind != O_TAKE &&
+             (env->o_vat >= env->nvats || !env->vats[env->o_vat]->lead)))
+            env->o_astray = 1; /* it is nobody's turn */
     }
-    img->cfg.host.wake(img->cfg.host.ud);
+    env->cfg.host.wake(env->cfg.host.ud);
 }
 
 /* Is it this moment's turn? It will never be if it is another moment's of
  * the same hand, which is here; or if vats are to be taken and every
  * thread there is waits like this one. */
-static int order_mine(Image *img, int kind, const Vat *v)
+static int order_mine(Env *env, int kind, const Vat *v)
 {
-    if (img->o_astray)
+    if (env->o_astray)
         return 1;
-    if (img->o_kind == kind && img->o_vat == v->id)
+    if (env->o_kind == kind && env->o_vat == v->id)
         return 1;
-    if (img->o_kind == O_OVER ||
-        (img->o_kind == O_TAKE ? img->o_waits >= img->o_width
-                               : img->vats[img->o_vat]->lead == v->lead)) {
-        order_astray(img);
+    if (env->o_kind == O_OVER ||
+        (env->o_kind == O_TAKE ? env->o_waits >= env->o_width
+                               : env->vats[env->o_vat]->lead == v->lead)) {
+        order_astray(env);
         return 1;
     }
     return 0;
@@ -2133,35 +2134,35 @@ static int order_mine(Image *img, int kind, const Vat *v)
 
 /* Wait for the turn of `v`. Its hand is at rest meanwhile, and can be
  * looked at. */
-static void order_wait(Image *img, int kind, Vat *v)
+static void order_wait(Env *env, int kind, Vat *v)
 {
-    if (order_mine(img, kind, v))
+    if (order_mine(env, kind, v))
         return;
     v->lead->resting = 1;
-    img->o_waits++;
-    img->cfg.host.wake(img->cfg.host.ud);
-    while (!order_mine(img, kind, v))
-        img->cfg.host.wait(img->cfg.host.ud);
-    img->o_waits--;
+    env->o_waits++;
+    env->cfg.host.wake(env->cfg.host.ud);
+    while (!order_mine(env, kind, v))
+        env->cfg.host.wait(env->cfg.host.ud);
+    env->o_waits--;
     v->lead->resting = 0;
 }
 
 /* The vats the order says are taken now: 1 with the hand filled in, 0 if
  * one of them is still being made, -1 if there is no such vat to take. */
-static int order_taken(Image *img, Hand *b)
+static int order_taken(Env *env, Hand *b)
 {
-    size_t pos = img->o_pos;
-    if (img->o_vat < 1 || img->o_vat > BATCH || img->o_fuel < 1)
+    size_t pos = env->o_pos;
+    if (env->o_vat < 1 || env->o_vat > BATCH || env->o_fuel < 1)
         return -1;
-    b->n = (int)img->o_vat;
-    b->fuel = img->o_fuel;
+    b->n = (int)env->o_vat;
+    b->fuel = env->o_fuel;
     int free_all = 1;
     for (int i = 0; i < b->n; i++) {
-        uint64_t id = order_get(img);
-        if (img->o_astray || id >= (uint64_t)img->nvats ||
-            img->vats[id]->ended)
+        uint64_t id = order_get(env);
+        if (env->o_astray || id >= (uint64_t)env->nvats ||
+            env->vats[id]->ended)
             return -1;
-        b->held[i] = img->vats[id];
+        b->held[i] = env->vats[id];
         for (int k = 0; k < i; k++)
             if (b->held[k] == b->held[i])
                 return -1;
@@ -2171,37 +2172,37 @@ static int order_taken(Image *img, Hand *b)
             free_all = 0;
     }
     if (!free_all)
-        img->o_pos = pos;
+        env->o_pos = pos;
     return free_all;
 }
 
 /* A moment of the vat this thread runs, in the middle of its slice. */
 void vat_turn(Vat *v)
 {
-    Image *img = v->image;
+    Env *env = v->env;
     vat_lock(v);
-    if (img->recording)
-        order_put(img, (uint64_t)v->id << 2 | O_LOOK);
-    if (img->following) {
-        order_wait(img, O_LOOK, v);
-        order_next(img);
+    if (env->recording)
+        order_put(env, (uint64_t)v->id << 2 | O_LOOK);
+    if (env->following) {
+        order_wait(env, O_LOOK, v);
+        order_next(env);
     }
 }
 
 void vat_says(Vat *v)
 {
-    if (v->image->recording || v->image->following)
+    if (v->env->recording || v->env->following)
         vat_turn(v);
 }
 
 void vat_said(Vat *v)
 {
-    if (v->image->recording || v->image->following)
+    if (v->env->recording || v->env->following)
         vat_unlock(v);
 }
 
 /* The vats in `b->held` are taken, for `b->fuel`. The lock is held. */
-static void hand_take(Image *img, Hand *b)
+static void hand_take(Env *env, Hand *b)
 {
     for (int i = 0; i < b->n; i++) {
         Vat *v = b->held[i];
@@ -2217,8 +2218,8 @@ static void hand_take(Image *img, Hand *b)
     b->unrun = b->n;
     b->out = -1;
     b->error = 0;
-    img->t_active++;
-    img->last = b->held[0]->id;
+    env->t_active++;
+    env->last = b->held[0]->id;
 }
 
 /* They are run, one after another. The lock is not held. */
@@ -2260,7 +2261,7 @@ static void hand_run(Hand *b)
 
 /* What they sent is given to the others, and they are let go. The lock
  * is held. */
-static void hand_give(Image *img, Hand *b)
+static void hand_give(Env *env, Hand *b)
 {
     for (int i = 0; i < b->n; i++) {
         Vat *v = b->held[i];
@@ -2273,55 +2274,55 @@ static void hand_give(Image *img, Hand *b)
         if (i < b->unrun)
             v->spent = i == b->out;
         if (wanted(v))
-            ready_push(img, v);
+            ready_push(env, v);
     }
-    img->t_active--;
+    env->t_active--;
 }
 
 static void work(void *arg)
 {
-    Image *img = arg;
-    SkepHost *h = &img->cfg.host;
-    int64_t most = img->cfg.slice > 0 ? img->cfg.slice : SLICE;
+    Env *env = arg;
+    SkepHost *h = &env->cfg.host;
+    int64_t most = env->cfg.slice > 0 ? env->cfg.slice : SLICE;
     Hand b;
     unsigned turn = 0;
     h->lock(h->ud);
-    while (!img->t_stop) {
-        b.n = take(img, b.held, turn++);
-        if (!b.n && img->t_active == 0) {
+    while (!env->t_stop) {
+        b.n = take(env, b.held, turn++);
+        if (!b.n && env->t_active == 0) {
             /* Nothing is ready and nobody is running who could make
              * something ready. Look once at every vat before believing
              * it, in case one came to have something to do by a way that
              * did not put it in a ring. */
-            for (int i = 0; i < img->nvats; i++)
-                if (wanted(img->vats[i]))
-                    ready_push(img, img->vats[i]);
-            b.n = take(img, b.held, 0);
+            for (int i = 0; i < env->nvats; i++)
+                if (wanted(env->vats[i]))
+                    ready_push(env, env->vats[i]);
+            b.n = take(env, b.held, 0);
             if (!b.n) {
-                img->t_stop = 1;
+                env->t_stop = 1;
                 h->wake(h->ud);
                 break;
             }
         }
         if (!b.n) {
-            img->t_idle++;
+            env->t_idle++;
             h->wait(h->ud);
-            img->t_idle--;
+            env->t_idle--;
             continue;
         }
-        if (img->t_fuel <= 0) {
+        if (env->t_fuel <= 0) {
             for (int i = 0; i < b.n; i++)
-                ready_push(img, b.held[i]);
-            img->t_stop = 1;
-            img->t_status = SKEP_YIELD;
+                ready_push(env, b.held[i]);
+            env->t_stop = 1;
+            env->t_status = SKEP_YIELD;
             h->wake(h->ud);
             break;
         }
-        b.fuel = img->t_fuel < most ? img->t_fuel : most;
-        img->t_fuel -= b.fuel;
-        if (img->recording)
-            order_take(img, &b);
-        hand_take(img, &b);
+        b.fuel = env->t_fuel < most ? env->t_fuel : most;
+        env->t_fuel -= b.fuel;
+        if (env->recording)
+            order_take(env, &b);
+        hand_take(env, &b);
         /*
          * Something is left for another thread. One that waits is woken
          * for it. The host's threads are asked in, once in a call, only
@@ -2329,47 +2330,47 @@ static void work(void *arg)
          * slice (t_long): for a few short turns it costs more to wake
          * the threads than to do the turns.
          */
-        int left = img->ready[0].count + img->ready[1].count;
-        if (left && img->t_idle)
+        int left = env->ready[0].count + env->ready[1].count;
+        if (left && env->t_idle)
             h->wake(h->ud);
-        int help = left && !img->t_helping && img->t_long;
+        int help = left && !env->t_helping && env->t_long;
         if (help)
-            img->t_helping = 1;
+            env->t_helping = 1;
         h->unlock(h->ud);
         if (help)
-            h->helpers(h->ud, work, img);
+            h->helpers(h->ud, work, env);
 
         hand_run(&b);
 
         h->lock(h->ud);
-        if (img->recording)
-            order_give(img, &b);
-        hand_give(img, &b);
-        img->t_fuel += b.fuel > 0 ? b.fuel : 0;
+        if (env->recording)
+            order_give(env, &b);
+        hand_give(env, &b);
+        env->t_fuel += b.fuel > 0 ? b.fuel : 0;
         if (b.fuel <= 0 && (b.unrun < b.n || left ||
-                            img->ready[0].count + img->ready[1].count > 1))
-            img->t_long = 1;
+                            env->ready[0].count + env->ready[1].count > 1))
+            env->t_long = 1;
         if (b.error) {
-            img->t_stop = 1;
-            img->t_status = SKEP_ERROR;
+            env->t_stop = 1;
+            env->t_status = SKEP_ERROR;
         }
         /* Whoever waits to look at one of these vats can now, and
          * everyone is to hear of a stop. A thread waiting for work is
          * woken where the work is seen, above; and here, when this
          * thread has shown that it cannot do in a slice what it took. */
-        if (img->t_lookers || img->t_stop || (b.unrun < b.n && img->t_idle))
+        if (env->t_lookers || env->t_stop || (b.unrun < b.n && env->t_idle))
             h->wake(h->ud);
     }
     h->unlock(h->ud);
 }
 
 /* A call on several threads is over, and there is one thread again. */
-static SkepStatus threads_over(Image *img)
+static SkepStatus threads_over(Env *env)
 {
     /* What was asked of a vat that nobody then took up is done now, so
      * that nothing of this outlasts the call. */
-    for (int i = 0; i < img->nvats; i++) {
-        Vat *t = img->vats[i];
+    for (int i = 0; i < env->nvats; i++) {
+        Vat *t = env->vats[i];
         if (t->ended)
             continue;
         if (t->end_asked) {
@@ -2380,64 +2381,64 @@ static SkepStatus threads_over(Image *img)
             vat_gc(t, 0);
         }
     }
-    img->threaded = 0;
+    env->threaded = 0;
     /* On several threads the host is told of every vat that waits each
      * time a call ends, whichever way: no run is like another here, and
      * a vat that asks is answered a slice or two later. */
-    for (int i = 0; i < img->nvats; i++)
-        img->vats[i]->shown = img->vats[i]->waiting;
-    if (img->t_status != SKEP_DONE)
-        return (SkepStatus)img->t_status;
-    for (int i = 0; i < img->nvats; i++)
-        if (img->vats[i]->waiting)
+    for (int i = 0; i < env->nvats; i++)
+        env->vats[i]->shown = env->vats[i]->waiting;
+    if (env->t_status != SKEP_DONE)
+        return (SkepStatus)env->t_status;
+    for (int i = 0; i < env->nvats; i++)
+        if (env->vats[i]->waiting)
             return SKEP_WAIT;
     return SKEP_DONE;
 }
 
-static SkepStatus image_run_threads(SkepImage *img, int64_t *fuel_left)
+static SkepStatus env_run_threads(SkepEnv *env, int64_t *fuel_left)
 {
-    SkepHost *h = &img->cfg.host;
-    img->threaded = 1;
-    img->t_fuel = *fuel_left;
-    img->t_stop = 0;
-    img->t_status = SKEP_DONE;
-    img->t_active = 0;
-    img->t_helping = 0;
-    img->t_long = 0;
-    img->t_idle = 0;
-    img->t_lookers = 0;
+    SkepHost *h = &env->cfg.host;
+    env->threaded = 1;
+    env->t_fuel = *fuel_left;
+    env->t_stop = 0;
+    env->t_status = SKEP_DONE;
+    env->t_active = 0;
+    env->t_helping = 0;
+    env->t_long = 0;
+    env->t_idle = 0;
+    env->t_lookers = 0;
     /* Every vat is looked at once; from here on a vat is ready when
      * something happens to it. One that an earlier call left in the
      * middle of a turn, or with turns queued, says what `t_long` says:
      * the host gives its fuel a call at a time, and the threads are not
      * to be found out again in each. */
-    img->ready[0].head = img->ready[0].count = 0;
-    img->ready[1].head = img->ready[1].count = 0;
-    for (int i = 0; i < img->nvats; i++) {
-        Vat *t = img->vats[i];
+    env->ready[0].head = env->ready[0].count = 0;
+    env->ready[1].head = env->ready[1].count = 0;
+    for (int i = 0; i < env->nvats; i++) {
+        Vat *t = env->vats[i];
         t->queued = 0;
         t->spent = runnable(t) && (t->ctx != V_NIL || t->q_head != V_NIL);
         if (t->spent)
-            img->t_long = 1;
-        ready_push(img, t);
+            env->t_long = 1;
+        ready_push(env, t);
     }
     /* A turn that an earlier call left unfinished is simply a vat with
      * something to do. */
-    img->current = -1;
-    img->recording = img->journaling && !img->replaying;
-    img->o_len = 0;
-    img->o_open = img->o_most = 0;
-    img->o_takes = 0;
-    work(img);
-    if (img->t_helping)
+    env->current = -1;
+    env->recording = env->journaling && !env->replaying;
+    env->o_len = 0;
+    env->o_open = env->o_most = 0;
+    env->o_takes = 0;
+    work(env);
+    if (env->t_helping)
         h->rest(h->ud);
-    SkepStatus st = threads_over(img);
-    *fuel_left = img->t_fuel;
-    if (img->recording) {
-        img->recording = 0;
-        if (img->o_len)
-            journal_note(img, J_ORDER, img->o_most, st, img->o_takes,
-                         img->order, img->o_len);
+    SkepStatus st = threads_over(env);
+    *fuel_left = env->t_fuel;
+    if (env->recording) {
+        env->recording = 0;
+        if (env->o_len)
+            journal_note(env, J_ORDER, env->o_most, st, env->o_takes,
+                         env->order, env->o_len);
     }
     return st;
 }
@@ -2448,114 +2449,114 @@ static SkepStatus image_run_threads(SkepImage *img, int64_t *fuel_left)
  */
 static void follow(void *arg)
 {
-    Image *img = arg;
-    SkepHost *h = &img->cfg.host;
+    Env *env = arg;
+    SkepHost *h = &env->cfg.host;
     Hand b;
     h->lock(h->ud);
-    while (!img->o_astray && img->o_kind != O_OVER) {
+    while (!env->o_astray && env->o_kind != O_OVER) {
         /* A vat that is to be taken may still be in the making. */
-        int r = img->o_kind == O_TAKE ? order_taken(img, &b) : 0;
+        int r = env->o_kind == O_TAKE ? order_taken(env, &b) : 0;
         if (r < 0)
-            order_astray(img);
+            order_astray(env);
         if (r <= 0) {
-            if (!img->o_astray)
+            if (!env->o_astray)
                 h->wait(h->ud);
             continue;
         }
-        hand_take(img, &b);
-        order_next(img);
+        hand_take(env, &b);
+        order_next(env);
         h->unlock(h->ud);
         hand_run(&b);
         h->lock(h->ud);
-        order_wait(img, O_GIVE, b.held[0]);
-        if (img->o_fuel != (b.fuel > 0 ? b.fuel : 0))
-            order_astray(img);
-        hand_give(img, &b);
+        order_wait(env, O_GIVE, b.held[0]);
+        if (env->o_fuel != (b.fuel > 0 ? b.fuel : 0))
+            order_astray(env);
+        hand_give(env, &b);
         if (b.error)
-            img->t_status = SKEP_ERROR;
-        order_next(img);
+            env->t_status = SKEP_ERROR;
+        order_next(env);
     }
     h->unlock(h->ud);
 }
 
 #define MOST_TAKERS (1 << 20)
 
-const char *image_follow(Image *img, const char *order, size_t len, int width,
+const char *env_follow(Env *env, const char *order, size_t len, int width,
                          int status)
 {
-    SkepHost *h = &img->cfg.host;
+    SkepHost *h = &env->cfg.host;
     if (!h->lock || !h->unlock || !h->wait || !h->wake || !h->helpers ||
         !h->rest)
         return "it was run on several threads, and there is one here";
-    img->threaded = 1;
-    img->following = 1;
-    img->o_astray = 0;
-    img->o_waits = 0;
-    img->o_width = width > 1 ? MOST_TAKERS : 1; /* until it is known */
-    img->t_status = SKEP_DONE;
-    img->t_active = img->t_lookers = 0;
-    img->ready[0].head = img->ready[0].count = 0;
-    img->ready[1].head = img->ready[1].count = 0;
-    for (int i = 0; i < img->nvats; i++)
-        img->vats[i]->queued = 0;
-    img->current = -1;
-    uint8_t *mine = img->order;
-    size_t mine_len = img->o_len;
-    img->order = (uint8_t *)(uintptr_t)order; /* read, never written */
-    img->o_len = len;
-    img->o_pos = 0;
+    env->threaded = 1;
+    env->following = 1;
+    env->o_astray = 0;
+    env->o_waits = 0;
+    env->o_width = width > 1 ? MOST_TAKERS : 1; /* until it is known */
+    env->t_status = SKEP_DONE;
+    env->t_active = env->t_lookers = 0;
+    env->ready[0].head = env->ready[0].count = 0;
+    env->ready[1].head = env->ready[1].count = 0;
+    for (int i = 0; i < env->nvats; i++)
+        env->vats[i]->queued = 0;
+    env->current = -1;
+    uint8_t *mine = env->order;
+    size_t mine_len = env->o_len;
+    env->order = (uint8_t *)(uintptr_t)order; /* read, never written */
+    env->o_len = len;
+    env->o_pos = 0;
     h->lock(h->ud);
-    order_next(img);
+    order_next(env);
     h->unlock(h->ud);
     const char *why = NULL;
     if (width > 1) {
-        int others = h->helpers(h->ud, follow, img);
+        int others = h->helpers(h->ud, follow, env);
         h->lock(h->ud);
-        img->o_width = 1 + others;
+        env->o_width = 1 + others;
         if (1 + others < width) {
             why = "it was run on more threads than there are here";
-            order_astray(img);
+            order_astray(env);
         }
         h->wake(h->ud);
         h->unlock(h->ud);
     }
-    follow(img);
+    follow(env);
     if (width > 1)
         h->rest(h->ud);
-    img->following = 0;
-    img->order = mine;
-    img->o_len = mine_len;
-    if (!img->o_astray && img->t_status == SKEP_DONE && status == SKEP_YIELD)
-        img->t_status = SKEP_YIELD; /* the fuel of the call was spent */
-    SkepStatus st = threads_over(img);
+    env->following = 0;
+    env->order = mine;
+    env->o_len = mine_len;
+    if (!env->o_astray && env->t_status == SKEP_DONE && status == SKEP_YIELD)
+        env->t_status = SKEP_YIELD; /* the fuel of the call was spent */
+    SkepStatus st = threads_over(env);
     if (why)
         return why;
-    return img->o_astray || (int)st != status
+    return env->o_astray || (int)st != status
                ? "the vats did not do what they did in that order"
                : NULL;
 }
 
-SkepStatus skep_image_run(SkepImage *img, int64_t fuel)
+SkepStatus skep_env_run(SkepEnv *env, int64_t fuel)
 {
     int64_t left = fuel;
     /* On several threads if the host asked for them and lends them. A
-     * journal places what enters the image by the fuel used before it
+     * journal places what enters the environment by the fuel used before it
      * when there was one thread, and by the order of the run when there
      * were several. */
-    const SkepHost *h = &img->cfg.host;
-    int threads = img->cfg.threads > 1 && h->lock && h->unlock && h->wait &&
+    const SkepHost *h = &env->cfg.host;
+    int threads = env->cfg.threads > 1 && h->lock && h->unlock && h->wait &&
                   h->wake && h->helpers && h->rest;
-    SkepStatus st = threads ? image_run_threads(img, &left)
-                            : image_run(img, &left);
-    if (!threads && img->journaling && !img->replaying) {
-        img->ran = 1;
-        img->ran_status = (int)st;
-        img->ran_fuel += (uint64_t)(fuel - left);
+    SkepStatus st = threads ? env_run_threads(env, &left)
+                            : env_run(env, &left);
+    if (!threads && env->journaling && !env->replaying) {
+        env->ran = 1;
+        env->ran_status = (int)st;
+        env->ran_fuel += (uint64_t)(fuel - left);
     }
     return st;
 }
 
-/* ------------------------------------------------------------- primitives */
+/* -------------------------------------------------------------- primitives */
 
 /* `receiver <- message` compiles to this, with the selector and an array
  * of the arguments. It answers a promise at once. */
@@ -2648,7 +2649,7 @@ int vat_promise_when(Vat *v, Value *res)
     return PRIM_OK;
 }
 
-/* ------------------------------------------------------- vats as objects */
+/* --------------------------------------------------------- vats as objects */
 
 /*
  * The primitives below let Skep code see and control a vat it holds as an
@@ -2709,12 +2710,12 @@ int resolver_settle_prim(Vat *v, Value *res)
 
 /* A vat that was being made is whole: anyone may take it now, or look
  * at it, and may have been waiting to. */
-static void let_go(Image *img, Vat *nv)
+static void let_go(Env *env, Vat *nv)
 {
     nv->taken = 0;
-    ready_push(img, nv);
-    if (img->t_lookers || img->following)
-        img->cfg.host.wake(img->cfg.host.ud);
+    ready_push(env, nv);
+    if (env->t_lookers || env->following)
+        env->cfg.host.wake(env->cfg.host.ud);
 }
 
 static Value vat_object(Vat *v, int id)
@@ -2744,15 +2745,15 @@ static Vat *vat_of(Vat *v, Value x)
         return NULL;
     }
     int64_t id = INT_VAL(OBJ(x)->f[VAT_ID]);
-    Image *img = v->image;
+    Env *env = v->env;
     vat_lock(v);
-    if (id < 0 || id >= img->nvats) {
+    if (id < 0 || id >= env->nvats) {
         vat_unlock(v);
         vat_error(v, KIND("argument") "there is no such vat");
         return NULL;
     }
-    Vat *t = img->vats[id];
-    if (!img->threaded || t == v) {
+    Vat *t = env->vats[id];
+    if (!env->threaded || t == v) {
         vat_unlock(v);
         return t;
     }
@@ -2767,25 +2768,25 @@ static Vat *vat_of(Vat *v, Value x)
      * looked at in turn: two vats that look at each other do not wait
      * for ever.
      */
-    SkepHost *h = &img->cfg.host;
+    SkepHost *h = &env->cfg.host;
     Vat *mine = v->lead ? v->lead : v;
-    int turn = img->following;
-    if (at_work(t, mine) || (turn && !order_mine(img, O_LOOK, v))) {
+    int turn = env->following;
+    if (at_work(t, mine) || (turn && !order_mine(env, O_LOOK, v))) {
         mine->resting = 1;
-        if (img->t_lookers || turn)
+        if (env->t_lookers || turn)
             h->wake(h->ud); /* one of them may be waiting for this vat */
-        img->t_lookers++;
-        img->o_waits++;
-        while ((turn && !order_mine(img, O_LOOK, v)) || at_work(t, mine))
+        env->t_lookers++;
+        env->o_waits++;
+        while ((turn && !order_mine(env, O_LOOK, v)) || at_work(t, mine))
             h->wait(h->ud);
-        img->o_waits--;
-        img->t_lookers--;
+        env->o_waits--;
+        env->t_lookers--;
         mine->resting = 0;
     }
-    if (img->recording)
-        order_put(img, (uint64_t)v->id << 2 | O_LOOK);
+    if (env->recording)
+        order_put(env, (uint64_t)v->id << 2 | O_LOOK);
     if (turn)
-        order_next(img);
+        order_next(env);
     v->looked = t;
     return t;
 }
@@ -2818,8 +2819,8 @@ int vat_start_prim(Vat *v, Value *res)
         return PRIM_FAIL;
     }
     char err[300];
-    size_t heap = v->image->cfg.heap_bytes;
-    Vat *nv = vat_create(v->image, v,
+    size_t heap = v->env->cfg.heap_bytes;
+    Vat *nv = vat_create(v->env, v,
                          heap && heap < SPAWN_HEAP ? heap : SPAWN_HEAP,
                          P_ARG(2) == V_TRUE, err, sizeof err);
     if (!nv) {
@@ -2847,7 +2848,7 @@ int vat_start_prim(Vat *v, Value *res)
         nv->sup_vat = v->id;
         POPN(1);
     }
-    if (v->image->threaded) {
+    if (v->env->threaded) {
         /* What the new vat noted for others while it was made goes out
          * with this vat's own, and the vat is let go. */
         if (nv->outref_head) {
@@ -2859,7 +2860,7 @@ int vat_start_prim(Vat *v, Value *res)
             nv->outref_head = nv->outref_tail = NULL;
         }
         vat_lock(v);
-        let_go(v->image, nv);
+        let_go(v->env, nv);
         vat_unlock(v);
     }
     *res = vat_object(v, nv->id);
@@ -2924,7 +2925,7 @@ static void fork_disown(Vat *nv)
  */
 int vat_fork_prim(Vat *v, Value *res)
 {
-    Image *img = v->image;
+    Env *env = v->env;
     Value at = P_ARG(0);
     int mine = is_type(P_RECV, T_VAT) &&
                INT_VAL(OBJ(P_RECV)->f[VAT_ID]) == v->id;
@@ -2977,7 +2978,7 @@ int vat_fork_prim(Vat *v, Value *res)
      * what is noted in other vats below belongs to this moment. */
     if (t == v)
         vat_lock(v);
-    Vat *nv = vat_create_empty(img, v);
+    Vat *nv = vat_create_empty(env, v);
     if (!nv) {
         vat_error(v, "a vat could not be started: out of memory");
         return PRIM_FAIL;
@@ -3006,15 +3007,15 @@ int vat_fork_prim(Vat *v, Value *res)
                 n->vat = (int)INT_VAL(o->f[FAR_VAT]);
                 n->id = INT_VAL(o->f[FAR_ID]);
                 n->delta = INT_VAL(o->f[FAR_WEIGHT]);
-                refs_now(img, n);
+                refs_now(env, n);
             }
         }
     vat_unlock(v);
     vat_export(nv); /* its first export, number 1: see vat_root_prim */
     nv->nstack--;
-    if (img->threaded) {
+    if (env->threaded) {
         vat_lock(v);
-        let_go(img, nv);
+        let_go(env, nv);
         vat_unlock(v);
     }
     *res = vat_object(v, nv->id);
@@ -3027,21 +3028,21 @@ int vat_current_prim(Vat *v, Value *res)
     return PRIM_OK;
 }
 
-/* Every vat of the image that has not ended. */
+/* Every vat of the environment that has not ended. */
 int vat_all_prim(Vat *v, Value *res)
 {
-    Image *img = v->image;
-    /* Which there are is read in one go, under the lock when the image
+    Env *env = v->env;
+    /* Which there are is read in one go, under the lock when the environment
      * is on several threads; a vat that starts or ends after that is
      * not in the answer, or still is. */
     vat_turn(v);
-    int all = img->nvats;
+    int all = env->nvats;
     size_t n = 0;
     int *ids = malloc(((size_t)all + 1) * sizeof *ids);
     if (!ids)
         vat_fatal("out of memory");
     for (int i = 0; i < all; i++)
-        if (!img->vats[i]->ended)
+        if (!env->vats[i]->ended)
             ids[n++] = i;
     vat_unlock(v);
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, n)));
@@ -3144,7 +3145,7 @@ static void queue_names(const Vat *by, const Vat *t, Names *ns)
      * in since; and of that a vat that asks about itself sees nothing, as
      * it is given nothing (inbox_open). */
     mail_names(t->got_head, ns);
-    if (t != by || !by->image->threaded)
+    if (t != by || !by->env->threaded)
         mail_names(t->in_head, ns);
 }
 
@@ -3161,7 +3162,7 @@ static Value intern_copy(Vat *v, Value sym)
 /*
  * `aVat _VatInfo: #what` answers one fact about a vat:
  *
- *   id         its number in the image
+ *   id         its number in the environment
  *   state      #running (it is the one asking), #waiting (for a port),
  *              #stopped, #busy (it has work), #idle, or #ended
  *   doing      the selector of the message it is in the middle of, or nil
@@ -3332,7 +3333,7 @@ int vat_collect_prim(Vat *v, Value *res)
     /* Another vat's memory is its holder's to move. On several threads
      * it is asked to collect, and does when it is next taken up; the
      * answer is then what it holds now. */
-    if (t != v && v->image->threaded && !t->ended)
+    if (t != v && v->env->threaded && !t->ended)
         t->collect_asked = 1;
     else if (!t->ended)
         vat_gc(t, 0);
@@ -3381,7 +3382,7 @@ int vat_end_prim(Vat *v, Value *res)
     *res = V_NIL;
     if (t == v)
         v->ending = v->waiting = 1; /* leave the interpreter now */
-    else if (v->image->threaded)
+    else if (v->env->threaded)
         t->end_asked = !t->ended; /* whoever holds it next ends it */
     else if (!t->ended)
         vat_finalize(t);

@@ -15,11 +15,11 @@
  look at and take up again (`debug`), and the prompt shows how many are
  kept: `skep[1]> `. `exit`, `quit` or the end of input leaves.
 
- The other end of a served image is the same terminal with another
+ The other end of a served environment is the same terminal with another
  evaluator behind it: `skep --ask PATH`, which is `ask:in:` here.
 
  Nothing of this is the host's. What the host has is the terminal as a
- port (keys, and the mode that hands them over), and what `image
+ port (keys, and the mode that hands them over), and what `environment
  settled` waits for."
 traits addSlots: (| prompt = (| |). promptTerminal = (| |). promptRemote = (| |) |).
 
@@ -33,19 +33,19 @@ traits prompt addSlots: (|
 
     "A prompt for the top level `aLobby`, which is to be this vat's. It
      is the top level's `prompter` from then on. If one is there and
-     still running (the image was saved with it, or a journal brought
+     still running (the environment was saved with it, or a journal brought
      it back), that one goes on and no other is started."
     startIn: aLobby = ( | e t p |
         (self in: aLobby) notNil ifTrue: [ ^ self in: aLobby ].
         vats current haltOnError: true.
-        t := vats start: (| parent* = terminals. console := nil. imagePort := nil. listener := nil.
+        t := vats start: (| parent* = terminals. console := nil. environmentPort := nil. listener := nil.
                             editor := nil. editing := false. kept := 0. own := true |).
         e := evaluators on: aLobby.
         e forPrompt: t root.
         p := (| parent* = proto. evaluator = e. terminal = t |).
         (aLobby understands: #prompter) ifFalse: [ aLobby addSlots: (| prompter := nil |) ].
         aLobby prompter: p.
-        t root <- start: aLobby consolePort image: aLobby imagePort listener: e
+        t root <- start: aLobby consolePort environment: aLobby environmentPort listener: e
             kept: vats current halted size.
         ^ p ).
     "The prompt that is running for a top level, or nil."
@@ -55,7 +55,7 @@ traits prompt addSlots: (|
         (p notNil and: [ p isRunning ]) ifTrue: [ ^ p ].
         ^ nil ).
     "This program is not going to be a prompt: one that came with the
-     image is ended, and shows nothing more."
+     environment is ended, and shows nothing more."
     dismissIn: aLobby = ( | p |
         p := self in: aLobby.
         p notNil ifTrue: [ p dismiss ].
@@ -68,7 +68,7 @@ traits prompt addSlots: (|
      the terminal's vat that has it."
     history = ( ^ terminal root <- history ).
 
-    "`skep --ask PATH`: a prompt here for the image served at a path of
+    "`skep --ask PATH`: a prompt here for the environment served at a path of
      this machine's. This vat is the terminal's, since it has nothing
      else to do."
     ask: aPath in: aLobby = ( | t remote hive shell whole |
@@ -76,12 +76,12 @@ traits prompt addSlots: (|
             ifFalse: [ ^ self nobodyAt: aPath in: aLobby ].
         hive := askers at: aPath sockets: aLobby sockets.
         shell := aLobby console.
-        whole := aLobby image.
-        remote := (| parent* = remotes. asker = hive. console = shell. image = whole |).
-        t := (| parent* = terminals. console := nil. imagePort := nil. listener := nil.
+        whole := aLobby environment.
+        remote := (| parent* = remotes. asker = hive. console = shell. environment = whole |).
+        t := (| parent* = terminals. console := nil. environmentPort := nil. listener := nil.
                 editor := nil. editing := false. kept := 0. own := false |).
-        ^ t start: aLobby consolePort image: aLobby imagePort listener: remote kept: 0 ).
-    "`skep --ask PATH -e TEXT`, and with a file: have the image run a
+        ^ t start: aLobby consolePort environment: aLobby environmentPort listener: remote kept: 0 ).
+    "`skep --ask PATH -e TEXT`, and with a file: have the environment run a
      text, show what its prompt would have shown, and leave with a
      status that says whether all went well."
     ask: aPath eval: aText in: aLobby = (
@@ -89,7 +89,7 @@ traits prompt addSlots: (|
     ask: aPath file: aName in: aLobby = ( | text |
         text := [ aLobby files read: aName ] onError: [ :e |
             aLobby console complain: 'skep: cannot read ' , aName , '\n'.
-            ^ aLobby image exit: 1 ].
+            ^ aLobby environment exit: 1 ].
         ^ self ask: aPath eval: text in: aLobby ).
     "`skep --ask PATH --stop`: have the server end."
     stop: aPath in: aLobby = (
@@ -97,41 +97,41 @@ traits prompt addSlots: (|
     asked: aBlock at: aPath in: aLobby = ( | hive r |
         hive := askers at: aPath sockets: aLobby sockets.
         r := [ aBlock value: hive ] onError: [ :e |
-            (e message startsWith: 'no image is served')
+            (e message startsWith: 'no environment is served')
                 ifTrue: [ ^ self nobodyAt: aPath in: aLobby ].
-            aLobby console complain: 'skep: the image no longer answers\n'.
-            ^ aLobby image exit: 1 ].
+            aLobby console complain: 'skep: the environment no longer answers\n'.
+            ^ aLobby environment exit: 1 ].
         (r at: 2) print.
-        (r at: 1) ifFalse: [ aLobby image exit: 1 ].
+        (r at: 1) ifFalse: [ aLobby environment exit: 1 ].
         ^ nil ).
     nobodyAt: aPath in: aLobby = (
-        aLobby console complain: 'skep: no image is served at ' , aPath , '\n'.
-        ^ aLobby image exit: 1 ).
+        aLobby console complain: 'skep: no environment is served at ' , aPath , '\n'.
+        ^ aLobby environment exit: 1 ).
     printString = ( 'a prompt' ).
 |).
 
-"What a terminal speaks to when the image is somewhere else: it answers
- as an evaluator does, by asking the served image."
+"What a terminal speaks to when the environment is somewhere else: it answers
+ as an evaluator does, by asking the served environment."
 traits promptRemote addSlots: (|
     evaluateInTurns: aText = ( | r |
         r := [ asker evaluate: aText ] onError: [ :e |
-            console complain: 'skep: the image no longer answers\n'.
-            image exit: 1.
+            console complain: 'skep: the environment no longer answers\n'.
+            environment exit: 1.
             ^ { false. ''. 0 } ].
         ^ { r at: 1. r at: 2. 0 } ).
 |).
 
 "What is at the terminal. An object of this kind is a vat's first object
- when the prompt is for this image, and the vat has nothing else in it."
+ when the prompt is for this environment, and the vat has nothing else in it."
 traits promptTerminal addSlots: (|
     consoles = traits console.
     editors = traits lineEditor.
     vats = traits vat.
     banner = 'Skep 0.3. Type exit or press Ctrl-D to leave.'.
 
-    start: aPort image: anImagePort listener: aListener kept: aCount = (
+    start: aPort environment: anEnvironmentPort listener: aListener kept: aCount = (
         console := consoles on: aPort.
-        imagePort := anImagePort.
+        environmentPort := anEnvironmentPort.
         listener := aListener.
         kept := aCount.
         editing := console isTerminal.
@@ -182,12 +182,12 @@ traits promptTerminal addSlots: (|
             whenBroken: [ :e |
                 ('error: ' , e message , '\n') print.
                 self after ] ).
-    "The image may have been told to leave by what was just run."
+    "The environment may have been told to leave by what was just run."
     after = (
-        (imagePort ask: 'exiting') = '1' ifTrue: [ ^ self over ].
+        (environmentPort ask: 'exiting') = '1' ifTrue: [ ^ self over ].
         ^ self next ).
     leave = (
-        imagePort ask: 'exit'.
+        environmentPort ask: 'exit'.
         ^ self over ).
     over = (
         own ifTrue: [ vats current end ].
@@ -197,7 +197,7 @@ traits promptTerminal addSlots: (|
      is spoken to."
     settled = (
         console attend.
-        imagePort ask: 'settled'.
+        environmentPort ask: 'settled'.
         ^ true ).
 
     "Is the input the word `exit` or `quit`, with nothing else but a

@@ -65,7 +65,7 @@ traits mirror addSlots: (|
     "Why a method is there, and what must be true of it, given to one
      that was written by hand as a declaration gives them (`= ?`). An
      example is the text of an expression, to be true with the subject as
-     self; like all code that arrives while the image runs, it can name
+     self; like all code that arrives while the environment runs, it can name
      no primitive."
     intentOf: name put: aString = ( (self method: name) _MethodIntent: aString. ^ self ).
     examplesOf: name put: texts = ( | made |

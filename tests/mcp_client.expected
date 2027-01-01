@@ -61,11 +61,11 @@ why
 {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3,"reason":"it took too long"}}
 no program at all:
 the shop ended before it answered
-what the program is given of the environment:
+which environment variables the program is given:
 a path
 a path, and the tests
 not the name of a variable: 'A;B'
-an image that is saved:
+an environment that is saved:
 {true. '3'}
 {true. '4'}
 {true. '3'}

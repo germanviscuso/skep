@@ -27,10 +27,10 @@ what goes wrong:
   in sell:
   in deliver:to:with:
 {#notUnderstood. '''nope:at:'' is not understood by an object'}
-{#crossing. 'a port is of its own image, and cannot leave it'}
-{#crossing. 'a port is of its own image, and cannot leave it'}
-{#crossing. 'a vat is of its own image, and cannot leave it'}
-{#crossing. 'an array nested this deeply, or in itself, cannot leave its image'}
+{#crossing. 'a port is of its own environment, and cannot leave it'}
+{#crossing. 'a port is of its own environment, and cannot leave it'}
+{#crossing. 'a vat is of its own environment, and cannot leave it'}
+{#crossing. 'an array nested this deeply, or in itself, cannot leave its environment'}
 6
 addresses:
 {#missing. 'nothing is published under that address'}

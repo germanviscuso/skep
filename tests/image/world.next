@@ -1,11 +1,11 @@
-"Going on from the image world.skep saved. The statement that asked for
+"Going on from the environment world.skep saved. The statement that asked for
  the save finishes first, and this time it answers true."
 counter bump printLine.
 4 doubled printLine.
 first printLine.
 second := far <- add: 10.
 second printLine.
-"The other vat let go of the thing before the image was saved, and this
+"The other vat let go of the thing before the environment was saved, and this
  one heard of it only after."
 me exports printLine.
 w turnLimit printLine.
@@ -23,4 +23,4 @@ me haltedCount printLine.
 (far <- boom) whenBroken: [ :e | e message printLine ].
 w end.
 (clock now seconds > 1766000000) printLine.
-(image save: 'skep-test.again') printLine.
+(environment save: 'skep-test.again') printLine.

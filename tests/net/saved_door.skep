@@ -1,4 +1,4 @@
-"An image with a door and a link of its own, saved. What goes on from it
+"An environment with a door and a link of its own, saved. What goes on from it
  has what was published, and neither the sockets nor the link
  (saved_door.next, for tests/links_saved.skep)."
 path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
@@ -8,7 +8,7 @@ address := door publish: shop.
 s := nil.
 (links open: address) whenResolved: [ :x | s := x ].
 (s <- sell: 1) whenResolved: [ :x | x printLine ].
-image save: console arguments first.
+environment save: console arguments first.
 door close.
 s := nil.
 traits vat current collectGarbage.

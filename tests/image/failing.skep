@@ -1,7 +1,7 @@
 "An answer that is an error, given to one vat just before another has the
- image saved, has not been raised yet. It is in the image with its words:
- the 133 characters of what the image port says to a request it does not
- know."
+ environment saved, has not been raised yet. It is in the environment with its
+ words: the 139 characters of what the environment port says to a request it
+ does not know."
 asker := (|
     port := nil.
     port: aPort = ( port := aPort ).
@@ -14,7 +14,7 @@ saver := (|
 |).
 a := traits vat start: asker.
 s := traits vat start: saver.
-a root <- port: imagePort.
-s root <- port: imagePort.
+a root <- port: environmentPort.
+s root <- port: environmentPort.
 results := { a root <- try. s root <- snap }.
 results printLine.

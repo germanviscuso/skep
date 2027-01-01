@@ -5,11 +5,11 @@ world of objects, in the tradition of Smalltalk and Self, where each agent
 runs in an isolated heap of its own, can do only what it was handed, and can
 ask a model for a method it is missing.
 
-A program in Skep is not a script that calls models. It is an image: objects
-that are there while you look at them, change them and repair them, that are
-saved as they stand and go on tomorrow, and whose runs can be played again
-exactly. The compiler, the debugger, the prompt and the editor are objects in
-it, written in Skep.
+A program in Skep is not a script that calls models. It is an environment:
+objects that are there while you look at them, change them and repair them,
+that are saved as they stand and go on tomorrow, and whose runs can be played
+again exactly. The compiler, the debugger, the prompt and the editor are
+objects in it, written in Skep.
 
 A skep is a woven straw beehive: one container, holding a colony.
 
@@ -60,11 +60,11 @@ Works today:
 
 - the language, its debugger, and a compiler that compiles itself
 - vats, promises and supervisors, on one thread or several
-- saving and loading the whole running image; a journal that makes a run
+- saving and loading the whole running environment; a journal that makes a run
   repeatable and lets it survive a crash
 - methods a model writes, checks by example, and agents with tools, memory,
   budgets and crews; MCP as a server and as a client
-- images that talk to each other, encrypted
+- environments that talk to each other, encrypted
 - an editor in the browser, and packages
 - libraries for collections, dates, JSON, HTTP (both sides), sockets, files,
   processes, parsing, searching and testing
@@ -145,8 +145,8 @@ skep[1]> debug retry
 vat, methods changed where they stand, a workspace with Smalltalk's commands
 and keys, a debugger that marks the message it is at, who sends and who has a
 message, and the changes you made, each of which can be put back. Objects,
-methods and changes are filed out and in. It is a Skep program in the image
-it shows, and needs no prompt:
+methods and changes are filed out and in. It is a Skep program in the
+environment it shows, and needs no prompt:
 
 ```
 build/skep --load work.image -e 'editor open'
@@ -173,7 +173,7 @@ to the program; without it they take turns in the same order every time.
 ### Saving, and playing a run again
 
 ```
-skep> image save: 'work.image'
+skep> environment save: 'work.image'
 false
 $ build/skep --load work.image
 skep> counter <- add: 1
@@ -234,15 +234,15 @@ keeper ask: 'Sell two, and say what is left.'
 `ask:as:` answers a value (`as: #integer`). Any object can be handed over as a
 tool, in this vat or another or behind a link, and so can another agent or a
 program that speaks MCP. Agents have conversations and memories, which are
-objects and are saved with the image, and crews of them run side by side with
-limits on what each may use.
+objects and are saved with the environment, and crews of them run side by side
+with limits on what each may use.
 
-### Images that talk to each other
+### Environments that talk to each other
 
 ```
 skep> (links listenOn: 7001) publish: shop
 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
-                                        and in another image:
+                                        and in another environment:
 skep> shop := links open: 'skep://UJ6zOH1R...'
 skep> shop <- sell: 3
 a promise for 7
@@ -251,9 +251,9 @@ a promise for 7
 The address is the right to use the object, and has the key the link is
 encrypted with.
 
-### An image that stays up
+### An environment that stays up
 
-`build/skep --serve /tmp/hive` keeps an image running, and
+`build/skep --serve /tmp/hive` keeps an environment running, and
 `build/skep --ask /tmp/hive` is a prompt for it. A coding agent can be let in
 as well, by MCP:
 
@@ -262,13 +262,13 @@ claude mcp add --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep /tm
 ```
 
 It can then look at, change and debug what is running. (That is everything the
-image can do: commands and files of the machine, too.)
+environment can do: commands and files of the machine, too.)
 
 ### Packages
 
 A package is a folder of source that says what it needs and what it asks to be
-handed. An image loads it, and what is changed in it while it runs is saved
-back where the text has it, comments and layout kept:
+handed. An environment loads it, and what is changed in it while it runs is
+saved back where the text has it, comments and layout kept:
 
 ```
 skep> stock := packages load: 'stock' granting: #(clock)
@@ -282,7 +282,7 @@ Two are in `examples/`.
 
 The VM is some 16,000 lines of C99 with no dependencies: memory, the
 interpreter, lookup, turns, snapshots, and primitives that show its state.
-Everything else, some 17,000 lines, is Skep in the image: numbers and
+Everything else, some 17,000 lines, is Skep in the environment: numbers and
 strings, the compiler, the debugger, the web server the editor runs on. The
 trend is for more to leave C.
 

@@ -1,7 +1,7 @@
-"An image that stays up, and what speaks for it at a socket.
+"An environment that stays up, and what speaks for it at a socket.
 
-     server := traits server on: lobby sockets: sockets image: image.
-     server serveAt: '/tmp/hive'.
+     server := traits server on: lobby sockets: sockets environment:
+     environment. server serveAt: '/tmp/hive'.
 
  `skep --serve PATH` says exactly that, and `skep --ask PATH` is the other
  end. What goes over the socket is frames: a line with a word and a
@@ -10,11 +10,11 @@
      eval 5              ok 2
      3 + 4               7
 
- `eval` is the one thing asked for the image's sake. Its bytes are run as
+ `eval` is the one thing asked for the environment's sake. Its bytes are run as
  statements at the top level, and the answer's bytes are what a prompt
  would have shown: what the statements printed, what each answered, and
  for the first that failed, why; after `ok`, or `error` if one failed.
- `stop` ends the server. Everything else there is to do with an image is
+ `stop` ends the server. Everything else there is to do with an environment is
  Skep code, and is asked for by evaluating it.
 
  Three kinds of vat do it. The one the server was made in has the
@@ -23,7 +23,7 @@
  its own, which waits for its next request while the others go on, and
  ends when its asker has gone.
 
- The other end can be Skep code too, in another image:
+ The other end can be Skep code too, in another environment:
 
      hive := traits asker at: '/tmp/hive' sockets: sockets.
      hive evaluate: '3 + 4'        { true. '7\n' }: whether all went
@@ -53,12 +53,12 @@ traits evaluator addSlots: (|
     "(`method` holds the statement's method inside an array, and `held`
      what the statement answered: a method that is itself in a slot is
      run when the slot is read.)"
-    "An evaluator for a prompt that is at this image's own terminal.
+    "An evaluator for a prompt that is at this environment's own terminal.
      What the statements print is not kept for an answer: it goes where
      the vat's printing goes, as it happens, and so does what each
      answered. Between running a statement and showing what it answered,
      `aSettler` is asked `settled`, and answers when nothing in the
-     image is left to do: what followed from the statement, here and in
+     environment is left to do: what followed from the statement, here and in
      other vats, has happened by then, and a promise it answered is
      shown as what became of it. And a statement that fails on the spot,
      with nothing beneath it to look at, is not kept: it can be given
@@ -99,7 +99,7 @@ traits evaluator addSlots: (|
             onError: [ :e | out nextPutAll: (self report: e). ^ nil ].
         out nextPutAll: shown; nl.
         ^ made at: 2 ).
-    "The same for whoever asks from outside (a served image's askers):
+    "The same for whoever asks from outside (a served environment's askers):
      answers a promise for what `evaluate:` answers. Each statement has a
      turn of its own, so in a vat that halts (`haltOnError:`) the turn of
      one that fails is kept, as at the prompt: `debug` is that turn, and
@@ -290,10 +290,10 @@ traits server addSlots: (|
     doors = traits serverDoor.
     vats = traits vat.
     "A server for the top level that `aLobby` is, made in its vat."
-    on: aLobby sockets: someSockets image: anImage = ( | e |
+    on: aLobby sockets: someSockets environment: anEnvironment = ( | e |
         e := evaluators on: aLobby.
         ^ (| parent* = proto. evaluator = e. sockets = someSockets.
-             image = anImage. door := nil |) ).
+             environment = anEnvironment. door := nil |) ).
     "Listen at a path of this machine's, and answer whoever connects."
     serveAt: aPath = ( | waiter |
         "As at a prompt, a statement's turn that fails is kept."
@@ -303,10 +303,10 @@ traits server addSlots: (|
         waiter <- wait: door port door: door id evaluator: evaluator server: self.
         ^ self ).
     "An asker has said to stop: nobody else is let in, and the program
-     that holds the image is told to end."
+     that holds the environment is told to end."
     stop = (
         door close.
-        image exit.
+        environment exit.
         ^ nil ).
     printString = ( 'a server' ).
 |).
@@ -375,22 +375,22 @@ traits serverAsker addSlots: (|
         vats current end ).
 |).
 
-"One who asks a served image: the other end of what a server answers.
- Each thing asked is a connection of its own, so an image that was
+"One who asks a served environment: the other end of what a server answers.
+ Each thing asked is a connection of its own, so an environment that was
  stopped and started again in between is found again."
 traits asker addSlots: (|
     proto = traits asker.
     sockets = nil.
     path = ''.
     at: aPath sockets: someSockets = ( (| parent* = proto. sockets = someSockets. path = aPath |) ).
-    "Have the image run a text as statements at its top level. Answers
+    "Have the environment run a text as statements at its top level. Answers
      whether all went well, and what its prompt would have shown."
     evaluate: aText = ( self ask: 'eval' with: aText ).
-    "Have the server end. The image is saved or not as it was started."
+    "Have the server end. The environment is saved or not as it was started."
     stop = ( self ask: 'stop' with: '' ).
     ask: aWord with: aText = ( | c answer |
         c := [ sockets connectAt: path ]
-            onError: [ :e | ^ self error: 'no image is served at ' , path kind: #missing ].
+            onError: [ :e | ^ self error: 'no environment is served at ' , path kind: #missing ].
         answer := [ self ask: aWord with: aText over: c ]
             onError: [ :e | [ c close ] onError: [ :x | nil ]. ^ e pass ].
         c close.
@@ -398,25 +398,25 @@ traits asker addSlots: (|
     ask: aWord with: aText over: c = ( | head space count body |
         c write: aWord , ' ' , aText asBytes size printString , '\n' , aText.
         head := c readLine.
-        head isNil ifTrue: [ ^ self error: 'the image at ' , path , ' went away before it answered' kind: #ended ].
+        head isNil ifTrue: [ ^ self error: 'the environment at ' , path , ' went away before it answered' kind: #ended ].
         space := 0.
         1 to: head size do: [ :i |
             (space = 0 and: [ (head codeAt: i) = 32 ]) ifTrue: [ space := i ] ].
         count := space = 0
             ifTrue: [ nil ]
             ifFalse: [ (head copyFrom: space + 1 to: head size) asInteger ].
-        count isNil ifTrue: [ ^ self error: 'what is at ' , path , ' does not answer as a served image does' ].
+        count isNil ifTrue: [ ^ self error: 'what is at ' , path , ' does not answer as a served environment does' ].
         body := c read: count.
         body size < count
-            ifTrue: [ ^ self error: 'the image at ' , path , ' went away in the middle of its answer' kind: #ended ].
+            ifTrue: [ ^ self error: 'the environment at ' , path , ' went away in the middle of its answer' kind: #ended ].
         ^ { (head copyFrom: 1 to: space - 1) = 'ok'. body asText } ).
-    printString = ( 'an asker of the image at ' , path ).
+    printString = ( 'an asker of the environment at ' , path ).
 |).
 
 "What the host starts of this (kernel/host.skep)."
 traits host addSlots: (|
     servers = traits server.
     serve: aLobby at: aPath = (
-        (servers on: aLobby sockets: aLobby sockets image: aLobby image) serveAt: aPath.
+        (servers on: aLobby sockets: aLobby sockets environment: aLobby environment) serveAt: aPath.
         ^ nil ).
 |).

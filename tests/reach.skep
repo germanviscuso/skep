@@ -8,7 +8,7 @@
 closed := { #mirror -> traits mirror. #vat -> traits vat. #compiler -> traits compiler.
     #codeRunner -> traits codeRunner. #coder -> traits coder. #tool -> traits tool.
     #task -> traits task. #model -> traits model. #evaluator -> traits evaluator.
-    #image -> traits image. #resolver -> traits resolver. #shelf -> traits shelf }.
+    #environment -> traits environment. #resolver -> traits resolver. #shelf -> traits shelf }.
 failed := [ 1 foo ] onError: [ :e | e ].
 starts := { #integer -> 1. #float -> 1.5. #string -> 'a'. #symbol -> #a. #array -> { 1 }.
     #block -> [ 1 ]. #nil -> nil. #true -> true. #false -> false. #object -> (| a = 1 |).

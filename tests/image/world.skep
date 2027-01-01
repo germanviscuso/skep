@@ -1,4 +1,4 @@
-"An image saved from the top level, with what a later start must find in
+"An environment saved from the top level, with what a later start must find in
  it: objects and their state, a change to a built-in object, vats that
  share and that own, one that has ended, a limit and a supervisor,
  promises settled and not, an export given up but not yet heard of, and a
@@ -39,5 +39,5 @@ later := r promise whenResolved: [ :v | v + 1 ].
 me haltOnError: true.
 broken := (| run = ( ^ self missing + 1 ) |).
 broken run printLine.
-(image save: 'skep-test.image') printLine.
+(environment save: 'skep-test.image') printLine.
 'saved' printLine.

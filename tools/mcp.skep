@@ -1,4 +1,4 @@
-"An MCP server that lets a model's program work inside a served image.
+"An MCP server that lets a model's program work inside a served environment.
 
      build/skep --serve /tmp/hive &
      build/skep tools/mcp.skep /tmp/hive
@@ -6,22 +6,22 @@
  It is started by the client (an agent, an editor), which writes
  requests to its input and reads answers from its output, a line of JSON
  each (lib/mcp.skep). It offers one tool, `eval`, and that is the one
- thing a served image is asked (lib/serve.skep): statements to run at
+ thing a served environment is asked (lib/serve.skep): statements to run at
  its top level, answered with what a prompt would have shown. Whatever
- else there is to do with an image is Skep code, and is evaluated.
+ else there is to do with an environment is Skep code, and is evaluated.
 
  So this is an asker like `skep --ask`, for a client that speaks MCP,
- and several of them, and people at prompts, can be at one image
- together. The image is found again if it is stopped and started in
+ and several of them, and people at prompts, can be at one environment
+ together. The environment is found again if it is stopped and started in
  between: each call is a connection of its own.
 
- It is told the path the image is served at on its command line. A
+ It is told the path the environment is served at on its command line. A
  client that can only set the environment sets SKEP_ASK instead."
-primer := 'This server is a running Skep image: a live object system in the tradition of
-Smalltalk and Self. The tool `eval` runs statements at the image''s top level,
+primer := 'This server is a running Skep environment: a live object system in the tradition of
+Smalltalk and Self. The tool `eval` runs statements at the environment''s top level,
 as its prompt would, and answers what they printed and what each statement
-answered. The image stays up between calls: what one call defines the next
-finds. Other programs and people may be speaking to the same image.
+answered. The environment stays up between calls: what one call defines the next
+finds. Other programs and people may be speaking to the same environment.
 
 Skep in short:
 
@@ -80,7 +80,7 @@ Each agent or long piece of work can have a vat, with objects of its own:
     p := v <- twice: 21.
 
 `<-` sends without waiting and answers a promise; evaluate `p` in a later call
-and it shows `a promise for 42`. `image vats` lists the vats.
+and it shows `a promise for 42`. `environment vats` lists the vats.
 
 To change objects and have the change undone if it turns out wrong:
 
@@ -116,7 +116,7 @@ server instructions: primer.
 server add: (|
     name = 'eval'.
     title = 'Evaluate Skep'.
-    description = 'Run Skep statements at the top level of a live Skep image, and answer what its prompt would show: what they printed, what each statement answered, and for the first that failed, why. The image keeps its objects between calls. Example: `shop := (| stock := 5 |). shop stock`. The server''s instructions describe the language.'.
+    description = 'Run Skep statements at the top level of a live Skep environment, and answer what its prompt would show: what they printed, what each statement answered, and for the first that failed, why. The environment keeps its objects between calls. Example: `shop := (| stock := 5 |). shop stock`. The server''s instructions describe the language.'.
     schema = '{"type":"object","properties":{"code":{"type":"string","description":"Skep statements, each ended by a full stop."}},"required":["code"],"additionalProperties":false}'.
     asker = hive.
     where = path.
@@ -124,6 +124,6 @@ server add: (|
         code := arguments at: 'code'.
         code isString ifFalse: [ ^ { false. 'eval is given code: the statements to run, as a text' } ].
         where isEmpty ifTrue: [
-            ^ { false. 'this server was not told where the image is: it is started with the path that skep --serve was given' } ].
+            ^ { false. 'this server was not told where the environment is: it is started with the path that skep --serve was given' } ].
         ^ asker evaluate: code ) |).
 server serve: console.

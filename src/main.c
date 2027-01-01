@@ -2,13 +2,13 @@
  * main.c - the command-line host: a REPL and a file runner.
  *
  * This file is the only place that talks to the operating system. It runs
- * the image in slices of fuel and answers the requests its vats make.
+ * the environment in slices of fuel and answers the requests its vats make.
  *
  * It is also the only file that needs more than C99: starting a driver
  * process uses POSIX pipes, editing a line at the prompt uses the POSIX
- * terminal interface, and running the image on several threads uses POSIX
- * threads. A host without any of them can leave them out and still answer
- * ports from a recording or from its own code, on one thread.
+ * terminal interface, and running the environment on several threads uses
+ * POSIX threads. A host without any of them can leave them out and still
+ * answer ports from a recording or from its own code, on one thread.
  */
 #define _POSIX_C_SOURCE 200809L
 /* With that alone a Mac's headers leave out how to look whether the other
@@ -48,10 +48,10 @@ static void host_write(void *ud, const char *buf, size_t len)
     fwrite(buf, 1, len, stdout);
 }
 
-/* ---------------------------------------------------------------- threads */
+/* ----------------------------------------------------------------- threads */
 
 /*
- * What the VM is lent to run an image on several threads (SkepHost in
+ * What the VM is lent to run an environment on several threads (SkepHost in
  * skep.h): one lock with a way to wait on it, and a pool of helper
  * threads, made the first time there is work for them and kept until the
  * program ends. Between two calls of `helpers` they sleep.
@@ -59,7 +59,7 @@ static void host_write(void *ud, const char *buf, size_t len)
 #define MOST_THREADS 64
 
 static struct {
-    pthread_mutex_t lock; /* the image's */
+    pthread_mutex_t lock; /* the environment's */
     pthread_cond_t woken;
     pthread_mutex_t own;  /* the pool's: all below */
     pthread_cond_t start, done;
@@ -159,10 +159,10 @@ static void pool_end(void)
 }
 
 /* This program is a prompt: it was given nothing to run, and the
- * image's own prompt has the terminal (lib/prompt.skep). What is kept in
+ * environment's own prompt has the terminal (lib/prompt.skep). What is kept in
  * the vat that is spoken to, the prompt says. */
 static int prompting;
-static int running; /* or a text is run by the image's runner */
+static int running; /* or a text is run by the environment's runner */
 /* That runner is running a statement in a vat that halts: if the turn is
  * kept, it says so itself. */
 static int statement_turn;
@@ -213,7 +213,7 @@ static void host_halted(void *ud, int vat, const char *message,
     pthread_mutex_unlock(&pool.say);
 }
 
-/* ------------------------------------------------------------ the model port */
+/* ---------------------------------------------------------- the model port */
 
 /*
  * The host offers one port, `model`, and only when it is started with
@@ -415,7 +415,7 @@ static void stop_drivers(void)
 extern const char skep_boot[], skep_seed[];
 extern const size_t skep_boot_len, skep_seed_len;
 
-/* --------------------------------------------------------- the clock port */
+/* ---------------------------------------------------------- the clock port */
 
 /*
  * The host also offers the port `clock`. Whatever it is asked, it answers
@@ -453,7 +453,7 @@ static char *clock_now(size_t *len)
     return body;
 }
 
-/* ------------------------------------------------------- the process port */
+/* -------------------------------------------------------- the process port */
 
 /*
  * The host offers the port `processPort`, and the top level an object
@@ -588,7 +588,7 @@ static char *process_run(const char *text, size_t len, size_t *blen,
     return body;
 }
 
-/* ------------------------------------------------------- the console port */
+/* -------------------------------------------------------- the console port */
 
 /*
  * The host offers the port `consolePort`, and the top level an object
@@ -603,7 +603,7 @@ static char *process_run(const char *text, size_t len, size_t *blen,
  * runs tool.skep, and a and b are for it. Asked "program", it answers
  * that file as the command line had it, or nothing if no file is run:
  * a tool finds what lies beside it by that. They are answers and not
- * something put into the image, so a journal has them like any answer.
+ * something put into the environment, so a journal has them like any answer.
  *
  * The terminal, for a program that edits a line itself (lib/edit.skep;
  * the prompt is such a program, and nothing of a line editor is here):
@@ -622,8 +622,8 @@ static char *process_run(const char *text, size_t len, size_t *blen,
  *     prompt      (nothing), when this program is a prompt: it was given
  *                 nothing to run. In any other it is not answered. A
  *                 prompt asks before it shows or reads anything, so that
- *                 one that was saved with an image stays as it is in a
- *                 program that runs a file from that image, and goes on
+ *                 one that was saved with an environment stays as it is in a
+ *                 program that runs a file from that environment, and goes on
  *                 in one that prompts
  *
  * These are what a person types and sees, now. Under --replay they are
@@ -781,7 +781,7 @@ static char *console_line(const char *text, size_t len, size_t *blen,
         return console_copy(name, strlen(name), blen, problem);
     }
     if (len == 6 && memcmp(text, "prompt", 6) == 0) {
-        /* A prompt that came with the image, into a program that was
+        /* A prompt that came with the environment, into a program that was
          * given something to run, waits here: it is not asked to end,
          * and it shows nothing. Nobody waits for it either. */
         if (!prompting) {
@@ -937,7 +937,7 @@ static char *console_line(const char *text, size_t len, size_t *blen,
     return body;
 }
 
-/* ---------------------------------------------------------- the file port */
+/* ----------------------------------------------------------- the file port */
 
 /*
  * The host offers the port `filePort`, and the top level an object
@@ -1177,15 +1177,15 @@ static char *file_ask(const char *text, size_t len, size_t *blen,
     return out;
 }
 
-static SkepImage *image;
+static SkepEnv *env;
 
-/* -------------------------------------------------------- the socket port */
+/* --------------------------------------------------------- the socket port */
 
 /*
  * The host offers the port `socketPort`, and the top level an object
  * `sockets` that asks it (lib/net.skep). A socket is known to Skep code by
  * a number the host gives it. No number is given twice, in this run or
- * (as good as) in another: an image that goes on from its journal holds
+ * (as good as) in another: an environment that goes on from its journal holds
  * the numbers of sockets that are gone, and a vat may hold the number of
  * one that was closed, and neither is to find itself reading somebody
  * else's connection. The requests:
@@ -1577,7 +1577,7 @@ static SkepVat *asking_vat;
 static int still_waits(int id)
 {
     SkepVat *v = NULL;
-    while ((v = skep_image_waiting_after(image, v)) != NULL)
+    while ((v = skep_env_waiting_after(env, v)) != NULL)
         if (skep_vat_id(v) == id)
             return 1;
     return 0;
@@ -1868,7 +1868,7 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
     return body;
 }
 
-/* -------------------------------------------------------- the random port */
+/* --------------------------------------------------------- the random port */
 
 /* The host offers the port `randomPort`, and the top level an object
  * `random` that asks it (lib/random.skep). Asked a number from 1 to 4096 it
@@ -1897,61 +1897,61 @@ static char *random_bytes(const char *text, size_t len, size_t *blen,
     return body;
 }
 
-/* --------------------------------------------------------- the image port */
+/* ---------------------------------------------------- the environment port */
 
-static int leaving; /* the image has asked for the program to end */
+static int leaving; /* the environment has asked for the program to end */
 static int at_prompt; /* and it is one that has nothing to run */
 static int leave_status; /* and with what status, if it said */
 static int run_failed; /* and a statement of it failed */
-static const char *run_text_now; /* the text, while the image may ask for it */
+static const char *run_text_now; /* the text, while the environment may ask for it */
 static size_t run_text_len;
 
 /*
- * The host offers the port `imagePort`, and the top level an object
- * `image` that asks it. Asked "save FILE", it writes the whole image to
- * that file, the asking turn included, and answers "saved". A program
- * that is later started from the file goes on from the same place, and
+ * The host offers the port `environmentPort`, and the top level an object
+ * `environment` that asks it. Asked "save FILE", it writes the whole
+ * environment to that file, the asking turn included, and answers "saved". A
+ * program that is later started from the file goes on from the same place, and
  * there the answer is "resumed": so code can tell which of the two it
  * is. Saving is something done, not something learned, so it is done for
  * real under --replay too.
  *
  * Asked "exit", the program is to end when the statement that is
  * running has been run: a file is read no further, a prompt stops
- * asking, a served image stops serving. "exit N" is the same with N as
+ * asking, a served environment stops serving. "exit N" is the same with N as
  * the program's status, which is how a tool says that something failed.
  *
  * Asked "exiting", it answers 1 if the program has been asked to end
  * and 0 if not.
  *
- * Asked "settled", it answers nothing, and not at once: when the image
+ * Asked "settled", it answers nothing, and not at once: when the environment
  * has nothing left to do but wait, for this answer, for a socket or for
  * input. A prompt asks it between running a statement and showing what
  * the statement answered, so that what followed from the statement in
  * this vat and in others has happened, and been printed, by then.
  *
- * What runs a file's text in the image (kernel/runner.skep) asks five
+ * What runs a file's text in the environment (kernel/runner.skep) asks five
  * more. "text" is answered with the text the host was told to run, or with
  * none if it is running none.
  * "next" is "settled" with an answer: 1 if the next statement is
  * to be run, 0 if the program has been asked to end, or if this program
  * started no such reader, which is then one that was reading when the
- * image was saved by another. "report TEXT" puts TEXT on standard error:
- * it is how the image says what went wrong to whoever runs the program.
+ * environment was saved by another. "report TEXT" puts TEXT on standard error:
+ * it is how the environment says what went wrong to whoever runs the program.
  * "failed" makes the program's status 1, unless it leaves with another.
  * "statement 1" says that the turn the first vat is in is a statement
  * the runner runs, and "statement 0" that it is over: of such a turn,
  * if the vat keeps it, the runner says what there is to say (host_halted).
  */
-static int image_port; /* its number, or 0 before it is added */
+static int env_port; /* its number, or 0 before it is added */
 #define NO_ASKER UINT64_MAX
 
 /* NULL, or what went wrong. */
-static const char *save_image(const char *path, uint64_t asker)
+static const char *save_env(const char *path, uint64_t asker)
 {
     void *bytes;
-    size_t n = skep_image_save(image, asker, &bytes);
+    size_t n = skep_env_save(env, asker, &bytes);
     if (!n)
-        return "the image cannot be saved at this point";
+        return "the environment cannot be saved at this point";
     FILE *out = fopen(path, "wb");
     int ok = out && fwrite(bytes, 1, n, out) == n;
     if (out && fclose(out) != 0)
@@ -1960,7 +1960,7 @@ static const char *save_image(const char *path, uint64_t asker)
     return ok ? NULL : "the file could not be written";
 }
 
-static void serve_image(SkepVat *vat, const char *text, size_t len)
+static void serve_env(SkepVat *vat, const char *text, size_t len)
 {
     char path[1024];
     if (len >= 4 && memcmp(text, "exit", 4) == 0 &&
@@ -1991,7 +1991,7 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         return;
     }
     if (len == 4 && memcmp(text, "text", 4) == 0) {
-        /* None, to a reader that another program left in the image, or
+        /* None, to a reader that another program left in the environment, or
          * that a journal cut short brought back before it had asked:
          * with nothing to read, it ends. */
         skep_reply(vat, run_text_now ? run_text_now : "",
@@ -2012,7 +2012,7 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         return;
     }
     if (len <= 5 || memcmp(text, "save ", 5) != 0) {
-        skep_reply_error(vat, "the image port is asked 'save FILE', "
+        skep_reply_error(vat, "the environment port is asked 'save FILE', "
                               "'exit', 'exit N', 'exiting', 'settled', "
                               "'text', 'next', 'report TEXT', 'failed' "
                               "or 'statement N'");
@@ -2022,7 +2022,7 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
         /* The request lies in the vat's memory, which saving moves. */
         memcpy(path, text + 5, len - 5);
         path[len - 5] = '\0';
-        const char *problem = save_image(path, (uint64_t)skep_vat_id(vat));
+        const char *problem = save_env(path, (uint64_t)skep_vat_id(vat));
         if (problem)
             skep_reply_error(vat, problem);
         else
@@ -2030,10 +2030,10 @@ static void serve_image(SkepVat *vat, const char *text, size_t len)
     }
 }
 
-/* ------------------------------------------------------------ the journal */
+/* ------------------------------------------------------------- the journal */
 
 /*
- * --journal FILE keeps a journal: each entry the image hands over is put
+ * --journal FILE keeps a journal: each entry the environment hands over is put
  * at the end of the file and passed on to the operating system at once.
  * If the file holds entries already they are applied first, so that the
  * same command, given again after the program stopped without warning,
@@ -2053,7 +2053,7 @@ static void host_journal(void *ud, const void *bytes, size_t len)
 }
 
 /* Put a journal in again. A call that ran on several threads is run again
- * on as many, however many the image is to have afterwards. */
+ * on as many, however many the environment is to have afterwards. */
 static long put_in_again(const char *bytes, size_t n, long until, size_t *whole,
                          char *err, size_t errlen)
 {
@@ -2064,7 +2064,7 @@ static long put_in_again(const char *bytes, size_t n, long until, size_t *whole,
         if (!strcmp(skep_journal_kind(e.kind), "order") &&
             e.vat - 1 > pool.wanted && e.vat <= MOST_THREADS)
             pool.wanted = e.vat - 1;
-    long applied = skep_journal_replay(image, bytes, n, until, whole, err,
+    long applied = skep_journal_replay(env, bytes, n, until, whole, err,
                                        errlen);
     if (pool.wanted != wanted) {
         pool_end();
@@ -2126,7 +2126,7 @@ static int show_journal(const char *path)
 /* Answer the request a vat waits with. Returns 0 if it cannot be
  * answered yet, and the vat is left waiting (a socket with nothing to
  * read: see the socket port). */
-/* Vats found waiting to hear that the image has settled, in the look
+/* Vats found waiting to hear that the environment has settled, in the look
  * at the waiting vats that is under way. */
 static int settlers;
 
@@ -2136,8 +2136,8 @@ static int is_settled(const char *text, size_t len)
            (len == 4 && memcmp(text, "next", 4) == 0);
 }
 
-/* What the image's own runner and prompt ask the image port: none of it
- * is a reply of a model's. */
+/* What the environment's own runner and prompt ask the environment port: none
+ * of it is a reply of a model's. */
 static int is_runners(const char *text, size_t len)
 {
     return (len == 7 && memcmp(text, "exiting", 7) == 0) ||
@@ -2159,7 +2159,7 @@ static int is_terminal(const char *text, size_t len)
     return len > 6 && memcmp(text, "error ", 6) == 0;
 }
 
-static SkepImage *image;
+static SkepEnv *env;
 
 static void show_request(const char *text, size_t len)
 {
@@ -2202,7 +2202,7 @@ static void model_attend(void)
         return;
     for (int i = 0; i < model.count; i++)
         model.asked[i].seen = 0;
-    while ((v = skep_image_waiting_after(image, v)) != NULL) {
+    while ((v = skep_env_waiting_after(env, v)) != NULL) {
         int port, i = 0;
         const char *text;
         size_t len;
@@ -2268,7 +2268,7 @@ static void model_attend(void)
                     model.none = 0;
             return;
         }
-        while ((v = skep_image_waiting_after(image, v)) != NULL)
+        while ((v = skep_env_waiting_after(env, v)) != NULL)
             if (skep_vat_id(v) == model.asked[first].vat) {
                 int port;
                 const char *text;
@@ -2331,15 +2331,15 @@ static int serve(SkepVat *vat)
     asking_vat = vat;
     skep_request(vat, &port, &text, &len);
 
-    /* What the terminal and the image itself are asked is no reply of a
+    /* What the terminal and the environment itself are asked is no reply of a
      * model's: it is not shown as a request, not taken from a
      * recording and not put in one. */
-    if (port == image_port && is_settled(text, len)) {
-        settlers++; /* answered when the image has settled */
+    if (port == env_port && is_settled(text, len)) {
+        settlers++; /* answered when the environment has settled */
         return 0;
     }
-    if (port == image_port && is_runners(text, len)) {
-        serve_image(vat, text, len);
+    if (port == env_port && is_runners(text, len)) {
+        serve_env(vat, text, len);
         return 1;
     }
     if (port == console_port && is_terminal(text, len)) {
@@ -2357,8 +2357,8 @@ static int serve(SkepVat *vat)
         return model_answer(vat);
     if (model.show)
         show_request(text, len);
-    if (port == image_port) {
-        serve_image(vat, text, len);
+    if (port == env_port) {
+        serve_env(vat, text, len);
         return 1;
     }
     if (model.replay) {
@@ -2435,8 +2435,8 @@ static int serve(SkepVat *vat)
 }
 
 /*
- * Run the image until nothing is left to do: the turn just prepared in the
- * main vat, and every turn in any vat that follows from it. Requests are
+ * Run the environment until nothing is left to do: the turn just prepared in
+ * the main vat, and every turn in any vat that follows from it. Requests are
  * answered as they come up. Returns SKEP_ERROR if the prepared turn failed,
  * having reported it unless `quiet`.
  *
@@ -2447,7 +2447,7 @@ static int serve(SkepVat *vat)
  * no longer than so long, is waited for. While the main vat itself waits
  * for a socket this waits with it.
  */
-static int run_threads = 1; /* --threads, when the image runs on them */
+static int run_threads = 1; /* --threads, when the environment runs on them */
 
 static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 {
@@ -2455,12 +2455,12 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
     for (;;) {
         /* The fuel of a call is spent by all its threads together: a
          * call is to last as long on several as it does on one. */
-        SkepStatus st = skep_image_run(image, fuel * run_threads);
+        SkepStatus st = skep_env_run(env, fuel * run_threads);
         /*
-         * A vat that asks is answered as soon as it has asked: the image
+         * A vat that asks is answered as soon as it has asked: the environment
          * says SKEP_WAIT there and then. One that asked for what a
          * socket does not have yet is left waiting, and is looked at
-         * again whenever the image comes back, which it does at least
+         * again whenever the environment comes back, which it does at least
          * every call's worth of fuel: so what arrives from outside gets
          * in while other vats compute.
          */
@@ -2470,13 +2470,13 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
             parked_count = parked_kept = parked_owed = 0;
             settlers = 0;
             model_attend();
-            while ((asking = skep_image_waiting_after(image, asking)) != NULL) {
+            while ((asking = skep_env_waiting_after(env, asking)) != NULL) {
                 if (serve(asking))
                     answered++;
                 else if (asking == vat)
                     main_waits = 1;
             }
-            if (st == SKEP_WAIT && !answered && skep_image_idle(image)) {
+            if (st == SKEP_WAIT && !answered && skep_env_idle(env)) {
                 /* At a prompt, leaving is not put off by what might come. */
                 int going = leaving && at_prompt;
                 if (!going && (model.out || deadline_counts() || parked_owed)) {
@@ -2491,17 +2491,17 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                 if (settlers) {
                     /* Nothing can go on but what waits: that is what
                      * these were waiting to hear. */
-                    while ((asking = skep_image_waiting_after(image, asking)) !=
+                    while ((asking = skep_env_waiting_after(env, asking)) !=
                            NULL) {
                         int port;
                         const char *text;
                         size_t len;
                         if (skep_request(asking, &port, &text, &len) &&
-                            port == image_port && is_settled(text, len)) {
+                            port == env_port && is_settled(text, len)) {
                             /* A reader is told whether to go on: not
                              * when the program is to end, and not when
                              * the text it reads is one that another
-                             * program was running when the image was
+                             * program was running when the environment was
                              * saved. */
                             if (len == 4)
                                 skep_reply(asking,
@@ -2530,10 +2530,10 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
 }
 
 /*
- * Have the image do something of the host's asking: start its runner, its
- * prompt, the other end of a served image (kernel/host.skep). Two texts at
- * most go with the message; the first that is NULL ends them. Returns 0 if
- * the turn came to its end. What the image is given to run, it runs
+ * Have the environment do something of the host's asking: start its runner,
+ * its prompt, the other end of a served environment (kernel/host.skep). Two
+ * texts at most go with the message; the first that is NULL ends them. Returns
+ * 0 if the turn came to its end. What the environment is given to run, it runs
  * itself.
  */
 static int tell(SkepVat *vat, const char *selector, const char *a,
@@ -2547,11 +2547,11 @@ static int tell(SkepVat *vat, const char *selector, const char *a,
     return run_to_end(vat, fuel, 0) == SKEP_ERROR || skep_error(vat)[0] != 0;
 }
 
-/* ----------------------------------------------------------- an image served */
+/* --------------------------------------------------- an environment served */
 
 /*
- * `--serve PATH` keeps the image up and listens at PATH, a socket of this
- * machine's; `--ask PATH` is the other end. What goes over it is frames:
+ * `--serve PATH` keeps the environment up and listens at PATH, a socket of
+ * this machine's; `--ask PATH` is the other end. What goes over it is frames:
  * a line with a word and a count, then that many bytes.
  *
  *     eval 5\n3 + 4        ->   ok 2\n7\n
@@ -2575,10 +2575,10 @@ static int write_all(int fd, const char *p, size_t n)
 }
 
 /*
- * Run a text at the top level: a file's, or what followed -e. The image
+ * Run a text at the top level: a file's, or what followed -e. The environment
  * does that itself (kernel/runner.skep), and trusts the text as the kernel
  * is trusted, because it was the host that was told to run it. The text is
- * asked for through the image port, and has to stay where it is for as
+ * asked for through the environment port, and has to stay where it is for as
  * long as the program runs. Returns 0 if every statement came to its end.
  */
 static int run_text(SkepVat *vat, const char *text, size_t len, int64_t fuel,
@@ -2608,7 +2608,7 @@ static int local_address(const char *path, struct sockaddr_un *a)
     return 1;
 }
 
-/* A connection to the image served at `path`, or -1. */
+/* A connection to the environment served at `path`, or -1. */
 static int ask_open(const char *path)
 {
     struct sockaddr_un a;
@@ -2634,11 +2634,11 @@ static void on_serve_signal(int sig)
 }
 
 /*
- * Keep the image up at `path` until told to stop. Returns 0 if it could.
+ * Keep the environment up at `path` until told to stop. Returns 0 if it could.
  *
  * The serving is Skep code (lib/serve.skep): vats that wait at a socket
  * and an evaluator in the main vat. What is left here is to say so, to
- * go on running the image for as long as it serves, and to take the
+ * go on running the environment for as long as it serves, and to take the
  * socket's name away afterwards.
  */
 static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
@@ -2646,7 +2646,7 @@ static int serve_at(SkepVat *vat, const char *path, int64_t fuel)
     int other = ask_open(path);
     if (other >= 0) {
         close(other);
-        fprintf(stderr, "skep: an image is already served at %s\n", path);
+        fprintf(stderr, "skep: an environment is already served at %s\n", path);
         return 1;
     }
     struct sigaction act;
@@ -2706,15 +2706,15 @@ static void usage(void)
             "  --driver CMD   run CMD and attach it as the port `model`\n"
             "  --drivers N    have up to N of it answer at once (default 4)\n"
             "  --replay FILE  answer `model` and the clock from a recording\n"
-"  --serve PATH   keep the image up and answer at PATH, a socket of this\n"
+"  --serve PATH   keep the environment up and answer at PATH, a socket of this\n"
 "                 machine's, until asked to stop (after a file or -e, if\n"
 "                 one is given)\n"
-"  --ask PATH     speak to the image served at PATH: with -e or a file,\n"
+"  --ask PATH     speak to the environment served at PATH: with -e or a file,\n"
 "                 have it run that; with neither, be a prompt for it;\n"
 "                 with --stop, end it\n"
-"  --save FILE    when done, write the whole image to FILE\n"
-"  --load FILE    start from an image written with --save or `image save:`\n"
-"  --journal FILE keep a journal of what enters the image in FILE; if it\n"
+"  --save FILE    when done, write the whole environment to FILE\n"
+"  --load FILE    start from an image written with --save or `environment save:`\n"
+"  --journal FILE keep a journal of what enters the environment in FILE; if it\n"
 "                 holds one already, go on from where that ends\n"
 "  --rerun FILE   apply a journal first, without adding to it\n"
 "  --until N      with --rerun: stop after entry N\n"
@@ -2829,11 +2829,11 @@ int main(int argc, char **argv)
         }
     }
 
-    /* With nothing to run, this program is a prompt: the image's own
+    /* With nothing to run, this program is a prompt: the environment's own
      * (lib/prompt.skep), which is given the terminal. */
     prompting = !code && !file && !serve_path && !ask_stop;
 
-    /* Also when the image is to run on one thread: a journal that is put
+    /* Also when the environment is to run on one thread: a journal that is put
      * in again may have been kept on several (put_in_again). */
     cfg.host.lock = host_lock;
     cfg.host.unlock = host_unlock;
@@ -2862,21 +2862,21 @@ int main(int argc, char **argv)
         cfg.kernel_len = skep_seed_len;
     }
     char err[1024];
-    image = skep_image_new(&cfg, err, sizeof err);
+    env = skep_env_new(&cfg, err, sizeof err);
     free(kernel_text);
-    if (!image) {
+    if (!env) {
         fprintf(stderr, "skep: cannot start: %s\n", err);
         return 1;
     }
     if (write_boot) {
         void *bytes;
-        size_t n = skep_boot_image(image, &bytes);
+        size_t n = skep_boot_image(env, &bytes);
         FILE *out = fopen(write_boot, "wb");
         int ok = out && fwrite(bytes, 1, n, out) == n;
         if (out && fclose(out) != 0)
             ok = 0;
         free(bytes);
-        skep_image_free(image);
+        skep_env_free(env);
         if (!ok)
             fprintf(stderr, "skep: cannot write %s\n", write_boot);
         return ok ? 0 : 1;
@@ -2898,16 +2898,16 @@ int main(int argc, char **argv)
             fclose(in);
         }
         if (!in || !bytes ||
-            !skep_image_restore(image, bytes, n, &asker_id, err, sizeof err)) {
+            !skep_env_restore(env, bytes, n, &asker_id, err, sizeof err)) {
             fprintf(stderr, "skep: cannot load %s: %s\n", load,
                     in && bytes ? err : "the file could not be read");
             free(bytes);
-            skep_image_free(image);
+            skep_env_free(env);
             return 1;
         }
         free(bytes);
     }
-    /* A journal is applied before anything else enters the image: one
+    /* A journal is applied before anything else enters the environment: one
      * that is only rerun, or the one that is being kept, if it has
      * entries from a run before this one. */
     long replayed = -1;
@@ -2917,7 +2917,7 @@ int main(int argc, char **argv)
         char *bytes = read_file(first, &n);
         if (!bytes && rerun) {
             fprintf(stderr, "skep: cannot read %s\n", rerun);
-            skep_image_free(image);
+            skep_env_free(env);
             return 1;
         }
         if (bytes && n > 0) {
@@ -2927,7 +2927,7 @@ int main(int argc, char **argv)
             if (replayed < 0) {
                 fprintf(stderr, "skep: cannot rerun %s: %s\n", first, err);
                 free(bytes);
-                skep_image_free(image);
+                skep_env_free(env);
                 return 1;
             }
             if (!rerun && whole < n) {
@@ -2945,12 +2945,12 @@ int main(int argc, char **argv)
     }
     if (journal) {
         journal_out = fopen(journal, "ab");
-        if (!journal_out || !skep_journal_begin(image)) {
+        if (!journal_out || !skep_journal_begin(env)) {
             fprintf(stderr, "skep: cannot keep a journal in %s\n", journal);
             return 1;
         }
     }
-    SkepVat *vat = skep_image_main(image);
+    SkepVat *vat = skep_env_main(env);
 
     if (replay && !(model.replay = fopen(replay, "r"))) {
         fprintf(stderr, "skep: cannot read %s\n", replay);
@@ -2967,7 +2967,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "skep: cannot start the driver\n");
         return 1;
     }
-    /* An image read from a file has its ports already, under the numbers
+    /* An environment read from a file has its ports already, under the numbers
      * they had. A new one is given them, and the objects that ask them. */
     if (driver || replay) {
         model.port = skep_port_find(vat, "model");
@@ -2978,7 +2978,7 @@ int main(int argc, char **argv)
         const char *name;
         int *port;
     } given[] = {
-        {"clockPort", &clock_port},     {"imagePort", &image_port},
+        {"clockPort", &clock_port},     {"environmentPort", &env_port},
         {"processPort", &process_port}, {"consolePort", &console_port},
         {"filePort", &file_port},       {"socketPort", &socket_port},
         {"randomPort", &random_port},
@@ -2997,22 +2997,22 @@ int main(int argc, char **argv)
      * Skep code that wrote, not the end of this program. */
     signal(SIGPIPE, SIG_IGN);
     if (load && replayed < 0) {
-        /* The turn that asked for the image to be saved is told that it
+        /* The turn that asked for the environment to be saved is told that it
          * is now going on from the file. With a journal it is not: the
          * journal holds what it was told the first time. */
         SkepVat *asker =
-            asker_id == NO_ASKER ? NULL : skep_image_vat(image, (int)asker_id);
+            asker_id == NO_ASKER ? NULL : skep_env_vat(env, (int)asker_id);
         int port;
         const char *text;
         size_t len;
         if (asker && skep_request(asker, &port, &text, &len) &&
-            port == image_port)
+            port == env_port)
             skep_reply(asker, "resumed", 7);
     }
-    /* Whatever was under way when the image was saved, or when the
+    /* Whatever was under way when the environment was saved, or when the
      * journal ends, is brought to its end. But `--rerun FILE -e ""` is the
-     * journal and no more, the image as the run left it: one that goes on
-     * asks for what it was waiting for, and is answered by this machine
+     * journal and no more, the environment as the run left it: one that goes
+     * on asks for what it was waiting for, and is answered by this machine
      * now. */
     int no_more = replayed >= 0 && code && !*code;
     if ((load || replayed >= 0) && !no_more &&
@@ -3020,7 +3020,7 @@ int main(int argc, char **argv)
         failed = 1;
 
     if (ask_path) {
-        /* The other end of --serve. That is Skep code too, in an image
+        /* The other end of --serve. That is Skep code too, in an environment
          * of this program's own: a text to have run there, a file of
          * it, the word to stop, or a prompt. */
         failed = ask_stop ? tell(vat, "stop:at:", ask_path, NULL, fuel)
@@ -3036,19 +3036,19 @@ int main(int argc, char **argv)
         char *src = read_file(file, &len);
         if (!src) {
             fprintf(stderr, "skep: cannot read %s\n", file);
-            skep_image_free(image);
+            skep_env_free(env);
             return 1;
         }
         failed = run_text(vat, src, len, fuel, 0, keep_going);
         run_text_now = NULL;
         free(src);
     } else if (!serve_path) {
-        /* The prompt is Skep code. It is started, and the image is kept
+        /* The prompt is Skep code. It is started, and the environment is kept
          * going for as long as its terminal waits for something to be
          * typed; it says when to leave. */
         at_prompt = 1;
         if (leaving) {
-            /* One that came with the image has been and is over. */
+            /* One that came with the environment has been and is over. */
         } else if (!skep_send(vat, "prompt:", NULL, 0)) {
             fprintf(stderr, "skep: this program has the kernel alone, and "
                             "the prompt is a library: give it a file to "
@@ -3068,7 +3068,7 @@ int main(int argc, char **argv)
         failed = 1;
     /* A program that left vats waiting for sockets goes on for as long
      * as they wait: a server is such a program. (After a prompt or a
-     * served image, leaving is leaving.) */
+     * served environment, leaving is leaving.) */
     while ((code || file) && !ask_path && !serve_path && !leaving &&
            parked_kept > 0) {
         if (wait_parked() < 0)
@@ -3078,10 +3078,10 @@ int main(int argc, char **argv)
 
     if (stats) {
         SkepStats st;
-        skep_image_stats(image, &st);
+        skep_env_stats(env, &st);
         fflush(stdout);
         fprintf(stderr, "started %s\n",
-                skep_image_booted(image) ? "from the boot image"
+                skep_env_booted(env) ? "from the boot image"
                                          : "by compiling the kernel");
         fprintf(stderr,
                 "collections %llu, sends %llu, cache hits %llu, "
@@ -3099,13 +3099,13 @@ int main(int argc, char **argv)
                 (unsigned long long)st.messages);
     }
     if (save) {
-        const char *problem = save_image(save, NO_ASKER);
+        const char *problem = save_env(save, NO_ASKER);
         if (problem) {
             fprintf(stderr, "skep: cannot save %s: %s\n", save, problem);
             failed = 1;
         }
     }
-    skep_image_free(image);
+    skep_env_free(env);
     if (journal_out)
         fclose(journal_out);
     stop_drivers();

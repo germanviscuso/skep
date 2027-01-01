@@ -54,11 +54,11 @@ converse := [ :sent | | said last |
             (sent at: 'model') , ' at ' , (console arguments at: 1) , ' with ' , (console arguments at: 2) printString ,
             ', temperature ' , (sent at: 'temperature') printString ,
             ', max_tokens ' , (sent at: 'max_tokens') printString } } } })) , '\n200') show.
-    image exit ].
+    environment exit ].
 (request includesSubstring: '"tools":[')
     ifTrue: [
         ((json write: (json object: { 'choices'. { converse value: (json parse: request) } })) , '\n200') show.
-        image exit ].
+        environment exit ].
 (request startsWith: '{"model":"stand-in","temperature":0,"messages":[{"role":"system","content":"You write one method')
     ifFalse: [ 'the request was not what a driver sends\n400' show ]
     ifTrue: [

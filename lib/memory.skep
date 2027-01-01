@@ -14,8 +14,8 @@
  holds one in a slot named `memory` has them as tools (lib/task.skep),
  and is shown at the start of each task what is in it: all of it, or,
  when that is much, what is closest to the task (lib/search.skep). It is
- in the image, so it is saved with it; and it can be read and put right by
- whoever holds it. Two agents may hold the same one, or a far reference to
+ in the environment, so it is saved with it; and it can be read and put right
+ by whoever holds it. Two agents may hold the same one, or a far reference to
  one in a vat of its own.
 
  Any object that understands `overview` can stand in for it, or

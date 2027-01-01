@@ -1,4 +1,4 @@
-"An image that is saved with a door and a link in it, and another process
+"An environment that is saved with a door and a link in it, and another process
  that goes on from the file (tests/net/saved_door.skep and .next)."
 skep := (processes run: 'printf %s "$SKEP"') output.
 tests := (processes run: 'printf %s "$SKEP_TESTS"') output.

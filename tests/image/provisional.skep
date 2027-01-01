@@ -1,5 +1,5 @@
-"That a method is provisional is in the image with the method, and in the
- image the VM still knows whom to offer its failure to."
+"That a method is provisional is in the environment with the method, and in the
+ environment the VM still knows whom to offer its failure to."
 shop := (|
     stock := 5.
     heard := nil.
@@ -13,4 +13,4 @@ shop := (|
 |).
 (traits mirror on: shop) provisional: #sell:.
 (shop sell: 9) printLine.
-(image save: 'skep-test.image') printLine.
+(environment save: 'skep-test.image') printLine.

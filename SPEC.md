@@ -5,6 +5,11 @@ scripting language that calls models. It is a live environment, in the
 tradition of Smalltalk and Self, in which each agent is a running object that
 can be inspected, changed and kept alive across restarts.
 
+A running Skep is called an *environment*: all its vats and what is in them.
+Written to a file it is an *image*, and a program that is started from that
+file is the environment again. The build makes one such file too, the boot
+image, which every new environment begins as.
+
 A skep is a woven straw beehive: one container holding a colony.
 
 This document records what has been decided, what is implemented, and what
@@ -31,9 +36,9 @@ What was taken, and where in this document it is.
   promises, which pass messages on and can break; object capabilities, and
   with them no global names and no powers that are not handed over (section
   8); what an object answers about itself to those who hold it (`offers`);
-  addresses that are the right to an object ("Links between images"). Left
-  for later: messages sent ahead to a promise's place, objects that travel as
-  copies, guards, and facets made easy.
+  addresses that are the right to an object ("Links between environments").
+  Left for later: messages sent ahead to a promise's place, objects that travel
+  as copies, guards, and facets made easy.
 - **Erlang**. Supervisors and what they hear of; a heap for each, collected
   alone; messages that are copied; a turn set down after so much work. Not its
   processes, which are one loop each: a vat holds many objects, and a turn is
@@ -58,11 +63,11 @@ What was taken, and where in this document it is.
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
 | Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
-| A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the image, the compiler and the environment included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (the files of `kernel/`), in Smalltalk's sense of the word; making an image from it is the bootstrap. |
+| A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the environment, the compiler, the prompt and the editor included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (the files of `kernel/`), in Smalltalk's sense of the word; making an environment from it is the bootstrap. |
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
 | Smalltalk's names | Where Skep does something under its own name, Smalltalk's name for it is provided as a wrapper that sends the Skep message (`lib/smalltalk.skep`). Nothing is replaced, no classes are added, and the kernel does not depend on that file. | A Smalltalk programmer should be able to guess. A wrapper costs one method and keeps one place where the behaviour is defined. |
-| Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running image (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
-| Persistence | A saved image of every vat, plus a journal of what entered the image from outside since: statements, answers of ports. What vats in the image send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, the order in which vats touched what they share is an entry too (section 8, Threads); with vats on other machines the messages from outside the image will be. |
+| Reflection | The system can look at and change itself while it runs. Whatever the VM knows about a running environment (objects, methods and their source, errors, turns, promises, vats) should be reachable from Skep code as objects. A mirror is how, and holding one is the authority to. | A live environment is only live if it can be inspected and repaired from inside, by a person or by an agent. |
+| Persistence | A saved image of every vat, plus a journal of what entered the environment from outside since: statements, answers of ports. What vats in the environment send each other is not written down; it follows. | Crash recovery, durable execution and replay, provided every outside influence comes in through the host. With one thread that is the whole of it. With several, the order in which vats touched what they share is an entry too (section 8, Threads); with vats on other machines the messages from outside the environment will be. |
 | Typing | Dynamic and strong. Optional, pluggable type checking later. Shapes checked at vat boundaries. | Shapes double as tool descriptions for a model. |
 | Synthesis | A message that is not understood can be answered by having a model write the method. Supported from M1. | See section 7. |
 | VM language | C99, no dependency beyond the C library and a small host interface. | Builds everywhere. |
@@ -146,7 +151,8 @@ differs is a dozen methods.
   be is the asker's to say, `ask:` or `askBytes:`; a request that waits says
   so in its own frame, by what the answer will replace on the stack (nil or
   false), so there is nothing new in a vat's record or a journal.
-- *Messages.* Both kinds cross to other vats as copies, and to other images.
+- *Messages.* Both kinds cross to other vats as copies, and to other
+  environments.
 - *Sets of characters* are arrays (`traits string setOf:`), whose last place
   is for all characters beyond them.
 
@@ -315,7 +321,7 @@ Consequences:
 
 - A send never recurses in C. Call depth is limited by a counter (100,000),
   not by the C stack.
-- `skep_image_run(image, fuel)` runs until the fuel is spent and returns
+- `skep_env_run(environment, fuel)` runs until the fuel is spent and returns
   `SKEP_YIELD`. Calling it again continues exactly where it stopped. The
   same program executes the same bytecodes however it is sliced.
 - A vat stops only at a **safepoint**, with all of its state in its heap.
@@ -373,8 +379,8 @@ holds where in that text it is written, and the string is made when
 someone asks for it (`method_source`). The text is in the binary once,
 for every vat. A saved image therefore carries the identity of the program
 that wrote it and is loaded only by that program (section 8, Saving a
-running image). An image that a later build can read will have to carry
-the text, or name a lineage (M4).
+running environment). An environment that a later build can read will have to
+carry the text, or name a lineage (M4).
 
 ### Where primitives are named
 
@@ -470,7 +476,7 @@ That is the mechanism, and it is all the VM has. What an object does with
 a message nobody answers is Skep code. `lib/smalltalk.skep` gives every
 object a `notUnderstood:with:` that calls `doesNotUnderstand:` with the
 message as an object, and a `doesNotUnderstand:` that refuses. So the
-default is written in the image and can be read and replaced there, an
+default is written in the environment and can be read and replaced there, an
 object may define either name, and without that file the VM behaves as it
 did before.
 
@@ -562,17 +568,17 @@ one, and every reference is redirected in one collection.
 
 `src/skep.h` is the whole embedding API. The VM asks the host for a text
 output function, and optionally for two more: one to tell about errors
-that nobody inside the image took, and one to tell that a vat has kept a
+that nobody inside the environment took, and one to tell that a vat has kept a
 turn for a debugger (section 8), which also says whether the turn failed
 or only stopped at a step. Skep code makes a vat keep them (`aVat haltOnError:`). `src/main.c` is one host: ports, and the
-loop that keeps an image going. The prompt and the running of a file
+loop that keeps an environment going. The prompt and the running of a file
 are Skep code that it starts (section 8).
 
-The host makes an image, compiles a statement into its main vat, and calls
-`skep_image_run` until it answers `SKEP_DONE`. That runs the statement and
+The host makes an environment, compiles a statement into its main vat, and
+calls `skep_env_run` until it answers `SKEP_DONE`. That runs the statement and
 then every turn, in any vat, that follows from it. The command-line host
 did this for each statement of a file in turn, until 29 December 2026.
-It now does it for one statement that starts the image's own runner
+It now does it for one statement that starts the environment's own runner
 (section 8, How a file is run), which keeps the rule: a file reads top to
 bottom, and what a statement set going has finished before the next one
 starts.
@@ -600,10 +606,10 @@ port reaches a method only by being handed to it.
 
 `aPort ask: 'text'` suspends the vat that asked, and only that vat: the
 others go on with their turns. When nothing else can run,
-`skep_image_run` returns `SKEP_WAIT`. The host finds each waiting vat with
-`skep_image_waiting`, reads its request with `skep_request`, answers with
-`skep_reply` or `skep_reply_error`, and runs the image again. The reply is
-the value of the `ask:`. A waiting vat is an ordinary suspended vat plus
+`skep_env_run` returns `SKEP_WAIT`. The host finds each waiting vat with
+`skep_env_waiting`, reads its request with `skep_request`, answers with
+`skep_reply` or `skep_reply_error`, and runs the environment again. The reply
+is the value of the `ask:`. A waiting vat is an ordinary suspended vat plus
 its unanswered request, so it can wait for a second or for a week, and
 nothing about it depends on the C stack.
 
@@ -633,12 +639,12 @@ keep, apply and list a journal (section 8).
 It offers `randomPort`, and `random` that asks it: bytes from the machine's
 own source that nobody can guess (`lib/random.skep`).
 
-It always offers the port `imagePort` too, and at the top level an object
-`image` that asks it. Asked `save FILE`, the host writes the whole image to
-that file and answers `saved`; anything else is an error. This is the one
-port `--replay` does not answer from the recording: saving is something
-done, not something learned. `--save FILE` writes the image when the
-program is done, and `--load FILE` starts from one (section 8).
+It always offers the port `environmentPort` too, and at the top level an object
+`environment` that asks it. Asked `save FILE`, the host writes the whole
+environment to that file and answers `saved`; anything else is an error. This
+is the one port `--replay` does not answer from the recording: saving is
+something done, not something learned. `--save FILE` writes the environment
+when the program is done, and `--load FILE` starts from one (section 8).
 
 It offers the port `model` only when asked to:
 
@@ -665,7 +671,7 @@ chat route. It is a Skep program run by a second `skep`: it reads the
 frames with `console`, makes and reads the endpoint's JSON with
 `lib/json.skep`, and has `curl` carry the request, run through
 `processes`. The address and the key are named in the command line and
-filled in by the shell, so the key is never in an image or a journal. An
+filled in by the shell, so the key is never in an environment or a journal. An
 endpoint that says it has too much to do (429, 503) is asked again after 5,
 10, 20, 40 and 60 seconds (`SKEP_MODEL_WAITS`), and a model that answers
 with nothing at all is asked again at once, twice at most. The VM itself contains no network code and no knowledge of
@@ -676,7 +682,7 @@ models.
 An agent can have methods that a model writes. The VM's part in this is
 small: the two hooks of section 4, ports, a compiler that can be called at
 run time, and mirrors. Everything else is Skep code in a library
-(`lib/agent.skep`), and can be read and changed from inside the image.
+(`lib/agent.skep`), and can be read and changed from inside the environment.
 The kernel does not need it: a program built without it runs everything
 that is not about agents.
 
@@ -829,7 +835,7 @@ since that could be the contents of a slot.
 
 The reply must be the source of exactly one method with the selector asked
 for. It is compiled by the compiler in Skep (`traits compiler parse:`),
-by its rules for text that arrives while the image runs, which are
+by its rules for text that arrives while the environment runs, which are
 stricter than those for a file:
 
 - it accepts method definitions only, so compiling runs no code;
@@ -1049,7 +1055,7 @@ be chosen as what may be told to its model.
 
 **The loop is an object.** A task has the question, the conversation,
 the tools as they were when it began, how often the model was asked, and
-a state. It can be looked at from outside, is saved with the image, and
+a state. It can be looked at from outside, is saved with the environment, and
 after a failure goes on from where it stood when `run` is sent again. If
 it was stopped while its tools ran (a limit on the turn, say), the calls
 that were under way are told to the model as cut short and are not made
@@ -1076,7 +1082,7 @@ Out of an array of names with objects behind them the model chooses a
 name and the program gets the object. What the object is has not been
 told to anyone.
 
-**What a tool answered can stay in the image** (`lib/kept.skep`). A tool
+**What a tool answered can stay in the environment** (`lib/kept.skep`). A tool
 that is made of a method now answers three things: whether it went well,
 the text a model reads, and the thing itself. The task keeps the thing on
 a shelf when the text is too long, when JSON cannot say it, or when the
@@ -1220,15 +1226,15 @@ later task; the overview says that notes are information, which helps
 and proves nothing. Who holds a memory can read it, and an agent that
 speaks with strangers should have one of its own.
 
-**In the image.** Nothing was needed for either to last: they are
+**In the environment.** Nothing was needed for either to last: they are
 objects, and so is a task. `tests/image/task.skep` has an agent save
-the image with a tool in the middle of a task; the program that did it
+the environment with a tool in the middle of a task; the program that did it
 and the one started from the file both go on from there.
 
 **Which model.** There is one port and many names behind it. A request
 carries the name in a line of its own after the first (`model: small`),
 whether it asks for a method or goes on with a conversation, and `skep
-models 1` asks for the names there are. In the image a model is an object
+models 1` asks for the names there are. In the environment a model is an object
 (`traits model on: aPort named:`), which an agent and a synthesiser hold;
 it answers `ask:` as a port does, so that it can stand where a port does,
 and a request that names none is what it was before there were names. One
@@ -1238,7 +1244,7 @@ the host would have had to know of models to make the ports, and the set
 could not have been changed without starting again. As it is, who holds
 the port can ask for any name there is, and what there is, is said
 outside, in a file the driver reads: names, addresses, the variables that
-hold the keys, and settings. The image learns the names only.
+hold the keys, and settings. The environment learns the names only.
 
 A model can stand in for another (`otherwise:`), asked when the first is
 not reached or its answer is none. It is asked with the same
@@ -1250,13 +1256,13 @@ model wrote says which was asked for it, in `recordOf:`, if it was asked
 by a name.
 
 **Asking several at once.** A model takes seconds, so the vat that asks is
-left waiting and the image goes on, as with a socket (section 8,
+left waiting and the environment goes on, as with a socket (section 8,
 Sockets). A driver answers one request at a time; the host starts more
 from the same command when all that run are at work and another vat asks,
 up to `--drivers` of them (four), and gives the request that was made
 first to the first that is free. Four agents that each ask a model that
 takes a second had their answers in 4.0 s before and in 1.0 s now. The
-order in which answers come is then the world's and not the image's. The
+order in which answers come is then the world's and not the environment's. The
 journal has it, since it places each answer by fuel. A recording made
 with `--record` has only the replies, in the order they were asked for,
 so with it there is one driver and it is waited for, as before. A vat
@@ -1310,8 +1316,8 @@ a program run from its start.
 
 ## 8. Vats (implemented in part)
 
-An image holds many vats. A vat is a heap, a queue of things to do, and one
-thread of control. Nothing in one vat's heap points into another's.
+An environment holds many vats. A vat is a heap, a queue of things to do, and
+one thread of control. Nothing in one vat's heap points into another's.
 
 ### Starting one
 
@@ -1417,13 +1423,13 @@ doing, and stop or end it. Nobody gets it by being sent a far reference.
 v := traits vat start: proto.       the vat; spawn: answers v root instead
 v root                              a far reference to its first object
 traits vat current                  the vat this code is running in
-traits image vats                   every vat in the image that has not ended
+traits environment vats                   every vat in the environment that has not ended
 v traits                            a far reference to the object `traits` there
 ```
 
 | Message | Answers |
 |---|---|
-| `id` | its number in the image |
+| `id` | its number in the environment |
 | `state` | `#running` (the one asking), `#waiting` (for a port), `#stopped`, `#busy` (it has work), `#idle`, `#ended` |
 | `doing` | the selector of the message it is in the middle of, or `nil` |
 | `waitingOn` | the name of the port it asked, or `nil` |
@@ -1454,9 +1460,9 @@ at the copy; and it is why nobody gets the vat with a far reference. For the
 VM it is the reference with number 0, which every vat answers to without its
 table of exports knowing of it: nothing to count, to save or to give up.
 
-`traits image` is the whole image: whoever holds it holds every vat. Like
-`traits vat`, it can be named only where `traits` can, which is at the top
-level, so anything else has it only if it was handed it.
+`traits environment` is the whole environment: whoever holds it holds every
+vat. Like `traits vat`, it can be named only where `traits` can, which is at
+the top level, so anything else has it only if it was handed it.
 
 ### What an object offers
 
@@ -1488,8 +1494,8 @@ what slots hold; what every value understands; a name hidden by a
 nearer slot; the parent slots themselves. Parents are followed nearest
 first, eight deep, each once however it is reached.
 
-An image that holds a far reference into another image asks the same
-message the same way (Links between images).
+An environment that holds a far reference into another environment asks the
+same message the same way (Links between environments).
 
 **Used by the synthesiser.** `aSynthesiser learn: aFarReference` asks
 the object and keeps what it said; a request then shows it under each
@@ -1503,7 +1509,7 @@ with `<-`, and what a promise is.
 ### What vats share
 
 One copy of the built-in objects, taken when the kernel has loaded,
-belongs to the image. Every vat points straight into that copy and
+belongs to the environment. Every vat points straight into that copy and
 starts with nothing of the kernel in its own memory but a lobby. That
 includes the first vat, though it may change the built-in objects, so
 that at the prompt `traits integer addSlot: ...` goes on working: such a
@@ -1587,10 +1593,10 @@ small one of its own, for the symbols it has made (`sym_intern`). Until
 January 2027 each vat had a copy of the whole table. That was not seen to
 cost anything until two libraries more made the table twice as large: 64 KB
 for every vat, gone through at each of its collections and written with every
-image and for every attempt. Without it a vat starts in 10 microseconds and
-not in 22, an attempt and its undo take 38 and not 178, and an image of 400
-small vats is 0.76 MB and not 13.7. A vat that takes its copy of the kernel
-takes the symbols too.
+environment and for every attempt. Without it a vat starts in 10 microseconds
+and not in 22, an attempt and its undo take 38 and not 178, and an environment
+of 400 small vats is 0.76 MB and not 13.7. A vat that takes its copy of the
+kernel takes the symbols too.
 
 What is left that grows with the libraries is the table of a vat's caches for
 shared methods: a word for each method there is, in each vat that has run one.
@@ -1605,10 +1611,10 @@ over the objects, which is the pass that settles a fresh copy. A written
 image always says it lies at the same address, so the same kernel gives
 the same bytes from any build.
 
-The command-line program is built twice. The first build has no image and
+The command-line program is built twice. The first build has no boot image and
 makes the built-in objects of a kernel that was compiled before; it is run
-by the Makefile to compile the kernel as it is now and to write the image
-(The build, below). The second build has the image inside it and starts
+by the Makefile to compile the kernel as it is now and to write the boot image
+(The build, below). The second build has that image inside it and starts
 from it: its first vat shares it, like every vat. Starting and leaving
 takes 1.9 ms, of which 1.3 is the process.
 
@@ -1621,15 +1627,15 @@ no compiled kernel beside it (`--kernel`) does not start and says so.
 
 This was the first piece of M3. It saves what no vat has changed.
 
-### Saving a running image
+### Saving a running environment
 
-`skep_image_save` turns the whole image into bytes and
-`skep_image_restore` puts them back (`src/snap.c`). Everything is in them:
+`skep_env_save` turns the whole environment into bytes, an image, and
+`skep_env_restore` puts them back (`src/snap.c`). Everything is in them:
 every vat with its objects, the messages it has not read, its promises, the
 turns a debugger keeps, its limits and its supervisor, and what it has done
 to its own copy of the built-in objects.
 
-It is short because of invariant 4. Between two calls of `skep_image_run`
+It is short because of invariant 4. Between two calls of `skep_env_run`
 no turn has anything on the C stack, so a vat is its memory and a record,
 and saving is writing both as they stand. Loading reads them and moves
 each pointer to where the memory now lies, in one pass over the objects, as
@@ -1647,21 +1653,21 @@ turns, sends and bytes. A field added to `Vat` that is not written here is
 lost on saving, which is why `CLAUDE.md` says where it goes. Left out on
 purpose: the root stack and what one error passes to the code that keeps
 its turn, which are empty between runs, and the counts of collections and
-of slices, which say what a process did and not what the image is.
+of slices, which say what a process did and not what the environment is.
 
-**When.** Between calls of `skep_image_run`, never inside one. A turn that
+**When.** Between calls of `skep_env_run`, never inside one. A turn that
 waits for a port, that the debugger keeps, or that a limit stopped is saved
-as it stands and goes on in the loaded image. The command-line host saves
-when a vat asks through the image port, at which point every other vat has
-run until it has nothing to do or waits itself, and when the program is
-done. Saving after `skep_image_run` has stopped for fuel in the middle of
+as it stands and goes on in the loaded environment. The command-line host saves
+when a vat asks through the environment port, at which point every other vat
+has run until it has nothing to do or waits itself, and when the program is
+done. Saving after `skep_env_run` has stopped for fuel in the middle of
 a turn follows from the same reasoning and has no test, since this host
 never does it.
 
 **One state, one file.** Each vat is collected before it is written, which
 lays its objects out in an order that depends only on what refers to what.
 In the file a vat's own memory always claims to lie at one address and the
-shared objects at another. So the bytes depend on the state of the image
+shared objects at another. So the bytes depend on the state of the environment
 and not on where the process had its memory. The tests run a program
 twice and compare the files, and load an image and save it at once and
 compare again. Replay from a journal (below) is checked the same way: two
@@ -1680,7 +1686,7 @@ from there the same allocations fill the same space.
 **The shared objects are not in the file.** They come from the program
 that loads it, which must hold the same ones: the file carries the boot
 image's stamp joined with a sum over the boot image's bytes, and
-`skep_image_restore` refuses any other. A program that compiled its
+`skep_env_restore` refuses any other. A program that compiled its
 kernel and one that started from the boot image hold the same objects,
 and each loads what the other saved. A rebuilt program with a changed
 kernel does not: this is the price of keeping one copy of the built-in
@@ -1690,29 +1696,29 @@ its memory, so it is in the file, 211 KB of it; an empty top level saves
 as 21 KB, and each vat adds what it made itself. Whether a vat may take
 a copy is in its record.
 
-**Ports** are objects in the image and keep their numbers. The host finds
+**Ports** are objects in the environment and keep their numbers. The host finds
 them again by the name the top level holds them under (`skep_port_find`).
 A vat that was waiting for a port is still waiting, and the host answers
-the request again: a method that a model was writing when the image was
+the request again: a method that a model was writing when the environment was
 saved is asked for again from whatever answers `model` now. The first
 request may have reached the outside before the save, so a port that
 changes something is asked twice. A vat that had been given an error for
 an answer and had not yet run keeps the error with its words.
 
-**Who may save.** Saving is reached only through the image port, like
-every reach outside (invariant 6). The top level is handed `image`.
+**Who may save.** Saving is reached only through the environment port, like
+every reach outside (invariant 6). The top level is handed `environment`.
 Another vat can save only if it is handed the port, or a reference to
-`image`, which it then asks with `<-` so that the first vat does the
-saving. `image save: 'file'` answers `false` in the program that saved, which goes
-on, and `true` in a program started from the file, at the same send. The
-host does this with the number `skep_image_save` takes and
-`skep_image_restore` gives back: it names the vat that asked, and after a
+`environment`, which it then asks with `<-` so that the first vat does the
+saving. `environment save: 'file'` answers `false` in the program that saved,
+which goes on, and `true` in a program started from the file, at the same send.
+The host does this with the number `skep_env_save` takes and
+`skep_env_restore` gives back: it names the vat that asked, and after a
 load the host answers that vat `resumed` where it answered `saved` before.
 Policy, such as when to save and what to do on resuming, is Skep code.
 
 **Not in the file**: anything of the host's. What was still to be read of
 a file of source, the prompt's history, the connection to a driver, and how
-far a recording had been played. A loaded image finishes what was under
+far a recording had been played. A loaded environment finishes what was under
 way and then reads the file or the prompt it is given.
 
 **Trust.** A saved image is trusted as a program is. Loading checks the
@@ -1722,31 +1728,31 @@ that the objects make sense, and a file changed by hand can stop the VM.
 
 ### The journal
 
-An image changes for two reasons: its own code runs, and something comes
-in from outside. The first follows from the image (invariant 5). So the
-journal holds only the second, which is what the host does to the image:
+An environment changes for two reasons: its own code runs, and something comes
+in from outside. The first follows from the environment (invariant 5). So the
+journal holds only the second, which is what the host does to the environment:
 
 | Entry | Written by |
 |---|---|
 | `send` | `skep_send`: a message of the host's to `traits host` and the texts that went with it, which start things; a program's text comes in once, as the `reply` to the reader's `text` |
 | `reply`, `error` | `skep_reply`, `skep_reply_error`: the answer, the port, and a number for the request it answers |
 | `port` | `skep_port_add` |
-| `check` | `skep_journal_begin` and `skep_image_save`: a number for the whole state |
+| `check` | `skep_journal_begin` and `skep_env_save`: a number for the whole state |
 
 The core writes them (`src/journal.c`), since the core is where they come
 in, and hands each to the host's `journal` function as bytes; it reads and
 writes no file. An answer is handed over before the vat can act on it.
 
 **Where an entry falls** is told by fuel. Fuel is spent at the same places
-however a run is cut into slices, so each entry says how much the image
-used since the entry before and how the last call of `skep_image_run`
-ended. Replay runs the image with exactly that much and is then at exactly
-that place, in the middle of a turn if that is where the host was. This
-asks nothing of the interpreter: `skep_image_run` counts what it used, and
+however a run is cut into slices, so each entry says how much the environment
+used since the entry before and how the last call of `skep_env_run`
+ended. Replay runs the environment with exactly that much and is then at
+exactly that place, in the middle of a turn if that is where the host was. This
+asks nothing of the interpreter: `skep_env_run` counts what it used, and
 that is the whole change to the scheduler. A host that answers ports late,
 while other vats run, is replayed as exactly as one that answers at once.
 
-**Checks.** A `check` holds the number of the file `skep_image_save` would
+**Checks.** A `check` holds the number of the file `skep_env_save` would
 write, where one state is one file. Replay takes the same number at the
 same place and stops if they differ, saying at which entry. Taking it
 collects and settles every vat, which is why replay must do it too, and
@@ -1755,12 +1761,12 @@ afterwards. A check carries the collector's settings; a journal replayed
 under others is refused at the start, with that reason.
 
 **Replay** (`skep_journal_replay`) starts at the last check whose number
-is that of the image as it stands. So the same journal goes into a new
-image from its first entry, and into an image saved part of the way from
+is that of the environment as it stands. So the same journal goes into a new
+environment from its first entry, and into an image saved part of the way from
 the check that save wrote. In the second case the vat that asked for the
 save is answered `saved`, as the journal says, and not `resumed`: the
-image goes the way the first run went. What the image writes while it is
-replayed is written again. What the host itself printed is not, such as
+environment goes the way the first run went. What the environment writes while
+it is replayed is written again. What the host itself printed is not, such as
 the value of each statement at the prompt.
 
 **What it gives.**
@@ -1770,17 +1776,17 @@ the value of each statement at the prompt.
   the same command applies the journal and goes on. What is lost is the
   running since the last entry, which is done again, and an answer that
   had not arrived, which is asked for again.
-- *Any run again.* `--rerun FILE` puts a journal into an image with no
+- *Any run again.* `--rerun FILE` puts a journal into an environment with no
   model, clock or recording present. `--until N` stops after entry N,
-  with the image as it was then and the prompt on it. With `-e ""` nothing
-  is run after it, not even what was waiting when the run ended: that would
-  ask this machine now, for a socket that is long gone, and be another
-  image than the run left (seen in one run of fifteen of a program that
+  with the environment as it was then and the prompt on it. With `-e ""`
+  nothing is run after it, not even what was waiting when the run ended: that
+  would ask this machine now, for a socket that is long gone, and be another
+  environment than the run left (seen in one run of fifteen of a program that
   ends while a vat still reads from a socket). `--show-journal`
-  lists what an image was given: every statement and every answer of a
+  lists what an environment was given: every statement and every answer of a
   model, in order.
 - *A test of the VM.* The suite runs each of its programs with a journal,
-  puts the journal into a new image under another slicing, and compares
+  puts the journal into a new environment under another slicing, and compares
   the saved files. Anything that lets two runs differ shows there: an
   address used as a value, a count kept in C, state that the saved image
   leaves out. Building it turned up one case of the last: the words of an
@@ -1791,14 +1797,14 @@ entries before a saved image is not built. Entries reach the operating
 system, not necessarily the disk. The host's own state is not in it: a
 file of source that was half read is not read on, though what was read is
 there. Skep code cannot see the journal. And the files agree only under
-the same collector settings, as above; under others the image still gives
+the same collector settings, as above; under others the environment still gives
 the same answers, which nothing checks yet.
 
 **Per vat, and threads.** Every entry names the vat it went into, so a
 vat's journal is the entries with its number. Messages between vats of
-the image are not entries, because with one thread their order follows.
+the environment are not entries, because with one thread their order follows.
 With several threads it will not (decided above), and one more entry, the
-order of turns, restores it. A message from another image is
+order of turns, restores it. A message from another environment is
 what a socket answered, and so an entry like any answer of a port.
 
 **Cost.** Starting and leaving takes 1.3 ms; starting from a saved image of
@@ -1870,7 +1876,7 @@ allocated with a mark after each send and at each turn of a loop, and
 when an eighth of the limit has been allocated since the last time it
 collects and measures. That does not depend on when the collector happens
 to run, or on how the run is sliced (invariant 5), since allocation is
-counted the same however either goes. The mark is saved with an image.
+counted the same however either goes. The mark is saved with an environment.
 Before, only fuel stopped such a turn, and it does not stop one that
 doubles a text: thirty rounds of that cost next to no fuel and took all
 the memory the machine had, and the process with it. An array asked for
@@ -1924,17 +1930,17 @@ ask said (`ROADMAP.md`, the attempt).
 **How.** `_VatFork:` is a primitive of the vat that asks, not a message
 to the vat copied, whose memory it reads where it lies and does not
 change: `src/snap.c` copies it and moves the pointers, as loading an
-image does with no file between. What nothing refers to is copied too,
+environment does with no file between. What nothing refers to is copied too,
 since another vat is not the asker's to collect, and the copy is
 collected at once, so how it is laid out depends on what it holds and
 not on when the vat it came from last collected. A copy is therefore
 the same in a rerun, and a saved image with a copy in it is the same
 file. On several threads another vat is read while no thread runs it,
-under the image's lock, which is held until the copy is whole: the
+under the environment's lock, which is held until the copy is whole: the
 other threads wait for as long as copying and collecting it takes. A
 vat that copies itself holds no lock for it.
 
-**Seen from Skep.** A copy is a vat and nothing more: `traits image
+**Seen from Skep.** A copy is a vat and nothing more: `traits environment
 vats` lists it, a vat object stands for it, its limits and state are
 asked the usual way. Nothing records which vat it was copied from: the
 VM keeps no such state, so there is none that only C sees. If it is
@@ -1969,7 +1975,7 @@ makes this one mechanism and not one for each kind of change.
 
 **What is not undone**, because it is not the vat's to take back:
 
-- What others have sent it. The mailbox belongs to the image, and a vat
+- What others have sent it. The mailbox belongs to the environment, and a vat
   reads it only when a turn starts, so nothing of it had reached the
   heap. It is read afterwards as always.
 - The fuel it used, and the count of turns. A limit that could be got
@@ -2006,7 +2012,7 @@ ends by keeping or undoing, and three things could get past it:
   sent. A turn is not kept while an attempt is open, and a step does not
   stop inside one; the attempt is one step.
 - A turn that ends for a reason no Skep code sees: it has used all the
-  fuel a turn may use. The image then puts the vat back to where the
+  fuel a turn may use. The environment then puts the vat back to where the
   outermost attempt began, and the turn fails as it did. (A vat that is
   ended inside an attempt is gone, and what it held is let go.)
 
@@ -2015,15 +2021,15 @@ ends by keeping or undoing, and three things could get past it:
 is, that an error undoes.
 
 - `_AttemptBegin: ports` leaves the vat waiting, as asking a port does.
-  The image answers it: the vat is collected, and its memory and the
+  The environment answers it: the vat is collected, and its memory and the
   part of its record that says what it holds and where the turn stands
   are written as bytes that mean the same wherever they lie
   (`snap_checkpoint` in `src/snap.c`, the code that saves a vat to an
-  image). The bytes are kept in an object of the vat's own heap, in a
+  environment). The bytes are kept in an object of the vat's own heap, in a
   list of the attempts that are open (`v->attempt`), each with the ports
   it named, the context it began in, and how many messages and counts
   were held when it began. Begin then answers nil.
-- `_AttemptUndo: why` leaves the vat waiting again. The image replaces
+- `_AttemptUndo: why` leaves the vat waiting again. The environment replaces
   the vat's memory by what the innermost attempt's bytes say
   (`snap_restore`), which puts the turn back where begin was waiting
   for its answer, lets go what has been held since, and answers begin a
@@ -2034,15 +2040,15 @@ is, that an error undoes.
 
 Because the way back is an object in the heap, a vat inside an attempt
 is collected, sliced by fuel, moved between threads and saved with an
-image like any other, and the inner attempt's way back is itself part
+environment like any other, and the inner attempt's way back is itself part
 of what the outer one would restore. The held messages and counts are
-the one part that is not in the heap (a message is bytes the image
+the one part that is not in the heap (a message is bytes the environment
 owns); they are in the vat's record in a saved image (`SNAP_FORMAT` 5),
 and `tests/image/attempting` saves from inside two attempts.
 
 **Determinism.** The collection at the start makes what is kept depend
 on what the vat holds and not on when it last collected. Nothing of an
-attempt enters the image from outside, so the journal has no entry for
+attempt enters the environment from outside, so the journal has no entry for
 one: a rerun makes the same attempts and undoes the same ones. On
 several threads a vat's attempt touches only that vat (invariant 10);
 held messages are handed over when the attempt is kept, to the slice's
@@ -2234,7 +2240,7 @@ stack at that point), the VM describes its instructions with `_Opcodes`,
 and working out from those that the next instruction is a send, and of
 what to whom, is Skep code.
 
-What is shown when a turn is kept is the image's to decide. The prompt
+What is shown when a turn is kept is the environment's to decide. The prompt
 is Skep code (see "The prompt"), and its evaluator sends the top level
 `haltedReport`, which the kernel defines there and anyone can define
 again, and prints the string it answers.
@@ -2286,17 +2292,17 @@ reductions for the same reason.
 Where a turn is set down depends on the fuel the turn has used and on
 nothing else: not on how the host slices its calls, not on when a
 collector runs. So which vat runs next is the same in every run, and the
-test suite checks that an image with several vats executes the same
+test suite checks that an environment with several vats executes the same
 bytecodes, turns and messages in all three modes (`tests/slices.skep`
 prints the order).
 
-**When a port is answered.** The host answers; the image says when it is
+**When a port is answered.** The host answers; the environment says when it is
 time (`SKEP_WAIT`). That is when the asking vat's go comes round again:
 every other vat that could run has had one go since it asked, and no
 more. Before, it was when nothing else could run at all, which with a
 vat computing could be a long time. If the host has no answer yet (a
 socket with nothing to read), it leaves the vat waiting and the others
-go on; the image names that vat to it again on every later return, so
+go on; the environment names that vat to it again on every later return, so
 that the host can look whether what it waits for has come, and says
 `SKEP_WAIT` on its account only when nothing else can run. An answer the
 host has at once therefore enters at a place that does not depend on how
@@ -2319,7 +2325,7 @@ exactly repeatable. Threads are asked for
 **Where threads come from.** The core is C99 and has neither threads nor
 locks (invariant 1), so the host lends them, through `SkepHost`:
 
-- `lock` and `unlock`: one lock for the image.
+- `lock` and `unlock`: one lock for the environment.
 - `wait`, called with the lock held, gives it up, sleeps until `wake`,
   and takes it again; `wake` wakes every thread that waits.
 - `helpers(work, arg)` has each other thread the host keeps run
@@ -2340,7 +2346,7 @@ each. The command-line host gives a call the fuel of one thread's call
 for each thread, so that a call lasts as long.
 
 **Which vat next.** The vats that may have something to do are kept in
-two rings, in the order they came to (`ready` in the image; a vat is put
+two rings, in the order they came to (`ready` in the environment; a vat is put
 in when a message reaches its mailbox, when it is let go with work left,
 and when another vat resumes it or asks for its end). The first ring has
 the vats whose last slice left them with nothing to do: vats that talk.
@@ -2371,13 +2377,13 @@ the lock, to put a message in another vat's mailbox, and one lock is all
 there is.
 
 A host gives all of these or none. Threads run only inside
-`skep_image_run`: it comes back when no vat can go on, or the fuel is
+`skep_env_run`: it comes back when no vat can go on, or the fuel is
 spent, with every helper at rest. So everything else the host does with
-an image stays on one thread: answering ports, compiling a statement,
-saving the image, applying a journal. Saving needs no stopping of the
-world, because outside `skep_image_run` the world is stopped.
+an environment stays on one thread: answering ports, compiling a statement,
+saving the environment, applying a journal. Saving needs no stopping of the
+world, because outside `skep_env_run` the world is stopped.
 
-**One lock, held briefly.** The lock guards what belongs to the image
+**One lock, held briefly.** The lock guards what belongs to the environment
 and not to a vat: the table of vats, each vat's mailbox, which thread
 has which vat, how much fuel is left, the count of vats that have ended.
 It is never held while Skep code runs. A thread takes it to choose a vat,
@@ -2419,7 +2425,7 @@ A look may read the other vat's record and memory and change its record;
 it may not change its memory, which is its holder's. So ending another
 vat, and collecting it, are asked for and done by whichever thread takes
 the vat up next, or when the threads come to rest, which is before
-`skep_image_run` returns: by the host's next statement `isEnded` is
+`skep_env_run` returns: by the host's next statement `isEnded` is
 true. This departs from what this document said before, that such
 messages would become requests answered with promises: waiting one slice
 keeps them the plain messages they are, in every program written so far.
@@ -2430,7 +2436,7 @@ comes in an order that varies, and `aVat doing` asked of a busy vat may
 answer either way. Each vat by itself still does the same thing with the
 same messages in the same order.
 
-**The journal.** A journal places what enters the image by the fuel
+**The journal.** A journal places what enters the environment by the fuel
 spent before it, which only means something on one thread. On several it
 has entries for the order of the run as well: "A journal on several
 threads", below.
@@ -2502,7 +2508,7 @@ the moments that matter, is the run. There are three:
   others, and one that has ended is gone.
 
 They are noted as they happen, under the lock, in one to four bytes each
-and a few more for a take, and when `skep_image_run` comes back what it
+and a few more for a take, and when `skep_env_run` comes back what it
 noted is an entry of the journal (`order`), before the host answers
 anything. What enters from outside then needs no fuel to be placed by: it
 came between two calls.
@@ -2514,7 +2520,7 @@ had to leave a vat in the middle of a primitive, at its look, and come
 back to it later: a second way of running a vat, in the interpreter, for
 reruns alone. With threads a vat that has to wait waits where it stands,
 the code that runs it is the same line for line (`hand_take`, `hand_run`
-and `hand_give` in `src/image.c`), and the parts between two moments run
+and `hand_give` in `src/environment.c`), and the parts between two moments run
 side by side as they did in the run. What it costs is that a host without
 threads cannot rerun a journal that was kept on several. The command-line
 host lends them for a rerun whatever `--threads` says.
@@ -2536,7 +2542,7 @@ outcomes and every rerun to its own.
 A run that goes another way than the order says is noticed, since every
 moment names its vat and a give says how much fuel was left; from there
 nobody waits for a turn, the slices in hand are brought to an end, and the
-rerun says that the image and the journal part ways. An order nobody
+rerun says that the environment and the journal part ways. An order nobody
 could follow, because it takes a vat that is in another's hands or more
 threads than there are, is refused the same way: of 1,563 journals with
 bytes changed at random 1,561 were turned away, two did the same as
@@ -2570,9 +2576,9 @@ also whether a vat has ended, which decides if an error goes to a
 supervisor or to the host.
 
 **What an unlocked read is.** Every place where the VM reads something of
-the image's in the middle of a slice is a place where a rerun can part
+the environment's in the middle of a slice is a place where a rerun can part
 from the run, and the thread sanitizer finds only those that two threads
-came to at once. A new one goes through `vat_turn` (`src/image.c`), or
+came to at once. A new one goes through `vat_turn` (`src/environment.c`), or
 through what the slice was given when it began.
 
 ### The machine's commands
@@ -2667,7 +2673,7 @@ the host to do, and is not done.
 
 With a journal, what a file held when it was read is in the journal and
 a rerun reads nothing; nor does it write. A write is something done and
-not something learned, as running a command is, and a rerun is the image
+not something learned, as running a command is, and a rerun is the environment
 again, not the world again.
 
 **What a program is told.** `skep FILE ARGS...`: the first thing on the
@@ -2676,20 +2682,21 @@ after it is the program's, options and all. The console port answers
 `arguments` with them and `program` with the file as it was written
 there (`console arguments`, `console program`, and `console folder` for
 the directory, which is how a tool finds what lies beside it). They are
-answers of a port and not names put into the image by the host, so
-nothing new enters an image that does not ask, and a journal has them
+answers of a port and not names put into the environment by the host, so
+nothing new enters an environment that does not ask, and a journal has them
 like any answer.
 
-`image exit: N` ends the program with status N, and `image exit` with
+`environment exit: N` ends the program with status N, and `environment exit`
+with
 0. Leaving takes effect when the statement that asked has been run:
 what is left of a file is not read. (It was read to its end before, and
-only a prompt or a served image took any notice.)
+only a prompt or a served environment took any notice.)
 
 With these the repository's shell scripts are Skep programs, all of
 them: the test runners (`tests/run_tests.skep`, `run_threads`,
 `run_serve`, `run_live`), `bench/run.skep`, and the stand-ins for a
 model and for an endpoint that the driver's tests use. Each prints what
-the script it replaces printed. `tools/mcp.skep` is told its image on
+the script it replaces printed. `tools/mcp.skep` is told its environment on
 its command line.
 
 What they needed besides files and arguments was little, and is in the
@@ -2705,7 +2712,7 @@ runner and the tested program are separate arguments for that reason
 the program with the kernel alone is tested by the whole one.
 
 A program that is started and goes on while its starter does something
-else is still the shell's doing: the test of a served image starts the
+else is still the shell's doing: the test of a served environment starts the
 server with `&` and looks at `ps` to know when it has ended. `processes`
 waits for what it runs. One Python file is left, `tests/repl/keys.py`,
 which types at the prompt through a pseudo-terminal; both want the same
@@ -2723,7 +2730,7 @@ are Skep code.
 already so. What is new is that the host may leave a request unanswered.
 `accept` and `read` on a socket with nothing there are not answered; the
 host notes the socket, goes past that vat to the next that waits
-(`skep_image_waiting_after`), and looks again when the socket has
+(`skep_env_waiting_after`), and looks again when the socket has
 something (`poll`). `connect` to another machine is the same: one that is
 not there takes minutes to be found out, and only the vat that asked waits
 for that (it was the whole program until there was a server to connect to
@@ -2735,18 +2742,18 @@ hears no messages until the loop is over. A server gives the loop a vat
 of its own.
 
 **When a statement is over.** The host's loop ran until nothing in the
-image could go on. Now it runs until nothing can go on but vats that
+environment could go on. Now it runs until nothing can go on but vats that
 wait for sockets, if the main vat is not one of them: the statement is
 done and those vats are in the background. While the main vat itself
 waits, the host waits with it. A program run from a file is kept going
-after its last statement for as long as some vat waits; a served image
+after its last statement for as long as some vat waits; a served environment
 watches its vats' sockets together with its askers; the prompt does not
 watch them while it waits for a line, which is a gap.
 
 **The journal.** What a socket answered is a port's reply and is written
 down with the vat it was for, so a rerun gives each vat what it was
 given, in the order it came, and opens nothing. Sockets are not in a
-saved image and are not opened again when an image goes on from its
+saved image and are not opened again when an environment goes on from its
 journal: a number that was a socket is then an error to use. To take up
 listening again is the program's to do (`door reopen`, for links).
 
@@ -2769,39 +2776,39 @@ owed.
 **Writing.** What does not fit in what the machine holds for a socket is
 written as the other end reads. The vat that asked waits, as one that
 reads does, and the host goes on where it was. It used to stop the whole
-image, which with an image at each end is a way for two machines to wait
-for each other for ever. What two vats write to one socket is never
+environment, which with an environment at each end is a way for two machines to
+wait for each other for ever. What two vats write to one socket is never
 mixed.
 
 Not built: reading the console's lines without a terminal and running a
-command (`processes run:`) still stop the whole image while they last;
+command (`processes run:`) still stop the whole environment while they last;
 there is no TLS, which C99 without
 dependencies cannot have, so HTTPS stays with `curl`; and the host's
 table of open sockets is not an object Skep code can look at.
 
 A socket's number is never given twice, in one run or (as good as) in
-another: an image that goes on from its journal holds the numbers of
+another: an environment that goes on from its journal holds the numbers of
 sockets that are gone, and a vat may hold the number of one that was
 closed, and neither is to find itself reading somebody else's
 connection.
 
-The first thing built on this is the serving of an image (below).
+The first thing built on this is the serving of an environment (below).
 
-### Links between images
+### Links between environments
 
-An object of another image, on this machine or another, is an ordinary far
-reference, and everything said of far references holds: `<-`, promises,
+An object of another environment, on this machine or another, is an ordinary
+far reference, and everything said of far references holds: `<-`, promises,
 what crosses (Vats, What crosses). It is a library, `lib/links.skep`, and
 the VM knows nothing of it.
 
 **How.** For each connection there is a vat, a *link*, at each end. For an
-object of the other image the link has a *stand-in*, an object of its own
+object of the other environment the link has a *stand-in*, an object of its own
 that passes on whatever it is sent. What a program holds is a far
 reference to the stand-in, which the VM treats as any other. So nothing
 had to be added for a reference to be handed from vat to vat, to be `=` to
 itself, to be let go of or to be saved, and the scheduler, the journal and
 the wire between vats are as they were. The other way, a far reference
-that names an image as well as a vat, would have put connections, their
+that names an environment as well as a vat, would have put connections, their
 loss and the protocol into C.
 
 A second vat at each end waits at the socket and hands over what comes,
@@ -2825,7 +2832,7 @@ and every later one is sealed. Inside each is one array:
 | `{ #gone. n. times }` | I have let go of your n, which I was sent so many times |
 
 Values are text in a grammar of their own (`lib/wire.skep`), the same for
-any machine and any build. The format vats of one image use
+any machine and any build. The format vats of one environment use
 (`src/wire.c`) is neither: it has the machine's byte order and the
 kernel's objects by their place, and trusts what it reads.
 
@@ -2861,9 +2868,9 @@ is over (`tests/links.skep` does each, and poses as a door).
   only ends the link.
 - One thing is not as Noise has it: its messages have at most 65,535 bytes,
   and a frame here up to 64 MB is sealed as one. The cipher allows it.
-- A secret is as safe as the image that has it. A door's key, the addresses
-  and what a journal wrote down are in the image's files as they are, so
-  those are to be kept as a password is.
+- A secret is as safe as the environment that has it. A door's key, the
+  addresses and what a journal wrote down are in the environment's files as
+  they are, so those are to be kept as a password is.
 
 *Whose work it is.* A cipher of our own making is what nobody should trust,
 and TLS cannot be had in C99 without dependencies. So the four functions of
@@ -2891,12 +2898,12 @@ loopback of one machine.
 
 **Letting go.** A link counts how often it was sent each reference and
 says so when it lets go, so one that is on its way when the other lets go
-is not lost: the count does not come out even. When nobody in this image
+is not lost: the count does not come out even. When nobody in this environment
 holds the stand-in any more is something only the VM knew; a mirror
 answers it now (`outsideReferences`). It is asked each time something
 comes over the link or somebody looks at it. Over a link where nothing is
 said, what was let go of last is held until something is. A ring through
-two images is never let go of, as between two vats.
+two environments is never let go of, as between two vats.
 
 **The end.** An end that opened a link and has nothing of the other's,
 has given nothing and waits for nothing closes it. If the connection goes,
@@ -2911,9 +2918,9 @@ to do about it. An address outlasts all this.
 there is none between vats. Only the wait of a statement has one (five
 seconds), so that a prompt comes back.
 
-**The journal** needed nothing. What comes from another image comes from a
-port. The run of an image that talked to two others is rerun alone, to the
-same file (`tests/links_apart.skep`).
+**The journal** needed nothing. What comes from another environment comes from
+a port. The run of an environment that talked to two others is rerun alone, to
+the same file (`tests/links_apart.skep`).
 
 **What it costs** (31 December 2026, on the Linux machine, two processes
 over TCP): 0.18 ms from asking to answer, where another vat answers in about
@@ -2925,16 +2932,16 @@ of it is Skep code that writes and reads text.
 **Not there.** A message to a promise waits here until the promise is
 settled and only then goes over, so `(maker <- make) <- use` is two round
 trips; the other end could be told to send it on (promise pipelining, as
-in E). Two images that a third introduced to each other go on talking
+in E). Two environments that a third introduced to each other go on talking
 through it. An array that holds itself does not cross, and one that is in
 a message twice arrives as two. A link is not opened again by itself. Code
 does not cross: an object is always a reference, and to send one is what
 packages are to do.
 
-### An image that stays up
+### An environment that stays up
 
 The first step of the living system (`ROADMAP.md`, L1): a process that
-holds one image and is not restarted, and others that speak to it.
+holds one environment and is not restarted, and others that speak to it.
 
     skep --serve PATH [--journal FILE] [--load FILE] [--threads N]
     skep --ask PATH -e "3 + 4"      (or a file, or nothing: a prompt)
@@ -2948,7 +2955,7 @@ a turn the debugger kept are not requests of their own, because each is
 already Skep code (mirrors, `addSlot:`, `debug`), and behaviour belongs
 in Skep code (invariant 7). An editor or an agent's tools make their
 verbs out of expressions. When they need answers with more shape than
-text, an object in the image will make them (`lib/json.skep` is there
+text, an object in the environment will make them (`lib/json.skep` is there
 for it); the host will not learn JSON.
 
 **Frames.** A request and an answer are each a line with a word and a
@@ -2969,16 +2976,16 @@ when first built, and is now three kinds of vat:
   the answer when the evaluator's promise has it. It reads in one turn
   and answers in another, so it waits for nothing in between, and when
   it reads it waits alone (see Sockets). When its asker has gone it ends
-  itself: it was only for that asker. (It did not at first, and an image
+  itself: it was only for that asker. (It did not at first, and an environment
   kept one idle vat for everyone who had ever asked it anything.) What
   is left is the record every ended vat leaves, about 8 KB;
 - the vat the server was made in has the *evaluator*, which runs the
   statements. It is the vat whose top level is spoken to.
 
 `--serve PATH` is the host evaluating `(traits server on: lobby sockets:
-sockets image: image) serveAt: 'PATH'` and then running the image for as
-long as it serves. What is left of the server in C is that, the check
-that nobody serves there already, and taking the socket's name away.
+sockets environment: environment) serveAt: 'PATH'` and then running the
+environment for as long as it serves. What is left of the server in C is that,
+the check that nobody serves there already, and taking the socket's name away.
 
 What made it possible, each of which is there for its own sake too:
 
@@ -2996,15 +3003,15 @@ What made it possible, each of which is there for its own sake too:
   done with it is Skep code. It is each vat's own and is in a saved
   image.
 - *Streams* (`lib/stream.skep`), for the text an answer is built from.
-- *`image exit`*, by which an image tells the program that holds it to
-  end: what `stop` comes to.
+- *`environment exit`*, by which an environment tells the program that holds it
+  to end: what `stop` comes to.
 
 **What a statement from outside may do.** Its method is made from parts,
 so it cannot name a primitive: the VM refuses the method. That is the
-rule for all code that arrives while the image runs, and a served image
-is where such code arrives. `<-` is not naming one: the two primitives
-it is compiled to are let through for made methods, since they are what
-that syntax means, give nothing a method the VM compiled does not have,
+rule for all code that arrives while the environment runs, and a served
+environment is where such code arrives. `<-` is not naming one: the two
+primitives it is compiled to are let through for made methods, since they are
+what that syntax means, give nothing a method the VM compiled does not have,
 and check what they are handed. (Finding that out turned up a method
 made from parts being given one word of stack too few when its deepest
 moment was an assignment to a slot of self; the VM's own count left out
@@ -3013,7 +3020,7 @@ the word the setter needs. The slack every context has covered it.)
 **When an answer comes.** When the request's statements have run: not,
 as at the prompt, when everything they set going has finished. A promise
 is shown before it has its answer. The prompt shows a promise with its
-answer because it waits, and a served image cannot wait, since it is
+answer because it waits, and a served environment cannot wait, since it is
 never done. Each statement has a turn of its own in the evaluator's
 vat, and requests are run one after another, each to its end, however
 they arrive: what two askers send is never mixed.
@@ -3035,7 +3042,7 @@ statement are the evaluator's, and `debug stack` shows them. A
 statement the VM will not make a method of (it names a primitive) never
 ran and has no turn: its method is made before its turn, and the
 refusal is only reported. And the VM keeps eight halted turns for a
-vat, after which a turn that fails is not kept at all; an image that
+vat, after which a turn that fails is not kept at all; an environment that
 serves agents would fill that in minutes with turns nobody will look
 at, so the evaluator gives up the oldest and keeps seven, leaving room
 for the next. Which turns are worth keeping is a policy, and is Skep
@@ -3044,7 +3051,7 @@ code.
 `evaluate:` is still there and still runs a text in one turn, catching
 what fails: for code that wants an answer now and nothing kept.
 
-That is soon, whatever else the image is doing, on one thread as on
+That is soon, whatever else the environment is doing, on one thread as on
 several: a vat is set down after a slice, and a vat that asks a port is
 answered when its go comes round (see Order). Measured with a vat
 working out `fib: 32` (0.85 s) on one thread, with a journal: the asker
@@ -3054,11 +3061,11 @@ nothing else could run, which is how this was first built, the first
 asker waited the 0.85 s.
 
 **Where.** A socket of this machine's, in the file system, made for its
-owner alone. Who may open the file may speak to the image, and nothing
+owner alone. Who may open the file may speak to the environment, and nothing
 is reachable from another machine. What is for others is published at a door
-(Links between images).
+(Links between environments).
 
-**The journal needs nothing new.** What an asker sends reaches the image
+**The journal needs nothing new.** What an asker sends reaches the environment
 as what a socket answered, which the journal writes down like any
 port's answer; so a server kept with `--journal` and started again has
 what it was told (`tests/serve`), by reading its requests again from the
@@ -3068,26 +3075,26 @@ and end, and the host starts the serving afresh.
 **The asker's side in Skep.** `traits asker` (`lib/serve.skep`) is the
 other end of the frames: `(traits asker at: path sockets: sockets)
 evaluate: text` answers whether all went well and what a prompt would
-have shown. Each thing asked is a connection of its own, so an image
+have shown. Each thing asked is a connection of its own, so an environment
 that was stopped and started in between is found again, and nothing is
 sent a second time: an `eval` that may have run is never repeated.
 
-**Over MCP.** A model's program (an agent, an editor) reaches the image
+**Over MCP.** A model's program (an agent, an editor) reaches the environment
 as any asker does. `tools/mcp.skep` is a Skep program its client starts;
-it speaks MCP on its input and output and asks the image at its socket.
-Nothing was added to the image for it and nothing to the VM: the side of
+it speaks MCP on its input and output and asks the environment at its socket.
+Nothing was added to the environment for it and nothing to the VM: the side of
 MCP that offers tools is a library (`lib/mcp.skep`), the asking is
 `traits asker`, and the program is the two joined, with a text that
 tells a model what Skep is.
 
-- *One tool, `eval`*, because the image is asked one thing. Looking at
+- *One tool, `eval`*, because the environment is asked one thing. Looking at
   an object, defining a method, reading a kept turn are Skep code, which
   a model writes as a person does; it is told the language in the
   server's instructions and looks around with mirrors.
 - *A statement that fails is an answer.* The protocol has two ways to
   say something went wrong: an error of the exchange, and a tool's
   answer marked as an error, which is the one a model is shown so that
-  it can try again. A failed statement, an image that is not there and
+  it can try again. A failed statement, an environment that is not there and
   an argument of the wrong kind are all the second.
 - *A tool is an object*: whatever understands `name`, `description`,
   `schema` and `call:`. `call:` answers a text, or `{ ok. text }` as the
@@ -3114,7 +3121,7 @@ the version out and held to 2026-07-28): listing, calling, a failed
 statement and a tool that is not there all came out as each expects.
 Those clients are not Skep programs and are not in the repository, so
 `make test` has the lines themselves instead (`tests/mcp.skep`, and
-`tests/serve` for the program against a served image).
+`tests/serve` for the program against a served environment).
 
 Not there: resources and prompts (the tutorial would be a resource);
 answers with more shape than text; stopping a call that is under way
@@ -3129,9 +3136,9 @@ specification of 2026-07-28 wants in headers is compared with the message
 and refused with -32020 when they differ, those that a tool's schema asks
 for included; a method that is not there is 404, for a client of that
 generation. An older one gets no session: the specification lets a server
-have none, and then nothing is lost when the image is started again. A tool
-may answer a promise, here and on lines, so that tools in other vats can be
-offered. The clients of both generations were tried with it (the TypeScript
+have none, and then nothing is lost when the environment is started again. A
+tool may answer a promise, here and on lines, so that tools in other vats can
+be offered. The clients of both generations were tried with it (the TypeScript
 SDK 1.32, and 2.6 held to 2026-07-28).
 
 **Using tools of other programs.** The other side of MCP is
@@ -3158,7 +3165,7 @@ SDK 1.32, and 2.6 held to 2026-07-28).
   task costs one exchange and needs no clock.
 - *The connection belongs to one vat.* A copied client would read the
   answers to the other's questions, so it notes which vat opened the
-  connection and opens its own in any other. An image that is loaded has
+  connection and opens its own in any other. An environment that is loaded has
   numbers of connections that are nobody's, which is found out at the
   first write: nothing has been sent then, so it starts again.
 - *The environment is not passed on*, because the keys to models are in
@@ -3202,19 +3209,19 @@ Not built yet, in the order it is wanted:
 ### The prompt
 
 `skep` with nothing to run is a prompt, and the prompt is a Skep
-program in the image it speaks to. The host says `traits prompt startIn:
-lobby` and from then on only keeps the image going. Nothing of a line
+program in the environment it speaks to. The host says `traits prompt startIn:
+lobby` and from then on only keeps the environment going. Nothing of a line
 editor, of history, of a statement over several lines or of what is said
 when one fails is in C.
 
 **Two vats.** The vat whose top level is spoken to has an evaluator
-(the one a served image has), which compiles each statement with the
+(the one a served environment has), which compiles each statement with the
 compiler in Skep and runs it in a turn of its own. A second vat has the
 terminal (`traits promptTerminal`): it reads what is typed, hands a text
 to the evaluator when its brackets are closed, and reads again when the
 answer has come. The vat that is spoken to never waits for a key, so
 what other vats send it while someone types, it takes. A person at the
-prompt sees one more vat than they started: `traits image vats` has it,
+prompt sees one more vat than they started: `traits environment vats` has it,
 and it is `prompter terminal`.
 
 **What the host gives.** The terminal, as requests of the console port:
@@ -3226,13 +3233,13 @@ waiting as for a socket, and the others run: the host's loop has
 standard input among what it polls. These requests are what a person
 types now, so `--replay` does not answer them from a recording and
 `--record` does not keep them; the journal has them, as it has
-everything that enters an image.
+everything that enters an environment.
 
 **Settled.** The C prompt ran a statement and everything that followed
 from it before it showed the answer, because the host's loop returned
-only when the image had nothing left to do. That is why a promise was
-shown as what became of it. Skep code cannot see that the image is
-idle, so the host answers one more request of the image port,
+only when the environment had nothing left to do. That is why a promise was
+shown as what became of it. Skep code cannot see that the environment is
+idle, so the host answers one more request of the environment port,
 `settled`, at exactly that moment: when nothing is left but vats that
 wait, for this answer, for a socket, for input. The terminal's vat asks
 it for the evaluator between a statement and its answer, since the vat
@@ -3242,7 +3249,7 @@ and a limit on the wait is on the roadmap.
 
 **What is kept.** At a prompt a statement that fails on the spot is not
 kept (its failing context is the statement itself: `turn context
-isStatement`), as the host never kept one; a served image keeps them
+isStatement`), as the host never kept one; a served environment keeps them
 all, since there the next asker may be an agent sent to mend it. A step
 that carries a statement past its end stops in the evaluator's method
 that ran it; the evaluator sends the turn on and shows what the
@@ -3251,13 +3258,13 @@ so that one that breaks is shown and not also reported as an error
 nobody heard. Other turns of the vat that were kept meanwhile (a block
 that reacted to a promise) are announced after the statement.
 
-**A prompt is in its image.** A saved image has the prompt's vats in
+**A prompt is in its environment.** A saved image has the prompt's vats in
 it. The terminal asks the console port `prompt` before it shows or
 reads anything, which the host answers only in a program that was given
 nothing to run. So an image saved from a prompt goes on at that prompt
 when it is loaded into one, history and all, and in a program that runs
 a file from it the prompt neither speaks nor ends: it is as it was
-saved. A journal of a session reruns to the same image; the session's
+saved. A journal of a session reruns to the same environment; the session's
 lines are answers of the console port.
 
 **Reflection.** `prompter` at the top level is the prompt: its
@@ -3276,7 +3283,7 @@ and in slices of seven units of fuel.
 compiler's time, about 0.6 ms for a hundred characters where the C
 compiler took 0.015 ms; a prompt does not notice and a paste of
 hundreds of statements does. The compiler is what is slow, and it is
-the same compiler a served image has always used.
+the same compiler a served environment has always used.
 
 **Still C.** `-e` and files are run by the host with the bootstrap
 compiler, which the kernel-only build has nothing else for; that build
@@ -3285,19 +3292,19 @@ free.
 
 ### How a file is run
 
-`skep FILE` and `skep -e TEXT` are run by the image, as the prompt is.
+`skep FILE` and `skep -e TEXT` are run by the environment, as the prompt is.
 The host sends one message, `run:how:` to `traits host`
 (`kernel/host.skep`), and from then on only keeps the
-image going (`kernel/runner.skep`). The text of
-a program is compiled in the image like any other.
+environment going (`kernel/runner.skep`). The text of
+a program is compiled in the environment like any other.
 
 **Two vats.** The first vat, whose top level the text is for, has a
 runner. A second vat has a reader, which asks the host for the text
-(`text`, of the image port), compiles a statement with the compiler in
+(`text`, of the environment port), compiles a statement with the compiler in
 Skep, sends the runner its parts, and when the runner says the statement
-has run asks the image port `next`: answered when nothing in the image
-is left to do, with whether to go on. The runner makes a method of the
-parts, queues a turn that runs it (`run`), and a turn after it that
+has run asks the environment port `next`: answered when nothing in the
+environment is left to do, with whether to go on. The runner makes a method of
+the parts, queues a turn that runs it (`run`), and a turn after it that
 looks at what became of it (`ran`). So a statement has a turn of its
 own, and all that follows from it has happened before the next, as when
 the host ran statements itself.
@@ -3309,7 +3316,7 @@ first vat gets parts, already compiled, over the wire.
 
 **What fails.** In a vat that does not halt the statement runs inside
 `onError:`, and the runner says what went wrong on the spot (`report`,
-of the image port, which goes to standard error) and tells the host the
+of the environment port, which goes to standard error) and tells the host the
 program failed (`failed`). In a vat that halts nothing catches the
 error: the turn is kept, and `ran` finds it. A statement that failed on
 the spot, in its own context, is given up, as the VM gives up such a
@@ -3331,13 +3338,13 @@ is handed an object that answers `methodFrom:`, which `traits host` writes
 out where the host asked for it: `(| methodFrom: parts = (
 _MethodFromTrusted: parts ) |)`. Who starts a
 runner decides what its text may do. The evaluator of the prompt and of
-a served image uses `traits mirror`, and theirs may not.
+a served environment uses `traits mirror`, and theirs may not.
 
 **What a program can see of it.** This is the cost of the runner being
-in the image and not in the host, and the list is kept here so that it
+in the environment and not in the host, and the list is kept here so that it
 stays honest:
 
-- There is a vat 1, the reader's, in `image vats`; the first vat a
+- There is a vat 1, the reader's, in `environment vats`; the first vat a
   program starts is vat 2. (It was so at the prompt already, where vat 1
   has the terminal.)
 - `traits vat current doing` is `run`; `queued` counts the runner's
@@ -3355,14 +3362,14 @@ stays honest:
   collects: an array of numbers for the code, eight bytes to the byte.
 
 **Saved images.** A reader that is in the middle of a file when the
-image is saved is in the image. A program that loads the image and runs
-a text of its own answers that reader's `next` with 0 until it has
-started its own, so the statement that was saving comes to its end and
-the rest of the other program's text is not run.
+environment is saved is in the environment. A program that loads the
+environment and runs a text of its own answers that reader's `next` with 0
+until it has started its own, so the statement that was saving comes to its end
+and the rest of the other program's text is not run.
 
 **The journal** holds the text once, as the answer to `text`, and a
 `next` for each statement; the statements themselves no longer enter
-the image from outside. A rerun compiles them again, in the image.
+the environment from outside. A rerun compiles them again, in the environment.
 
 **What it costs.** Measured on 29 December 2026 against the commit
 before (`bench/results-2026-12-29.txt`). The compiler in Skep took
@@ -3375,7 +3382,7 @@ program starts 0.1 to 0.2 ms later. A text of 100,000 characters takes
 `make test` from 152 s to 265 s, all of it in the mode that collects at
 every allocation, where the reader's vat now compiles every statement
 of every test. The C is no smaller for this: about as much came in (the
-trusted way of making a method, what the image port is asked) as went
+trusted way of making a method, what the environment port is asked) as went
 out (the host's loop over statements, its printing of results).
 
 **What stays in C, having been tried in Skep.** Settling a promise:
@@ -3423,7 +3430,7 @@ safe to do while a system runs, and are why it belongs here:
 - code that arrives at run time can name no primitive and sees only its
   receiver and its arguments, so a method a model wrote can do what the
   object it was written for can do and no more (invariant 6);
-- a model's answer is something that entered the image, so it is in the
+- a model's answer is something that entered the environment, so it is in the
   journal, and a rerun asks no model (invariant 5);
 - a vat is a place apart, with its own memory and limits on fuel and
   memory, which is what a trial needs;
@@ -3457,7 +3464,7 @@ meant would be wrong silently. The help is given once, where it can be
 read: when a message is not understood the synthesiser is shown what the
 receiver does understand and why, and may write a method that passes
 the message on. It is a method, with source, in the journal. And an
-object can be asked, across vats and images, what it offers.
+object can be asked, across vats and environments, what it offers.
 
 **Not taken up.** `become:` as a message: a method replaced in a
 prototype is seen at once by all that inherit from it, which is most of
@@ -3470,7 +3477,7 @@ checks parts whoever made them.
 ### Defining Skep in itself
 
 The aim is a system defined in itself: the compiler, the bootstrap and the
-environment as Skep code in the image, which the image can read and
+environment as Skep code in the environment, which the environment can read and
 change. "Bootstrapping a Smalltalk" (Casaccio, Ducasse, Fabresse, Arnaud
 and van Ryseghem, Smalltalks 2011) sorts out how Smalltalks get there, and
 its terms are used here.
@@ -3485,7 +3492,7 @@ and need not be the thing being built. The VM is none of these.
 
 The kernel is fourteen files, one for each kind of object, 578 lines
 together: objects, booleans, numbers, blocks, strings, arrays, errors,
-ports, vats, the image, the debugger, promises, mirrors and resolvers.
+ports, vats, the environment, the debugger, promises, mirrors and resolvers.
 On top of it four libraries are built in (`lib/`): agents whose methods
 a model writes, Smalltalk's names, dates and times, and the compiler. The
 kernel does not need them. `make test` builds a program with the kernel
@@ -3512,22 +3519,23 @@ build, below).
 
 **What to keep.** A Smalltalk traditionally grows by changing an image
 and saving it, and after some years nobody can make that image from
-nothing. Skep can now save images and must not go that way: the source
+nothing. Skep can now save environments and must not go that way: the source
 of the kernel stays the definition, and an image is something made from
 it. That a saved image is refused once the kernel has changed
-(Saving a running image) is a limit, and it is also what keeps this true.
+(Saving a running environment) is a limit, and it is also what keeps this true.
 What carries a running system over a change of the kernel should be the
-journal, put into an image built from the new source, and not surgery on
-the old image. That needs a replay that is placed by where the image
-comes to rest, not by fuel, since new code uses other amounts of it.
+journal, put into an environment built from the new source, and not surgery on
+the old environment. That needs a replay that is placed by where the
+environment comes to rest, not by fuel, since new code uses other amounts of
+it.
 
 **What the VM asks of the kernel.** The paper's Smalltalks keep an array
 of the objects the VM knows by name, and say that filling it is where
 hidden agreements come out. Skep's is `wk` in `src/vm.h`. The VM makes
 the empty objects under `traits` (`object`, `number`, `integer`, `float`,
 `string`, `symbol`, `array`, `block`, `nil`, `boolean`, `true`, `false`,
-`port`, `error`, `far`, `promise`, `vat`, `image`, `context`, `halt`), the
-top level with `traits` in it, and the shape of an error (`message`,
+`port`, `error`, `far`, `promise`, `vat`, `environment`, `context`, `halt`),
+the top level with `traits` in it, and the shape of an error (`message`,
 `trace`, `summary`); the kernel fills them and makes every other object
 itself. Once the kernel has loaded, the VM looks up two
 methods in it and refuses to start without them: `traits vat
@@ -3545,7 +3553,7 @@ to meet.
 and writes the image. Skep has fewer knots to untie, having no classes
 or metaclasses, and it has one thing those systems lacked: a written
 image is the same bytes from any build. So, the compiler being Skep
-code, the test that it is right is a comparison of files. The image
+code, the test that it is right is a comparison of files. The Skep
 whose kernel it compiled compiles the kernel again and must write the
 same image.
 
@@ -3553,8 +3561,8 @@ same image.
 each instruction whether the stack has room, whether a variable's number
 is one the context has, or whether a literal is what the instruction takes
 it for. That was sound while the only maker of methods was a compiler
-inside the VM. A compiler in the image can be changed from inside the
-image, by a person or by an agent, and the VM must stay whole whatever it
+inside the VM. A compiler in the environment can be changed from inside the
+environment, by a person or by an agent, and the VM must stay whole whatever it
 produces. So before a method made outside the VM may run it is checked
 (`src/verify.c`), and one that passes cannot make the interpreter read or
 write outside a context, a method's code or its literals:
@@ -3627,7 +3635,7 @@ object can hold; `methods:` takes what the VM takes at run time, methods
 written in full and no primitives; `objectFrom:` goes on to make the
 methods and the object. `statement:from:` takes the next statement of a text for the
 top level, where an assignment to a name nobody has makes the name, and
-`run:in:` runs it in a lobby: what a served image evaluates with.
+`run:in:` runs it in a lobby: what a served environment evaluates with.
 
 It answers parts and never a method, and that settles who may compile
 what. Parts are arrays, and anyone may make arrays; parts that name a
@@ -3642,7 +3650,7 @@ as the text is read, control flow inlined by trying and undoing, the
 same literal tables and the same numbering of send sites. A compiler
 shaped differently, one that built a tree first, could make code as good
 that differed in a byte, and then nothing could be concluded from a
-difference. Made this way it has a judge. For every method in the image
+difference. Made this way it has a judge. For every method in the environment
 (485 of them, its own included) the parts it makes of the method's text
 equal the parts of the method the C compiler made, in all fifteen
 places: code, literals, the blocks and objects inside, names, source,
@@ -3705,7 +3713,7 @@ took 1.2 (with its comments), and dense code without comments 0.9 where
 it took 1.2. About 180 sends a token are left, most of them reads of the
 compiler's own slots; the one in C was three to six times faster still.
 
-The built-in image grew from 143 KB to 230, and starting
+The built-in environment grew from 143 KB to 230, and starting
 from it takes 0.15 ms longer (1.9 ms from start to exit, of which 1.3 is
 the process). A vat that shares the built-in objects pays nothing, and
 since the commit after this one every vat shares them until it changes
@@ -3717,11 +3725,11 @@ percent of CPU time (`bench/results-m2-supervisors.txt`; a first
 measurement, by the clock, said 5 to 15 and was too noisy to say it).
 
 Since 29 December 2026 everything goes through it: the statements of
-a file (How a file is run), the prompt, a served image, and the methods
+a file (How a file is run), the prompt, a served environment, and the methods
 a model writes (`parse:`, which answers the object or what is wrong
 with the text). Running every program of the
 suite through the one in Skep found two things the comparison had not,
-because no method in the image had them: a cascade inside an argument
+because no method in the environment had them: a cascade inside an argument
 of a message of a cascade was given the wrong number of arguments, the
 count being kept where the inner cascade overwrote it; and a method
 that is declared and not written could not be made from the parts the
@@ -3754,7 +3762,7 @@ it begins with `boot/seed.kernel`: the kernel and the four libraries that
 repository. `build/skep-first` is the VM with the seed inside. It compiles
 the kernel and the libraries as they are now (`build/kernel.parts`),
 starts from those and writes the boot image, and `build/skep` is the VM
-with that image inside. The steps between the two take 0.6 s of a build.
+with that environment inside. The steps between the two take 0.6 s of a build.
 
 *When the seed changes.* Seldom. Its compiler has to understand the text
 of the kernel, and not to be the same. A change to the kernel, to the
@@ -3795,7 +3803,7 @@ point.
 **What the host says** (`kernel/host.skep`). The host used to have a dozen
 sentences compiled, by the compiler in C, at each start: `clock := traits
 clock on: clockPort.` and what starts the runner, the prompt and a served
-image. It sends messages now (`skep_send`): a selector and some texts, to
+environment. It sends messages now (`skep_send`): a selector and some texts, to
 `traits host`, which gets the top level as its first argument. What there
 is to start is Skep code, and a library adds what it brings: the prompt
 and serving add theirs. An object a
@@ -3809,11 +3817,11 @@ name the primitive for that. A message cannot carry such a right, and
 turn it is in was begun by the host (`_HostTurn`) and refuses in any
 other.
 
-**Not taken.** The paper also describes images grown by running: a small
-image that fetches from a full one whatever it finds missing (Spoon). The
+**Not taken.** The paper also describes environments grown by running: a small
+environment that fetches from a full one whatever it finds missing (Spoon). The
 hook exists here, since a message that is not understood can already be
 answered by a model writing the method. Fetching the method from another
-image instead is a use for remote vats (M4), and would suit a small board
+environment instead is a use for remote vats (M4), and would suit a small board
 beside a full system. It is not a way to define the kernel.
 
 ### How it is built
@@ -3846,14 +3854,14 @@ beside a full system. It is not a way to define the kernel.
 ### The editor
 
 An environment in the manner of Smalltalk's and Self's, in Skep, for the
-image it is part of (`lib/view.skep`, `lib/editor.skep`,
+environment it is part of (`lib/view.skep`, `lib/editor.skep`,
 `lib/editpage.skep`). Decided 31 December 2026:
 
-- *A browser shows it.* The image serves the page with its own web server.
-  The other choices were a window of the host's, which is a graphics library
-  for each system and a great deal of C or of primitives, and the terminal.
-  A browser is on every machine, also when the image is on a board without a
-  screen.
+- *A browser shows it.* The environment serves the page with its own web
+  server. The other choices were a window of the host's, which is a graphics
+  library for each system and a great deal of C or of primitives, and the
+  terminal. A browser is on every machine, also when the environment is on a
+  board without a screen.
 - *The page is made in Skep.* What is shown is HTML made by the desk and sent
   as events; what is pressed comes back as the number of a block. The script
   in the browser (about 200 lines, `lib/editpage.skep`) puts HTML into the
@@ -3861,10 +3869,10 @@ image it is part of (`lib/view.skep`, `lib/editor.skep`,
   and colours text. It knows nothing of objects. No library is used.
   Webside, an editor in React for several Smalltalks, asks for some hundred
   addresses, most of them about classes, and would have been an editor that is
-  not in the image.
+  not in the environment.
 - *Outlines, not a browser of classes.* There are no classes. Self's
   outliner shows an object by its slots, which is what an object here is.
-- *The image is what holds the program.* What is changed is written down
+- *The environment is what holds the program.* What is changed is written down
   from the first change on, before and after, so that nothing is lost while
   there is no way yet to write the changes out as files.
 
@@ -3874,8 +3882,8 @@ and `evaluate:` take text. Mirrors cross as far references and so are what
 the desk holds, one for each outline. The desk is a vat of its own: while a
 statement runs, the page answers. It holds the vats (`v traits` for a mirror
 in each), and nothing of the VM is known to it that is not in an answer. As
-all of it is said with `<-`, an editor could be in another image over a link;
-that is not made.
+all of it is said with `<-`, an editor could be in another environment over a
+link; that is not made.
 
 **What a button is.** Painting a part of the page makes HTML and a list of
 blocks, and the page sends back the part, its version and a number. The
@@ -3931,8 +3939,8 @@ it is about to send, or waits for, from what it is sent to until its last
 argument. That is narrower than a line, and an expression over several lines
 is marked whole. The VM has a place in the code and knows of no text, and a
 method keeps no table from the one to the other: it would be in every method
-of every image for what is asked of a few, when something is debugged. The
-compiler is deterministic, so the text is compiled again, by a clone of the
+of every environment for what is asked of a few, when something is debugged.
+The compiler is deterministic, so the text is compiled again, by a clone of the
 compiler that writes down for each message which part of the text it was made
 from, and what comes out is believed only if it is the same code to the byte.
 `tests/place.skep` does that to every method that is built in. A block's
@@ -3965,7 +3973,7 @@ made there are its parts. `load:` answers another object, with the offered
 ones as constants, since the top level itself leads to what the package was
 given.
 
-**The image has the objects, the package the text, and the two are
+**The environment has the objects, the package the text, and the two are
 compared.** The other way would be to note each change as it is made, as the
 editor does. But slots are changed at the prompt, by a program and by a model
 as well, and what is not noted is lost without a word. A method is the same if
@@ -3989,9 +3997,9 @@ statement makes what, and puts the rest in an `addSlots:` at the end. Cycles
 are closed that way too.
 
 **An update is a set of slots**, those the two texts have differently. So an
-image that has been running for weeks takes in a new version without losing
-what its objects hold. It is done in an attempt ("An attempt"), all of it or
-nothing.
+environment that has been running for weeks takes in a new version without
+losing what its objects hold. It is done in an attempt ("An attempt"), all of
+it or nothing.
 
 **The names** are those Smalltalks have for a package: Cuis has *Save* and
 Monticello *Save*, *Load*, *Changes* and *Revert*, and so has this (`save`,
@@ -4005,10 +4013,10 @@ compare, 0.3.
 Not there: a package in a vat of its own. That would be the wall `asks` is
 not, since a vat that shares the built-in objects cannot change them, and has
 what it is handed and nothing else. One thing is missing for it: `traits
-image vats` needs no port, so any vat can reach every other, and end it
+environment vats` needs no port, so any vat can reach every other, and end it
 (`ROADMAP.md`, L5). And: packages from elsewhere than a folder; two versions
-of one package in an image; an object that only an array leads to, written
-twice when something new names it as well.
+of one package in an environment; an object that only an array leads to,
+written twice when something new names it as well.
 
 ## Libraries from elsewhere
 
@@ -4094,7 +4102,7 @@ cookies and HTTP/2.
 
 ### A web server (`lib/web.skep`)
 
-**Three kinds of vat**, as for a served image: the one that made the site
+**Three kinds of vat**, as for a served environment: the one that made the site
 and has its blocks, one that waits at the door, and one for each
 connection. A block is an object of its vat and cannot go elsewhere, and
 that is what makes the site simple to write: one request at a time, no
@@ -4135,12 +4143,12 @@ files of a directory, and knowing who is connected (the host does not say).
 
 Measured on two cores with Node asking: 5000 requests over 20 connections
 that are used again in 0.9 s, 10000 with a connection each in 1.6 s; the
-image grows to 14 MB with the first and no more with 30000 after them.
+environment grows to 14 MB with the first and no more with 30000 after them.
 
 ### Searching (`lib/search.skep`)
 
 What Lucene does at its core, for hundreds or thousands of texts in the
-image and not millions on a disk: BM25 (Robertson and others, 1994), with
+environment and not millions on a disk: BM25 (Robertson and others, 1994), with
 the usual constants, 1.2 and 0.75.
 
 **Words alike and not stems.** A search engine cuts words down to a stem
@@ -4178,7 +4186,7 @@ ends.
 saved image has made unnecessary. Stopping a rerun at a count of fuel, in
 the middle of a turn, and stepping back from there. The journal as objects
 Skep code can read. Starting straight from a saved image, without first
-making a main vat. Saving the image when the VM itself has to stop.
+making a main vat. Saving the environment when the VM itself has to stop.
 
 **Lineages (M4).** Versioned frozen traits with upgrade turns, and
 content-addressed frozen objects.
@@ -4232,8 +4240,8 @@ chat.
 - A saved image is loaded only by the very program that saved it, and
   holds the copy of the built-in objects of each vat that took one. There
   is no way
-  yet to carry an image over a change of the kernel.
-- A request to a port that was open when the image was saved, or when a
+  yet to carry an environment over a change of the kernel.
+- A request to a port that was open when the environment was saved, or when a
   journaled program stopped, is made again, so the outside may see it
   twice.
 - The prompt reads keys itself only while a line is being entered. What

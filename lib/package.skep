@@ -1,10 +1,11 @@
-"Packages: source with a name, which an image can run, change and save again.
+"Packages: source with a name, which an environment can run, change and save
+ again.
 
      stock := packages load: 'stock'.     run what is in the folder `stock`
      stock shelf sell: 3.                 what it offers
      p := packages at: 'stock'.           the package itself
-     p changes                            what was changed in the image since
-     p save                               that, written into its files
+     p changes                            what was changed in the environment
+     since p save                               that, written into its files
      p revert                             or undone
      p reload                             what was changed in the files since
      packages make: 'stock' of: #(shop)   a new one, of names of the top level
@@ -29,8 +30,8 @@
          offers = #( shelf till ).
      |)
 
- The image has the objects, and the package remembers the text. So a method
- that was changed in the editor, at the prompt or by a model is found by
+ The environment has the objects, and the package remembers the text. So a
+ method that was changed in the editor, at the prompt or by a model is found by
  comparing, whoever changed it, and written where the text has it: comments,
  order and layout stay. What a slot that can be assigned holds is not source
  but what has happened since, and is left out unless `keep:of:` says so."
@@ -113,7 +114,7 @@ traits packages addSlots: (|
         p needs do: [ :each | self plan: each beside: folder path: names , { p name } into: plan ].
         plan add: p ).
     "Whether it is there, or is going to be. One of another version is an
-     error: an image has one package of a name."
+     error: an environment has one package of a name."
     suits: aName as: wanted in: plan = ( | p |
         p := loaded at: aName ifAbsent: [ (plan select: [ :each | each name = aName ]) inject: nil into: [ :all :each | each ] ].
         p isNil ifTrue: [ ^ false ].
@@ -668,7 +669,7 @@ traits package addSlots: (|
     sameOnDisk = (
         sources doWithIndex: [ :each :i | (reach read: each name) = (disk at: i) ifFalse: [ ^ false ] ].
         ^ true ).
-    "Have the text say what the image has. The files are as they were."
+    "Have the text say what the environment has. The files are as they were."
     takeIn = ( | both all done was left |
         both := self rewritten.
         all := both at: 2.
@@ -678,7 +679,7 @@ traits package addSlots: (|
         sources := both at: 1.
         self lookIn: sources.
         "What a model wrote has its purpose apart. In a file it is one text,
-         and from now on it is that in the image."
+         and from now on it is that in the environment."
         done do: [ :each |
             (each after notNil and: [ (mirrors on: each mirror subject) names includes: each name ]) ifTrue: [
                 ((each mirror kindOf: each name) == #method and: [ (each mirror textOf: each name) ~= each after ])
@@ -694,7 +695,7 @@ traits package addSlots: (|
         left isEmpty ifFalse: [
             sources := was.
             self lookIn: was.
-            ^ self error: 'the text would not say what the image has: ' , left asArray printString ].
+            ^ self error: 'the text would not say what the environment has: ' , left asArray printString ].
         ^ all ).
 
     "------------------------------------------------------------ taking in what the files have"

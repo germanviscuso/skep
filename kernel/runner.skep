@@ -6,7 +6,7 @@
  text is for has a runner, which makes each statement a method and runs
  it in a turn of its own. A vat of its own has a reader: it holds the
  text, compiles it a statement at a time (traits compiler), hands each
- to the runner as parts, and waits until nothing in the image is left
+ to the runner as parts, and waits until nothing in the environment is left
  to do before it goes on to the next. So what a statement set going, in
  this vat and in others, has happened by the time the next one runs,
  and the work of compiling is not done in the vat that is spoken to,
@@ -19,8 +19,8 @@
  run, hands one that asks the VM for `_MethodFromTrusted:`.
 
  What the host has of this is the statement that starts it, and what
- the image port is asked: `text`, for the text there is to run; `next`,
- answered when the image has nothing left to do; `report`, which says
+ the environment port is asked: `text`, for the text there is to run; `next`,
+ answered when the environment has nothing left to do; `report`, which says
  something to whoever runs the program; `failed`, which makes the
  program's status say so; and `statement`, which says that a turn the
  vat may keep is a statement's, of which the runner will say what there
@@ -32,7 +32,7 @@ traits runner addSlots: (|
     readers = traits reader.
     mirrors = traits mirror.
     vats = traits vat.
-    images = traits image.
+    environments = traits environment.
 
     "Run the statements of the text the host has, at the top level
      `aLobby`, which is this vat's, one after another. With `shows`,
@@ -41,14 +41,14 @@ traits runner addSlots: (|
      vat that does the asking, and it asks the host for the text, which
      this vat never holds."
     runIn: aLobby echo: shows keepGoing: goesOn maker: aMaker = ( | host r far |
-        host := images on: aLobby imagePort.
-        r := (| parent* = proto. lobby = aLobby. maker = aMaker. image = host. echoes = shows.
+        host := environments on: aLobby environmentPort.
+        r := (| parent* = proto. lobby = aLobby. maker = aMaker. environment = host. echoes = shows.
                 reader := nil. method := nil. held := nil. done := false. ok := true.
                 waited := false. seen := nil |).
         far := vats spawn: (| parent* = readers. shows = shows. goesOn = goesOn.
-                              text := nil. pos := 0. again := false. runner := nil. image := nil |).
+                              text := nil. pos := 0. again := false. runner := nil. environment := nil |).
         r reader: far.
-        far <- read: r image: aLobby imagePort.
+        far <- read: r environment: aLobby environmentPort.
         ^ nil ).
 
     "The reader could make nothing of the text where it had got to."
@@ -88,12 +88,12 @@ traits runner addSlots: (|
         (mirrors on: lobby) install: (method at: 1) as: #doIt.
         vats current haltsOnError
             ifTrue: [
-                image statement: true.
+                environment statement: true.
                 held := { lobby doIt } ]
             ifFalse: [
                 held := [ { lobby doIt } ] onError: [ :e |
                     self failed.
-                    image report: (self report: e).
+                    environment report: (self report: e).
                     nil ] ].
         "A promise that a statement answers is about to be shown, broken
          or not: if it breaks, that is not an error nobody heard of."
@@ -110,10 +110,10 @@ traits runner addSlots: (|
         done ifTrue: [ ^ nil ].
         done := true.
         self failed.
-        image report: (self report: e) ).
+        environment report: (self report: e) ).
     "The statement's turn is over, or was kept."
     ran = ( | turn |
-        vats current haltsOnError ifTrue: [ image statement: false ].
+        vats current haltsOnError ifTrue: [ environment statement: false ].
         done ifTrue: [ ^ self finish ].
         turn := self kept.
         turn isNil ifTrue: [
@@ -135,7 +135,7 @@ traits runner addSlots: (|
         turn reason == #step ifTrue: [ ^ self finish ].
         done := true.
         self failed.
-        image report: 'error: ' , turn message , '\n' , turn trace.
+        environment report: 'error: ' , turn message , '\n' , turn trace.
         "A statement that fails on the spot has nothing in it to look
          at, and can be given again: its turn is not kept."
         turn context isStatement ifTrue: [ turn terminate ].
@@ -174,10 +174,10 @@ traits runner addSlots: (|
      limit on this vat's turns.)"
     failed = (
         ok := false.
-        image failed ).
+        environment failed ).
     fail: aReport = (
         self failed.
-        image report: aReport ).
+        environment report: aReport ).
     "An error as whoever runs the program is told of it: what went
      wrong, and the methods that were running, down to the statement.
      Under the statement is the method here that ran it."
@@ -196,18 +196,18 @@ traits runner addSlots: (|
 "What reads the text: a vat's first object, and all there is in it."
 traits reader addSlots: (|
     compilers = traits compiler.
-    images = traits image.
+    environments = traits environment.
     vats = traits vat.
 
     "(What this vat does is run the compiler. In the mode that collects
      at every allocation a test of the compiler's own does that; done
      again here, for every statement of every program, it took most of
      the time that mode takes.)"
-    read: aRunner image: aPort = (
+    read: aRunner environment: aPort = (
         vats current spare: true.
         runner := aRunner.
-        image := images on: aPort.
-        text := image text.
+        environment := environments on: aPort.
+        text := environment text.
         ^ self next ).
     "Compile the next statement and have it run."
     next = ( | made |
@@ -223,7 +223,7 @@ traits reader addSlots: (|
      it answered, if that is wanted, and go on. After a text that could
      not be read there is nothing to go on to."
     ran: ok = ( | more |
-        more := image next and: [ (ok or: [ goesOn ]) and: [ pos < text size ] ].
+        more := environment next and: [ (ok or: [ goesOn ]) and: [ pos < text size ] ].
         (shows and: [ ok ]) ifTrue: [
             again := more.
             runner <- echo.

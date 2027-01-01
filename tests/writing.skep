@@ -10,7 +10,7 @@ writer := (| connections = traits connection. write: text times: n to: port at: 
 v := traits vat spawn: writer. w := traits vat spawn: writer.
 (v <- write: big times: 1 to: a port at: a id) whenResolved: [ :x | x printLine ].
 (w <- write: 'y' times: 3 to: a port at: a id) whenResolved: [ :x | x printLine ].
-'the image goes on' printLine.
+'the environment goes on' printLine.
 got := b read: big size + 3.
 got size printLine. (got copyFrom: big size to: got size) printLine.
 "One that stops in the middle."

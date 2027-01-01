@@ -1,10 +1,10 @@
-"What the program that holds the image says to it.
+"What the program that holds the environment says to it.
 
  The host starts things by sending this object a message (`skep_send`):
  the first argument is always the top level, the lobby, and the others
  are texts. So it needs no compiler, and what there is to start is Skep
  code. What a library adds that the host can start, it adds here: a
- prompt, an image served.
+ prompt, an environment served.
 
  Such a turn was begun by the host and not by a message from anywhere,
  and what is trusted because the host asked for it is trusted in such a
@@ -22,13 +22,13 @@ traits host addSlots: (|
      level has none yet (one read from a file has)."
     begin: aLobby = (
         self give: #clock port: #clockPort slot: (| clock := nil |) to: aLobby.
-        self give: #image port: #imagePort slot: (| image := nil |) to: aLobby.
+        self give: #environment port: #environmentPort slot: (| environment := nil |) to: aLobby.
         self give: #processes port: #processPort slot: (| processes := nil |) to: aLobby.
         self give: #console port: #consolePort slot: (| console := nil |) to: aLobby.
         self give: #files port: #filePort slot: (| files := nil |) to: aLobby.
         self give: #sockets port: #socketPort slot: (| sockets := nil |) to: aLobby.
         self give: #random port: #randomPort slot: (| random := nil |) to: aLobby.
-        "Made of two of these, for the library that links images."
+        "Made of two of these, for the library that links environments."
         ((kinds understands: #links) and: [ (aLobby understands: #links) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
                 aLobby addSlots: (| links := nil |).

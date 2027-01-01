@@ -27,7 +27,7 @@
 told := console arguments.
 told isEmpty ifTrue: [
     'usage: skep tests/run_tests.skep path/to/skep [--update | --kernel]' printLine.
-    image exit: 2 ].
+    environment exit: 2 ].
 bin := told at: 1.
 mode := told size > 1 ifTrue: [ told at: 2 ] ifFalse: [ '' ].
 alone := mode = '--kernel'.
@@ -145,14 +145,14 @@ names do: [ :name | | file port |
                             name , ' (' , (how at: 1) , ')'.
                             skep , ' --keep-going ' , (how at: 2) , port , file.
                             dir , '/' , name , '.expected' } ] ] ] ].
-mode = '--update' ifTrue: [ processes run: 'rm -rf ' , (quoted value: tmp). image exit ].
+mode = '--update' ifTrue: [ processes run: 'rm -rf ' , (quoted value: tmp). environment exit ].
 together value: asked contents.
 alone ifTrue: [
     processes run: 'rm -rf ' , (quoted value: tmp).
     failed
         ifTrue: [ 'some tests FAILED' printLine ]
         ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
-    image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]) ].
+    environment exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]) ].
 
 "What --stats says of a run: its last line that counts things."
 stats := [ :flags | | line |
@@ -208,8 +208,8 @@ counts := { '' . '--fuel 7 '. '--gc-stress ' } collect: [ :flags |
     ifFalse: [ fail value: 'bytecode counts differ between modes: ' , counts printString ].
 
 "The same holds with several vats: which turn runs next must not depend
- on the slicing, so the image as a whole executes the same bytecodes. That
- includes vats being stopped and ended, errors going to supervisors, and
+ on the slicing, so the environment as a whole executes the same bytecodes.
+ That includes vats being stopped and ended, errors going to supervisors, and
  turns being halted and taken up again."
 { 'vats'. 'vats_objects'. 'debug'. 'debug_edges'. 'stepping' } do: [ :name | | port three |
     count := count + 1.
@@ -318,7 +318,7 @@ shown = '{''one''. ''two words''. ''--threads''. ''''}\n4\nstatus 4' ifFalse: [
     fail value: 'a program told its arguments'.
     shown printLine ].
 
-"A text is run a statement at a time by the image's own runner
+"A text is run a statement at a time by the environment's own runner
  (kernel/runner.skep). With -e what each answers is shown. The first
  statement that fails is the last, and the program's status says that
  one failed; with --keep-going the rest are run, and it says so still.
@@ -405,7 +405,7 @@ run value: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) ,
 clean value.
 
 "A saved image: tests/image/NAME.skep saves one, a second process goes on
- from it with NAME.next, and a third with NAME.last from the image that
+ from it with NAME.next, and a third with NAME.last from the environment that
  one saved. NAME.flags and NAME.next.flags hold options for the first two;
  an @ in them stands for the directory of these tests."
 idir := adir , '/image'.
@@ -417,15 +417,15 @@ flagsIn := [ :file |
         ifTrue: [ (replaceAll value: '\n' value: ' '
             value: (replaceAll value: '@' value: idir value: (chomp value: (files read: file)))) , ' ' ]
         ifFalse: [ '' ] ].
-images := traits writeStream on: {}.
+environments := traits writeStream on: {}.
 (files list: idir) do: [ :each |
-    (each endsWith: '.skep') ifTrue: [ images nextPut: (each copyFrom: 1 to: each size - 5) ] ].
-images := images contents.
+    (each endsWith: '.skep') ifTrue: [ environments nextPut: (each copyFrom: 1 to: each size - 5) ] ].
+environments := environments contents.
 asked := traits writeStream on: {}.
 files makeDirectory: tmp , '/images'.
 "One after another in a directory of its own, a line between what each
  printed; and what should be there, put together the same way."
-images do: [ :name | | more next |
+environments do: [ :name | | more next |
     more := flagsIn value: idir , '/' , name , '.flags'.
     next := flagsIn value: idir , '/' , name , '.next.flags'.
     { ''. '--gc-stress'. '--fuel 7' } do: [ :flags | | place steps wanted |
@@ -444,12 +444,12 @@ images do: [ :name | | more next |
             place , '.expected' } ] ].
 together value: asked contents.
 
-"One state of an image is one file, byte for byte: the same program run
- in two processes saves the same bytes, and an image that is loaded and
+"One state of an environment is one file, byte for byte: the same program run
+ in two processes saves the same bytes, and an environment that is loaded and
  saved at once is the file it was loaded from."
 asked := traits writeStream on: {}.
 files write: '' to: tmp , '/nothing'.
-images do: [ :name | | place again |
+environments do: [ :name | | place again |
     place := quoted value: tmp , '/images/twice_' , name.
     again := (quoted value: abin) , ' --keep-going ' , (flagsIn value: idir , '/' , name , '.flags') ,
         (quoted value: idir , '/' , name , '.skep') , ' > /dev/null 2>&1; '.
@@ -465,8 +465,8 @@ there value: '--load skep-test.image --save skep-test.same -e ""'.
     ifFalse: [ fail value: 'image: loaded and saved, it is not the same file' ].
 there value: '--keep-going ' , (quoted value: idir , '/world.skep').
 
-"What is not an image, an image cut short, and one from another program
- are each refused, and say why."
+"What is not an environment, an environment cut short, and one from another
+ program are each refused, and say why."
 whole := files readBytes: tmp , '/skep-test.image'.
 files write: 'not an image at all' to: tmp , '/skep-test.text'.
 files write: (whole copyFrom: 1 to: 5000) to: tmp , '/skep-test.short'.
@@ -478,7 +478,7 @@ files write: (whole copyFrom: 1 to: 8) , 'X' , (whole copyFrom: 10 to: whole siz
     count := count + 1.
     out := there value: '--load skep-test.' , (bad at: 1) , ' -e "1 printLine"'.
     out = ('skep: cannot load skep-test.' , (bad at: 1) , ': ' , (bad at: 2))
-        ifFalse: [ fail value: 'image refused (' , (bad at: 1) , '): ' , out ] ].
+        ifFalse: [ fail value: 'environment refused (' , (bad at: 1) , '): ' , out ] ].
 
 files write: 'hello' to: tmp , '/skep-test.kernel.text'.
 files write: 'skep kernel 2\na0 a0 a15 y5:<top> i0 i0 i0 x81:000b' to: tmp , '/skep-test.kernel.cut'.
@@ -498,8 +498,8 @@ refused := there value: '-e "[ traits host run: lobby how: ''e'' ] onError: [ :e
     (out includesSubstring: (bad at: 2))
         ifFalse: [ fail value: 'kernel refused (' , (bad at: 1) , '): ' , out ] ].
 
-"A prompt is part of its image. Saved from inside, the image goes on at
- the prompt it had, in a program that prompts; in one that is given
+"A prompt is part of its environment. Saved from inside, the environment goes
+ on at the prompt it had, in a program that prompts; in one that is given
  something to run, the prompt stays as it was and shows nothing."
 banner := 'Skep 0.3. Type exit or press Ctrl-D to leave.\n'.
 typed := [ :arguments :text |
@@ -507,14 +507,14 @@ typed := [ :arguments :text |
         input: text) output ].
 count := count + 1.
 clean value.
-shown := typed value: '' value: 'x := 41.\nimage save: ''skep-test.image''\nx + 1\n'.
+shown := typed value: '' value: 'x := 41.\nenvironment save: ''skep-test.image''\nx + 1\n'.
 shown = (banner , 'skep> 41\nskep> false\nskep> 42\nskep> \n') ifFalse: [
-    fail value: 'a prompt whose image is saved from inside'.
+    fail value: 'a prompt whose environment is saved from inside'.
     shown printLine ].
 count := count + 1.
 shown := typed value: '--load skep-test.image' value: 'x + 2\n'.
 shown = 'true\nskep> 43\nskep> \n' ifFalse: [
-    fail value: 'a prompt that goes on in the image saved with it'.
+    fail value: 'a prompt that goes on in the environment saved with it'.
     shown printLine ].
 count := count + 1.
 shown := typed value: '--load skep-test.image -e x' value: 'x + 3\n'.
@@ -523,8 +523,8 @@ shown = '41\n' ifFalse: [
     shown printLine ].
 
 "A session at the prompt, kept in a journal: what was typed is what
- entered the image, and putting the journal into a new image gives the
- same image."
+ entered the environment, and putting the journal into a new environment gives
+ the same environment."
 count := count + 1.
 clean value.
 typed value: '--journal skep-test.journal --save skep-test.one'
@@ -534,7 +534,7 @@ there value: '--fuel 7 --rerun skep-test.journal --save skep-test.two -e ""'.
     ifFalse: [ fail value: 'journal of a prompt: the rerun saved another file' ].
 
 "A journal. Every program of the suite is run with one, and its journal
- is then put into a new image under another slicing by fuel: the two have
+ is then put into a new environment under another slicing by fuel: the two have
  to save the same file. Each has a directory to itself."
 asked := traits writeStream on: {}.
 names do: [ :name | | port |
@@ -553,8 +553,8 @@ names do: [ :name | | port |
 together value: asked contents.
 
 "tests/journal: the run prints what its .expected says, and so does its
- journal put into a new image, and put into the image saved in the middle
- of the run; all three save the same file."
+ journal put into a new environment, and put into the environment saved in the
+ middle of the run; all three save the same file."
 jdir := adir , '/journal'.
 alike := [ :a :b :what |
     count := count + 1.
@@ -614,14 +614,14 @@ files write: changed contents to: tmp , '/skep-test.tampered'.
 stage value: 'journal asked, tampered' value: jdir , '/asked.tampered.expected'
     value: '--rerun skep-test.tampered -e ""'.
 
-"What is not a journal, a journal for another image, and one kept under
+"What is not a journal, a journal for another environment, and one kept under
  other settings of the collector are refused, each with its reason."
 files write: 'not a journal at all, whatever its length may happen to be' to: tmp , '/skep-test.text'.
 there value: '--save skep-test.other -e "y := 1"'.
 { { 'text'. '--rerun skep-test.text -e ""'.
     'skep: cannot rerun skep-test.text: that is not a journal' }.
   { 'other'. '--load skep-test.other --rerun skep-test.journal -e ""'.
-    'skep: cannot rerun skep-test.journal: the journal does not go on from this image' }.
+    'skep: cannot rerun skep-test.journal: the journal does not go on from this environment' }.
   { 'stress'. '--gc-stress --rerun skep-test.journal -e ""'.
     'skep: cannot rerun skep-test.journal: the journal was kept under other settings of the collector (heap size, collecting at every allocation)' } }
     do: [ :bad | | out |
@@ -633,4 +633,4 @@ processes run: 'rm -rf ' , (quoted value: tmp).
 failed
     ifTrue: [ 'some tests FAILED' printLine ]
     ifFalse: [ ('ok: ' , count printString , ' runs passed') printLine ].
-image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+environment exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

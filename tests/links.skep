@@ -1,7 +1,7 @@
-"Images that talk to each other (lib/links.skep), here one that talks to
+"Environments that talk to each other (lib/links.skep), here one that talks to
  itself: what it sends goes out at a socket and comes in at another, and
  passes two vats on the way that know nothing of each other but that.
- tests/links_apart.skep has images that are apart."
+ tests/links_apart.skep has environments that are apart."
 path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
 shop := (|
     left := 10.

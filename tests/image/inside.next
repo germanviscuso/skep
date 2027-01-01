@@ -1,4 +1,4 @@
-"In the image inside.skep saved, the vat that asked is answered that it
+"In the environment inside.skep saved, the vat that asked is answered that it
  has been resumed, and then reads the messages that were waiting for it."
 results printLine.
 a turns printLine.

@@ -1,7 +1,7 @@
 /*
  * snap.c - an image written out, and read back.
  *
- * A running image is its vats, and between two calls of skep_image_run a
+ * A running environment is its vats, and between two calls of skep_env_run a
  * vat is nothing but its memory and the record that goes with it: by
  * invariant 4 no turn, however far along, keeps anything on the C stack.
  * So saving is writing each vat's record and memory as they stand, and
@@ -12,7 +12,7 @@
  * In the file every pointer says the same thing whatever process wrote it:
  * a vat's own memory lies at AT_OWN and the shared objects at AT_SHARED.
  * Each vat is collected first, which lays its objects out in an order that
- * depends only on what refers to what. So one state of an image has one
+ * depends only on what refers to what. So one state of an environment has one
  * file, byte for byte, and two files can be compared to see whether two
  * runs came to the same place.
  *
@@ -20,7 +20,7 @@
  * loads it, which must be the one that saved it: the file carries the
  * stamp a boot image carries.
  *
- * Not saved: anything of the host's. Ports are objects in the image and
+ * Not saved: anything of the host's. Ports are objects in the environment and
  * keep their numbers; the host finds them again by name (skep_port_find).
  * A vat that was waiting for a port is still waiting, and is answered
  * again.
@@ -80,7 +80,7 @@ static void xfer(IO *io, void *p, size_t n)
 static void xfer64(IO *io, uint64_t *x) { xfer(io, x, sizeof *x); }
 
 /* Where a pointer leads on the other side. Anything that is not a pointer
- * is itself. A pointer that leads nowhere we know spoils the image. */
+ * is itself. A pointer that leads nowhere we know spoils the environment. */
 static Value moved(IO *io, Value x)
 {
     if (!IS_PTR(x) || x == 0)
@@ -137,10 +137,10 @@ static void pad(IO *io, size_t len)
         xfer(io, zero, 8 - (len & 7));
 }
 
-/* Everything of a vat's record that outlasts a call of skep_image_run.
+/* Everything of a vat's record that outlasts a call of skep_env_run.
  * What is left out is used only inside one (the root stack, the notes an
  * error leaves for the code that keeps its turn, the collector's own), or
- * counts what this process did and not what the image is: how often the
+ * counts what this process did and not what the environment is: how often the
  * collector ran and how often a turn was cut for fuel. */
 static void vat_record(IO *io, Vat *v)
 {
@@ -341,10 +341,10 @@ int snap_copy_vat(Vat *from, Vat *to, Value *at)
 
 /*
  * A vat as it stands, as bytes that mean the same wherever they come to
- * lie: its memory, its symbols and its record, as an image has them,
+ * lie: its memory, its symbols and its record, as an environment has them,
  * with every pointer a number counted from where the vat's memory or the
  * shared objects begin. An attempt keeps them, in an object of the vat's
- * own, for the way back (image.c). The caller frees them.
+ * own, for the way back (environment.c). The caller frees them.
  */
 static int load_memory(IO *io, Vat *v);
 
@@ -380,7 +380,7 @@ int snap_restore(Vat *v, const char *bytes, size_t n)
     io.len = n;
     io.own_from = AT_OWN;
     io.shared_from = AT_SHARED;
-    const Template *k = v->image->kernel;
+    const Template *k = v->env->kernel;
     io.shared_len = k->len;
     io.shared_to = (uint64_t)(uintptr_t)k->bytes;
     Vat was = *v;
@@ -444,10 +444,10 @@ int snap_restore(Vat *v, const char *bytes, size_t n)
  * that of the boot image they would make. Two programs whose numbers agree
  * hold the same objects at the same distances from each other, and write
  * this file the same way. */
-static uint64_t shared_sum(const Image *img)
+static uint64_t shared_sum(const Env *env)
 {
     void *bytes;
-    size_t n = template_save(img->kernel, 0, &bytes);
+    size_t n = template_save(env->kernel, 0, &bytes);
     uint64_t h = 1469598103934665603u;
     for (size_t i = 0; i < n; i++)
         h = (h ^ ((const uint8_t *)bytes)[i]) * 1099511628211u;
@@ -468,51 +468,51 @@ uint64_t snap_sum(const void *bytes, size_t len)
     return h;
 }
 
-size_t skep_image_save(SkepImage *img, uint64_t tag, void **bytes)
+size_t skep_env_save(SkepEnv *env, uint64_t tag, void **bytes)
 {
-    size_t n = snap_write(img, tag, bytes);
+    size_t n = snap_write(env, tag, bytes);
     if (n)
-        journal_note(img, J_CHECK, 0, journal_settings(img),
+        journal_note(env, J_CHECK, 0, journal_settings(env),
                      snap_sum(*bytes, n), NULL, 0);
     return n;
 }
 
-size_t snap_write(Image *img, uint64_t tag, void **bytes)
+size_t snap_write(Env *env, uint64_t tag, void **bytes)
 {
     *bytes = NULL;
     /* Each vat's memory is first brought down to what is alive, in a
      * space of the size that follows from it. That can tell another vat
      * that references to it are gone, so all of it is done before any of
      * them is written. */
-    for (int i = 0; i < img->nvats; i++) {
-        Vat *v = img->vats[i];
+    for (int i = 0; i < env->nvats; i++) {
+        Vat *v = env->vats[i];
         if (v->ended)
             continue;
         if (v->nstack || v->in_gc)
-            return 0; /* inside skep_image_run: there is no saving here */
+            return 0; /* inside skep_env_run: there is no saving here */
     }
-    for (int i = 0; i < img->nvats; i++)
-        if (!img->vats[i]->ended)
-            vat_settle(img->vats[i]);
+    for (int i = 0; i < env->nvats; i++)
+        if (!env->vats[i]->ended)
+            vat_settle(env->vats[i]);
     IO io;
     memset(&io, 0, sizeof io);
-    io.shared_from = (uint64_t)(uintptr_t)img->kernel->bytes;
-    io.shared_len = img->kernel->len;
+    io.shared_from = (uint64_t)(uintptr_t)env->kernel->bytes;
+    io.shared_len = env->kernel->len;
     io.shared_to = AT_SHARED;
     io.own_to = AT_OWN;
     uint64_t head[HEAD] = {SNAP_MAGIC,
-                           boot_stamp() ^ shared_sum(img),
+                           boot_stamp() ^ shared_sum(env),
                            tag,
-                           img->kernel->len,
-                           (uint64_t)img->nvats,
-                           (uint64_t)img->current,
-                           (uint64_t)img->last,
-                           (uint64_t)img->nports,
-                           img->messages,
-                           img->ends};
+                           env->kernel->len,
+                           (uint64_t)env->nvats,
+                           (uint64_t)env->current,
+                           (uint64_t)env->last,
+                           (uint64_t)env->nports,
+                           env->messages,
+                           env->ends};
     xfer(&io, head, sizeof head);
-    for (int i = 0; i < img->nvats; i++)
-        if (!save_vat(&io, img->vats[i])) {
+    for (int i = 0; i < env->nvats; i++)
+        if (!save_vat(&io, env->vats[i])) {
             /* A pointer that leads out of its vat: invariant 9 is broken,
              * and what would be written could not be read. */
             free(io.out);
@@ -522,7 +522,8 @@ size_t snap_write(Image *img, uint64_t tag, void **bytes)
     return io.n;
 }
 
-/* A vat that had ended when the image was saved: what vat_finalize leaves. */
+/* A vat that had ended when the environment was saved: what vat_finalize
+   leaves. */
 static void make_ended(Vat *v)
 {
     free(v->space);
@@ -670,7 +671,7 @@ static int load_vat(IO *io, Vat *v)
     return 1;
 }
 
-int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
+int skep_env_restore(SkepEnv *env, const void *bytes, size_t len,
                        uint64_t *tag, char *err, size_t errlen)
 {
     IO io;
@@ -684,8 +685,8 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
         snprintf(err, errlen, "that is not a saved image");
         return 0;
     }
-    if (head[3] != img->kernel->len ||
-        head[1] != (boot_stamp() ^ shared_sum(img))) {
+    if (head[3] != env->kernel->len ||
+        head[1] != (boot_stamp() ^ shared_sum(env))) {
         snprintf(err, errlen, "the image was saved by another version of "
                               "this program");
         return 0;
@@ -697,15 +698,16 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
     io.own_from = AT_OWN;
     io.shared_from = AT_SHARED;
     io.shared_len = head[3];
-    io.shared_to = (uint64_t)(uintptr_t)img->kernel->bytes;
+    io.shared_to = (uint64_t)(uintptr_t)env->kernel->bytes;
 
-    /* From here the image holds the saved vats or nothing that can run. */
-    for (int i = 0; i < img->nvats; i++)
-        vat_destroy(img->vats[i]);
-    img->nvats = 0;
-    img->journaling = 0; /* a journal goes on from one state, not across */
+    /* From here the environment holds the saved vats or nothing that can run.
+       */
+    for (int i = 0; i < env->nvats; i++)
+        vat_destroy(env->vats[i]);
+    env->nvats = 0;
+    env->journaling = 0; /* a journal goes on from one state, not across */
     for (uint64_t i = 0; i < head[4]; i++) {
-        Vat *v = vat_create(img, NULL, img->cfg.heap_bytes, 0, err, errlen);
+        Vat *v = vat_create(env, NULL, env->cfg.heap_bytes, 0, err, errlen);
         if (!v)
             return 0;
         if (!load_vat(&io, v)) {
@@ -715,10 +717,10 @@ int skep_image_restore(SkepImage *img, const void *bytes, size_t len,
     }
     if (tag)
         *tag = head[2];
-    img->current = (int)head[5];
-    img->last = (int)head[6];
-    img->nports = (int64_t)head[7];
-    img->messages = head[8];
-    img->ends = head[9];
+    env->current = (int)head[5];
+    env->last = (int)head[6];
+    env->nports = (int64_t)head[7];
+    env->messages = head[8];
+    env->ends = head[9];
     return 1;
 }

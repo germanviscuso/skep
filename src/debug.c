@@ -2,9 +2,9 @@
  * debug.c - looking at a halted turn and taking it up again.
  *
  * A vat that halts keeps a turn that an error stopped: the scheduler makes
- * a halted turn of it (image.c). Because a turn's whole state is its chain
- * of contexts in the heap, keeping it costs a pointer, and nothing about it
- * has to be reconstructed. This file is what Skep code can then do with it.
+ * a halted turn of it (environment.c). Because a turn's whole state is its
+ * chain of contexts in the heap, keeping it costs a pointer, and nothing about
+ * it has to be reconstructed. This file is what Skep code can then do with it.
  *
  * Looking. A context is a value with the behaviour of `traits context`:
  * its receiver, selector, source, the names and values of its variables,
@@ -474,7 +474,7 @@ static void take_up(Vat *v)
         v->waiting = 1;
     }
     if (v->step_armed) {
-        /* It was asked to stop again: see step_run in image.c. The
+        /* It was asked to stop again: see step_run in environment.c. The
          * interpreter is running with fuel to spare, so it is made to
          * leave, the way a vat that has to wait leaves, and the scheduler
          * takes the turn from there a step at a time. */

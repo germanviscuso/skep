@@ -1,4 +1,4 @@
-"What a tool answered, kept in the image and not told to the model whole.
+"What a tool answered, kept in the environment and not told to the model whole.
 
  A model reads what its tools answer. Three sorts of answer it is given a
  name for instead, `kept:1`, which it can hand to any tool in place of

@@ -121,7 +121,7 @@ away := (|
     parent* = traits testCase.
     name = 'away'.
     vats = traits vat.
-    images = traits image.
+    environments = traits environment.
     kinds = traits.
     vat := nil.
     "What was asked of the vat, and is answered once it goes on."
@@ -178,7 +178,7 @@ away := (|
         self promise: ((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- title ]) equals: 'traits'.
         self promise: (((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- mirrorAt: #integer ]) <- define: 'one = 1') breaks: #shared ).
     testOwn = ( self assert: vats current traits == kinds ).
-    testMain = ( self promise: (((images vats at: 1) traits <- mirror) <- isNil) equals: false ).
+    testMain = ( self promise: (((environments vats at: 1) traits <- mirror) <- isNil) equals: false ).
     testEnded = (
         vat end.
         self promise: (vat traits <- mirror) breaks: #ended ).

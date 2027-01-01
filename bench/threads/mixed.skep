@@ -1,4 +1,4 @@
-"What an image of agents is more like: a few vats with long turns, some
+"What an environment of agents is more like: a few vats with long turns, some
  with long queues of short ones, and pairs that only talk, all at once.
  Four vats work out fib: 28, four counters are sent 100,000 messages
  apiece, and eight pairs pass a message back and forth 50,000 times."

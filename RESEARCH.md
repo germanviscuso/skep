@@ -210,7 +210,7 @@ full)). It is an unreviewed preprint.
 | How far to take caches | Patching cache code gains nothing measurable | Keep caches as data; go polymorphic before going native |
 | Tail-call dispatch | About 5%, needs compiler extensions | Optional build flag, later |
 | Tier 1 expectation | 1.3 to 2 times in Lua, Smalltalk and R VMs, far less in CPython | Measure the interpreter first; do not assume a JIT pays |
-| Tier 1 design | Ahead-of-time specialisation fits a snapshotting image | Evaluate specialising frozen methods at publish time before a run-time JIT |
+| Tier 1 design | Ahead-of-time specialisation fits a snapshotting environment | Evaluate specialising frozen methods at publish time before a run-time JIT |
 | Journal cost | About 10% for ordering-based recording | Keep the design; record order and external input only |
 | Cross-vat cycles | CRGC collects them and survives node loss, at 6 to 18% | The candidate for open decision 6; cross-vat sends will pass through export tables anyway |
 | Caches and frozen code | Shared code cannot be rewritten in place | Move caches out of the method into a per-vat table before M2 |

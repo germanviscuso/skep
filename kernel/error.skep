@@ -16,7 +16,7 @@
      #refused         something whoever asks may not have or do
      #late            something that did not come in time
      #ended           a vat or a program that is no more
-     #lost            a link to another image that is no more
+     #lost            a link to another environment that is no more
      #limit           a turn, a vat or a budget that has had all it may
      #shared          a change to an object that every vat shares
      #attempt         something an attempt could not undo

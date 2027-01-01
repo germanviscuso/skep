@@ -24,7 +24,7 @@ LDLIBS   = -lm -pthread
 
 BUILD   ?= build
 SRC      = src/heap.c src/object.c src/interp.c src/prims.c \
-           src/vat.c src/wire.c src/image.c src/debug.c src/snap.c \
+           src/vat.c src/wire.c src/environment.c src/debug.c src/snap.c \
            src/journal.c src/verify.c src/parts.c src/load.c \
            src/crypt.c src/monocypher.c src/main.c
 HDR      = src/skep.h src/vm.h src/monocypher.h
@@ -36,7 +36,7 @@ BUILTIN  = $(BUILD)/kernel_data.c
 KERNEL   = kernel/object.skep kernel/boolean.skep kernel/number.skep \
            kernel/block.skep kernel/collection.skep kernel/array.skep kernel/string.skep kernel/large.skep \
            kernel/error.skep kernel/port.skep kernel/vat.skep \
-           kernel/image.skep kernel/debug.skep kernel/promise.skep \
+           kernel/environment.skep kernel/debug.skep kernel/promise.skep \
            kernel/mirror.skep kernel/resolver.skep kernel/compiler.skep \
            kernel/runner.skep kernel/host.skep
 # The libraries built in on top of it: agents whose methods a model
@@ -146,7 +146,7 @@ $(BUILD)/skep: $(OBJS) $(BUILTIN) $(BOOT) $(BUILD)/no_seed.c
 
 ifneq ($(MAKELEVEL),0)
 # The suite runs on the program as built, which starts from its boot
-# image, and it must really have started from it. Then the fixed point: the
+# environment, and it must really have started from it. Then the fixed point: the
 # kernel that the seed's compiler made has a compiler of its own, which
 # must make the same of the kernel's text, and the built-in objects made
 # from that are the same bytes. Last, a program is built with the kernel

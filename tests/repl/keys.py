@@ -138,7 +138,7 @@ def main():
     enter("traits integer addSlot: succ = ( self + 1 )\r", r"succ \|\)\r\n",
           "a method added while the turn is halted")
     # A step runs what failed again, now that it can, and stops inside it.
-    # What the prompt shows then is written in Skep, by the image.
+    # What the prompt shows then is written in Skep, by the environment.
     enter("debug step\r", r"succ is about to send \+ to 4\r\n",
           "a step into the new method")
     read_until(r"skep\[1\]> ", "still halted after a step")

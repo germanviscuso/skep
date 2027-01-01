@@ -1,4 +1,4 @@
-"Three images: this one and two shops, each a process of its own
+"Three environments: this one and two shops, each a process of its own
  (tests/net/shop.skep), over TCP. The two shops know of each other only
  what this one hands them. tests/run_tests.skep says where skep and the
  tests are."

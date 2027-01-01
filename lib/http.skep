@@ -45,9 +45,9 @@
 
  `http:` goes by the machine's sockets. `https:` is carried by `curl`,
  which has to be there: a key that is wrong or a name that does not match
- is an error, as anywhere, and the environment's proxy is used. Neither a
- header nor a body is in the command that is run, where others could see
- it."
+ is an error, as anywhere, and a proxy named in the environment variables is
+ used. Neither a header nor a body is in the command that is run, where others
+ could see it."
 traits addSlots: (| http = (| |). httpRequest = (| |). httpSender = (| |). httpAnswer = (| |). httpBody = (| |). carried = (| |) |).
 
 traits http addSlots: (|

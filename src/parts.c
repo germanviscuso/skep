@@ -393,7 +393,7 @@ static int method_from(Vat *v, Value *res, int trusted)
     Value m = make_method(v, P_ARG(0), 0, trusted);
     if (!m)
         return PRIM_FAIL;
-    if (v->image->cfg.verify >= 0 &&
+    if (v->env->cfg.verify >= 0 &&
         !method_finish(v, m, trusted, why, sizeof why)) {
         vat_error(v, "this would not be a method the VM can run: %s", why);
         return PRIM_FAIL;
@@ -407,7 +407,7 @@ Value method_of_kernel(Vat *v, Value parts)
 {
     char why[240];
     Value m = make_method(v, parts, 0, TRUSTED_KERNEL);
-    if (m && v->image->cfg.verify > 0 &&
+    if (m && v->env->cfg.verify > 0 &&
         !method_verify(v, m, why, sizeof why)) {
         vat_error(v, "the kernel has a method the VM cannot run: %s", why);
         return 0;

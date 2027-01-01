@@ -319,10 +319,11 @@ static Value sym_find(const Value *table, size_t cap, uint64_t h,
 /* A vat that shares the kernel has in its table the symbols it has made
  * itself. Those of the kernel are in the kernel's, which nothing changes:
  * there are thousands, and a vat would else have its own table of them to
- * keep, to go through at every collection and to write with every image. */
+ * keep, to go through at every collection and to write with every environment.
+ * */
 void symtab_take_shared(Vat *v)
 {
-    const Template *t = v->image->kernel;
+    const Template *t = v->env->kernel;
     for (size_t i = 0; i < t->symcap; i++) {
         if (!t->symtab[i])
             continue;
@@ -341,7 +342,7 @@ Value sym_intern(Vat *v, const char *s, size_t len)
 {
     uint64_t h = hash_bytes(s, len);
     if (v->shared_len) {
-        const Template *t = v->image->kernel;
+        const Template *t = v->env->kernel;
         Value e = sym_find(t->symtab, t->symcap, h, s, len);
         if (e)
             return e;

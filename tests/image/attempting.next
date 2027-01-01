@@ -1,5 +1,5 @@
-"The image goes on from inside the two attempts. The inner one is undone
- by what the image kept of the vat, and what it had sent is let go; the
+"The environment goes on from inside the two attempts. The inner one is undone
+ by what the environment kept of the vat, and what it had sent is let go; the
  outer one is kept, and what it had sent goes out."
 (counter root <- add: 0) whenResolved: [ :n | n printLine ].
 shop stock printLine.

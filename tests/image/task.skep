@@ -1,4 +1,4 @@
-"An agent saves the image it lives in, with a tool, in the middle of a
+"An agent saves the environment it lives in, with a tool, in the middle of a
  task. The program that did so goes on, and so does the one that is
  started from the file: from the same place, with the same conversation,
  the same notes, and what the model says next from its own recording."
@@ -10,7 +10,7 @@ keeper := (|
     model = model.
     memory = notes.
     conversation = talk.
-    whole = image.
+    whole = environment.
     tools = ( { self } ).
     save = ? 'Save everything there is, as it stands'
         ( (whole save: 'skep-test.image') ifTrue: [ 'going on from the file' ] ifFalse: [ 'saved' ] ).

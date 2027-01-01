@@ -2,8 +2,8 @@
  * vat.c - creating a vat, bootstrapping its first objects, and the public API.
  *
  * A vat is one agent's world: a heap, a root object (the lobby) and at most
- * one thread of control. An image holds many (image.c), and they share
- * nothing: each one compiles its own copy of the kernel.
+ * one thread of control. An environment holds many (environment.c), and they
+ * share nothing: each one compiles its own copy of the kernel.
  */
 #include "vm.h"
 
@@ -37,7 +37,8 @@ static void bootstrap(Vat *v)
         {"array", WK_ARRAY},     {"block", WK_BLOCK},   {"nil", WK_NIL},
         {"boolean", WK_BOOLEAN}, {"true", WK_TRUE},     {"false", WK_FALSE},
         {"port", WK_PORT},       {"error", WK_ERROR},   {"far", WK_FAR},
-        {"promise", WK_PROMISE}, {"vat", WK_VAT},       {"image", WK_IMAGE},
+        {"promise", WK_PROMISE}, {"vat", WK_VAT},
+        {"environment", WK_ENVIRONMENT},
         {"context", WK_CONTEXT}, {"halt", WK_HALT},
         {"largeInteger", WK_LARGE}, {"bytes", WK_BYTES},
     };
@@ -85,36 +86,36 @@ static void bootstrap(Vat *v)
         sym_intern(v, "provisional:failedWith:because:", 31);
 }
 
-/* The table of vats is the image's. With several threads a new vat goes
+/* The table of vats is the environment's. With several threads a new vat goes
  * into it held by whoever is making it, who lets it go when it is whole
  * (vat_start_prim). */
-static Vat *vat_register(Image *img, Vat *v, Vat *by)
+static Vat *vat_register(Env *env, Vat *v, Vat *by)
 {
     if (by)
         vat_turn(by); /* the order vats are made in gives them numbers */
-    if (img->nvats == img->cap) {
-        int cap = img->cap ? img->cap * 2 : 8;
-        Vat **vats = realloc(img->vats, (size_t)cap * sizeof *vats);
+    if (env->nvats == env->cap) {
+        int cap = env->cap ? env->cap * 2 : 8;
+        Vat **vats = realloc(env->vats, (size_t)cap * sizeof *vats);
         if (!vats) {
             if (by)
                 vat_unlock(by);
             vat_destroy(v);
             return NULL;
         }
-        img->vats = vats;
-        img->cap = cap;
+        env->vats = vats;
+        env->cap = cap;
     }
-    v->id = img->nvats;
-    v->ends_seen = img->ends;
-    v->taken = img->threaded;
-    img->vats[img->nvats++] = v;
+    v->id = env->nvats;
+    v->ends_seen = env->ends;
+    v->taken = env->threaded;
+    env->vats[env->nvats++] = v;
     if (by)
         vat_unlock(by);
     return v;
 }
 
 /*
- * The first vat of an image builds its world from nothing: the bootstrap
+ * The first vat of an environment builds its world from nothing: the bootstrap
  * objects, then the kernel, compiled and run. A copy of the result is kept,
  * and every later vat starts as that copy (vat_adopt), which takes a memcpy
  * and one pass over the objects.
@@ -144,29 +145,29 @@ uint64_t boot_stamp(void)
     return h;
 }
 
-size_t skep_boot_image(SkepImage *image, void **bytes)
+size_t skep_boot_image(SkepEnv *env, void **bytes)
 {
-    return template_save(image->kernel, boot_stamp(), bytes);
+    return template_save(env->kernel, boot_stamp(), bytes);
 }
 
-int skep_image_booted(const SkepImage *image) { return image->booted; }
+int skep_env_booted(const SkepEnv *env) { return env->booted; }
 
-static void kernel_ready(Image *img)
+static void kernel_ready(Env *env)
 {
-    if (img->cfg.host.seal)
-        img->cfg.host.seal(img->cfg.host.ud, img->kernel->bytes,
-                           img->kernel->sealed, 1);
+    if (env->cfg.host.seal)
+        env->cfg.host.seal(env->cfg.host.ud, env->kernel->bytes,
+                           env->kernel->sealed, 1);
 }
 
 /* A vat's record as every vat's starts, with no memory yet. */
-static Vat *vat_blank(Image *img)
+static Vat *vat_blank(Env *env)
 {
     Vat *v = calloc(1, sizeof *v);
     if (!v)
         return NULL;
-    v->image = img;
-    v->gc_stress = img->cfg.gc_stress != 0;
-    v->host = img->cfg.host;
+    v->env = env;
+    v->gc_stress = env->cfg.gc_stress != 0;
+    v->host = env->cfg.host;
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->wait_request = v->held = v->q_head = v->q_tail = V_NIL;
     v->exports = v->export_refs = v->pending = v->turn_promise = V_NIL;
@@ -181,30 +182,30 @@ static Vat *vat_blank(Image *img)
 }
 
 /*
- * A vat in the image's table that has a record and no memory: one that
+ * A vat in the environment's table that has a record and no memory: one that
  * is to be the copy of another, which whoever asked for it fills in
  * (vat_fork_prim).
  */
-Vat *vat_create_empty(Image *img, Vat *by)
+Vat *vat_create_empty(Env *env, Vat *by)
 {
-    Vat *v = vat_blank(img);
-    return v ? vat_register(img, v, by) : NULL;
+    Vat *v = vat_blank(env);
+    return v ? vat_register(env, v, by) : NULL;
 }
 
-Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
+Vat *vat_create(Env *env, Vat *by, size_t heap_bytes, int owning, char *err,
                 size_t errlen)
 {
-    Vat *v = vat_blank(img);
+    Vat *v = vat_blank(env);
     if (!v)
         return NULL;
-    /* The first vat of an image that was given a boot image starts from
+    /* The first vat of an environment that was given a boot image starts from
      * it, as every later vat starts from the copy the first one leaves. */
-    if (!img->kernel && img->cfg.boot) {
-        img->kernel =
-            template_load(img->cfg.boot, img->cfg.boot_len, boot_stamp());
-        if (img->kernel) {
-            img->booted = 1;
-            kernel_ready(img);
+    if (!env->kernel && env->cfg.boot) {
+        env->kernel =
+            template_load(env->cfg.boot, env->cfg.boot_len, boot_stamp());
+        if (env->kernel) {
+            env->booted = 1;
+            kernel_ready(env);
         }
     }
     size_t size = heap_bytes ? heap_bytes : DEFAULT_HEAP;
@@ -223,24 +224,24 @@ Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
     /* Every vat starts on the shared copy. One that may change the
      * built-in objects takes its own when it first does (vat_frozen). */
     v->may_own = owning != 0;
-    if (img->kernel) {
-        vat_share(v, img->kernel);
-        return vat_register(img, v, by);
+    if (env->kernel) {
+        vat_share(v, env->kernel);
+        return vat_register(env, v, by);
     }
 
     /* (SkepConfig.gc_stress says whether making the built-in objects
      * is collected at every allocation too.) */
-    v->gc_stress = img->cfg.gc_stress > 1;
+    v->gc_stress = env->cfg.gc_stress > 1;
     bootstrap(v);
 
     int ok = 1;
-    if (!img->cfg.kernel) {
+    if (!env->cfg.kernel) {
         vat_error(v, "there is no kernel to start from: neither a boot "
                      "image this VM can use nor a compiled kernel");
         ok = 0;
     }
-    ok = ok && kernel_load(v, img->cfg.kernel, img->cfg.kernel_len);
-    v->gc_stress = img->cfg.gc_stress != 0;
+    ok = ok && kernel_load(v, env->cfg.kernel, env->cfg.kernel_len);
+    v->gc_stress = env->cfg.gc_stress != 0;
     /* Every message a vat is sent starts in this method. */
     Lookup lk;
     if (ok && (!vat_lookup(v, v->wk[WK_VAT],
@@ -272,9 +273,9 @@ Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
      * nothing changes it. The first vat lets go of the original and
      * shares the copy like any other, so that it is the same vat whether
      * the kernel was compiled here or came from a boot image. */
-    img->kernel = vat_capture(v);
-    template_settle(img->kernel);
-    kernel_ready(img);
+    env->kernel = vat_capture(v);
+    template_settle(env->kernel);
+    kernel_ready(env);
     free(v->symtab);
     v->symtab = NULL;
     v->top = v->space;
@@ -282,8 +283,8 @@ Vat *vat_create(Image *img, Vat *by, size_t heap_bytes, int owning, char *err,
     v->ctx = v->result = v->lobby = v->prim_method = V_NIL;
     v->method_caches = V_NIL;
     v->nstack = 0;
-    vat_share(v, img->kernel);
-    return vat_register(img, v, by);
+    vat_share(v, env->kernel);
+    return vat_register(env, v, by);
 }
 
 void vat_destroy(Vat *v)
@@ -327,13 +328,13 @@ int skep_send(SkepVat *v, const char *selector, const char *const *texts,
     v->trace[0] = 0;
     if (!slot_of(v, v->lobby, "traits", &lk) ||
         !slot_of(v, lk.value, "host", &lk)) {
-        vat_error(v, "the image has no `traits host` to speak to");
+        vat_error(v, "the environment has no `traits host` to speak to");
         return 0;
     }
     PUSH(lk.value);
     if (!slot_of(v, ST(0), selector, &lk)) {
         POPN(1);
-        vat_error(v, "the image does not understand '%s'", selector);
+        vat_error(v, "the environment does not understand '%s'", selector);
         return 0;
     }
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, n + 1)));
@@ -358,7 +359,7 @@ int skep_send(SkepVat *v, const char *selector, const char *const *texts,
     c->f[C_FIXED + 2] = ST(1);
     v->ctx = VAL(c);
     POPN(3);
-    if (v->image->journaling && !v->image->replaying) {
+    if (v->env->journaling && !v->env->replaying) {
         /* What was said, each text with a byte 0 after it. */
         size_t len = strlen(selector) + 1;
         for (size_t i = 0; i < n; i++)
@@ -371,13 +372,13 @@ int skep_send(SkepVat *v, const char *selector, const char *const *texts,
             memcpy(at, t, strlen(t) + 1);
             at += strlen(t) + 1;
         }
-        journal_note(v->image, J_SEND, v->id, (int64_t)n, 0, said, len);
+        journal_note(v->env, J_SEND, v->id, (int64_t)n, 0, said, len);
         free(said);
     }
     return 1;
 }
 
-/* ------------------------------------------------------------------ ports */
+/* ------------------------------------------------------------------- ports */
 
 int skep_port_find(SkepVat *v, const char *name)
 {
@@ -391,9 +392,9 @@ int skep_port_find(SkepVat *v, const char *name)
 
 int skep_vat_id(const SkepVat *vat) { return vat->id; }
 
-SkepVat *skep_image_vat(SkepImage *image, int id)
+SkepVat *skep_env_vat(SkepEnv *env, int id)
 {
-    return id >= 0 && id < image->nvats ? image->vats[id] : NULL;
+    return id >= 0 && id < env->nvats ? env->vats[id] : NULL;
 }
 
 int skep_port_add(SkepVat *v, const char *name)
@@ -410,11 +411,11 @@ int skep_port_add(SkepVat *v, const char *name)
     PUSH(sym_intern(v, name, n));
     Obj *p = vat_alloc_values(v, T_PORT, PORT_SIZE);
     p->f[PORT_NAME] = ST(0);
-    p->f[PORT_ID] = MK_INT(++v->image->nports);
+    p->f[PORT_ID] = MK_INT(++v->env->nports);
     v->lobby = obj_set_slot(v, v->lobby, ST(0), 0, VAL(p));
     POPN(1);
-    journal_note(v->image, J_PORT, v->id, v->image->nports, 0, name, n);
-    return (int)v->image->nports;
+    journal_note(v->env, J_PORT, v->id, v->env->nports, 0, name, n);
+    return (int)v->env->nports;
 }
 
 int skep_request(SkepVat *v, int *port, const char **text, size_t *len)
@@ -436,10 +437,10 @@ int skep_request(SkepVat *v, int *port, const char **text, size_t *len)
  * given to another question. */
 static void note_answer(Vat *v, int kind, const char *text, size_t len)
 {
-    if (!v->image->journaling || v->image->replaying)
+    if (!v->env->journaling || v->env->replaying)
         return;
     Obj *asked = OBJ(v->wait_request);
-    journal_note(v->image, kind, v->id, v->wait_port,
+    journal_note(v->env, kind, v->id, v->wait_port,
                  journal_sum(bytes_ptr(asked), bytes_len(asked)), text, len);
 }
 

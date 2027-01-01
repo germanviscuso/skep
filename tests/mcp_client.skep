@@ -102,16 +102,16 @@ s close.
 'no program at all:' printLine.
 (trying value: [ (called value: (traits mcpClient on: processes run: 'exit 1') value: nil) toolList ]) printLine.
 
-'what the program is given of the environment:' printLine.
+'which environment variables the program is given:' printLine.
 s := traits mcpClient on: processes run: 'echo "${PATH:+a path}${SKEP_TESTS:+, and the tests}"'.
 (processes run: s commandLine) output print.
 s passing: #('SKEP_TESTS').
 (processes run: s commandLine) output print.
 (trying value: [ s passing: #('A;B') ]) printLine.
 
-"A client in an image that is saved: the program it spoke to belongs to
- the image that saved it, and the one that goes on has one of its own."
-'an image that is saved:' printLine.
+"A client in an environment that is saved: the program it spoke to belongs to
+ the environment that saved it, and the one that goes on has one of its own."
+'an environment that is saved:' printLine.
 kept := notes , '.image'.
 (processes run: skep , ' --save ' , kept , ' ' , tests , '/mcp/kept.skep') output print.
 (processes run: skep , ' --load ' , kept , ' ' , tests , '/mcp/kept.next') output print.

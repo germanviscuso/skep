@@ -1,5 +1,5 @@
 "Links on several threads: each of four vats opens one to a door of this
- image, and has its own answers. What one prints does not depend on the
+ environment, and has its own answers. What one prints does not depend on the
  others; the top level prints it all once they are done."
 path := (processes run: 'mktemp -u /tmp/skep-links.XXXXXX') output trimmed.
 bank := (|

@@ -1,4 +1,4 @@
-"An image that stays up (--serve) and those that speak to it (--ask).
+"An environment that stays up (--serve) and those that speak to it (--ask).
 
      build/skep tests/run_serve.skep [path/to/skep]
 
@@ -7,12 +7,12 @@
  says so, and its turn is kept for the next asker to mend and send on;
  a text that is no statement fails too, and so does one that names a
  primitive, which nothing that comes from outside may; a prompt on a
- pipe is a prompt for the served image, and a promise it is shown has
+ pipe is a prompt for the served environment, and a promise it is shown has
  its answer by the next line; a second server at the same place is
  refused; after `--stop` nothing is there.
  An MCP client's program is one more asker: tools/mcp.skep is given a
  client's lines on a pipe, one that opens with initialize and one that
- says its version in the request, and what they evaluate is in the image
+ says its version in the request, and what they evaluate is in the environment
  for the others. With nothing served, a call is answered that it failed.
  Then the same with a journal: the server answers while one of its vats
  works something out, is stopped and started again from its journal, and
@@ -50,7 +50,7 @@ up := [ :options | | waited |
         pause value.
         waited := waited + 1 ].
     (files exists: at) ifFalse: [
-        'FAIL an image served and asked: the server did not come up' printLine.
+        'FAIL an environment served and asked: the server did not come up' printLine.
         failed := true ] ].
 "Wait until the server has ended: where it listened is gone, and so is
  the process, or all that is left of it is its entry in the table of
@@ -113,7 +113,7 @@ failed ifFalse: [ | r shown from to |
     up value: '--journal ' , (processes quote: tmp , '/j') ].
 failed ifFalse: [
     ask value: 'kept := 41. kept'.
-    "A vat is given a long sum to do, and the image goes on answering
+    "A vat is given a long sum to do, and the environment goes on answering
      while it does it: the promise is asked for before it can have its
      answer. One thread and a journal."
     ask value: 'worker := traits vat spawn: (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |). slow := worker <- fib: 31.'.
@@ -136,11 +136,11 @@ failed ifFalse: [
 
 failed ifFalse: [
     out contents = (files read: here , '/expected')
-        ifTrue: [ 'ok: an image served and asked' printLine ]
+        ifTrue: [ 'ok: an environment served and asked' printLine ]
         ifFalse: [
-            'FAIL an image served and asked' printLine.
+            'FAIL an environment served and asked' printLine.
             (processes run: 'diff ' , (processes quote: here , '/expected') , ' -' input: out contents) output show.
             failed := true ] ].
 server notNil ifTrue: [ processes run: 'kill ' , server , ' 2>/dev/null' ].
 processes run: 'rm -rf ' , (processes quote: tmp).
-image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+environment exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

@@ -1,8 +1,8 @@
-"An image the host saves when the program is done: --save."
+"An environment the host saves when the program is done: --save."
 tally := (| n := 0. more = ( n := n + 10. ^ n ) |).
 tally more printLine.
-"What a vat's printing goes to is in the image too. This goes to the
- host; what the collector is sent after the image is loaded is in
+"What a vat's printing goes to is in the environment too. This goes to the
+ host; what the collector is sent after the environment is loaded is in
  exit.next."
 collector := (| got := ''. nextPutAll: text = ( got := got , text ) |).
 'before' printLine.

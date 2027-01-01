@@ -1,4 +1,4 @@
-"Packages: loaded, changed in the image, written, read again, taken out
+"Packages: loaded, changed in the environment, written, read again, taken out
  (lib/package.skep). Those in examples/ are copied, since they are written. It compiles much,
  which is too slow at a collection for each allocation."
 traits vat current spare: true.

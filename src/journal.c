@@ -1,26 +1,26 @@
 /*
- * journal.c - what entered the image, written down, and put in again.
+ * journal.c - what entered the environment, written down, and put in again.
  *
- * An image changes for two reasons: its own code runs, and something
- * comes in from outside. The first follows from the image alone
+ * An environment changes for two reasons: its own code runs, and something
+ * comes in from outside. The first follows from the environment alone
  * (invariant 5). The second is all a journal has to hold: the messages
  * the host sent, the answers it gave to ports, the ports it
- * added. A saved image and the journal kept since are then the image as it
- * was after any of those entries, and a program that stopped without
+ * added. A saved image and the journal kept since are then the environment as
+ * it was after any of those entries, and a program that stopped without
  * warning has lost only what it had not yet been given.
  *
  * Where an entry falls is told by fuel, which is spent at the same places
- * however a run is cut up: each entry says how much the image used since
- * the entry before, and how the last call of skep_image_run ended. Running
+ * however a run is cut up: each entry says how much the environment used since
+ * the entry before, and how the last call of skep_env_run ended. Running
  * with exactly that much fuel stops at exactly that place. On several
  * threads fuel does not say enough, and the order in which the threads
  * did what others can see is an entry of its own, made as each call of
- * skep_image_run ends (image.c, "The order of a run").
+ * skep_env_run ends (environment.c, "The order of a run").
  *
  * A check entry holds a number for the whole state: that of the file
- * skep_image_save would write (snap.c), where one state is one file. The
- * journal starts with one, skep_image_save adds one, and replay stops if
- * the image is not where the journal says it was. Taking that number
+ * skep_env_save would write (snap.c), where one state is one file. The
+ * journal starts with one, skep_env_save adds one, and replay stops if
+ * the environment is not where the journal says it was. Taking that number
  * collects every vat and settles its size (heap.c), so replay does the
  * same at the same place, and the collector runs at the same moments from
  * there on.
@@ -45,10 +45,10 @@ uint64_t journal_sum(const void *bytes, size_t len)
     return h;
 }
 
-void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,
+void journal_note(Env *env, int kind, int vat, int64_t code, uint64_t aux,
                   const void *text, size_t len)
 {
-    if (!img->journaling || img->replaying || !img->cfg.host.journal)
+    if (!env->journaling || env->replaying || !env->cfg.host.journal)
         return;
     size_t padded = (len + 7) & ~(size_t)7;
     size_t n = 8 * J_HEAD + padded;
@@ -57,20 +57,20 @@ void journal_note(Image *img, int kind, int vat, int64_t code, uint64_t aux,
         vat_fatal("out of memory");
     uint64_t head[J_HEAD] = {
         (uint64_t)J_MARK | (uint64_t)kind << 32 |
-            (uint64_t)(img->ran ? 1 + img->ran_status : 0) << 40,
+            (uint64_t)(env->ran ? 1 + env->ran_status : 0) << 40,
         (uint64_t)(uint32_t)vat,
         (uint64_t)code,
-        img->ran_fuel,
+        env->ran_fuel,
         aux,
         len,
     };
     memcpy(b, head, sizeof head);
     if (len)
         memcpy(b + sizeof head, text, len);
-    img->cfg.host.journal(img->cfg.host.ud, b, n);
+    env->cfg.host.journal(env->cfg.host.ud, b, n);
     free(b);
-    img->ran = 0;
-    img->ran_fuel = 0;
+    env->ran = 0;
+    env->ran_fuel = 0;
 }
 
 int skep_journal_next(const void *bytes, size_t len, size_t *pos,
@@ -107,20 +107,20 @@ const char *skep_journal_kind(int kind)
     return kind >= J_CHECK && kind < J_KINDS ? names[kind] : "";
 }
 
-/* What decides when the collector runs, besides the image itself. A check
- * entry carries it, so that a journal replayed under other settings is
+/* What decides when the collector runs, besides the environment itself. A
+ * check entry carries it, so that a journal replayed under other settings is
  * turned away with the reason, and not at the first check that fails. */
-int64_t journal_settings(const Image *img)
+int64_t journal_settings(const Env *env)
 {
-    return (int64_t)(img->cfg.heap_bytes << 2 | (img->cfg.gc_stress & 3));
+    return (int64_t)(env->cfg.heap_bytes << 2 | (env->cfg.gc_stress & 3));
 }
 
-/* The number of the state the image is in now. Taking it collects every
- * vat, as saving does. 0 if the image cannot be saved here. */
-static int state_sum(Image *img, uint64_t *sum)
+/* The number of the state the environment is in now. Taking it collects every
+ * vat, as saving does. 0 if the environment cannot be saved here. */
+static int state_sum(Env *env, uint64_t *sum)
 {
     void *bytes;
-    size_t n = snap_write(img, 0, &bytes);
+    size_t n = snap_write(env, 0, &bytes);
     if (!n)
         return 0;
     *sum = snap_sum(bytes, n);
@@ -128,62 +128,62 @@ static int state_sum(Image *img, uint64_t *sum)
     return 1;
 }
 
-int skep_journal_begin(SkepImage *img)
+int skep_journal_begin(SkepEnv *env)
 {
     uint64_t sum;
-    if (!img->cfg.host.journal || !state_sum(img, &sum))
+    if (!env->cfg.host.journal || !state_sum(env, &sum))
         return 0;
-    img->journaling = 1;
-    img->ran = 0;
-    img->ran_fuel = 0;
-    journal_note(img, J_CHECK, 0, journal_settings(img), sum, NULL, 0);
+    env->journaling = 1;
+    env->ran = 0;
+    env->ran_fuel = 0;
+    journal_note(env, J_CHECK, 0, journal_settings(env), sum, NULL, 0);
     return 1;
 }
 
-/* Run the image to where it was when the entry was made. */
-static const char *run_to(Image *img, const SkepJournalEntry *e)
+/* Run the environment to where it was when the entry was made. */
+static const char *run_to(Env *env, const SkepJournalEntry *e)
 {
     if (!e->ran)
         return NULL;
     uint64_t used = 0;
     for (int still = 0;;) {
         int64_t left = (int64_t)(e->fuel - used);
-        SkepStatus st = image_run(img, &left);
+        SkepStatus st = env_run(env, &left);
         uint64_t spent = e->fuel - used - (uint64_t)left;
         used += spent;
         if (used == e->fuel && (int)st == e->status)
             return NULL;
         /* An error in a turn of the host's comes back at once, with more
          * to do after it; so may fuel that was only just enough; and so
-         * does the image when it tells the host of a vat that asked a
+         * does the environment when it tells the host of a vat that asked a
          * port, which the host of the run that was journalled left
          * waiting while the others went on (a vat at a socket). Anything
          * else that is not the place we are going to is another run. */
-        if (st == SKEP_DONE || (st == SKEP_WAIT && skep_image_idle(img)))
-            return "the image came to rest somewhere else";
+        if (st == SKEP_DONE || (st == SKEP_WAIT && skep_env_idle(env)))
+            return "the environment came to rest somewhere else";
         /* It tells of each vat that waits once, and of all of them once
          * more when nothing else can run. */
         still = spent ? 0 : still + 1;
-        if (still > img->nvats + 2)
-            return "the image needs more fuel than it used";
+        if (still > env->nvats + 2)
+            return "the environment needs more fuel than it used";
     }
 }
 
-static const char *apply(Image *img, const SkepJournalEntry *e)
+static const char *apply(Env *env, const SkepJournalEntry *e)
 {
     if (e->kind == J_CHECK) {
         uint64_t sum;
-        if (e->code != journal_settings(img))
+        if (e->code != journal_settings(env))
             return "it was kept under other settings of the collector";
-        if (!state_sum(img, &sum) || sum != e->sum)
-            return "the image is not in the state written down";
+        if (!state_sum(env, &sum) || sum != e->sum)
+            return "the environment is not in the state written down";
         return NULL;
     }
     if (e->kind == J_ORDER)
-        return image_follow(img, e->text, e->len, e->vat, (int)e->code);
-    if (e->vat < 0 || e->vat >= img->nvats || img->vats[e->vat]->ended)
+        return env_follow(env, e->text, e->len, e->vat, (int)e->code);
+    if (e->vat < 0 || e->vat >= env->nvats || env->vats[e->vat]->ended)
         return "it is for a vat that is not there";
-    Vat *v = img->vats[e->vat];
+    Vat *v = env->vats[e->vat];
     switch (e->kind) {
     case J_SEND: {
         /* The selector and the texts, each with a byte 0 after it. */
@@ -234,7 +234,7 @@ static const char *apply(Image *img, const SkepJournalEntry *e)
     return "an entry of a kind that is not known";
 }
 
-long skep_journal_replay(SkepImage *img, const void *bytes, size_t len,
+long skep_journal_replay(SkepEnv *env, const void *bytes, size_t len,
                          long until, size_t *whole, char *err, size_t errlen)
 {
     SkepJournalEntry e;
@@ -244,8 +244,8 @@ long skep_journal_replay(SkepImage *img, const void *bytes, size_t len,
     int64_t settings = 0;
     if (whole)
         *whole = 0;
-    if (!state_sum(img, &now)) {
-        snprintf(err, errlen, "the image cannot be replayed into here");
+    if (!state_sum(env, &now)) {
+        snprintf(err, errlen, "the environment cannot be replayed into here");
         return -1;
     }
     /* It goes on from the last place the journal saw this very state. */
@@ -264,10 +264,10 @@ long skep_journal_replay(SkepImage *img, const void *bytes, size_t len,
         return -1;
     }
     if (first < 0) {
-        snprintf(err, errlen, "the journal does not go on from this image");
+        snprintf(err, errlen, "the journal does not go on from this environment");
         return -1;
     }
-    if (settings != journal_settings(img)) {
+    if (settings != journal_settings(env)) {
         snprintf(err, errlen, "the journal was kept under other settings of "
                               "the collector (heap size, collecting at "
                               "every allocation)");
@@ -275,21 +275,21 @@ long skep_journal_replay(SkepImage *img, const void *bytes, size_t len,
     }
     long applied = 0;
     const char *why = NULL;
-    img->replaying = 1;
+    env->replaying = 1;
     pos = start;
     for (count = first + 1; (until <= 0 || count <= until) &&
                             skep_journal_next(bytes, len, &pos, &e);
          count++) {
-        why = run_to(img, &e);
+        why = run_to(env, &e);
         if (!why)
-            why = apply(img, &e);
+            why = apply(env, &e);
         if (why)
             break;
         applied++;
     }
-    img->replaying = 0;
+    env->replaying = 0;
     if (why) {
-        snprintf(err, errlen, "at entry %ld the image and the journal part "
+        snprintf(err, errlen, "at entry %ld the environment and the journal part "
                               "ways: %s", count, why);
         return -1;
     }

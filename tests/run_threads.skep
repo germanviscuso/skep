@@ -23,7 +23,7 @@
 told := console arguments.
 told isEmpty ifTrue: [
     'usage: skep tests/run_threads.skep path/to/skep [TIMES]' printLine.
-    image exit: 2 ].
+    environment exit: 2 ].
 bin := told at: 1.
 times := told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 5 ].
 dir := console folder , '/threads'.
@@ -96,7 +96,7 @@ times * 2 timesRepeat: [
     #('--threads 4' '--threads 4 --slice 300' '--threads 3 --slice 50') do: [ :way |
         again value: race value: way value: '' ] ].
 
-"The image that was rerun goes on, on several threads, under the same
+"The environment that was rerun goes on, on several threads, under the same
  journal, and the whole of that is rerun."
 count := count + 1.
 r := there value: (quoted value: abin) , ' --threads 2 --journal j --save one -e "(far <- add: 0) whenResolved: [ :n | n printLine ]" > out1 2>&1; ' ,
@@ -121,4 +121,4 @@ processes run: 'rm -rf ' , (quoted value: tmp).
 failed
     ifTrue: [ 'some thread tests FAILED' printLine ]
     ifFalse: [ ('ok: ' , count printString , ' runs on several threads') printLine ].
-image exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).
+environment exit: (failed ifTrue: [ 1 ] ifFalse: [ 0 ]).

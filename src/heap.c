@@ -180,8 +180,8 @@ void vat_take_copy(Vat *v)
  * not: a vat that is saved, or whose state is taken for a journal, is
  * given the size that follows from what is alive in it, and a loaded one
  * gets the same. From there the same allocations collect at the same
- * moments in any process, which is what lets a replayed image come to the
- * same bytes (invariant 5 says only that it runs the same code).
+ * moments in any process, which is what lets a replayed environment come to
+ * the same bytes (invariant 5 says only that it runs the same code).
  */
 size_t vat_settled_size(size_t live)
 {

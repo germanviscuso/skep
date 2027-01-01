@@ -1,4 +1,4 @@
-"Source filed out of an image, and in again (lib/filing.skep)."
+"Source filed out of an environment, and in again (lib/filing.skep)."
 traits vat current spare: true.
 dir := (processes run: 'mktemp -d /tmp/skep-filing.XXXXXX') output trimmed.
 tick := clock.

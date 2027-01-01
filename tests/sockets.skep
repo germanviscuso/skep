@@ -1,5 +1,5 @@
 "Sockets (lib/net.skep): a server in a vat of its own and the top level as
- its client, in one image. The server answers each line with the same and
+ its client, in one environment. The server answers each line with the same and
  an exclamation mark, for two connections one after the other, and then
  says how many lines it saw. To `bye` it says `so long` with no line end
  and closes. Each side waits when it reads, and the other runs.

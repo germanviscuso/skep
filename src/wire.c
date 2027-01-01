@@ -23,8 +23,8 @@
  * A second reference to one is written as its number, so shared and cyclic
  * structure comes out the other side with the same shape.
  *
- * The format is private to one running image. It is the starting point for
- * the snapshot format of M3, which adds a version and a byte order.
+ * The format is private to one running environment. It is the starting point
+ * for the snapshot format of M3, which adds a version and a byte order.
  *
  *   n t f            nil, true, false
  *   i <8>            small integer
@@ -370,10 +370,10 @@ void fars_release(Vat *v)
  * anyone outside, and its place in the table can be used again. */
 void refs_apply(Vat *v)
 {
-    /* Other vats add to this list: it is the image's, like a mailbox, and
-     * on several threads what is read of it was taken when the slice
+    /* Other vats add to this list: it is the environment's, like a mailbox,
+     * and on several threads what is read of it was taken when the slice
      * began. */
-    int threaded = v->image->threaded;
+    int threaded = v->env->threaded;
     RefNote **head = threaded ? &v->gotref_head : &v->refs_head;
     RefNote **tail = threaded ? &v->gotref_tail : &v->refs_tail;
     for (;;) {

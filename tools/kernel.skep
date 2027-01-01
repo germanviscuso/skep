@@ -19,7 +19,7 @@ seed := told size > 0 and: [ told first = '--seed' ].
 seed ifTrue: [ told := told copyFrom: 2 to: told size ].
 told size < 2 ifTrue: [
     'usage: skep tools/kernel.skep [--seed] OUT FILE...' printLine.
-    image exit: 2 ].
+    environment exit: 2 ].
 names := told copyFrom: 2 to: told size.
 texts := names collect: [ :each | files read: each ].
 text := traits writeStream new.
@@ -29,7 +29,7 @@ text := text contents.
  counts bytes."
 text asBytes size = text size ifFalse: [
     console complain: 'the kernel and the libraries are written in ASCII, and there is something else in one of the files\n'.
-    image exit: 1 ].
+    environment exit: 1 ].
 
 writer := (|
     out = traits writeStream new.
@@ -87,7 +87,7 @@ complain := [ :e | | n rest at |
         n := n - (texts at: at) lines size.
         at := at + 1 ].
     console complain: (names at: at) , ':' , n printString , rest , '\n'.
-    image exit: 1.
+    environment exit: 1.
     nil ].
 compiler := traits compiler clone.
 compiler placed: true.

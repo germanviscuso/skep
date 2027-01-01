@@ -7,15 +7,17 @@
      site tools: shopTools at: '/mcp'.
      site listenOn: 8080.
 
- and a client elsewhere is told `http://127.0.0.1:8080/mcp`. Another image
- is one: `traits mcpClient at: address over: http` (lib/mcpweb.skep).
+ and a client elsewhere is told `http://127.0.0.1:8080/mcp`. Another
+ environment is one: `traits mcpClient at: address over: http`
+ (lib/mcpweb.skep).
 
  Each message is a request, and its answer is JSON. In the generation of
  2026-07-28 a request says in headers too what it is about, for those who
  pass it on and look at no more; when the two do not agree it is refused,
  or what one was allowed would not be what the other does. Those before it
  may have a session, and this has none: nothing is remembered between two
- requests, so a client can be answered by an image that was started since."
+ requests, so a client can be answered by an environment that was started
+ since."
 traits addSlots: (| mcpEndpoint = (| |) |).
 
 traits site addSlots: (|

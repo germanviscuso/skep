@@ -1,23 +1,24 @@
-"The image: every vat in it. Whoever holds this object holds them all."
-traits image addSlots: (|
+"The environment: what is running, with every vat in it. Whoever holds this
+ object holds them all. Saved in a file it is an image."
+traits environment addSlots: (|
     hasSlots = ( false ).
-    proto = traits image.
-    vats = ( _ImageVats ).
-    "The host hands the top level an image that can be saved: every vat,
-     as it stands, to a file. `save:` answers false when the image has
-     been saved and goes on, and true in a program that was started from
-     the file and is going on from the same place."
+    proto = traits environment.
+    vats = ( _EnvironmentVats ).
+    "The host hands the top level an environment that can be saved: every vat,
+     as it stands, to a file, an image. `save:` answers false when the
+     environment has been saved and goes on, and true in a program that was
+     started from the file and is going on from the same place."
     on: aPort = ( (| parent* = proto. port = aPort |) ).
     save: fileName = ( (port ask: 'save ' , fileName) = 'resumed' ).
-    "End the program that holds the image, once the statement that is
+    "End the program that holds the environment, once the statement that is
      running has been run: a file is read no further, a prompt stops
-     asking, a served image stops serving. `exit: 1` ends it with that
+     asking, a served environment stops serving. `exit: 1` ends it with that
      status, which is how a tool says that something failed."
     exit = ( port ask: 'exit'. ^ nil ).
     exit: status = ( port ask: 'exit ' , status printString. ^ nil ).
     "Whether the program has been asked to end."
     isExiting = ( (port ask: 'exiting') = '1' ).
-    "Wait until nothing in the image is left to do but wait: for this,
+    "Wait until nothing in the environment is left to do but wait: for this,
      for a socket, for something to be typed. A prompt asks between
      running a statement and showing what it answered. Only the vat that
      asks waits, so it is asked by a vat that has nothing else to do."
@@ -30,7 +31,7 @@ traits image addSlots: (|
      error, and `failed` makes the program's status say that a
      statement failed. `statement: true` says that the turn the asking
      vat is in is a statement's: if the vat keeps it, the host leaves it
-     to the image to say so; `statement: false`, that it is over."
+     to the environment to say so; `statement: false`, that it is over."
     text = ( port ask: 'text' ).
     next = ( (port ask: 'next') = '1' ).
     report: aString = ( port ask: 'report ' , aString. ^ self ).
@@ -38,6 +39,6 @@ traits image addSlots: (|
         port ask: (aBoolean ifTrue: [ 'statement 1' ] ifFalse: [ 'statement 0' ]).
         ^ self ).
     failed = ( port ask: 'failed'. ^ self ).
-    printString = ( 'the image' ).
+    printString = ( 'the environment' ).
 |).
 

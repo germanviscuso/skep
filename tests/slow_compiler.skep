@@ -1,8 +1,8 @@
 "Every method of every object in traits, the compiler's own among them,
  compiled again from its text (kernel/compiler.skep). What it makes must
- be what the build made of the same text, in every part. The image holds some hundreds of
- methods, which is a lot of text to read at one character a few sends,
- so this runs in one mode only."
+ be what the build made of the same text, in every part. The environment holds
+ some hundreds of methods, which is a lot of text to read at one character a
+ few sends, so this runs in one mode only."
 walk := (|
     compiler = traits compiler.
     same := 0.

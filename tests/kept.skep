@@ -1,4 +1,4 @@
-"Texts run a statement to a turn (`evaluateInTurns:`), as a served image
+"Texts run a statement to a turn (`evaluateInTurns:`), as a served environment
  runs what its askers send. In a vat that halts, the turn of a statement
  that fails is kept: the next text finds it as `debug`, mends what was
  wrong and has it go on, and is shown what the statement would have
