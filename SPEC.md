@@ -316,6 +316,15 @@ A cache entry is used only if all of these hold:
 Receivers with more than one parent slot are not cached. The cache remembers
 where a slot is, never its value, so data slots are read afresh.
 
+An assignment to a slot of the object's own (`n := n + 1`) has no place in
+that array. Which slot it is is kept in a table of the vat's, by the object's
+map and the slot's name: 256 entries, each in one of four places
+(`assigns_find`). It had 64 with one place each until January 2027. The
+compiler assigns to some sixty slots in turn, so how many of them drove each
+other out depended on where a build had its symbols, and `bench/compile.skep`
+was 10 % slower or faster when a library was added that it does not use. With
+four places it is the same in every build, and 15 % faster than the slow ones.
+
 A method's cache array is made when it first runs in a vat, not when the
 method is compiled. Until then the method holds only the number of its
 send sites. Most methods of the kernel never run in a given vat, and
@@ -1500,7 +1509,8 @@ Before this the first vat had its copy from its start, and its collector
 copied it at every collection, 216 KB of objects that almost no program
 changes. A program that changes none now never pays for them: the first
 vat starts with 6 KB in use, an empty top level saves as 21 KB where it
-was 136, and starting takes 0.13 ms less. A vat that has taken its copy
+was 136 (14 since symbols are shared, below), and starting takes 0.13 ms
+less. A vat that has taken its copy
 is where every owning vat was before: it has their memory and copies
 them at each collection. A part of the heap that stays put would end
 that too, and is not built.
@@ -1532,6 +1542,20 @@ next will not be the same from run to run. Each vat still runs its own
 turns in order and one at a time, and a run on one thread stays exactly
 repeatable. Replaying a threaded run needs one more kind of entry in the
 journal: which vat ran next.
+
+**Symbols are shared like the rest.** A vat that shares the kernel looks a
+symbol up in the kernel's table first, which nothing changes, and then in a
+small one of its own, for the symbols it has made (`sym_intern`). Until
+January 2027 each vat had a copy of the whole table. That was not seen to
+cost anything until two libraries more made the table twice as large: 64 KB
+for every vat, gone through at each of its collections and written with every
+image and for every attempt. Without it a vat starts in 10 microseconds and
+not in 22, an attempt and its undo take 38 and not 178, and an image of 400
+small vats is 0.76 MB and not 13.7. A vat that takes its copy of the kernel
+takes the symbols too.
+
+What is left that grows with the libraries is the table of a vat's caches for
+shared methods: a word for each method there is, in each vat that has run one.
 
 ### The boot image
 

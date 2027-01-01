@@ -251,7 +251,7 @@ static uint64_t hash_bytes(const char *s, size_t len)
 
 static void symtab_grow(Vat *v)
 {
-    size_t ncap = v->symcap ? v->symcap * 2 : 256;
+    size_t ncap = v->symcap ? v->symcap * 2 : 64;
     Value *nt = calloc(ncap, sizeof(Value));
     if (!nt)
         vat_fatal("out of memory");
@@ -301,22 +301,57 @@ void symtab_settle(Vat *v)
     free(all);
 }
 
-/* `s` must not point into the heap. */
-Value sym_intern(Vat *v, const char *s, size_t len)
+/* The symbol with these bytes in a table that has empty places, or 0. */
+static Value sym_find(const Value *table, size_t cap, uint64_t h,
+                      const char *s, size_t len)
 {
-    uint64_t h = hash_bytes(s, len);
-    if ((v->symcount + 1) * 10 >= v->symcap * 7)
-        symtab_grow(v);
-    size_t mask = v->symcap - 1;
-    for (size_t j = (size_t)h & mask;; j = (j + 1) & mask) {
-        Value e = v->symtab[j];
+    for (size_t j = (size_t)h & (cap - 1);; j = (j + 1) & (cap - 1)) {
+        Value e = table[j];
         if (!e)
-            break;
+            return 0;
         Obj *o = OBJ(e);
         if ((uint64_t)o->f[1] == h && bytes_len(o) == len &&
             memcmp(bytes_ptr(o), s, len) == 0)
             return e;
     }
+}
+
+/* A vat that shares the kernel has in its table the symbols it has made
+ * itself. Those of the kernel are in the kernel's, which nothing changes:
+ * there are thousands, and a vat would else have its own table of them to
+ * keep, to go through at every collection and to write with every image. */
+void symtab_take_shared(Vat *v)
+{
+    const Template *t = v->image->kernel;
+    for (size_t i = 0; i < t->symcap; i++) {
+        if (!t->symtab[i])
+            continue;
+        if ((v->symcount + 1) * 10 >= v->symcap * 7)
+            symtab_grow(v);
+        size_t j = (size_t)OBJ(t->symtab[i])->f[1] & (v->symcap - 1);
+        while (v->symtab[j])
+            j = (j + 1) & (v->symcap - 1);
+        v->symtab[j] = t->symtab[i];
+        v->symcount++;
+    }
+}
+
+/* `s` must not point into the heap. */
+Value sym_intern(Vat *v, const char *s, size_t len)
+{
+    uint64_t h = hash_bytes(s, len);
+    if (v->shared_len) {
+        const Template *t = v->image->kernel;
+        Value e = sym_find(t->symtab, t->symcap, h, s, len);
+        if (e)
+            return e;
+    }
+    if ((v->symcount + 1) * 10 >= v->symcap * 7)
+        symtab_grow(v);
+    size_t mask = v->symcap - 1;
+    Value known = sym_find(v->symtab, v->symcap, h, s, len);
+    if (known)
+        return known;
     /* Allocating may collect, which rewrites table entries in place but
      * never changes which positions are occupied; probe again afterwards. */
     Obj *o = bytes_alloc(v, T_SYMBOL, len);
@@ -519,6 +554,38 @@ int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
         lookup_in(v->wk[WK_OBJECT], sel, out, &budget))
         return 1;
     return 0;
+}
+
+/* ------------------------------------- assignments to an object's own slot */
+
+/* The slot's index, or -1 if it is not known. */
+int64_t assigns_find(const Vat *v, Value map, Value setter)
+{
+    size_t at = ASSIGN_AT(map, setter);
+    if (v->assigns.epoch != v->epoch)
+        return -1;
+    for (size_t i = at; i < at + ASSIGN_WAYS; i++)
+        if (v->assigns.map[i] == map && v->assigns.setter[i] == setter)
+            return v->assigns.index[i];
+    return -1;
+}
+
+/* Keep it, first of its places; the one that was last there goes. */
+void assigns_keep(Vat *v, Value map, Value setter, int64_t index)
+{
+    size_t at = ASSIGN_AT(map, setter);
+    if (index > UINT16_MAX)
+        return;
+    if (v->assigns.epoch != v->epoch)
+        assigns_forget(v);
+    for (size_t i = at + ASSIGN_WAYS - 1; i > at; i--) {
+        v->assigns.map[i] = v->assigns.map[i - 1];
+        v->assigns.setter[i] = v->assigns.setter[i - 1];
+        v->assigns.index[i] = v->assigns.index[i - 1];
+    }
+    v->assigns.map[at] = map;
+    v->assigns.setter[at] = setter;
+    v->assigns.index[at] = (uint16_t)index;
 }
 
 /* A short description of a value for error messages. */

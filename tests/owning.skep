@@ -67,3 +67,26 @@ debug retry.
  this one has made of its copy."
 f := traits vat start: (| has = ( ^ 4 understands: #withTax ) |).
 (f root <- has) whenResolved: [ :found | found printLine ].
+
+"A symbol is one object, whether it came with the kernel or the vat made it,
+ before it has its own copy and after, and also when an undo takes that copy
+ back again."
+namer := (|
+    made := nil.
+    kinds = traits.
+    mirrors = traits mirror.
+    same = ( ^ { 'size' asSymbol == #size. 'inject:into:' asSymbol == #inject:into:. ('zo' , 'rk') asSymbol == made. 'zork' asSymbol == made } ).
+    sharing = ( ^ kinds vat current isSharing ).
+    go = ( | first undone own |
+        made := ('zor' , 'k') asSymbol.
+        first := { self sharing. self same }.
+        self attempt: [ kinds array addSlots: (| zork1 = #zork2 |). made := #() zork1 ]
+            ensuring: [ false ] otherwise: [ :why | nil ].
+        undone := { self sharing. self same }.
+        kinds array addSlots: (| zork1 = #zork2 |).
+        own := { self sharing. self same. #() zork1 == ('zork' , '2') asSymbol }.
+        1 to: 300 do: [ :i | ('zork' , i printString) asSymbol ].
+        kinds vat current collectGarbage.
+        ^ { first. undone. own. self same. #() zork1 == ('zork' , '2') asSymbol } ).
+|).
+((traits vat startOwning: namer) root <- go) whenResolved: [ :all | all printLine ].

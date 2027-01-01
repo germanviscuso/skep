@@ -576,7 +576,17 @@ struct SkepImage {
     } ready[2];
 };
 
-#define ASSIGNS 64 /* a power of two */
+#define ASSIGN_BITS 8
+#define ASSIGNS (1 << ASSIGN_BITS)
+#define ASSIGN_WAYS 4
+/* The first of the places an assignment may be in. Which ones share them
+ * depends on where a build has its symbols; with fewer places for each, what
+ * a loop makes in turn would drive each other out in one build and not in the
+ * next. */
+#define ASSIGN_AT(map, setter)                                                 \
+    ((size_t)(((uint64_t)((map) >> 3) * 31 + (uint64_t)((setter) >> 3)) *      \
+                  UINT64_C(0x9E3779B97F4A7C15) >> (64 - ASSIGN_BITS)) &        \
+     ~(size_t)(ASSIGN_WAYS - 1))
 
 struct SkepVat {
     /*
@@ -765,19 +775,24 @@ struct SkepVat {
      * Assignments to a slot of the object's own, `n := n + 1`: which slot
      * it is follows from the object's map and the name, and is kept here,
      * since the instruction has no inline cache. Good while no shape has
-     * changed (`epoch`) and no object has moved: whatever moves them
-     * empties it (assigns_forget).
+     * changed (`epoch`, of all that is in it) and no object has moved:
+     * whatever moves them empties it (assigns_forget).
      */
     struct {
-        Value map, setter;
-        int64_t epoch, index;
-    } assigns[ASSIGNS];
+        Value map[ASSIGNS], setter[ASSIGNS];
+        uint16_t index[ASSIGNS];
+        int64_t epoch;
+    } assigns;
 };
 
 static inline void assigns_forget(Vat *v)
 {
-    memset(v->assigns, 0, sizeof v->assigns);
+    memset(v->assigns.map, 0, sizeof v->assigns.map);
+    v->assigns.epoch = v->epoch;
 }
+
+int64_t assigns_find(const Vat *v, Value map, Value setter);
+void assigns_keep(Vat *v, Value map, Value setter, int64_t index);
 
 /* Values held by C code across an allocation must live on this stack. */
 void vat_push(Vat *v, Value x);
@@ -810,6 +825,7 @@ size_t utf8_count(const char *s, size_t len);
 size_t utf8_whole(const char *s, size_t len);
 long utf8_code(const char *s, size_t *n);
 void symtab_settle(Vat *v);
+void symtab_take_shared(Vat *v);
 Value sym_intern(Vat *v, const char *s, size_t len);
 Value float_new(Vat *v, double d);
 double float_val(Value x);

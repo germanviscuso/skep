@@ -161,6 +161,7 @@ void vat_take_copy(Vat *v)
     if (!v->own_to)
         vat_fatal("out of memory");
     v->method_caches = V_NIL;
+    symtab_take_shared(v);
     size_t size = v->space_size;
     while (size < (size_t)(v->top - v->space) + shared)
         size *= 2;
@@ -448,12 +449,8 @@ void vat_share(Vat *v, const Template *t)
     v->shared_len = t->len;
     for (int i = 0; i < WK_COUNT; i++)
         v->wk[i] = t->wk[i];
-    v->symtab = malloc(t->symcap * sizeof(Value));
-    if (!v->symtab)
-        vat_fatal("out of memory");
-    memcpy(v->symtab, t->symtab, t->symcap * sizeof(Value));
-    v->symcap = t->symcap;
-    v->symcount = t->symcount;
+    v->symtab = NULL; /* none of its own yet (sym_intern) */
+    v->symcap = v->symcount = 0;
     v->epoch = t->epoch;
     const Obj *lobby = OBJ(t->lobby);
     Obj *mine = vat_alloc(v, T_SLOTS, obj_size(lobby));
