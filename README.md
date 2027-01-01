@@ -1,85 +1,130 @@
 # Skep
 
-A programming language and virtual machine for agents: a live, persistent
-world of objects, in the tradition of Smalltalk and Self, where each agent
-runs in a heap of its own, is given what it may use instead of finding it, and
-can ask a model for a method it is missing.
+**The programming environment for the agentic AI era**: a prototype-based,
+message-passing language, a small virtual machine in C99, and a persistent live
+environment, designed together for programs in which part of the code is written by
+a model while they run.
 
-A program in Skep is not a script that calls models. It is an *environment*:
-objects that are there while you look at them, change them and repair them,
-that are saved as they stand and go on tomorrow, and whose runs can be played
-again exactly. The compiler, the debugger, the prompt and the editor are
-objects in it, written in Skep.
+An agent is usually a loop around an API, in a language that has no notion of it.
+Its state, its authority, its isolation from other agents, and whether a run can be
+suspended, inspected or repeated are then conventions of a library. In Skep they are
+properties of the runtime:
+
+| Pillar | What it is |
+|---|---|
+| **Language** | Dynamically typed, purely object-oriented: every operation is a message send, control flow included. Prototypes with slots and parent delegation in place of classes. Smalltalk's message syntax, Self's object syntax, E's eventual send |
+| **Agents as actors** | Each agent lives in a *vat*: a private heap with its own garbage collector, a mailbox, and an event loop that runs one turn at a time. Vats communicate only by asynchronous sends that answer promises, and run on one thread or several |
+| **Authority** | Object capabilities, enforced by the VM between vats. There are no globals and no ambient I/O: clock, files, network and models are *ports*, unforgeable references that have to be handed over |
+| **Environment** | The running system is the program. Objects, vats, messages in flight and suspended computations are saved as one image and resumed in another process. A journal of external input makes a run durable, and replayable to the byte |
+| **Models in the loop** | A model is a port. It can write a missing method, repair one that failed, act by writing code over its tools, call tools, or answer a typed value. What it writes is compiled to bytecode, verified, tried against executable examples, metered, and kept with its provenance |
+| **Reflection** | Compiler, debugger, prompt and editor are written in Skep and live in the environment they operate on. Mirrors give access to objects, methods, bytecode, contexts and vats, to code and to agents alike |
+| **Virtual machine** | C99, no dependencies. A stackless bytecode interpreter with maps and inline caches, a copying collector for each vat, a bytecode verifier, preemption by fuel and not by time, deterministic scheduling |
+
+It is a research system, built since December 2026: complete enough to write programs
+in, and not ready for production ([Status and limitations](#status-and-limitations)).
 
 A skep is a woven straw beehive: one container, holding a colony.
 
-- [Where it comes from](#where-it-comes-from)
+- [What a model can do](#what-a-model-can-do)
+- [Language and lineage](#language-and-lineage)
 - [Build](#build)
-- [A demo: a benchmark run by agents](#a-demo-a-benchmark-run-by-agents)
-- [What works](#what-works)
-- [What is not supported](#what-is-not-supported)
+- [Demo: an LLM benchmark run by agents](#demo-an-llm-benchmark-run-by-agents)
 - [A tour](#a-tour)
-- [How it is made](#how-it-is-made)
+- [Security model](#security-model)
+- [Implementation](#implementation)
+- [Status and limitations](#status-and-limitations)
 - [Documents](#documents)
 - [Licence](#licence)
 
-## Where it comes from
+## What a model can do
 
-**The syntax is Smalltalk's and Self's.** It was taken from them, and who
-knows them can read Skep at once:
+The VM knows nothing of models. Everything here is library code over one port that
+takes a text and answers one, so every exchange can be recorded, replayed and
+tested without a model.
 
-- From **Smalltalk**: messages with no argument, with an operator and with
-  keywords (`list size`, `3 + 4`, `list at: 1 put: 2`), and which of them goes
-  first; blocks, `[ :x | x + 1 ]`; `:=`, `^`, the full stop between statements and
-  the cascade `;`; `'text'`, `#symbol`, `#(1 2 3)`, `{ 1. 2 }` and `"comments"`.
-- From **Self**: an object written as its slots between bars, `(| x = 3. y := 4 |)`;
-  a method as a slot with code in it, `double: n = ( n * 2 )`; and the star that
-  makes a slot a parent, `parent* = shop`.
-- From **E**: `<-`, a message that is sent and not waited for.
+- **Synthesise a method.** A slot may be declared with a description and no body.
+  The first send suspends the turn and asks the model. The request holds the
+  receiver's structure and the kinds of the arguments, never the contents of a slot.
+  The reply is compiled by rules that admit method definitions only and no
+  primitives, run against the declaration's examples on a copy of the object, and
+  then against the waiting call. What fails is sent back with the reason, three
+  times at most.
+- **Repair one.** A method with no examples is installed as *provisional*. If it
+  later raises an error, the send is intercepted before its caller sees it, the
+  method is rewritten inside a transactional attempt, and the call is retried.
+- **Act by writing code.** In place of one tool call at a time, a model can write a
+  Skep program over its tools. It runs in a fresh vat that holds the tools and
+  nothing else, with limits on fuel, memory and calls.
+- **Call tools.** A method with a description is a tool, and its schema is derived
+  from its signature. So is any object, in this vat, in another, or behind a
+  network link, and any MCP server.
+- **Answer a value.** `ask:as:` takes a type and answers a checked value of it and
+  not a text. Large or private results stay in the environment, and the model is
+  given a handle.
 
-What was added is little: `? 'what it does'` after a slot's name, which people and
-models read, and `addSlot:` with a slot written after it.
+Every method a model wrote records its origin, the kind of request, the number of
+attempts, and what it passed. It can be read, edited, approved or removed like any
+other. Agents have conversations and searchable memories, which are objects, and run
+in supervised crews under token and call budgets.
+
+## Language and lineage
+
+**The syntax is Smalltalk's and Self's**, and can be read at once by who knows them:
+
+- From **Smalltalk**: unary, binary and keyword messages and their precedence
+  (`list size`, `3 + 4`, `list at: 1 put: 2`); block closures with non-local return,
+  `[ :x | x + 1 ]`; `:=`, `^`, the full stop as separator and the cascade `;`;
+  `'string'`, `#symbol`, `#(1 2 3)`, `{ 1. 2 }` and `"comments"`.
+- From **Self**: object literals as slot lists, `(| x = 3. y := 4 |)`; methods as
+  slots that hold code, `double: n = ( n * 2 )`; and parent slots marked with a
+  star, `parent* = shop`.
+- From **E**: `<-`, the eventual send.
+
+Skep adds descriptions and examples to slot declarations, which are what a model is
+given and what it is held to, and names with a leading `_`, which are private to a vat:
 
 ```
 account := (|
     parent* = traits object.
-    balance := 0.
-    deposit: n = ? 'Put n in, and answer what there is' (
-        balance := balance + n.
-        ^ balance ).
+    _balance := 0.
+    balance = ( ^ _balance ).
+    deposit: n = ? 'Add n to the balance, and answer the new balance'
+        example: (self deposit: 5) = self balance
+        ( _balance := _balance + n. ^ _balance ).
 |).
 account deposit: 10.
 ```
 
-Nor is much else in Skep new. What is, is having these in one small system.
+Most of the ideas are old, and the contribution is their combination in one small
+system:
 
-| From | What was taken | What is different here |
+| From | Adopted | Different in Skep |
 |---|---|---|
-| **Smalltalk** | Everything is an object and everything is done by messages, control flow included. The image, which is the program and is saved whole. A debugger that keeps the failed computation, so that it is mended and goes on. The workspace (do it, print it, inspect it), filing in and out. The syntax of messages, blocks and statements | There are no classes. A method that does not say what it answers answers `nil`, not `self`. No globals |
-| **Self** | Objects without classes: slots, cloning, and parents that messages are passed on to, and the syntax they are written in. Reading a slot is a message. Mirrors: looking into an object is a right of its own. The outliner, which the editor is. In the VM, maps and inline caches | One assignable slot has one setter message and there is no `super` or resend yet |
-| **E** | Vats: a heap, a queue and one turn at a time. The eventual send `<-`, which answers a promise at once, so a remote call never looks like a local one. Messages to promises, and promises that break. Object capabilities: a reference is the right to use it, and nothing is reachable by name alone. References across machines that cannot be guessed | Every agent has a vat. Mostly references cross and not copies; what may be copied cannot be declared yet |
-| **Erlang** | Supervisors, which hear of errors that nobody took. Heaps that share nothing and are collected each by itself. Turns set down after an amount of work and not of time | A vat holds many objects, not one process's loop, and is asked by sending to any it has given out |
+| **Smalltalk** | Uniform message passing; the image as the program; a resumable debugger over reified contexts; the workspace; filing in and out | No classes, no metaclasses, no globals. A method with no explicit answer answers `nil` and not `self`, since between vats an answer is a grant of authority |
+| **Self** | Prototypes, slots, delegation through parents, uniform access to state and behaviour; mirrors, which make reflection a separate capability; the outliner; in the VM, maps and inline caches | Each assignable slot has one setter. No resend yet. Interpreted: none of Self's compilers |
+| **E** | Vats, turns, eventual sends, promises that accept messages and propagate errors; object capabilities; unguessable references across machines | One vat for each agent. Objects cross as references; pass-by-copy and guards cannot be declared yet |
+| **Erlang** | Supervision; heaps that share nothing and are collected independently; preemption by reductions | A vat holds a graph of objects with many entry points and not one receive loop |
+| **Newspeak** | No static state; reflection only through mirrors that were handed over | Enforced between vats and not between modules |
 
-From newer languages for agents, which were read at the end of 2026:
+From languages for agents, surveyed in December 2026:
 
-| From | What was taken |
+| From | Adopted |
 |---|---|
-| [tacit](https://github.com/lampepfl/tacit) (EPFL, Scala 3) | A model writes a piece of code over the objects it was handed instead of making one tool call at a time; and a tool's answer can stay where it is, with the model given only a name for it |
-| [Quasar](https://agentlanguages.dev/languages/quasar/) (Penn) | Code as the model's action, too; and a person is asked once about all that waits for a yes |
-| [Jac](https://jaclang.org/) | A question to a model answers a value of the kind that was asked for, checked, and not a text to be parsed |
-| [Zero](https://agentlanguages.dev/languages/zero/) (Vercel Labs) | Errors have a stable kind beside their text, for programs and models to go by |
-| [Goose](https://github.com/aardappel/goose) | Bytes from elsewhere are checked in full before they become objects |
-| [Unison](https://www.unison-lang.org/), [Jacquard](https://agentlanguages.dev/languages/jacquard/) | Code known by a hash of what it is. So far only a package's fingerprint; methods are planned |
+| [tacit](https://github.com/lampepfl/tacit) (EPFL, Scala 3) | Code as the model's action, over capabilities it was given; results that stay in the runtime, with a handle for the model |
+| [Quasar](https://agentlanguages.dev/languages/quasar/) (Penn) | Batched approval: a person is asked once about all pending effects |
+| [Jac](https://jaclang.org/) | Typed results of model calls, checked at the boundary |
+| [Zero](https://agentlanguages.dev/languages/zero/) (Vercel Labs) | Stable, machine-readable kinds of errors |
+| [Goose](https://github.com/aardappel/goose) | Full validation of untrusted bytes before objects are made of them |
+| [Unison](https://www.unison-lang.org/), [Jacquard](https://agentlanguages.dev/languages/jacquard/) | Content-addressed code. So far fingerprints of packages; methods are planned |
 
-Some libraries are written after others' ideas, and say so: tests after
-SUnit, parsers after PetitParser, encrypted links after the Noise protocol
-(with [Monocypher](https://monocypher.org/)'s functions beneath), and tools
-for models are spoken of in MCP. [`SPEC.md`](SPEC.md) has the reasons, and
-what was looked at and left.
+Libraries follow named designs too: SUnit for tests, PetitParser for parser
+combinators, BM25 for search, the Noise protocol for links (over
+[Monocypher](https://monocypher.org/)), and MCP for tools. [`SPEC.md`](SPEC.md)
+records each decision with its reason, and what was considered and rejected.
 
 ## Build
 
-A C99 compiler and `make` are all it needs.
+A C99 compiler and `make`:
 
 ```
 make
@@ -87,105 +132,30 @@ make test
 build/skep
 ```
 
-`build/skep file.skep` runs a file and `build/skep -e '3 + 4'` a piece of
-code. `curl` is used for https and for asking models.
+`build/skep file.skep` runs a file, `build/skep -e '3 + 4'` an expression, and
+`build/skep` alone is an interactive prompt. `curl` is needed for https, and so for
+most model endpoints.
 
-## A demo: a benchmark run by agents
+## Demo: an LLM benchmark run by agents
 
-It puts ten questions of MMLU to a language model of your choice, by agents that
-work side by side, and shows in the editor how it does: connect, choose among the
-models there are, see what it is going to cost, start, and watch. You need a key
-for [OpenRouter](https://openrouter.ai). A run is some 1,300 tokens, a small
-part of a cent with most small models.
+Agents put ten questions of MMLU to a model of your choice, concurrently, each in a
+vat of its own, while the editor shows the run: connect to an endpoint, choose a
+model, see the estimated cost, start, watch, stop. It needs a key for
+[OpenRouter](https://openrouter.ai). A run is some 1,300 tokens, a small part of a
+cent with most small models.
 
 ```
 OPENROUTER_API_KEY=sk-or-... build/skep demos/benchmark/start.skep
 ```
 
-The key is never in the environment. [`demos/`](demos/README.md) has the rest:
-another server, no browser, and how it is made, which is some 500 lines of Skep
-and no HTML.
-
-## What works
-
-- the language, its debugger, and a compiler that compiles itself
-- vats, promises and supervisors, on one thread or several
-- saving and loading the whole running environment; a journal that makes a run
-  repeatable and lets it survive a crash
-- methods a model writes, checked by example; agents with tools, memory, budgets
-  and crews; MCP as a server and as a client
-- environments that talk to each other, encrypted
-- an editor in the browser, which a program can put a front end of its own into,
-  and packages
-- libraries for collections, dates, JSON, HTTP (both sides), sockets, files,
-  processes, parsing, searching and testing
-
-It is tested (some 1,100 runs: plainly, with a collector that runs at every
-allocation, in slices, and on several threads).
-
-## What is not supported
-
-Skep is an experiment, built since December 2026. Nobody uses it in production,
-and you should not either. Know this before you start:
-
-**Safety**
-
-- **All code in an environment is trusted.** Vats keep apart what runs at the same
-  time, and an error in one is not an error in another. They are no wall yet
-  against code that means harm. Any code can get to the list of vats, look into
-  each, use what it holds, and end it. That goes for a package, which also runs in
-  the vat that loads it, and for a method or a piece of code that a model writes:
-  what an agent was handed is what it is told about and has at hand, and not yet
-  the most it could reach.
-- **Who is given a reference to an agent is given its vat.** A far reference, also
-  one over a link to another machine, takes every message its object understands,
-  and by those an agent's slots can be read and set, and code run beside it.
-  Publish an address only to whom you would let do that.
-- Whoever reaches the editor or an environment that is served has all it can do,
-  the files and commands of the machine among it. Both are for your own machine.
-- Nobody from outside has looked at the encryption of links.
-
-**Staying the same**
-
-- The syntax and the names may change, and no version promises to run what was
-  written for another.
-- A saved image is loaded only by the build that saved it. Source, in files and
-  packages, is what lasts.
-
-**The language**
-
-- `super` or resend; types, and what a method takes and answers being checked
-- radix literals as `16rFF`, and names with letters beyond ASCII
-- objects that cross to another vat as copies: arrays, texts and numbers do
-
-**The libraries**
-
-- timers, and with them whatever waits for a while and then goes on
-- time zones by name, regular expressions, databases, a file read in pieces
-- web servers with https (put a proxy before it), HTTP/2, compressed answers.
-  Asking by https needs `curl`
-
-**The tools**
-
-- breakpoints, code run in a context of the debugger, completing names
-- an editor for an environment on another machine
-
-**Where it runs**
-
-- 64-bit Linux and macOS. Not Windows, not 32-bit machines, not yet measured on
-  an edge board
-- It is an interpreter and there is no JIT. On small benchmarks it takes from as
-  long as Python to two and a half times as long, and a seventh of it in the two
-  that are about messages and promises between actors (`ring` and `asks`; `make
-  bench`).
-
-[`ROADMAP.md`](ROADMAP.md) has what is next; the wall around what is loaded is
-first.
+The key is read by the shell and never enters the environment. The demo is some 500
+lines of Skep and no HTML. [`demos/`](demos/README.md) has other endpoints, a run
+without a browser, and how it is made.
 
 ## A tour
 
-What follows is a look at each thing. [`docs/TOUR.md`](docs/TOUR.md) has twenty
-short sessions to paste at the prompt, with what each answers.
+One example of each mechanism. [`docs/TOUR.md`](docs/TOUR.md) has sessions to paste
+at the prompt, with the output of each.
 
 ### Objects and messages
 
@@ -204,14 +174,14 @@ skep> { 1. 2. 3. 4 } collect: [ :n | n * n ]
 {1. 4. 9. 16}
 ```
 
-An object is written out between `(|` and `|)`. `left := 7` is a slot that can
-be set, `price = 3` one that cannot, and `parent* = other` one where messages
-go that the object does not understand. Another is made with `clone`.
+`left := 7` declares an assignable slot, `price = 3` a constant one, and
+`parent* = other` a parent, to which lookup is delegated. `clone` makes a new object
+of the same shape that shares the methods.
 
-### Errors that wait for you
+### Resumable errors
 
-A statement that fails is kept as it stood. Put right what was wrong, and it
-goes on from there:
+An error at the prompt suspends the turn with all its contexts. Repair the cause
+and resume:
 
 ```
 skep> shop addSlots: (| sellAll = ( ^ self sell: self rest ) |).
@@ -229,19 +199,18 @@ skep[1]> debug retry
 
 ### The editor
 
-`editor open.` opens a page in your browser: outlines of the objects in every
-vat, methods changed where they stand, a workspace with Smalltalk's commands
-and keys, a debugger that marks the message it is at, who sends and who has a
-message, and the changes you made, each of which can be put back. Objects,
-methods and changes are filed out and in. It is a Skep program in the
-environment it shows, and needs no prompt:
+`editor open.` serves an outliner of the live system to your browser: the objects of
+every vat, methods edited in place, a workspace with Smalltalk's commands, a debugger
+that marks the pending send in the source, senders and implementors, and a change log
+in which each change can be reverted. It is a Skep program in the environment it
+shows, and needs no prompt:
 
 ```
 build/skep --load work.image -e 'editor open'
 ```
 
-A program can have a front end there: an object says what there is to see of it
-and what can be written and pressed, as data, and has a place on the page:
+Programs extend it. An object describes its view as data (fields, buttons, tables,
+progress), and the editor renders it and routes its events:
 
 ```
 editor show: shop as: 'The shop'.
@@ -261,11 +230,11 @@ skep> counter add: 1
 error: 'add:' is not understood by a far reference; send to it with <-
 ```
 
-`spawn:` puts a copy of an object into a vat of its own. Vats share nothing
-they can change, so `--threads 4` runs them at the same moment with no change
-to the program; without it they take turns in the same order every time.
+`spawn:` copies an object graph into a new vat and answers a far reference. Vats share
+no mutable state, so `--threads 4` runs them in parallel with no change to the
+program. On one thread the schedule is deterministic.
 
-### Saving, and playing a run again
+### Persistence and replay
 
 ```
 skep> environment save: 'work.image'
@@ -275,16 +244,15 @@ skep> counter <- add: 1
 a promise for 8
 ```
 
-Everything is in it: objects, vats, messages on their way, halted turns. With
-`--journal FILE` what comes in from outside is written down as well, so a
-program that was killed goes on, and `--rerun FILE` does the same run again,
-to the byte, with no model and no clock.
+The image holds every vat, its queue, its promises and its halted turns. With
+`--journal FILE` all external input is logged as well: a killed process recovers from
+the log, and `--rerun FILE` repeats the run to the byte, with no model and no clock,
+runs on several threads included.
 
-### Methods a model writes
+### Synthesised methods
 
-A method can say what it is for and leave out how. The first call has a model
-write it; it is tried against its examples, installed, and is then a method
-like any other, to be read and changed:
+A declaration gives intent and examples. The body is written at the first call,
+checked, and installed as an ordinary method:
 
 ```
 synth := traits synthesiser on: model.
@@ -298,8 +266,8 @@ bot := (|
 (bot greet: 'Grace') printLine.
 ```
 
-`model` is a port to a driver, a program that asks an endpoint with an
-OpenAI-compatible chat route. One is included:
+`model` is a port to a driver process for any endpoint with an OpenAI-compatible chat
+route. One is included:
 
 ```
 SKEP_MODEL_URL=https://host/v1 SKEP_MODEL_NAME=a-model SKEP_MODEL_KEY=... \
@@ -307,8 +275,8 @@ SKEP_MODEL_URL=https://host/v1 SKEP_MODEL_NAME=a-model SKEP_MODEL_KEY=... \
 build/skep --replay run.replies hello.skep
 ```
 
-The second line runs it again from what was recorded, with no model there. A
-program that may use the net can do without the driver:
+The second line replays the recorded exchange without a model. A program that was
+given the network needs no driver:
 
 ```
 place := (http at: 'https://openrouter.ai/api/v1') withKey: 'OPENROUTER_API_KEY'.
@@ -317,7 +285,8 @@ model := traits model on: (traits chat over: place) named: 'openai/gpt-5-mini'.
 
 ### Agents
 
-What an object says it is for is what a model is told it can do with it:
+Descriptions are the tool interface. The model is told what the object says it
+offers, and the loop between them is a library:
 
 ```
 keeper := (|
@@ -332,13 +301,11 @@ keeper := (|
 keeper ask: 'Sell two, and say what is left.'
 ```
 
-`ask:as:` answers a value (`as: #integer`). Any object can be handed over as a
-tool, in this vat or another or behind a link, and so can another agent or a
-program that speaks MCP. Agents have conversations and memories, which are
-objects and are saved with the environment, and crews of them run side by side
-with limits on what each may use.
+`ask:as:` answers a typed value (`as: #integer`). Tools may be objects of this vat, of
+another or of another machine, other agents, or MCP servers. Conversations and
+memories are objects, saved with the environment.
 
-### Environments that talk to each other
+### Distributed objects
 
 ```
 skep> (links listenOn: 7001) publish: shop
@@ -349,27 +316,28 @@ skep> shop <- sell: 3
 a promise for 7
 ```
 
-The address is the right to use the object, and has the key the link is
-encrypted with.
+A published address is a capability: it contains the public key of the door and a
+128-bit secret, and holding it is the right to send to that object. References passed
+over a link, in either direction, work like any far reference.
 
-### An environment that stays up
+### A served environment
 
-`build/skep --serve /tmp/hive` keeps an environment running, and
-`build/skep --ask /tmp/hive` is a prompt for it. A coding agent can be let in
-as well, by MCP:
+`build/skep --serve /tmp/hive` keeps an environment running behind a local socket, and
+`build/skep --ask /tmp/hive` is a prompt into it. A coding agent can attach through
+MCP:
 
 ```
 claude mcp add --transport stdio skep -- $PWD/build/skep $PWD/tools/mcp.skep /tmp/hive
 ```
 
-It can then look at, change and debug what is running. (That is everything the
-environment can do: commands and files of the machine, too.)
+It can then inspect, change and debug the running system. (That is the owner's
+access, files and commands of the machine included.)
 
 ### Packages
 
-A package is a folder of source that says what it needs and what it asks to be
-handed. An environment loads it, and what is changed in it while it runs is
-saved back where the text has it, comments and layout kept:
+A package is a folder of source with a manifest of dependencies and requested
+authority. It is loaded into the environment, where live changes can be written back
+into its files with comments and layout kept, or started in a vat of its own:
 
 ```
 skep> stock := packages load: 'stock' granting: #(clock)
@@ -377,35 +345,144 @@ skep> stock := packages load: 'stock' granting: #(clock)
 skep> (packages at: 'stock') save
 ```
 
-Two are in `examples/`.
+```
+skep> stock := packages start: 'stock' granting: #(clock)
+(| shelf. till |)
+skep> stock shelf <- sell: 3
+a promise for 4
+```
 
-## How it is made
+## Security model
 
-The VM is some 16,000 lines of C99 with no dependencies: memory, the
-interpreter, lookup, turns, snapshots, and primitives that show its state.
-Everything else, some 17,000 lines, is Skep in the environment: numbers and
-strings, the compiler, the debugger, the web server the editor runs on. The
-trend is for more to leave C.
+The vat is the unit of trust. Code inside one vat is mutually trusting, as in
+Smalltalk. Between vats, on one machine or over a link, the VM enforces:
 
-A build begins with a kernel compiled before (`boot/seed.kernel`, a text), and
-the tests check that what comes of it, given its own source, makes itself again
-byte for byte. The repository's own tools are Skep programs too, the test
-runner among them.
+- **Methods only.** A message from another vat can call a method. It can neither read
+  nor write a slot, whatever the slot is called: state is where an object keeps its
+  capabilities.
+- **`_name` is private.** A method whose name begins with an underscore is callable
+  only from its own vat.
+- **Built-in behaviour is closed by default.** What an object inherits from the system
+  (`addSlots:`, `clone`, `rewrite:because:`) cannot be called from outside unless the
+  library opens it. An agent opens `ask:` and `ask:as:`.
+- **No ambient authority.** No path of slots leads from a built-in object to a mirror, a
+  vat, the compiler or the environment. Listing all vats takes the host's port.
+  Code compiled at run time cannot name a primitive.
+- **Confinement of foreign code.** `packages start:` runs a package in its own vat, with
+  the authority it was granted and a reduced set of built-ins. Limits on fuel and memory
+  that you set for it hold for every vat it starts. Code that a model writes as an
+  action is confined in the same way.
+
+```
+skep> bank := traits vat spawn: (| _gold := 100. gold = ( ^ _gold ) |).
+skep> bank <- gold
+a promise for 100
+skep> bank <- _gold
+a broken promise: '_gold' is private: a name that begins with _ is for its own vat
+skep> bank <- addSlots: (| gold = ( 0 ) |)
+a broken promise: 'addSlots:' is built in, and not for another vat
+```
+
+Not covered: covert channels and timing; the number of vats a package starts; flaws in
+the trusted base, which is the VM and the built-in libraries. A package that is
+*loaded* and not started, and a method that a model writes *into* an agent, run
+with the authority of that vat. Whoever reaches the editor, or a served
+environment, has its owner's authority: keep both on your own machine. Neither
+this model nor the encryption of links has been reviewed by a third party.
+[`docs/SECURITY.md`](docs/SECURITY.md) has the model in full, with attacks to try.
+
+## Implementation
+
+The VM is some 17,800 lines of C99: memory, interpreter, lookup, scheduling, snapshots,
+journal, and primitives that expose its state. Policy is not in it. Another 17,800
+lines are Skep: numbers, strings and collections, the compiler, the debugger, agents,
+HTTP, the editor.
+
+- **Execution.** Activations are heap-allocated contexts, so the C stack is never part of
+  the state of a program, and a vat can be suspended, copied, saved or moved at any
+  send. Fuel is charged at sends and backward jumps. Given the same input, slicing and
+  garbage collection do not affect what is executed.
+- **Dispatch.** Objects made by one literal share a map. Each send site has a
+  monomorphic inline cache.
+- **Memory.** Each vat has its own heap with a copying collector, so there is no global
+  pause. The built-in objects are one frozen copy that all vats share; a vat starts in
+  about 10 microseconds.
+- **Bootstrap.** The compiler is written in Skep. A build starts from a compiled seed
+  (`boot/seed.kernel`, a text), and the tests check the fixed point: the compiler,
+  compiled by itself, reproduces itself byte for byte.
+- **Testing.** Some 1,200 runs: plainly, with a collection at every allocation, in slices
+  of 7 units of fuel, on several threads, and again from the journal of each; and the
+  same under address, undefined-behaviour and thread sanitizers. The test runner, like
+  the repository's other tools, is a Skep program.
+
+## Status and limitations
+
+Skep is an experiment. Nobody uses it in production, and you should not either.
+
+Implemented:
+
+- The language, with a self-hosted compiler and a resumable debugger
+- Vats, promises, supervisors, limits, forks and transactions, on one thread or several
+- Images; journals, for crash recovery and for replay
+- Synthesised and repaired methods; agents with tools, typed answers, code as action,
+  memory, budgets and crews; MCP, server and client
+- Isolation between vats; encrypted links between environments
+- The editor, with front ends of programs in it; packages
+- Libraries for collections, streams, dates, JSON, HTTP (both sides), sockets, files,
+  processes, parsing, search and tests
+
+Not implemented, or not stable:
+
+**Stability**
+
+- Syntax and names may change, with no promise of compatibility between versions.
+- An image can be loaded only by the build that saved it. Source, in files and packages,
+  is the durable form.
+
+**Language**
+
+- No `super` or resend; no static or gradual types; no checks on what a method takes and
+  answers
+- No radix literals (`16rFF`); identifiers are ASCII
+- No user-defined pass-by-copy between vats: numbers, strings, symbols and arrays are
+  copied, all other objects are references
+
+**Libraries**
+
+- No timers, and so no timeouts of a program's own; no named time zones, regular
+  expressions, database access, or streaming of files
+- HTTP servers speak HTTP/1.1 without TLS or compression: put a proxy in front. HTTPS
+  clients go through `curl`
+
+**Tools**
+
+- No breakpoints, no evaluation in a debugger's context, no completion, no editor for a
+  remote environment
+
+**Platform and performance**
+
+- 64-bit Linux and macOS. No Windows and no 32-bit targets; not yet measured on an edge
+  board
+- Interpreted, with no JIT. On microbenchmarks it takes one to two and a half times as
+  long as CPython, and a seventh as long in the two that exercise messages and promises
+  between actors (`ring`, `asks`; `make bench`).
+
+[`ROADMAP.md`](ROADMAP.md) has what is next.
 
 ## Documents
 
-- [`docs/TOUR.md`](docs/TOUR.md): things to try, one for each feature
-- [`demos/`](demos/README.md): programs that use many of them
-- [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the tutorial. Every example in it was
-  run. Section 16 is for who knows Smalltalk
-- [`SPEC.md`](SPEC.md): the design, each decision with its reason, and what was
-  measured
-- [`ROADMAP.md`](ROADMAP.md): what is done, what is next, what is known to be
-  missing
-- [`RESEARCH.md`](RESEARCH.md): the reading on virtual machines behind it
-- [`CLAUDE.md`](CLAUDE.md): a map of the source, its commands, and the rules
-  that keep it right, for people and for coding agents
-- [`editors/vscode`](editors/vscode): colours for `.skep` files
+- [`docs/TOUR.md`](docs/TOUR.md): one short session for each mechanism, with its output
+- [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the language and the libraries. Every example
+  was run. Section 16 maps Smalltalk onto Skep
+- [`docs/SECURITY.md`](docs/SECURITY.md): the security model, its boundaries, and attacks
+  to try against it
+- [`SPEC.md`](SPEC.md): the design. Each decision with its rationale, and measurements
+- [`RESEARCH.md`](RESEARCH.md): a survey of virtual machine techniques behind it
+- [`ROADMAP.md`](ROADMAP.md): what is done, what is planned, what is known to be missing
+- [`demos/`](demos/README.md): complete programs
+- [`CLAUDE.md`](CLAUDE.md): a map of the source, its commands and its invariants, for
+  contributors and coding agents
+- [`editors/vscode`](editors/vscode): syntax colours for `.skep` files
 
 ## Licence
 

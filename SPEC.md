@@ -1,19 +1,32 @@
 # Skep specification, version 0
 
-Skep is a programming language and virtual machine for agents. It is not a
-scripting language that calls models. It is a live environment, in the
-tradition of Smalltalk and Self, in which each agent is a running object that
-can be inspected, changed and kept alive across restarts.
+This document specifies Skep and records its design: what was decided and why, what
+was tried and rejected, what was measured, what is implemented, and what is open.
+`ROADMAP.md` has progress, `docs/LANGUAGE.md` the language for who writes programs in
+it, and `docs/SECURITY.md` the security model.
 
-A running Skep is called an *environment*: all its vats and what is in them.
-Written to a file it is an *image*, and a program that is started from that
-file is the environment again. The build makes one such file too, the boot
+Skep is a prototype-based, message-passing language, a virtual machine in C99, and a
+persistent live environment, for programs made of agents, in which part of the code is
+written by a model at run time. The requirements that shape the design:
+
+- **Isolation and concurrency by actor.** An agent is an object in a vat: a heap, a
+  mailbox, one turn at a time (section 8).
+- **Explicit authority.** Object capabilities, no global names, every resource a port
+  (sections 2, 6 and 8).
+- **Execution state as data.** All of it is in the vat's heap, so that a computation can be
+  suspended, inspected, copied, undone, saved and resumed at any send (sections 4 and 8).
+- **Determinism.** The same external input gives the same run, which makes a journal enough
+  to recover or repeat one (section 8).
+- **Code from a model is data until it is checked**, and is metered and attributable after
+  that (section 7).
+- **A small VM.** It provides mechanism and exposes its state. Policy is Skep code, the
+  compiler included (sections 6 and 8).
+
+A running Skep is an *environment*: all its vats and what is in them. Written to a file it
+is an *image*, from which another process resumes. The build makes one too, the boot
 image, which every new environment begins as.
 
 A skep is a woven straw beehive: one container holding a colony.
-
-This document records what has been decided, what is implemented, and what
-is still open. `ROADMAP.md` tracks progress.
 
 ### Where it comes from
 
@@ -1539,7 +1552,9 @@ not trusted gets a vat of its own.
 - `perform:with:` from outside is the message it carries, and is judged as that.
 - A message nobody has a slot for goes its usual way, to `notUnderstood:with:`.
   An open agent is meant to be asked what it does not know yet.
-- What is refused is an error of the kind `#refused`, whose text says why.
+- What is refused is an error of the kind `#refused`, whose text says why. The turn that
+  refuses is never kept as a halted one (`vat_keeps_turn`): nothing in the vat went
+  wrong, and a sender could fill its debugger from outside.
 
 **What is from outside.** A message that came out of a mailbox, which is every
 one another vat sent, and every one that came over a link. `self <- _step` and a
@@ -4467,9 +4482,9 @@ chat.
   receiver keeps refilling it.
 - One epoch for the whole vat: any change to any object's slots, or to any
   parent, empties every cache.
-- `addSlots:` is still an ordinary message that any holder of an object
-  can send. Changing an object's structure should need a mirror, as reading
-  it already does.
+- Within a vat `addSlots:` is still an ordinary message that any holder of an object
+  can send. (From another vat it is refused.) Changing an object's structure should
+  need a mirror, as reading it already does.
 - The synthesiser's memory is a list searched by comparing whole requests.
 - The misspelling check does not see the names every object inherits from
   `traits object`.

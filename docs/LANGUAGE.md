@@ -1,25 +1,29 @@
-# Programming in Skep
+# The Skep language
 
-A tutorial: how to write Skep and how it behaves. For short sessions to try
-first, see [TOUR.md](TOUR.md). Every example here was
-run, and what it prints is shown as it came out. `SPEC.md` has the design
-and the reasons for it; this document is for writing programs.
+The language, its runtime model and its libraries, by example. Every example was run, and
+its output is shown as it came out. For short sessions to paste first, see
+[TOUR.md](TOUR.md); for the design and its rationale, [SPEC.md](../SPEC.md); for the
+security model, [SECURITY.md](SECURITY.md).
 
-Skep will look familiar to some. Its messages, blocks, environment and debugger
-are **Smalltalk**'s, and so is the syntax of them (section 16 is for who knows
-it). Its objects are **Self**'s, and so is the way they are written: slots between
-bars, methods in slots, parents with a star, and no classes (sections 5 to 8). What runs at
-the same time is **E**'s: vats, `<-`, promises, and that a program can do only
-what it was handed (sections 9 and 12); supervisors are **Erlang**'s. What it
-has for models (section 13) took something from the languages made for agents
-lately. The README says what came from where, and what is different here.
+Skep is dynamically typed and purely object-oriented. Five ideas carry most of it:
 
-A running Skep is called an *environment*: everything that is in it, and all
-that is going on. Saved to a file it is an *image*, which another program can go
-on from (section 15).
+- **Everything is a message send**, conditionals and loops included, with the message
+  syntax and the block closures of **Smalltalk** (sections 2 to 4; section 16 maps
+  Smalltalk onto Skep).
+- **Objects are prototypes**: slots, and delegation to parents, in the literal syntax of
+  **Self**. There are no classes (sections 5 to 8).
+- **Authority is explicit.** There are no global names. Code can affect only what it holds
+  a reference to (section 9).
+- **Concurrency is by vats.** A vat is an actor: a heap, a mailbox, and one turn at a time.
+  Vats exchange asynchronous sends, `<-`, and promises, after **E**, and are supervised
+  after **Erlang** (section 12).
+- **A model is a capability of the program.** It can write methods, call tools, write
+  programs over them, and answer typed values, under checks and budgets (section 13).
 
-The syntax may still change. The behaviour described here is what the system
-does today.
+A running Skep is an *environment*: all its vats, and everything in them. Written to a
+file it is an *image*, from which another process resumes (section 15).
+
+The syntax may still change. What is described here is what the system does today.
 
 Contents
 
@@ -29,21 +33,24 @@ Contents
 4. [Blocks and control flow](#4-blocks-and-control-flow)
 5. [Objects](#5-objects)
 6. [Methods, and what they answer](#6-methods-and-what-they-answer)
-7. [More objects from one: clone, new, parents](#7-more-objects-from-one-clone-new-parents)
-8. [Changing objects that exist](#8-changing-objects-that-exist)
-9. [What a method can see](#9-what-a-method-can-see)
+7. [Cloning and delegation](#7-cloning-and-delegation)
+8. [Live modification and mirrors](#8-live-modification-and-mirrors)
+9. [Scope and authority](#9-scope-and-authority)
 10. [Errors](#10-errors)
 11. [The debugger](#11-the-debugger)
-12. [Vats: objects that run on their own](#12-vats-objects-that-run-on-their-own)
-13. [Methods a model writes](#13-methods-a-model-writes)
+12. [Vats and promises](#12-vats-and-promises): actors, supervision, limits, forks,
+    transactions, parallel execution
+13. [Models and agents](#13-models-and-agents): synthesised methods, tools, typed answers, code
+    as action, memory, crews
 14. [Dates and times](#14-dates-and-times)
-15. [Saving the environment](#15-saving-the-environment), and a journal
+15. [Images, journals and running environments](#15-images-journals-and-running-environments):
+    persistence, replay, remote objects
 16. [For Smalltalk developers](#16-for-smalltalk-developers)
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
-18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, a web server, searching
-19. [The editor](#19-the-editor), in a browser
-20. [Packages](#20-packages): source with a name, which an environment runs,
-    changes and saves again; and filing out and in
+18. [Libraries](#18-libraries): tests, parsers, HTTP client and server, search
+19. [The editor](#19-the-editor): a live outliner in the browser, and front ends
+20. [Packages](#20-packages): source with a manifest; filing out and in
+21. [Security](#21-security)
 
 ## 1. Starting
 
@@ -104,8 +111,8 @@ total printLine.
 
 ## 2. Values and messages
 
-Everything is an object, and everything that happens is a message sent to
-one. There are three shapes of message.
+Every value is an object, and every operation is a message sent to one and resolved at run
+time. A message has one of three shapes.
 
 ```
 skep> 'hello' size                  unary: a name after the receiver
@@ -211,8 +218,7 @@ skep> 'ff' asInteger: 16
 
 ## 3. Names and statements
 
-`name := expression` gives a name a value. At the top level the name is
-made if it does not exist.
+`name := expression` binds a name. At the top level, binding an unknown name declares it.
 
 ```
 skep> x := 10.
@@ -227,8 +233,9 @@ It cannot make a new name there.
 
 ## 4. Blocks and control flow
 
-A block is code in square brackets. It runs when it is sent `value`, and
-it answers the value of its last statement.
+A block is a closure, written in square brackets. It is evaluated when it is sent `value`,
+and answers its last statement. Control flow has no syntax of its own: conditionals and
+loops are messages that take blocks.
 
 ```
 skep> sq := [ :n | n * n ].
@@ -285,8 +292,8 @@ skep> #(1 2 3 4) inject: 0 into: [ :sum :n | sum + n ]
 
 ## 5. Objects
 
-An object is a list of slots between `(|` and `|)`, with full stops
-between them. There are no classes.
+An object literal lists slots between `(|` and `|)`, separated by full stops. Evaluating it
+makes the object. There are no classes.
 
 ```
 skep> rect := (| width := 3. height := 4. area = ( width * height ) |).
@@ -337,8 +344,7 @@ skep> dial turns
 
 ## 6. Methods, and what they answer
 
-A method is a slot whose value is code. Its name can take any of the three
-message shapes:
+A method is a slot whose value is code. Its name has one of the three message shapes:
 
 ```
 describe = ( ... )                       unary
@@ -438,10 +444,9 @@ Whoever holds `facet` can deposit and nothing else. If `deposit:` answered
 the vault, as it would under "answer self", the first deposit would hand
 over the vault itself, `withdraw:` and all.
 
-## 7. More objects from one: clone, new, parents
+## 7. Cloning and delegation
 
-`clone` copies an object: the copy has its own data and shares the
-methods.
+Objects are made from other objects. `clone` copies the data slots and shares the methods.
 
 ```
 skep> p1 := (| x := 0. y := 0. moveBy: d = ( x := x + d. y := y + d ) |).
@@ -497,11 +502,12 @@ Every lookup that finds nothing else ends at `traits object`. The
 built-in values get their behaviour from objects in `traits`:
 `traits integer`, `traits string`, `traits array` and so on.
 
-## 8. Changing objects that exist
+## 8. Live modification and mirrors
 
-The system is live: an object can be given new slots while the program
-runs. `addSlot:` takes a slot written exactly as it would be inside an
-object.
+The structure of an object can be changed while the program runs. `addSlot:` takes a slot
+in the syntax of an object literal. Reading and changing structure in general goes
+through a mirror, which is an object apart, so that reflection is a capability that can be
+withheld.
 
 ```
 skep> traits integer addSlot: double = ( self * 2 )
@@ -548,10 +554,9 @@ skep> (traits mirror on: rect) describe
 
 ### A method's code
 
-A mirror also shows what a method was compiled to. `listingOf:` gives the
-VM's instructions for it, one to a line: where the instruction starts, its
-name, its operands, and after the semicolon the literal it uses or the
-place it jumps to.
+A mirror gives access to compiled code. `listingOf:` disassembles a method, one instruction
+to a line: its offset, name and operands, and after the semicolon the literal it uses or
+its jump target.
 
 ```
 skep> box := (| pick: n = ( n < 3 ifTrue: [ ^ 'small' ]. ^ 'large' ) |).
@@ -638,13 +643,11 @@ written in Skep is built on.
 
 ### The compiler, in Skep
 
-There is one, and it is an object in the environment: `traits compiler`
-(`kernel/compiler.skep`). It is the compiler that runs what you write:
-the statements of a file, what is entered at the prompt, and the methods
-a model writes. It is also what compiles the kernel when the program is
-built, this compiler included: the VM, which is in C, has none. It
-reads text and answers parts. Give it the
-methods of an object, written as they would be between `(|` and `|)`:
+`traits compiler` (`kernel/compiler.skep`) is the only compiler there is. It compiles the
+statements of a file, what is entered at the prompt, the methods a model writes, and the
+kernel, itself included; the VM, in C, has none. It takes source and answers *parts*, a
+description of a method as data, of which the VM makes a method after verifying it. Give it
+the methods of an object, as they would stand between `(|` and `|)`:
 
 ```
 skep> made := traits compiler objectFrom: 'double: n = ( n * 2 ). half: n = ( n // 2 )'.
@@ -720,11 +723,11 @@ be looked up in the text this program was built with.) A change to
 compiler's own text shows when the file is made once more by a system that
 was started from it.
 
-## 9. What a method can see
+## 9. Scope and authority
 
-A method sees its arguments, its temporaries, its receiver and literals.
-There are no global names. `traits` and the names made at the top level
-belong to the top level, and a method cannot reach them:
+The scope of a method is its arguments, its temporaries, its receiver and literals. There
+are no global names. `traits` and the names declared at the top level belong to the top
+level, so a method cannot reach them unless they were put into a slot or passed:
 
 ```
 skep> helper := (| make = ( traits array new: 3 ) |).
@@ -751,8 +754,9 @@ anything.
 
 ## 10. Errors
 
-A message nothing answers is an error, and so is `error:`. An error ends
-the turn unless something catches it.
+An unanswered message raises an error, and so does `error:`. An error unwinds the turn to
+the nearest handler, or ends it. Every error has a kind, which is a symbol, for programs to
+dispatch on.
 
 ```
 skep> 5 foo
@@ -889,9 +893,9 @@ skep> [ fixed at: 1 put: 2 ] onError: [ :e | e message ]
 
 ## 11. The debugger
 
-At the prompt, a statement that fails beneath its first send is not thrown
-away. The turn is kept as it stood, and the prompt shows how many are
-being kept.
+An error at the prompt, beneath the first send of a statement, suspends the turn. Its
+contexts are kept as they stood, as objects, and can be inspected, repaired and resumed.
+The prompt shows how many turns are suspended.
 
 ```
 skep> shop := (| total := 0. add: price = ( total := total + price withTax. ^ total ) |).
@@ -952,7 +956,7 @@ effect through `debug restart`, which starts the method over.
 
 ### Stepping
 
-A halted turn can go on a little and stop again.
+A suspended turn can be advanced by one send and suspended again.
 
 | | |
 |---|---|
@@ -1002,11 +1006,12 @@ answers the text; redefine it to change what is shown.
 In a file nothing is kept unless the program asks:
 `traits vat current haltOnError: true`.
 
-## 12. Vats: objects that run on their own
+## 12. Vats and promises
 
-A **vat** is a separate world: its own memory, and one thing happening in
-it at a time. An agent is an object in a vat of its own. Vats share
-nothing.
+A **vat** is the unit of concurrency, of failure and of trust: a private heap with its own
+collector, a mailbox, and an event loop that runs one turn at a time to completion. An
+agent is an object in a vat of its own. Vats share no mutable state, so there are no locks
+and no data races.
 
 ```
 skep> counter := traits vat spawn: (| count := 0. add: n = ( count := count + n. ^ count ) |).
@@ -1024,9 +1029,9 @@ error: 'add:' is not understood by a far reference; send to it with <-
 
 ### The eventual send
 
-`<-` sends a message without waiting. It puts the message on the other
-vat's queue and answers a **promise** at once. The promise gets its value
-later, when the other vat has run the method.
+`<-` is the asynchronous send. It enqueues the message in the receiver's vat and answers a
+**promise** immediately. The promise is resolved with the value of the method once the
+other vat has run it, or broken with its error.
 
 ```
 skep> p := counter <- add: 5.
@@ -1066,9 +1071,9 @@ If one is broken, so is the promise for all.
 
 ### Asking and telling
 
-Inside a method, an eventual send with no `^` in front is a **tell**. No
-promise is made and no reply comes back. With `^`, the method answers the
-promise, and its caller hears how it came out.
+Inside a method, an eventual send with no `^` in front is a **tell**: no promise is made and
+no reply is sent. With `^` the method answers the promise, and its caller receives the
+outcome.
 
 ```
 kick = ( self <- trip ).            a tell
@@ -1080,15 +1085,15 @@ prompt is a question.
 
 ### What crosses
 
-Numbers, strings, symbols, `nil`, `true`, `false` and arrays of these are
-copied. Any other object stays where it is, and the other side gets a far
-reference to it. This is why a method's answer matters (section 6): to
-answer an object is to hand out a reference to it.
+Numbers, strings, symbols, `nil`, `true`, `false` and arrays of these are passed by copy.
+Any other object is passed by reference: it stays where it is, and the other side receives
+a far reference, which is the right to send to it. So to answer an object is to grant
+authority over it (section 6).
 
 ### What another vat may call
 
-A message that arrives from another vat, on this machine or over a link, is
-checked before it is looked up as any other. It may name:
+The vat is the unit of trust. A message that arrives from another vat, on this machine or
+over a link, is checked by the VM before its turn starts. It may name:
 
 | | `name` | `_name` |
 |---|---|---|
@@ -1146,10 +1151,9 @@ skep> { m reachOf: #gold. m reachOf: #_gold. m reachOf: #clone. m reachOf: #zork
 
 ### What an object offers
 
-Whoever holds an object can ask it what it can be asked. `offers` answers
-an array with an entry for each method of the object or of a parent that
-another vat may call: its name, how it is called, why it is there
-if it says, and whether it is written.
+`offers` is the interface of an object as data. It answers an array with an entry for each
+method, its own or inherited, that another vat may call: selector, call pattern,
+description if it has one, and whether its body is written.
 
 ```
 skep> shop := (|
@@ -1209,14 +1213,13 @@ skep> desk sell: 1
 4
 ```
 
-An environment that stays up (section 15) is asked the same thing through
+A served environment (section 15) is asked the same thing through
 `--ask`: `build/skep --ask PATH -e "shop offers"`.
 
-### When nobody is listening
+### Supervisors
 
-A vat can have a **supervisor**, which is told of errors that had nowhere
-else to go: a tell that failed, or a promise that broke with nobody
-waiting.
+A vat can have a **supervisor**, which receives the errors that have no other destination:
+a tell that failed, or a promise that broke with nobody waiting.
 
 ```
 skep> boss := (| failed: anError in: aVat = ( ('boss heard: ' , anError message) printLine ) |).
@@ -1234,8 +1237,8 @@ caller and the supervisor heard nothing.
 
 ### A vat as an object
 
-`traits vat start:` answers the vat itself instead of a reference into it.
-Whoever holds it can see what the vat is doing and stop or end it.
+`traits vat start:` answers the vat itself instead of a reference into it. It is the control
+capability over that vat: its holder can inspect it, limit it, stop it and end it.
 
 ```
 skep> v := traits vat start: (| ping = ( 'pong' ) |).
@@ -1261,16 +1264,15 @@ hands the top level. It asks with a port that no program can make, and `traits
 environment vats` is an error. `traits vat current` answers one's own vat, and
 `start:` the one it started.
 
-`v root` is the far reference to its first object. `v stop`, `v resume`,
-`v queue`, `v doing` and `v turns` do what they say. `v started` answers the vats it
+`v root` is the far reference to its first object. `v stop` and `v resume` suspend and resume
+its scheduling; `v queue` answers the selectors of the messages waiting, `v doing` that of the
+message being run, and `v turns` the number of turns so far. `v started` answers the vats it
 started, and `v endAll` ends it with all of them, and with what those started.
 
-**A long turn does not hold the others up.** The vats have their go one
-after another, round and round, and a go is a turn or, of a long turn, a
-slice: about a fifth of a millisecond's work. A vat in the middle of
-something long is set down and taken up again when its go comes round.
-Here one vat works out a sum while another is sent three messages and a
-third looks at the first:
+**Scheduling is preemptive.** Vats are scheduled round-robin. A vat runs for a turn or, if
+the turn is long, for a slice of fuel, about a fifth of a millisecond, and is then suspended
+until its next slot. Here one vat computes a sum while another is sent three messages and a
+third inspects the first:
 
 ```
 cruncher := traits vat start: (|
@@ -1294,12 +1296,10 @@ tick 3
 17711
 ```
 
-The ticks are not kept waiting for the sum, and the watcher sees the
-first vat in the middle of its turn. Nothing else about a turn changes:
-it is still the only thing its vat does from its start to its end, and
-no other vat can reach what it is working on. Where a turn is set down
-depends only on how much work it has done, so this prints the same lines
-in the same order every time.
+The ticks do not wait for the sum, and the watcher observes the first vat in the middle of
+its turn. Turns stay atomic for the vat itself: no other of its turns runs in between, and
+no other vat can reach its objects. Preemption points depend only on the fuel used, so this
+prints the same lines in the same order every time.
 
 The vat you type into may change the built-in objects, which is why
 `traits integer addSlot: ...` works at the prompt. A vat started with
@@ -1307,10 +1307,9 @@ The vat you type into may change the built-in objects, which is why
 them: there, that is an error. `traits vat startOwning: anObject` starts
 one that may.
 
-A vat that may change them shares them all the same, until it first
-does. At that moment it takes its own copy of all of them, and your
-change is made to the copy; nothing else shows. `isOwning` says whether
-a vat may, `isSharing` whether it is still without a copy:
+Such a vat shares them too, copy-on-write: its first change gives it its own copy of all of
+them. `isOwning` answers whether a vat may change them, `isSharing` whether it still has no
+copy:
 
 ```
 skep> me := traits vat current.
@@ -1321,10 +1320,8 @@ skep> { me isOwning. me isSharing. me heapUsed }
 {true. false. 216768}
 ```
 
-The copy is the price of changing a built-in object: its memory, and
-the work of the vat's collector, which moves the copy each time it runs.
-A program that adds its behaviour to objects of its own never pays it.
-What a vat is handed and what it makes are always its own.
+The copy costs memory, and time in the vat's collector, which moves it at each collection. A
+program that adds behaviour to its own objects only does not incur it.
 
 A program can be told to collect at every allocation, in every vat
 (`--gc-stress`). It is a way of testing the VM, and slow. `aVat spare:
@@ -1360,20 +1357,18 @@ limits are `nil` for none.
 A supervisor that defines `ended:` is also sent `ended: aVat` when a vat
 it supervises ends.
 
-An object you hand to another vat is kept alive for it, and let go once
-no vat refers to it any more. `v exports` says how many a vat is keeping,
+Garbage collection is per vat, with reference listing between vats: an exported object is
+kept alive until no other vat refers to it. `v exports` says how many a vat is keeping,
 and `v collectGarbage` collects its memory now.
 `(traits mirror on: anObject) outsideReferences` says how many references
 other vats have been sent to one of this vat's objects and have not let go
 of.
 
-### A copy of a vat
+### Forks
 
-`fork` answers a new vat that is a copy of a vat as it stands: every
-object it holds, and nothing of what it was doing. It is somewhere to try
-a thing with the real objects, because what happens there happens to
-copies. A vat that copies itself says which of its objects the copy
-starts from:
+`fork` answers a new vat that is a copy of an existing one: every object it holds, and none
+of its queue or pending work. It is for speculative execution on real state. A vat that
+forks itself says which of its objects the copy starts from:
 
 ```
 skep> shop := (|
@@ -1441,19 +1436,17 @@ skep> b := counter root <- add: 1.
 a promise for 4
 ```
 
-What the copy does not take over is what the vat owed and was owed. A
-message that waited for the vat is the vat's to answer. A promise that
-waited for an answer from another vat waits for ever in the copy, since
-the answer goes to the one that asked. A far reference the copy holds
-is its own, and the object it leads to is kept for the copy as long as
-the copy holds it. What the vat could ask of a port, the copy can ask.
+Pending communication is not duplicated. Queued messages stay with the original. A promise
+for an answer from another vat never settles in the copy, since the answer goes to the
+original. Far references and ports are copied with their rights, and the objects that the
+far references lead to are kept alive for the copy too.
 
-### A change that can be undone
+### Transactions
 
-`attempt:ensuring:otherwise:` runs a block, and keeps what the block did
-only if a second block then answers `true`. If it does not, the vat is
-put back as it was before the first block ran, and a third block is
-given the reason:
+`attempt:ensuring:otherwise:` runs a block as a transaction over the heap of the vat. The
+effects are kept only if a second block then answers `true`. If not, or if an error is
+raised, the heap is restored, the messages the block sent are discarded, and a third block
+is given the reason:
 
 ```
 skep> shop := (|
@@ -1631,15 +1624,14 @@ Things to know:
 - An attempt is the same in a rerun from a journal, and an image saved
   while a vat is inside one has the way back in it.
 
-`fork` and an attempt are the same idea used two ways. A copy of the
-vat is somewhere else to try a thing: it runs under its own limits,
-beside the vat, and can be let go. An attempt tries it here, and the
-copy is the way back.
+`fork` and an attempt are the same mechanism, a copy of the heap. A fork runs speculatively
+in the copy, beside the original and under its own limits. An attempt runs in the original,
+and the copy is its undo log.
 
-### Promises you make
+### Resolvers
 
-`<-` answers a promise that the system settles. A resolver makes one that
-you settle, when the answer comes from somewhere a message does not reach:
+The promise of `<-` is settled by the system. A resolver makes a promise that the program
+settles, for an answer that does not come by a message:
 
 ```
 skep> r := traits resolver new.
@@ -1654,17 +1646,16 @@ it and send to it with `<-`, and cannot settle it. `r break: 'why'` breaks
 it instead. It is settled once; a second `resolve:` or `break:` is an
 error.
 
-### On several threads
+### Parallel execution
 
-Vats share nothing they can change, so they can run at the same moment.
-They do when you ask for threads:
+Since vats share no mutable state, they can run in parallel. The number of threads is an
+option of the command line, and programs do not change:
 
 ```
 build/skep --threads 4 work.skep
 ```
 
-Nothing in the program changes. This one does the same work in eight
-vats and gathers the answers:
+This program does the same work in eight vats and gathers the answers:
 
 ```
 worker := (| fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ) |).
@@ -1675,10 +1666,8 @@ tally := (| sum := 0. left := 8. add: k = ( sum := sum + k. left := left - 1. le
 It prints `600200` either way, in 0.15 s on one thread and 0.08 s on two,
 on a machine with two cores.
 
-What you give up is the order. On one thread, which is what you get
-without `--threads`, the vats take their turns in the same order on every
-run, and so does everything they print. On several, which vat goes next
-differs from run to run. Each vat still takes its own messages one at a
+The cost is determinism of the interleaving. On one thread, the default, the schedule and so
+the output are the same in every run. On several, the order of turns across vats varies. Each vat still takes its own messages one at a
 time and in the order they came, so a program that gathers answers, as
 this one does, comes to the same result; one that prints from several
 vats prints the same lines in an order that varies.
@@ -1694,8 +1683,8 @@ Three things to know:
 - With `--journal` (section 15) what came of a run is written down, and a
   rerun comes to the same: which vat was first, every line in its place.
 
-Threads pay when vats have real work to do at the same time: long turns,
-or long queues of short ones. Vats that answer short messages are taken
+Threads pay off when several vats have computation to do at the same time: long turns, or
+long queues of short ones. Vats that answer short messages are taken
 first, so they stay quick to answer while others compute. A program whose
 vats only pass short messages to one another gains nothing, and runs a
 little slower than without `--threads`.
@@ -1717,11 +1706,15 @@ ring           0.143     0.172 (0.832x)
 asks           0.065     0.081 (0.800x)
 ```
 
-## 13. Methods a model writes
+## 13. Models and agents
 
-A method can be declared with a description and no body. The first time
-it is called, a model is asked to write it; the answer is checked,
-installed and run.
+A model is reached through a port, like any other resource, and the VM knows nothing of it.
+On that port the libraries build, in this order below: methods that a model writes and the
+environment checks; agents that use tools; typed answers; programs written by a model over
+its tools; conversations and memory; and crews of agents under budgets.
+
+A method can be declared with a description and no body. Its first send suspends the turn and
+asks the model for one. The reply is compiled, checked, installed and run.
 
 ```
 synth := traits synthesiser on: model.
@@ -1746,11 +1739,10 @@ A declaration can carry examples the written method must satisfy:
 double: n = ? 'Twice n' example: (double: 3) = 6 example: (double: 0) = 0.
 ```
 
-### Why a method is there
+### Descriptions and examples
 
-The description and the examples stay with the method after it is
-written, and a method you write yourself can have them too: put the body
-after them.
+The description and the examples are kept with the method once it is written, as its
+specification. A hand-written method can have them too: the body follows them.
 
 ```
 shop := (|
@@ -1774,9 +1766,8 @@ Take n from stock; with fewer than n, sell nothing and answer nil
 3
 ```
 
-With a body it is an ordinary method, which says why it is there and
-what must be true of it; without one it is a declaration, and a model
-writes it. A mirror gives the same to a method that is already there:
+With a body it is an ordinary method with a specification. Without one it is a declaration,
+which a model implements. A mirror adds a specification to an existing method:
 
 ```
 synth := traits synthesiser on: model.
@@ -1795,12 +1786,11 @@ m examplesOf: #sell: put: { '(self sell: 2) = 3'. '(self sell: 9) isNil' }.
 An example is the text of an expression that must be true with the
 object as self. `failingOf:` tries each with a copy of the object, so
 nothing is changed by trying, and answers those that do not hold. Here
-the second does not: the method sells what the shop has not got.
+the second does not: the method sells more than there is in stock.
 
-A method that has its reason can be written again for one. The model is
-shown the intent, the examples, why it is asked and the method as it
-is; its answer is installed only if the examples hold with it, and
-otherwise the method stays as it was:
+A method with a description can be rewritten by a model, for a stated reason. The model is
+shown the intent, the examples, the reason and the current source. Its answer is installed
+only if the examples hold, and otherwise the method stays as it was:
 
 ```
 (shop rewrite: #sell: because: 'it sells more than there is') printLine.
@@ -1821,7 +1811,7 @@ summary`, section 11).
 
 `rewrite:because:ensuring:` keeps the new method only if a check of your
 own then answers true as well. Each answer of the model's is tried in an
-attempt (section 12, "A change that can be undone"): it is put in place,
+attempt (section 12, "Transactions"): it is put in place,
 its examples are tried, the examples of every other method the object
 has are tried with it there, and then the check runs, against the object
 itself and not a copy. An answer that is not kept leaves every object as
@@ -1878,15 +1868,13 @@ Things to know:
 - `aMirror failing` answers the methods of an object with an example
   that does not hold as things are.
 
-### A method nobody vouches for yet
+### Provisional methods
 
-A method a model wrote says of itself what stands behind it. With
-examples that held when it was written, its status is `#probation`. With
-none, all that is known of it is that the call it was written for went
-through, and its status is `#provisional`. When a provisional method
-later fails, the failure is not an error yet: the method is written
-again, for the reason that it failed, and the call that failed is the
-check on what comes back.
+The status of a synthesised method says what evidence there is for it. If its examples held
+when it was written, it is `#probation`. With no examples, all that is known is that the call
+it was written for succeeded, and it is `#provisional`. When a provisional method later
+raises an error, the error is intercepted: the method is rewritten, with the error as the
+reason, and the call that failed is the test of the new one.
 
 ```
 synth := traits synthesiser on: model.
@@ -1939,7 +1927,7 @@ Things to know:
 - An example is tried on a copy of the object, and a provisional method
   that fails there just fails: nobody is asked.
 
-Underneath is something any object can use. A mirror marks a method
+The mechanism is general. A mirror marks a method
 provisional, and an error that would leave such a method is offered to
 the object it ran for, if the object has this method; what it answers is
 the answer of the send that failed. An `onError:` inside the method
@@ -1964,13 +1952,12 @@ skep> shop sell: 9
 {#sell:. {9}. 'there are not that many'}
 ```
 
-### A message understood by another name
+### Open agents
 
-Two agents written apart will not use the same names for the same
-things. An object that inherits from `traits openAgent` has a method
-written for a message it does not understand at all, and the model that
-writes it is shown what the object understands already, and why. Often
-the right method is no more than the message passed on:
+Independently written agents do not share a vocabulary. An object that inherits from
+`traits openAgent` has a method synthesised for a message that it does not understand at all,
+and the request shows the model what the object does understand, with descriptions. The
+result is often an adapter that forwards to an existing method:
 
 ```
 synth := traits synthesiser on: model.
@@ -2053,7 +2040,7 @@ cost: n = ? 'What n of them cost at 2 each'
 
 The model's first answer was `cost: n = ( ^ self price: n at: 2 )`, and
 it was sent back to say what the method should answer. The reason and
-the example stay with the method, as section "Why a method is there"
+the example stay with the method, as section "Descriptions and examples"
 describes, so `failingOf:` can try the example again later. Any answer
 of the model's may carry a reason and examples in this way; they are
 tried before the method is kept.
@@ -2075,14 +2062,12 @@ error: #remainng is not understood; did you mean #remaining?
 `signatureOf:` of a mirror answers how a method is called, with the
 names of its arguments: `(m signatureOf: #cost:)` is `'cost: n'`.
 
-### Speaking to an object in another vat
+### Interfaces of remote objects
 
-An agent may hold objects of other vats, and a method written for it may
-have to speak to them. A request shows such a slot as `<far>` and no
-more, so the model would have to guess what the object is called by.
-`learn:` has the synthesiser ask the object what it offers (section 12,
-"What an object offers"), once; from then on a request shows it under
-every slot of the receiver that holds that object.
+A synthesised method may have to call objects of other vats. In a request such a slot appears
+as `<far>`, with no interface, and the model would have to guess. `learn:` has the
+synthesiser query the object's `offers` once (section 12, "What an object offers"); from then
+on each request shows that interface under every slot of the receiver that holds the object.
 
 ```
 synth := traits synthesiser on: model.
@@ -2136,11 +2121,10 @@ named `intent`: `(| intent = 'A shop that never sells what it has not
 got'. ... |)`. `aMirror intent` answers it, and a model that is asked to
 write a method for the object is told it.
 
-### An agent that uses tools
+### Tool use
 
-A model can also be asked to get something done. It is told what the
-agent can do, asks for one thing after another to be done, is told what
-came of each, and answers when it has an answer. `ask:` does that:
+`ask:` runs the agent loop: the model is given the request and the agent's tools, calls
+them, receives the results, and goes on until it answers:
 
 ```
 keeper := (|
@@ -2234,7 +2218,7 @@ Nothing: none are left.
 
 Here `keeper` is an agent itself, and so one of its tools is `shop_ask`:
 the clerk can put a question to it in words, and the keeper asks a model
-of its own. That is all there is to one agent working with another.
+of its own. Delegation between agents needs no other mechanism.
 
 **In other vats.** A far reference is handed over like any other object.
 It is asked what it offers when the task begins, and the task waits
@@ -2270,15 +2254,13 @@ helper ask: 'What is in /tmp?'
 
 Section 14 says what a client is and how far to trust one.
 
-A model does with a tool whatever the object it belongs to can do, and
-nothing else: it names one of the tools and gives it values, and what it
-was not handed it cannot name.
+A model's authority is that of its tools, and no more: it names one of them and passes
+values, and it cannot name what it was not given.
 
-### An answer that is a value
+### Typed answers
 
-`ask:` answers a text, which is for people. A program mostly wants a
-number, a yes or a no, or one thing out of several, and `ask:as:` gets
-it that:
+`ask:` answers a text. `ask:as:` takes a type and answers a value of it, checked at the
+boundary; an answer that does not conform goes back to the model with the reason:
 
 ```
 ((keeper ask: 'How many apples are there?' as: #integer) + 1) printLine.
@@ -2336,13 +2318,12 @@ may. That an answer is a number does not make it true.)
 A task takes it as `(keeper task: 'How many?') as: #integer`, before it
 is run.
 
-### What a model is given a name for
+### Handles for results
 
-A model reads what its tools answer. That is no use for a book of a
-thousand pages, or for an object it can do nothing with but hand on, and
-it is wrong for what is nobody's business but yours. Such an answer
-stays in the environment, and the model is given a name for it, `kept:1`, that
-it can hand to any tool in place of the thing.
+The results of tools enter the model's context. That does not scale to large results, is
+useless for objects that can only be passed on, and leaks data that the model should not
+see. Such a result stays in the environment, and the model is given a handle, `kept:1`,
+which it can pass to any tool in place of the value.
 
 **An object** is kept when a tool answers one. The model is shown how it
 prints:
@@ -2422,12 +2403,12 @@ text. It belongs to the task, or to the conversation the task is part of,
 so that a later question can go on from it, and what is on it stays for as
 long as that does.
 
-### Code as what a model does
+### Code as action
 
-Thirty questions to a tool are thirty calls, and each answer is read by
-the model on the way to the next. An agent whose slot `coding` is true
-lets its model write a piece of Skep instead, in which its tools are
-messages:
+Thirty queries by tool calls are thirty round trips, and every result passes through the
+model's context. An agent whose slot `coding` is true lets its model write a Skep program
+instead, in which its tools are messages. It runs in a fresh vat that holds the tools and
+nothing else:
 
 ```
 keeper := (|
@@ -2488,11 +2469,10 @@ and no more:
 coding = (| parent* = traits coder. fuel = 1000000. memory = 8000000. calls = 20 |).
 ```
 
-### Conversations, and what an agent remembers
+### Conversations and memory
 
-Each `ask:` begins anew: the agent knows nothing of the one before. To go
-on from what was said, name a conversation (`keeper` is the agent of the
-section above):
+Each `ask:` is independent by default. A named conversation keeps the exchange (`keeper` is
+the agent of the section above):
 
 ```
 talk := traits conversation new.
@@ -2601,10 +2581,10 @@ Conversations, notes and tasks are objects in the environment, so they are
 there again when a saved image is loaded (section 15). Nothing has to be
 written out for it, and a task that was under way goes on.
 
-### Which model
+### Choosing a model
 
-There can be many models behind the one port, each asked for by a name.
-An agent has its own, and so has a synthesiser:
+Several models can stand behind the one port, each selected by name. An agent names its own,
+and so does a synthesiser:
 
 ```
 small := traits model on: model named: 'small'.
@@ -2666,8 +2646,9 @@ of what an environment may use.
 
 ### Models without a driver
 
-A program that may use the net can ask a server of models itself. `traits
-chat` speaks as `tools/driver.skep` does, and stands where the port would:
+A program that was given the network can query an endpoint itself, without a driver process.
+`traits chat` implements the protocol of `tools/driver.skep`, and takes the place of the
+port:
 
 ```
 place := (http at: 'https://openrouter.ai/api/v1') withKey: 'OPENROUTER_API_KEY'.
@@ -2696,10 +2677,10 @@ The vat that asks waits for the answer, and the others run. So give each agent a
 vat of its own (`traits crew`, below). Where the server says what a request
 cost, `t cost` of a task is the sum, as `t tokens` is of tokens.
 
-### Agents side by side
+### Crews and budgets
 
-A crew is agents that each have a vat of their own. While one waits for
-a model the others go on, and several can be waiting for models at once:
+A crew runs agents concurrently, each in its own vat. Requests to models are in flight at the
+same time, and a budget bounds what all of them may use together:
 
 ```
 notes := traits vat spawn: (traits memory new).
@@ -2849,9 +2830,9 @@ section 7 has what the model is shown and how its answers are checked.
 
 ## 14. Dates and times
 
-A date is a day of the calendar. A dateTime is an instant, together with
-the offset from UTC it is shown in. Both are values: nothing changes one,
-and arithmetic answers another.
+A date is a day of the calendar. A dateTime is an instant, with the UTC offset it is shown
+in. Both are immutable values, and arithmetic answers new ones. The current time comes from
+`clock`, which is a port.
 
 ```
 skep> d := traits date year: 2026 month: 12 day: 26
@@ -2932,10 +2913,9 @@ language itself reads as a number: `'42' asFloat` is `42.0` and
 
 ### Texts and bytes
 
-A string is one of two kinds. What is in quotes in a program is a **text**:
-characters, whatever they take in memory. `at:`, `size`, `copyFrom:to:` and
-the rest count characters, and `codeAt:` answers the number a character has
-in Unicode:
+There are two kinds of string. A literal is a **text**, a sequence of Unicode characters:
+`at:`, `size` and `copyFrom:to:` count characters and not bytes, and `codeAt:` answers a code
+point:
 
 ```
 skep> 'año' size
@@ -3033,8 +3013,7 @@ and gets through about a megabyte in a second; for more than that ask
 
 ### Running the machine's commands
 
-A tool is mostly a program that runs other programs and reads what they
-say. The top level holds `processes` for that:
+`processes`, at the top level, is the capability to run programs of the machine:
 
 ```
 skep> r := processes run: 'ls src | head -3'.
@@ -3110,8 +3089,8 @@ a rerun does not run it again.
 
 ### Files
 
-The top level holds `files`. A file is read and written whole, as a text
-(`readBytes:` reads one that is none):
+`files`, at the top level, is the capability to the file system. Files are read and written
+whole, as text (`readBytes:` reads binary data):
 
 ```
 skep> files write: 'milk\n' to: '/tmp/work/list.txt'.
@@ -3164,8 +3143,8 @@ read is written down, and a rerun neither reads nor writes.
 
 ### A program's arguments
 
-What follows a program's file on the command line is for the program,
-options and all. `console arguments` answers it:
+Arguments after the program's file are passed to the program, options included. `console
+arguments` answers them:
 
 ```
 $ cat greet.skep
@@ -3198,8 +3177,7 @@ the endpoint's JSON with the object below.
 
 ### Collections that grow
 
-An array has the size it was made with. A list, a dictionary and a set
-hold as much as is put into them.
+Arrays have a fixed size. Lists, dictionaries and sets grow.
 
 A **list** is things in an order, Smalltalk's `OrderedCollection`:
 
@@ -3290,8 +3268,7 @@ skep> #(5 3 8 1) sorted: [ :a :b | a >= b ]
 
 ### Streams
 
-A stream is somewhere to put things one after another, or to take them
-from.
+A stream reads or writes a sequence incrementally.
 
 ```
 skep> out := traits writeStream new.
@@ -3359,9 +3336,8 @@ which is what `print` does with what an object's `asString` answers.
 
 ### Sockets
 
-`sockets` connects the environment to other programs, on this machine or
-another. One side listens and accepts, the other connects, and then each
-reads and writes:
+`sockets`, at the top level, is the capability to the network. One side listens and accepts,
+the other connects, and both read and write:
 
 ```
 skep> door := sockets listenOn: 0.
@@ -3433,7 +3409,7 @@ no sockets open, and using one that was is an error.
 
 ### JSON
 
-`traits json` turns values into JSON text and back.
+`traits json` parses and generates JSON.
 
 ```
 skep> json := traits json.
@@ -3486,13 +3462,11 @@ character and not as an escape.
 
 ### MCP: tools for a model's program
 
-MCP, the Model Context Protocol, is how a model's program (an agent, an
-editor) is offered tools by another program. `traits mcpServer` is the
-side that offers them. A tool is any object that understands `name`,
-`description`, `schema` (a JSON Schema for its arguments, as text) and
-`call:`, which is given the arguments as a JSON object. An object's own
-messages can be made into tools (`traits tool from:`, section 13); this
-is one made by hand:
+The Model Context Protocol (MCP) is how a program offers tools to an agent in another
+program. `traits mcpServer` is the server side. A tool is any object that understands `name`,
+`description`, `schema` (a JSON Schema for its arguments, as text) and `call:`, which
+receives the arguments as a JSON object. The messages of an object can be made into tools
+(`traits tool from:`, section 13); this one is written by hand:
 
 ```
 skep> server := traits mcpServer named: 'shop' version: '1'.
@@ -3594,11 +3568,12 @@ you name: `shop passing: #('GITHUB_TOKEN')`.
 A server at a web address cannot be used directly yet. A program that
 stands between, such as `npx -y mcp-remote https://...`, can.
 
-## 15. Saving the environment
+## 15. Images, journals and running environments
 
-What you make at the prompt lives in the environment: your objects, the vats,
-the messages on their way, the turns the debugger keeps. `environment` writes
-all of it to a file, and a later start goes on from there.
+Persistence is a property of the environment and not of the program. Objects, vats, queued
+messages, promises and suspended turns are written to one file, an image, from which another
+process resumes. With a journal, each external input is logged as well, which makes a run
+recoverable and repeatable.
 
 ```
 $ build/skep
@@ -3649,7 +3624,7 @@ $ build/skep --load done.image -e "x + 1"
 42
 ```
 
-### What is in the file
+### Contents of an image
 
 - Every vat, with its objects, its promises and the messages it has not
   read yet, its limits and its supervisor. A vat that had ended has ended.
@@ -3695,11 +3670,9 @@ skep: cannot load work.image: the image was saved by another version of this pro
 
 ### A journal
 
-A saved image is the system at one moment. A journal is everything that
-came into it from outside after that: each statement you entered, and each
-answer a port gave, such as the time or what a model said. What the environment
-does by itself follows from those, so the two together are the system at
-any later moment.
+Execution is deterministic given its external input. A journal is a log of that input: each
+statement entered, and each answer of a port, such as the time or the reply of a model. An
+image and the journal after it determine the state at any later moment.
 
 Start with `--journal` and nothing you gave the system is lost, even if
 it is stopped without warning:
@@ -3823,12 +3796,11 @@ What to know:
 - If the process is killed while a model is answering, that one question
   is asked again.
 
-### Who can save
+### Authority to save
 
-`environment` is handed to the top level, like `clock`. A method does not see
-it, and a vat you start cannot save unless you give it the means. Hand it
-`environment`, which arrives as a far reference, and it asks with `<-`; the
-first vat then does the saving:
+`environment` is a capability of the top level, like `clock`. Methods do not see it, and a
+vat you start cannot save unless it was given the reference. Passed to another vat it
+arrives as a far reference, and the first vat does the saving:
 
 ```
 keeper := (|
@@ -3855,13 +3827,11 @@ two turns.
 
 ### The prompt
 
-The prompt is a Skep program, and it is in the environment: `skep` with
-nothing to run says `traits prompt startIn: lobby`, and the rest is
-`lib/prompt.skep`. Two vats do it. The one you speak to has an
-evaluator, which compiles what you enter with the compiler in Skep and
-runs it, a statement to a turn. The other has the terminal: it reads
-keys, edits the line (`lib/edit.skep`), and hands the text over when
-its brackets are closed.
+The prompt is a Skep program in the environment: `skep` with nothing to run evaluates
+`traits prompt startIn: lobby`, and the rest is `lib/prompt.skep`. It is two vats. One has the
+evaluator, which compiles what is entered with the compiler in Skep and runs each statement
+in a turn. The other has the terminal: it reads keys, edits the line (`lib/edit.skep`), and
+hands over the text when its brackets are closed.
 
 ```
 skep> prompter
@@ -3919,15 +3889,12 @@ A line editor of your own is `traits lineEditor on: console`, and
 
 ### A file
 
-A file, and the text after `-e`, are run by the environment too. `skep
-file.skep` says `traits runner runIn: lobby ...`, and the rest is
-`kernel/runner.skep`. Two vats do it, as at the prompt. Vat 0, the one
-the file's top level is in, has a runner: it runs each statement in a
-turn of its own. Vat 1 has a reader: it holds the text, compiles it a
-statement at a time with the compiler in Skep, hands the runner each as
-parts, and waits until nothing in the environment is left to do before the
-next. So what a statement sets off, in this vat and in others, has
-happened before the next statement runs.
+A file, or the text after `-e`, is also run by Skep code: `skep file.skep` evaluates `traits
+runner runIn: lobby ...`, and the rest is `kernel/runner.skep`. Vat 0, where the top level of
+the file is, runs each statement in a turn of its own. Vat 1 has the text: it compiles one
+statement at a time, hands it over as parts, and waits for quiescence, when nothing in the
+environment is left to do, before the next. So the effects of a statement, in this vat and in
+others, precede the next statement.
 
 A program can see both, and its own text, which the reader asked the
 host for:
@@ -3985,10 +3952,12 @@ program that runs another, the statement that was saving comes to its
 end, and the rest of the old file is not run: its reader is told that
 the text is no longer this program's, and ends.
 
-### Environments that talk to each other
+### Remote objects
 
-A far reference can lead into another environment: another process, or another
-machine. One environment opens a door and publishes something there:
+A far reference can lead into another environment: another process, or another machine. The
+semantics are those between vats: asynchronous sends, promises, copies of data, and
+references to objects, in both directions. One environment opens a door and publishes an
+object there:
 
 ```
 skep> shop := (|
@@ -4021,40 +3990,35 @@ there are 7
 a promise for nil
 ```
 
-That is all there is to learn. `shop` is a far reference like one into
-another vat (section 12): it is sent to with `<-`, answers are promises,
-data arrives as a copy, and an object or a block you hand over arrives as
-a far reference that leads back to yours. It can be put in a slot, handed
-to any vat, or handed on to a third environment. `shop <- offers` says what can
-be asked of it, with the reasons, and so an object in another environment is a
-tool for an agent like any other: `tools = { #shop -> shop }`.
+`shop` is a far reference like one into another vat (section 12). It is sent to with `<-`,
+answers are promises, data is copied, and an object or a block that is passed arrives as a
+far reference back to its origin. The reference can be stored, passed to any vat, or passed
+on to a third environment; messages then travel by way of the one that passed it. The checks
+on messages from outside apply ("What another vat may call"). `shop <- offers` answers its
+interface, so a remote object is a tool for an agent like any other:
+`tools = { #shop -> shop }`.
 
 What does not cross is a port or a vat, and an array that holds itself: an
 error of the kind `#crossing`.
 
-**An error** over there breaks the promise here, with its message, its
-kind and the methods that were running. If the other environment is at a prompt
-the turn is kept there instead, for `debug`, as any turn that fails at a
-prompt is, and its promise waits for what is done about it.
+**An error** in the remote method breaks the promise, with its message, kind and stack trace.
+If the remote environment is at a prompt, the turn is suspended there for `debug`, like any
+turn that fails at a prompt, and the promise is pending until that is resolved. A message
+that was refused is not suspended: its promise is broken at once.
 
 **Waiting.** At a prompt or in a file a statement waits up to five seconds
 for an answer from another environment, and then the next is run. The promise
 is settled whenever the answer comes, and a program goes on until it has.
 
-**What an address is.** A string, `skep://KEY@WHERE/SECRET`. `WHERE` is a
-host and a port. `KEY` is the door's public key: whoever opens the address
-knows by it that this door answers, and not somebody who has come to be at
-the same place. `SECRET` is 128 bits, and having it is the right to use
-what is behind it, so give an address only to who is to have that. There is
-no other password. `door withdraw: address` ends it, for those who have not
-come yet. What the holder of a reference can do is what the object's
-methods do.
+**Addresses** are strings, `skep://KEY@WHERE/SECRET`. `WHERE` is a host and a port. `KEY` is
+the door's public key, which authenticates it: another process at the same place cannot pass
+for it. `SECRET` is 128 random bits, and is the capability: holding the address is the right
+to send to the object, and there is no other credential. `door withdraw: address` revokes it
+for new links. References that were already obtained stay valid until their link ends.
 
-**Between machines.** What goes over a link is encrypted, the secret too,
-and nothing on the way can read it or change it without the link being
-over. A door that is made with `listenOn:` can be reached from its own
-machine alone. To be reached from others it says at which of the machine's
-addresses, `0.0.0.0` being all of them:
+**Between machines.** A link is encrypted and authenticated (Noise NK), the secret included,
+and is closed if anything on the way was altered. `listenOn:` binds the loopback interface.
+To accept connections from other machines, name the interface, or `0.0.0.0` for all:
 
 ```
 door := links listenOn: 7001 host: '192.168.1.20'
@@ -4076,15 +4040,15 @@ door publish: shop as: 'sixteen characters or more'
 Whoever has the key can pass for the door, so it is to be kept as a
 password is.
 
-**Where only `ssh` gets through**, a command's connection will do, with the
-address as it is over there:
+**Through a tunnel.** `open:over:` uses the connection of a command, with the address as it is
+on the remote side:
 
 ```
-links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
-    over: (processes start: 'ssh -W 127.0.0.1:7001 studio.local').
+(links open: 'skep://UJ6zOH1RqDoKFYSZcKZ4cofj9dywzT84tMts6sEvPG8@127.0.0.1:7001/UcYziAqOae40GjutKQVMzA'
+    over: (processes start: 'ssh -W 127.0.0.1:7001 studio.local')) whenResolved: [ :it | shop := it ].
 ```
 
-`open:over:` takes any connection that leads to the door.
+Any connection that leads to the door will do.
 
 **When a link is lost**, because the other environment ended or the network
 went, every promise that waited on it is broken with an error of the kind
@@ -4104,21 +4068,19 @@ can reach one object of this one, and this one holds one of the other's.
 When neither holds anything of the other's the link closes by itself.
 
 A message over a link and its answer take about two tenths of a millisecond
-on one machine, where one to another vat takes a thousandth, so ask for much at once
-rather than for little many times.
+on one machine, two hundred times the cost of one between vats. Prefer one coarse message to
+many fine ones.
 
-### What nobody can guess
+### Random numbers
 
-`random` is the machine's source of it: `random hex: 16` is sixteen bytes
-as hexadecimal digits, `random bytes:` the same as bytes, and `random
-below: 6` a whole number from 0 to 5. It is handed out as the clock is,
-and what it answered is in a journal, so a rerun is the same run.
+`random` is the machine's cryptographic source, and a capability: `random hex: 16` is sixteen
+bytes as hexadecimal digits, `random bytes:` the same as bytes, and `random below: 6` an
+integer from 0 to 5. What it answered is in the journal, so a rerun gives the same numbers.
 
-### An environment that stays up
+### Served environments
 
-A saved image is a system you come back to. A served one is a system that
-never went away: one process holds the environment, and you speak to it from
-anywhere on the machine.
+An image is resumed; a served environment keeps running. One process holds it, and clients on
+the machine evaluate in it through a local socket.
 
 ```
 build/skep --serve /tmp/hive
@@ -4303,9 +4265,8 @@ skep> hive evaluate: 'shop zork'
 
 ## 16. For Smalltalk developers
 
-Everything before this section is Skep under its own names. This one is
-for reading Skep with Smalltalk in your hands: what is the same, what is
-different, and which Smalltalk messages work as they are.
+How Skep relates to Smalltalk: what is the same, what differs, and which Smalltalk messages
+work unchanged.
 
 Much is the same: messages and their three shapes, precedence, cascades,
 blocks, `:=`, `^`, comments in double quotes, `#( )` and `{ }`, a live system
@@ -4334,12 +4295,10 @@ changed while it runs, and a debugger that keeps the failed computation.
 
 ### The wrappers
 
-Where Skep does something under a name of its own, Smalltalk's name for it
-usually works as well. Each of these is a wrapper: a method that sends the
-Skep message and adds nothing. They are kept apart from the rest of the
-system, in `lib/smalltalk.skep`, and nothing else depends on them. An
-object that redefines the Skep message changes what the Smalltalk one does
-too.
+Where Skep has a name of its own, Smalltalk's usually works too. Each of these is a wrapper:
+a method that sends the Skep message and adds nothing. They are in `lib/smalltalk.skep`, and
+nothing else depends on them. An object that overrides the Skep message changes the
+Smalltalk one as well.
 
 | Smalltalk | Skep, which it sends |
 |---|---|
@@ -4587,16 +4546,14 @@ Vats: `spawn:` `start:` (each also with `supervisor:`), `current`, `root`,
 `state` `doing` `waitingOn` `queue` `turns` `heapUsed` `attempts`, `stop`
 `resume` `end`, `fork` `fork:`, `haltOnError:` `halted` `pause`.
 
-## 18. Libraries to build with
+## 18. Libraries
 
-These are in every environment, like the rest of `lib/`.
+These are part of every environment, like the rest of `lib/`, and are written in Skep.
 
 ### Tests
 
-`traits testCase` is SUnit, the framework all the others with a unit in
-their name come from. A test case is an object, and its tests are its
-methods that take nothing and are called `test` and something that begins
-with a capital:
+`traits testCase` follows SUnit, the origin of the xUnit family. A test case is an object,
+and its tests are its unary methods named `test` and a capital:
 
 ```
 shopTests := (|
@@ -4659,8 +4616,8 @@ no time limit has to be guessed.
 
 ### Parsers
 
-`traits parser` makes parsers out of small ones, each an object that can be
-tried by itself. It is the way of PetitParser, for Smalltalk:
+`traits parser` is a library of parser combinators after PetitParser. Each part is an object
+that can be run by itself:
 
 ```
 skep> p := traits parser
@@ -4751,7 +4708,7 @@ skep> e parse: '10 - 2 * -(3 - 4) - 1'
 
 ### HTTP
 
-`http` at the top level asks web servers for things:
+`http`, at the top level, is the client:
 
 ```
 skep> r := http get: 'https://pypi.org/pypi/pip/json'
@@ -4835,8 +4792,8 @@ and then `tools = { tickets }` in an agent.
 
 ### A web server
 
-`web site` makes a site: paths, and a block for each that is given the
-request and answers what is sent back.
+`web site` makes a server: a routing table, in which each path has a block that takes the
+request and answers the response:
 
 ```
 things := traits dictionary new.
@@ -4965,9 +4922,9 @@ reference too, and a tool may answer a promise.
 
 ### Searching
 
-An index finds texts by the words in them, those most like what is asked
-first. Each is put under a key, which is what comes back, with a number
-for how well it fits:
+An index ranks texts by the words they have in common with a query (BM25, with trigram
+similarity for near matches). Each text has a key, which is what a search answers, with a
+score:
 
 ```
 index := traits searchIndex new.
@@ -5000,8 +4957,8 @@ agent's memory (section 13) finds its notes with one.
 
 ## 19. The editor
 
-The environment can be looked at and changed in a browser while it runs. Ask
-for it at the prompt:
+The editor is an outliner of the live system, served to a browser from inside the environment
+it shows. Start it at the prompt:
 
 ```
 skep> shop := (| left := 7. sell: n = ( left := left - n. ^ left ) |).
@@ -5133,10 +5090,9 @@ Things to know:
   environment runs: it can name no primitive.
 - It needs a browser from 2025 or later.
 
-### What an object says of itself
+### Custom views
 
-An object that understands `viewOn:` is asked for what it wants shown above
-its slots:
+An object that understands `viewOn:` describes, as data, what is shown above its slots:
 
 ```
 shop := (|
@@ -5157,8 +5113,8 @@ can be looked at, and `button:sends:` a message for the object.
 
 ### Front ends
 
-The same makes a front end for a program, with a place of its own at the top of
-the page:
+The same interface makes a front end for a program, with its own place at the top of the
+page. The editor renders the description and routes its events to the object:
 
 ```
 fruit := (|
@@ -5210,11 +5166,10 @@ What a view has is data and not markup: the editor shows it in a browser, and
 another program could show it elsewhere. `demos/benchmark` is a whole program
 made like this.
 
-### The same from a program
+### The outliner's interface for programs
 
-What the page shows it has from mirrors, and a program can ask them the
-same. `outline` answers an object as data, and `define:`, `drop:` and
-`evaluate:` do what the buttons do:
+The page gets everything from mirrors, and programs have the same interface. `outline` answers
+an object as data, and `define:`, `drop:` and `evaluate:` do what the buttons do:
 
 ```
 skep> m := traits mirror on: shop.
@@ -5260,8 +5215,9 @@ a promise for 5
 
 ## 20. Packages
 
-A package is a folder of Skep source with a description. An environment runs
-it, and can save what was changed in it since back into its files. Two are in
+A package is a folder of source with a manifest: its name, files, dependencies, the authority
+it asks for, and what it offers. An environment loads it into the running system, or starts
+it in a vat of its own, and can write live changes back into its files. Two are in
 `examples/`; this is a session in a copy of that folder.
 
 ### Loading one
@@ -5363,9 +5319,9 @@ skep> p extensions
 
 ### Changing one
 
-The environment has the objects and the package remembers the text. What was
-changed is found by comparing the two, so it does not matter whether it was
-done at the prompt, in the editor or by a model:
+The environment has the objects, and the package has the text they were made from. Changes are
+found by comparing the two, whether they were made at the prompt, in the editor or by a
+model:
 
 ```
 skep> stock shelf addSlots: (| sellOne = ( ^ self sell: 1 ) |)
@@ -5422,7 +5378,7 @@ when a statement goes wrong, the package stays as it was.
 
 ### Making one
 
-Of what you made at the prompt:
+From objects made at the prompt:
 
 ```
 skep> cup := (| colour = #blue. filled := false. fill = ( filled := true ) |)
@@ -5443,8 +5399,8 @@ cup := (|
 
 ### Filing out and in
 
-A package keeps a tie to its files. To hand something on, or to keep a copy
-of it, it is filed out, as in Smalltalk: a file that stands by itself.
+A package stays connected to its files. To export or archive an object by itself, file it
+out, as in Smalltalk, to a file that is complete in itself:
 
 ```
 skep> packages fileOut: #cup
@@ -5477,3 +5433,28 @@ The same text, for any object, is what a mirror answers to `asSource` and
 others; lists, sets and dictionaries are written as what makes them. An
 object of yours can say what makes it with `storedAs`: an array of texts, each
 followed by a value, as `{ 'traits list withAll: '. self asArray }`.
+
+## 21. Security
+
+The vat is the unit of trust. Code in one vat is mutually trusting; between vats, on one
+machine or over a link, the VM checks every message ("What another vat may call", section
+12). In short, for an object that others will hold a reference to:
+
+- Keep state in slots. No slot can be read or written from outside, whatever its name.
+- Put what others may do into methods, and check their arguments there.
+- Name helper methods with a leading `_`, which makes them private to the vat.
+- Answer values, or objects made to be handed out. A method that answers an inner object hands
+  over the right to call its methods.
+- Give a vat no more than it needs, and a limit: `turnLimit:`, `memoryLimit:` (section 12).
+- Run code of others with `packages start:granting:` and not with `load:` (section 20).
+
+```
+skep> bank := traits vat spawn: (| _gold := 100. gold = ( ^ _gold ) |)
+a far reference
+skep> bank <- gold
+a promise for 100
+skep> bank <- _gold: 0
+a broken promise: '_gold:' is private: a name that begins with _ is for its own vat
+```
+
+[SECURITY.md](SECURITY.md) has the model, its boundaries, and how to report a hole in it.

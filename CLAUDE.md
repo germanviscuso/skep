@@ -116,7 +116,8 @@ lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
 lib/mcpclient.skep  MCP, the side that uses the tools other programs
                 offer, each a command that is started and spoken to
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
-docs/TOUR.md    twenty short sessions to try. `make test` runs those that
+docs/SECURITY.md  the security model: what is isolated, by what, and what is not
+docs/TOUR.md    short sessions to try, three of them attacks on the walls. `make test` runs those that
                 show an answer, and the answer has to be that
 demos/          programs that use many things at once, for who comes new.
                 demos/benchmark is a package with a front end in the editor;

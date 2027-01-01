@@ -649,8 +649,9 @@ blocks := [ :text | | all at end opens |
             all := all , { { typed. shows } } ].
         at := find value: opens value: text value: at ].
     all ].
-"A line without the prompts before it, and with no number for a port."
-answerIn := [ :line | | text at again |
+"A line without the prompts before it, and with no address of a link or number
+ for a port in it, which are never the same twice."
+answerIn := [ :line | | text at again end |
     text := line.
     again := true.
     [ again ] whileTrue: [
@@ -659,8 +660,12 @@ answerIn := [ :line | | text at again |
         (text startsWith: 'skep') ifTrue: [
             at := find value: '> ' value: text value: 1.
             (at > 0 and: [ at < 9 ]) ifTrue: [ text := text copyFrom: at + 2 to: text size. again := true ] ] ].
+    at := find value: '''skep://' value: text value: 1.
+    at = 0 ifFalse: [
+        end := find value: '''' value: text value: at + 1.
+        text := (text copyFrom: 1 to: at) , 'ADDRESS' , (text copyFrom: end to: text size) ].
     at := find value: '127.0.0.1:' value: text value: 1.
-    at = 0 ifTrue: [ text ] ifFalse: [ | end |
+    at = 0 ifTrue: [ text ] ifFalse: [
         end := at + 10.
         [ end <= text size and: [ (text codeAt: end) between: 48 and: 57 ] ] whileTrue: [ end := end + 1 ].
         (text copyFrom: 1 to: at + 9) , 'PORT' , (text copyFrom: end to: text size) ] ].

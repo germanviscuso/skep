@@ -18,6 +18,7 @@ committed and measured. What is done is ticked in the sections below.
    - [x] no way by slots from a built-in object to a mirror, `traits` or a vat
    - [x] every vat only for who holds the environment's port
    - [x] a package in a vat of its own (`packages start:`)
+   - [x] `docs/SECURITY.md`, and attacks to try in `docs/TOUR.md` (22 to 24)
 2. An eye from outside on it, and on the encryption of links.
 3. Packages from an address, or from another environment over a link, by name,
    version and fingerprint. Medium. Then two versions side by side.
