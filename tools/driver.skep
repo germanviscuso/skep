@@ -27,13 +27,10 @@
  what an environment may spend. The first in it is taken when none is named
  and SKEP_MODEL_NAME is not set.
 
- The VM knows nothing about models. What an environment asks is one of two
- things. A request for a method (see lib/agent.skep, `traits
- synthesiser`) is turned into a prompt here, and the method is sent
- back. A conversation with tools to use (lib/task.skep, `traits
- model`) is put into the endpoint's words and what the model says next
- is put back into the environment's. Frames on standard input and output are
- described in src/main.c.
+ What an environment asks, for a method or for what comes next in a
+ conversation, is put into the endpoint's words by `traits chat`
+ (lib/chat.skep), which a program can also use itself, with no driver. Frames
+ on standard input and output are described in src/main.c.
 
  This is a Skep program. It reads the frames with `console`, makes and
  reads JSON with `traits json`, and has `curl` carry the request, run
@@ -43,159 +40,6 @@
  as its input and is to write the endpoint's answer, a line's end, and the
  HTTP status (tests/driver/ has one that needs no network)."
 json := traits json.
-
-primer := 'You write one method for an object in the Skep programming language and
-reply with that method''s source and nothing else: no explanation, no code
-fence.
-
-The request names the selector as a symbol (`#at:put:` means the method
-`at:put:`), says what the method should do when that is known, gives the kind of each argument, and shows the receiver: its slots,
-and the source of the methods it already has. Lines under `examples:` are
-expressions that must be true once your method is in place; each is
-evaluated with the receiver as self, so `(double: 3) = 6` calls your method
-with 3. A line starting `rejected:` says why your previous answer was not
-accepted, and `previous attempt:` shows that answer; fix what the reason
-names. When it names an example by number, that example did not come out
-true. A line starting `about:` says what the receiver is for. When the
-request is of kind `rewrite`, the method exists and is to be written again:
-`reason:` says why and `current:` shows it as it is. Keep what it did
-right and change what the reason names.
-
-Lines under `inherits:` are the messages the receiver understands through
-its parents, each as it is called, with why it is there after a `?` when
-that is known. You may send any of them to `self`.
-
-When the request is of kind `open`, nobody has said what the method should
-do: there is only its name. Look first for a message the receiver already
-understands that does what the name asks, among its own slots and under
-`inherits:`. If there is one, reply with a method that only passes the
-message on to it:
-
-    howMany = ( ^ self size )
-    discard: item = ( ^ self remove: item )
-
-Pass a message on only to one that is listed. If the arguments cannot go on
-exactly as they came (one is left out, their order changes, a value of your
-own goes with them), say what the method should answer: put the reason and
-at least one example between the `=` and the body.
-
-    cost: n = ? ''What n of them cost at 2 each''
-        example: (self cost: 3) = 6
-        ( ^ self price: n at: 2 )
-
-An example is an expression that must come out true with your method in
-place. The word is `example:`, once for each, and it stands before the
-body, never after it. Write a method this way only in that case. When a
-request has an `intent:` line the reason and the examples are known
-already and are kept with your method for you: reply with the method
-alone.
-
-A slot shown as `<far>` holds a reference to an object that lives somewhere
-else. It cannot be sent an ordinary message. Send to it with `<-`, which
-does not wait: `supplier <- order: n` answers a promise for the answer at
-once. Lines under `supplier offers:` are the messages that object
-understands, each as it is called; send it only those. A method that
-only needs to hand the answer on answers the promise:
-
-    restock: n = ( ^ supplier <- order: n )
-
-To do something with the answer when it comes, give the promise a block;
-that answers a promise for what the block answers:
-
-    priceOf: n = ( ^ (supplier <- price) whenResolved: [ :each | each * n ] )
-
-Skep is close to Smalltalk and Self.
-
-A method is written as a slot definition:
-
-    name = ( statements )
-    + other = ( statements )
-    at: index put: value = ( | temp1 temp2 | statements )
-
-Always reply with the whole definition, starting with the method''s name and
-its parameters, then `=`, then the body in parentheses. A body alone is
-rejected. The body has one pair of parentheses round all of its statements:
-do not put a second pair round them, and do not put one round a group of
-statements. Parentheses inside the body go round one expression only.
-
-Statements are separated by full stops. A method answers only what it says
-it answers. A body that is one expression answers it:
-`double: n = ( n * 2 )`. A body of more than one statement answers nil
-unless it says otherwise, so end it with `^ expression`:
-`( | t | t := n * 2. ^ t + 1 )`. `^` also returns early from anywhere in
-the method. A body that is a single assignment answers nil as well; write
-`^ name := expression` or add `^ name` if its value is wanted. Blocks are
-different: a block answers its last statement.
-
-Temporaries are declared once,
-between bars, as the very first thing in the body: `( | a b | ... )`. They
-cannot be declared after a statement, so list at the top every temporary
-the method needs. `name := expression` assigns to a temporary or to one of
-the receiver''s assignable slots.
-
-A bare name is a temporary, an argument, or a message to the receiver, so
-the receiver''s slots are read by name. `self` is the receiver.
-
-Messages: `x foo` (unary), `x + y` (binary), `x at: 1 put: 2` (keyword).
-Unary binds tightest, then binary, then keyword. Binary messages run left
-to right with no arithmetic precedence: write `a + (b * c)`. Use
-parentheses freely.
-
-Literals: 42, 3.14, ''text'' (write '''' for a quote inside), #symbol,
-{1. 2. 3} for an array, [ :x | x + 1 ] for a block, nil, true, false.
-There is no cascade (;), no character literal and no class.
-
-What the built-in values understand is listed here in full. Use nothing
-else on them.
-
-Every value: = ~= == isNil notNil printString asString.
-Numbers: + - * / // % < <= > >= abs negated min: max: between:and: sqrt.
-  `/` answers an integer when the division is exact and a float otherwise;
-  `//` is integer division and `%` the remainder. Integers also understand
-  isEven and asFloat; floats understand truncated.
-Booleans: not, & other.
-Strings: , (joins two strings) size isEmpty at: copyFrom:to: codeAt:
-  asSymbol. Positions start at 1. There is no character type: `text at: i`
-  answers the one-character string at position i, and `text codeAt: i` its
-  number in Unicode. Strings are compared with = and ~= only. A number
-  becomes a string with printString.
-An array is written `{ a. b + 1 }`, with full stops between expressions, or
-`#(1 2 3)` when every element is a literal.
-Arrays: = size isEmpty at: at:put: first last do: collect: select:
-  inject:into:. Two arrays are = when their elements are. Positions start at 1. `{} new: n` answers a new array of n
-  nils. Arrays cannot be joined or grown.
-Blocks: value, value:, value:value:.
-
-Control flow, where every condition must be true or false:
-    cond ifTrue: [ ... ] ifFalse: [ ... ]      either branch may be left out
-    [ cond ] whileTrue: [ ... ]
-    1 to: n do: [ :i | ... ]                   the block is given the index
-    n to: 1 by: -1 do: [ :i | ... ]            the same, counting down
-    n timesRepeat: [ ... ]                     the block is given nothing
-    a and: [ b ]        a or: [ b ]
-
-`to:do:` counts up only: when the end is below the start it runs the block
-no times, so to go backwards use `to:by:do:` with a negative step.
-
-A keyword message cannot be followed directly by another one. Put the
-first in parentheses: `(a and: [ b ]) ifTrue: [ ... ]`. Written without
-them it is a single message, and:ifTrue:, which nothing understands.
-
-There are no global names. The method can use only its arguments, the
-receiver and literals. Names that begin with an underscore are not allowed.
-Define exactly the selector asked for, with a full body.
-
-Examples:
-
-    sumTo: n = ( | total |
-        total := 0.
-        1 to: n do: [ :i | total := total + i ].
-        ^ total )
-
-    shout: text = ( text isEmpty ifTrue: [ ^ '''' ]. ^ text , ''!'' )
-
-    half: n = ( n // 2 )
-'.
 
 carry := 'curl -sS --max-time 300 -H "Content-Type: application/json" ${SKEP_MODEL_KEY:+-H "Authorization: Bearer $SKEP_MODEL_KEY"} --data-binary @- -w "\\n%{http_code}" "${SKEP_MODEL_URL%/}/chat/completions" 2>&1'.
 
@@ -228,175 +72,6 @@ writeFrame := [ :kind :body |
     body lines do: [ :line |
         ((line startsWith: '.') ifTrue: [ '.' , line ] ifFalse: [ line ]) printLine ].
     '.' printLine ].
-
-"Models often wrap code in a fence however firmly they are told not to."
-stripFence := [ :text | | all from to out |
-    all := text trimmed lines.
-    from := 1.
-    to := all size.
-    ((to >= 1) and: [ (all at: 1) startsWith: '```' ]) ifTrue: [
-        from := 2.
-        ((to >= 2) and: [ (all at: to) startsWith: '```' ]) ifTrue: [ to := to - 1 ] ].
-    out := ''.
-    from to: to do: [ :i |
-        i > from ifTrue: [ out := out , '\n' ].
-        out := out , (all at: i) ].
-    out trimmed ].
-
-"A text on one line: every run of spaces and line ends as one space."
-squeeze := [ :text | | out gap c |
-    out := ''.
-    gap := false.
-    1 to: text size do: [ :i |
-        c := text codeAt: i.
-        c <= 32
-            ifTrue: [ gap := out size > 0 ]
-            ifFalse: [
-                gap ifTrue: [ out := out , ' ' ].
-                gap := false.
-                out := out , (text at: i) ] ].
-    out ].
-
-unreachable := 'the model could not be reached: '.
-
-"How many seconds to wait before each further try, when the endpoint says
- that it has too much to do."
-waits := (env value: 'SKEP_MODEL_WAITS').
-waits := (waits isEmpty ifTrue: [ '5 10 20 40 60' ] ifFalse: [ waits ]) copyReplaceAll: ' ' with: '\n'.
-waits := waits lines collect: [ :each | each asInteger ].
-busy := #('429' '502' '503' '504' '529').
-
-"Give the endpoint a body to answer. Answers { 'message'. what the model
- said, as the endpoint puts it. the name of the model that said it. how
- many tokens it took, or nil } or { 'error'. why }."
-carried := [ :place :payload | | sent all status said tries again |
-    tries := 0.
-    [ sent := processes run: place command input: (json write: payload).
-      all := sent lines.
-      again := sent succeeded and: [ all notEmpty and: [ busy includes: all last ] ].
-      again and: [ tries < waits size ] ] whileTrue: [
-        tries := tries + 1.
-        processes run: 'sleep ' , (waits at: tries) printString ].
-    (sent succeeded not or: [ all isEmpty ])
-        ifTrue: [ { 'error'. unreachable , (squeeze value: sent output) } ]
-        ifFalse: [
-            status := all last.
-            said := sent output copyFrom: 1 to: ((sent output size - status size - 1) max: 0).
-            status = '200'
-                ifFalse: [
-                    "The body usually says why: an unknown model name, a bad key."
-                    { 'error'. unreachable , 'HTTP ' , status ,
-                        ' for model ' , place name , ': ' ,
-                        (squeeze value: (said copyFrom: 1 to: (said size min: 400))) } ]
-                ifTrue: [
-                    [ | answer choice |
-                      answer := json parse: said.
-                      choice := (answer at: 'choices') at: 1.
-                      (choice at: 'finish_reason') = 'length'
-                          ifTrue: [ { 'error'. 'the model''s answer was cut off at its limit' } ]
-                          ifFalse: [ { 'message'. choice at: 'message'.
-                              (answer at: 'model') isString ifTrue: [ answer at: 'model' ] ifFalse: [ place name ].
-                              (answer at: 'usage') isJsonObject ifTrue: [ (answer at: 'usage') at: 'total_tokens' ] ifFalse: [ nil ] } ] ]
-                        onError: [ :e | { 'error'. unreachable , e message } ] ] ] ].
-
-"The same, and asked again if what came back says nothing at all: no text,
- and no tool to call. Models do that now and then, and not twice."
-heard := [ :place :payload | | got tries |
-    tries := 0.
-    [ got := carried value: place value: payload.
-      tries := tries + 1.
-      tries < 3 and: [ (got at: 1) = 'message' and: [ isNothing value: (got at: 2) ] ] ] whileTrue: [ ].
-    got ].
-isNothing := [ :message | | text calls |
-    text := [ message at: 'content' ] onError: [ :e | nil ].
-    calls := [ message at: 'tool_calls' ] onError: [ :e | nil ].
-    (text isNil or: [ text isString and: [ text trimmed isEmpty ] ])
-        and: [ calls isNil or: [ calls isArray and: [ calls isEmpty ] ] ] ].
-
-"A body for the endpoint, with its messages still to come."
-payloadFor := [ :place | | body |
-    body := json object: { 'model'. place name }.
-    (place settings includesKey: 'temperature') ifFalse: [ body at: 'temperature' put: 0 ].
-    place settings keysAndValuesDo: [ :key :value |
-        value isNil ifFalse: [ body at: key put: value ] ].
-    body ].
-
-"A request for a method. Answers { 'reply'. the method } or { 'error'. why }."
-complete := [ :place :request | | payload got text |
-    payload := payloadFor value: place.
-    payload at: 'messages' put: {
-        json object: { 'role'. 'system'. 'content'. primer }.
-        json object: { 'role'. 'user'. 'content'. request } }.
-    got := heard value: place value: payload.
-    (got at: 1) = 'error'
-        ifTrue: [ got ]
-        ifFalse: [
-            text := [ (got at: 2) at: 'content' ] onError: [ :e | nil ].
-            text isString
-                ifTrue: [ { 'reply'. stripFence value: text } ]
-                ifFalse: [ { 'error'. unreachable , 'its answer has no text' } ] ] ].
-
-"A message of a conversation in the endpoint's words. It wants the
- arguments of a call as text, and has no word for a tool that failed: the
- text says so."
-outward := [ :m | | o calls |
-    o := json object: { 'role'. m at: 'role'. 'content'. m at: 'text' }.
-    calls := m at: 'calls'.
-    calls notNil ifTrue: [
-        o at: 'tool_calls' put: (calls collect: [ :each | | arguments |
-            arguments := each at: 'arguments'.
-            json object: {
-                'id'. each at: 'id'.
-                'type'. 'function'.
-                'function'. json object: {
-                    'name'. each at: 'name'.
-                    'arguments'. arguments isString
-                        ifTrue: [ arguments ]
-                        ifFalse: [ json write: arguments ] } } ]) ].
-    (m at: 'role') = 'tool' ifTrue: [ o at: 'tool_call_id' put: (m at: 'id') ].
-    o ].
-
-"What the model said, in the environment's words. Arguments that are not a JSON
- object go on as the text they are, for the environment to tell the model."
-inward := [ :message :by :tokens | | calls |
-    calls := message at: 'tool_calls'.
-    json object: {
-        'text'. message at: 'content'.
-        'model'. by.
-        'tokens'. tokens.
-        'calls'. (calls isNil ifTrue: [ {} ] ifFalse: [ calls ]) collect: [ :each | | asked arguments read |
-            asked := each at: 'function'.
-            arguments := asked at: 'arguments'.
-            arguments isString ifTrue: [
-                read := arguments trimmed isEmpty
-                    ifTrue: [ json object ]
-                    ifFalse: [ json parse: arguments ifBad: [ :e | nil ] ].
-                read isJsonObject ifTrue: [ arguments := read ] ].
-            json object: {
-                'id'. each at: 'id'. 'name'. asked at: 'name'. 'arguments'. arguments } ] } ].
-
-"A conversation. Answers { 'reply'. what is said next, as JSON } or
- { 'error'. why }."
-converse := [ :place :request | | asked tools payload got |
-    asked := json parse: (request copyFrom: opening size + 1 to: request size).
-    payload := payloadFor value: place.
-    payload at: 'messages' put: ((asked at: 'messages') collect: outward).
-    tools := asked at: 'tools'.
-    (tools isNil or: [ tools isEmpty ]) ifFalse: [
-        payload at: 'tools' put: (tools collect: [ :each |
-            json object: {
-                'type'. 'function'.
-                'function'. json object: {
-                    'name'. each at: 'name'.
-                    'description'. each at: 'description'.
-                    'parameters'. each at: 'schema' } } ]) ].
-    got := heard value: place value: payload.
-    (got at: 1) = 'error'
-        ifTrue: [ got ]
-        ifFalse: [
-            [ { 'reply'. json write: (inward value: (got at: 2) value: (got at: 3) value: (got at: 4)) } ]
-                onError: [ :e | { 'error'. unreachable , 'its answer makes no sense: ' , e message } ] ] ].
-opening := 'skep converse 1\n'.
 
 command := env value: 'SKEP_MODEL_COMMAND'.
 standIn := command size > 0.
@@ -432,6 +107,8 @@ path size > 0 ifTrue: [
                 fine ifFalse: [ wrong := 'the key of ' , called , ' is not the name of a variable' ] ] ] ] ].
 wrong notNil ifTrue: [ wrong := 'the file of models (' , path , ') cannot be used: ' , wrong ].
 
+waits := env value: 'SKEP_MODEL_WAITS'.
+
 "Where a model is, how it is asked and what it is called there; or a
  text that says why it cannot be asked. `asked` is nil when the environment
  named none."
@@ -461,35 +138,34 @@ place := [ :asked | | called what at known |
             own isNil ifTrue: [ own := json object ].
             (| name = what at: 'name'. settings = own. command = how |) ] ] ] ].
 
-"The name a request asks for in its second line, or nil."
-modelIn := [ :request | | line |
-    line := request lines size > 1 ifTrue: [ request lines at: 2 ] ifFalse: [ '' ].
-    (line startsWith: 'model: ') ifTrue: [ line copyFrom: 8 to: line size ] ifFalse: [ nil ] ].
+names := [
+    wrong isNil ifFalse: [ self error: wrong ].
+    listed isNil
+        ifFalse: [ listed keys ]
+        ifTrue: [ name isEmpty ifTrue: [ {} ] ifFalse: [ { name } ] ] ].
 
-answer := [ :request | | asked there first text |
-    request trimmed = 'skep models 1'
-        ifTrue: [
-            wrong notNil
-                ifTrue: [ { 'error'. wrong } ]
-                ifFalse: [
-                    { 'reply'. json write: (listed notNil
-                        ifTrue: [ listed keys ]
-                        ifFalse: [ name isEmpty ifTrue: [ {} ] ifFalse: [ { name } ] ]) } ] ]
-        ifFalse: [
-            asked := modelIn value: request.
-            there := place value: asked.
-            text := request.
-            asked notNil ifTrue: [
-                "The model is not told what it is called here."
-                first := request indexOf: '\n'.
-                text := (request copyFrom: 1 to: first) ,
-                        (request copyFrom: first + 8 + asked size + 1 to: request size) ].
-            there isString
-                ifTrue: [ { 'error'. there } ]
-                ifFalse: [
-                    ((text startsWith: opening) ifTrue: [ converse ] ifFalse: [ complete ])
-                        value: there value: text ] ] ].
+"How an endpoint is spoken to is in the library (lib/chat.skep); what is
+ different here is which models there are and that a command carries what is
+ said: it writes the answer, a line's end and the status."
+chat := (|
+    parent* = traits chat.
+    there = place.
+    known = names.
+    machine = processes.
+    json = traits json.
+    waits = waits isEmpty
+        ifTrue: [ #(5 10 20 40 60) ]
+        ifFalse: [ (waits copyReplaceAll: ' ' with: '\n') lines collect: [ :each | each asInteger ] ].
+    names = ( known value ).
+    placeOf: asked = ( there value: asked ).
+    pause: seconds = ( machine run: 'sleep ' , seconds printString ).
+    send: payload at: place = ( | sent all |
+        sent := machine run: place command input: (json write: payload).
+        all := sent lines.
+        (sent succeeded and: [ all notEmpty and: [ all last asInteger isInteger ] ]) ifFalse: [ ^ { nil. sent output } ].
+        ^ { all last asInteger. sent output copyFrom: 1 to: ((sent output size - all last size - 1) max: 0) } ).
+|).
 
 [ request := readFrame value. request notNil ] whileTrue: [ | said |
-    said := answer value: request.
+    said := chat answerTo: request.
     writeFrame value: (said at: 1) value: (said at: 2) ].

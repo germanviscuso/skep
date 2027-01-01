@@ -4,8 +4,8 @@
      stock := packages load: 'stock'.     run what is in the folder `stock`
      stock shelf sell: 3.                 what it offers
      p := packages at: 'stock'.           the package itself
-     p changes                            what was changed in the environment
-     since p save                               that, written into its files
+     p changes                            what was changed since, here
+     p save                               that, written into its files
      p revert                             or undone
      p reload                             what was changed in the files since
      packages make: 'stock' of: #(shop)   a new one, of names of the top level

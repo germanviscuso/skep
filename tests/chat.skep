@@ -1,0 +1,111 @@
+"Models at a web address (lib/chat.skep), asked with a key that the
+ environment never has (`http withKey:`). The address is a site of this
+ program's own, which plays the server of models; what is asked of it goes by
+ way of curl, as the key has it."
+traits vat current spare: true.
+"The variable the key is in: one that is surely there, and its value is what
+ has to come."
+variable := 'HOME'.
+value := (processes run: 'printf %s "$HOME"') output.
+"The server of models: it tells what it was asked."
+json := traits json.
+place := web site.
+asked := traits list new.
+busy := (| left := 2. take = ( left := left - 1. ^ left >= 0 ) |).
+place get: '/v1/models' do: [ :r |
+    (r header: 'authorization') = ('Bearer ' , value)
+        ifTrue: [ r json: (json object: { 'data'. { json object: { 'id'. 'maker/small' }. json object: { 'id'. 'maker/large' } } }) ]
+        ifFalse: [ r status: 401 text: 'who are you?' ] ].
+place get: '/plain/models' do: [ :r | r text: 'hello' ].
+say := [ :r :text :more |
+    r json: (json object: {
+        'model'. 'maker/small-2'.
+        'choices'. { json object: { 'finish_reason'. 'stop'. 'message'. json object: { 'role'. 'assistant'. 'content'. text } } }.
+        'usage'. json object: { 'total_tokens'. 12 } , more }) ].
+place post: '/v1/chat/completions' do: [ :r | | it last |
+    it := r json.
+    asked add: it.
+    last := (it at: 'messages') last at: 'content'.
+    (last includesSubstring: 'busy')
+        ifTrue: [ busy take ifTrue: [ r status: 429 text: 'later' ] ifFalse: [ say value: r value: 'now' value: {} ] ]
+        ifFalse: [
+            (last includesSubstring: 'selector: #twice:')
+                ifTrue: [ say value: r value: '```\ntwice: n = ( n * 2 )\n```' value: {} ]
+                ifFalse: [
+                    (it at: 'model') = 'nobody'
+                        ifTrue: [ r status: 400 text: '{"error":\n  "no such model"}' ]
+                        ifFalse: [ say value: r value: 'Paris' value: { 'cost'. 0.25 } ] ] ] ].
+chatting := (|
+    parent* = traits testCase.
+    name = 'chat'.
+    chats = traits chat.
+    models = traits model.
+    agents = traits agent.
+    makers = traits synthesiser.
+    net = http.
+    place = place.
+    asked = asked.
+    key = value.
+    variable = variable.
+    at := nil.
+    vats = traits vat.
+    setUp = ( place listenOn: 0. at := 'http://127.0.0.1:' , place number printString , '/v1/' ).
+    tearDown = ( place close ).
+    chat = ( ^ chats over: ((net at: at) withKey: variable) ).
+    "What asks is in a vat of its own, with what it asks by: this one plays the
+     server."
+    askerOf: c = ( ^ vats spawn: (|
+        chat = c.
+        models = models.
+        agents = agents.
+        names = ( ^ chat names ).
+        ask: text = ( ^ chat ask: text ).
+        try: aString as: aName = ( | t m |
+            m := models on: chat named: aName.
+            t := (| parent* = agents. model = m. intent = 'Answers in one word' |) task: aString.
+            ^ { t run. t tokens. t cost. t conversation last model } ) |) ).
+    "A promise for what went wrong, to see what that says."
+    whyNot: aPromise = ( ^ aPromise whenResolved: [ :x | 'nothing' ] whenBroken: [ :e | e message ] ).
+    testNames = ? 'What is there, asked with the key' (
+        self promise: ((self askerOf: self chat) <- names) equals: { 'maker/small'. 'maker/large' } ).
+    testNoKey = ? 'Without it, and with one that is not set' (
+        self promise: (self whyNot: ((self askerOf: (chats over: (net at: at))) <- names))
+            equals: 'the model could not be reached: HTTP 401: who are you?'.
+        self promise: (self whyNot: ((self askerOf: (chats over: ((net at: at) withKey: 'SKEP_NO_SUCH_KEY'))) <- names))
+            equals: (at copyFrom: 1 to: at size - 4) , ' could not be reached: the environment variable SKEP_NO_SUCH_KEY is not set' ).
+    testPromised = ? 'Carried by curl, an answer can be promised too' (
+        self promise: ((((net at: at) withKey: variable) promised get: 'models') whenResolved: [ :r | (r json at: 'data') size ]) equals: 2 ).
+    testNeverHere = ? 'The key itself is nowhere in what asks, and is no name of a variable' (
+        self assert: self chat web key equals: variable.
+        { 'sk-or-123'. 'A B'. '$X'. ''. '1A'. nil } do: [ :each |
+            self should: [ net withKey: each ] raise: #argument ] ).
+    testAsk = ? 'An agent asks, and knows what it took' (
+        ^ ((self askerOf: self chat) <- try: 'The capital of France?' as: 'maker/small') whenResolved: [ :it | | body |
+            self assert: it equals: { 'Paris'. 12. 0.25. 'maker/small-2' }.
+            body := asked last.
+            self assert: (body at: 'model') equals: 'maker/small'.
+            self assert: (body at: 'temperature') equals: 0.
+            self assert: (((body at: 'messages') at: 1) at: 'content') equals: 'What you are for: Answers in one word\n\nAnswer in plain text.' ] ).
+    testSettings = ? 'Settings go as they are, and nil takes the temperature out' ( | c |
+        c := chats over: ((net at: at) withKey: variable) settings: { 'temperature'. nil. 'max_tokens'. 5 }.
+        ^ ((self askerOf: c) <- try: 'The capital of France?' as: 'maker/small') whenResolved: [ :it |
+            self deny: (asked last includesKey: 'temperature').
+            self assert: (asked last at: 'max_tokens') equals: 5 ] ).
+    testRefused = ? 'What the server says against it is what is said' (
+        self promise: (self whyNot: ((self askerOf: self chat) <- try: 'x' as: 'nobody'))
+            equals: 'the model could not be reached: HTTP 400 for model nobody: {"error": "no such model"}' ).
+    testBusy = ? 'One that has too much to do is asked again' ( | c |
+        c := self chat.
+        c addSlots: (| waits = #(0 0 0) |).
+        ^ ((self askerOf: c) <- try: 'busy?' as: 'maker/small') whenResolved: [ :it | self assert: (it at: 1) equals: 'now' ] ).
+    testMethod = ? 'A method is asked for, and comes without its fence' ( | c |
+        c := self chat named: 'maker/small'.
+        ^ ((self askerOf: c) <- ask: 'selector: #twice:') whenResolved: [ :it |
+            self assert: it equals: 'twice: n = ( n * 2 )'.
+            self assert: (((asked last at: 'messages') at: 1) at: 'content') equals: c primer ] ).
+    testNotAList = (
+        self promise: (self whyNot: ((self askerOf: (chats over: (net at: 'http://127.0.0.1:' , place number printString , '/plain/'))) <- names))
+            equals: 'the model could not be reached: what it answers is no list of models' ).
+|).
+r := (traits testSuite of: { chatting }) run.
+r check.
