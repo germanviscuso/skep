@@ -1,4 +1,4 @@
-Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+Skep 0.3. Type exit or press Ctrl-D to leave.
 skep> (| stock. sell: |)
 skep> error: 'foo' is not understood by an object
   in <top>

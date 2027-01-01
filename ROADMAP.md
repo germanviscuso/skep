@@ -5,56 +5,76 @@ The design behind each item is in `SPEC.md`.
 
 ## What is next, and how large it is
 
-Decided 30 December 2026: the agent library first, in the five steps under
-"L4: libraries". What was set aside for it is listed here so that it is
-come back to, in the order suggested then. The sizes are guesses made
-before the work: *small* is one commit; *medium* a few, with one thing to
-decide; *large* a design to be written in `SPEC.md` first, then several
-pieces that are each committed and measured.
+Written anew 1 January 2027. The sizes are guesses made before the work:
+*small* is one commit; *medium* a few, with one thing to decide; *large* a
+design to be written in `SPEC.md` first, then several pieces that are each
+committed and measured. What is done is ticked in the sections below.
 
-1. **The agent library.** Done, all five steps, and after it the first
-   three of the ideas below. What each left open is under "L4:
-   libraries" and with the ideas.
-2. **A journal on several threads.** Done (30 December 2026). An image
-   on several threads keeps a journal, served or not, and a rerun comes to
-   the same file byte for byte, on as many threads as the run had
-   (`SPEC.md`, Threads, "A journal on several threads"). Left: a journal
-   grows with every message on several threads, and still cannot be cut
-   where a saved image has made it unnecessary; a host without threads
-   cannot rerun one that was kept on several.
-3. **The fixed point.** Done (31 December 2026), and with it the C
-   compiler is gone: 2,176 lines, the largest reduction of C there was.
-   The kernel is compiled by the compiler in Skep, writes the same boot
-   image the C compiler's did, and compiles itself to the same bytes. A
-   build begins with a kernel compiled before and kept as text
-   (`boot/seed.kernel`); what that costs, and what answers it, is in
-   `SPEC.md` ("No compiler in C").
-4. **The compiler in Skep made faster.** Done (31 December 2026). It
-   reads the text once: 0.41 microseconds a character of the kernel's
-   text, 0.9 of dense code, where it was 1.2. Left, if a slow board needs
-   it: about 180 sends a token, most of them reads of its own slots. The
-   JSON reader could read strings with `past:from:` as the compiler does.
-5. **Images that talk to each other.** Done (31 December 2026): "L3" and
-   `SPEC.md` ("Links between images"). A library, with a port for random
-   numbers, a word to the host about what is waited for, writes that do
-   not stop the image, and four functions for encryption added for it.
-   Left, under "L3": messages to
-   promises sent ahead, and two images introduced by a third talking
-   without it.
-6. **The last of the four pieces out of C.** Small. The text of traces
-   and of the journal's listing, and primitives that are only
-   conveniences. The other three are settled: two done, and promises
-   stay in C.
-7. **Small things in the language**, each its own commit:
-   - `super`, or resending a message to a parent from a method that
-     overrides it. Small to medium: a new instruction or primitive, the
-     compiler, the verifier, the debugger's table, the editor's grammar
-   - the fuel a turn has used, readable from Skep. Small; an agent's
-     budget and a rewrite kept only if it is cheaper both want it, so it
-     may come with either
-   - one evaluator for the prompt and the runner. Medium
-   - `deliver:to:with:`, through which every message enters a vat, has
-     never been measured against doing the same in C. Small, to measure
+**The wall around what is loaded**
+
+1. `traits image vats` only for who holds the image's port. Small, and first:
+   today any code can reach every vat and end it. To be decided, since
+   programs may use it without, and the editor does.
+2. A package in a vat of its own (`packages start:`), with nothing but what it
+   was handed. Medium. What makes it safe to run somebody else's.
+3. Packages from an address, or from another image over a link, by name,
+   version and fingerprint. Medium. Then two versions side by side.
+
+**More libraries from elsewhere**, each with its tests, after tests, parsers,
+HTTP and searching:
+
+4. Timers, and a clock that only counts forward. Small to medium: the host has
+   to wake a vat. Much else waits for it (limits on waiting, MCP, links that
+   are opened again, work that is done every so often).
+5. Time zones by name, and durations. Small.
+6. Regular expressions, or a good reason why the parser library does.
+   Medium.
+7. Text: Markdown, CSV, templates for HTML (the editor makes its own).
+   Small each.
+8. Files of a directory served, a file read and written in pieces, watching
+   for a change. Small to medium.
+9. A database: SQLite as a program spoken to first, and by a port if that is
+   too slow. Medium.
+10. What collections and streams of other Smalltalks have and these do not.
+    Small, and as needed.
+11. Likeness of meaning for `lib/search.skep`: vectors from a model, on the
+    board or behind a port. Medium.
+
+**The editor**
+
+12. Code run in a context of the debugger, and breakpoints. Medium: the VM has
+    neither.
+13. Names completed as they are typed. Medium.
+14. Saving the image and leaving, as buttons; the tests of a library run from
+    the page. Small.
+15. An outline of an image over a link; the same outlines at the terminal and
+    in a chat (MCP Apps). Medium.
+
+**The language**
+
+16. `super`, or Self's resend. Small to medium: the compiler, the verifier,
+    the debugger's table, the editor's grammar.
+17. `16rFF`, and names with letters beyond ASCII. Small.
+18. `freeze`, objects that cross as copies, and guards on what a method takes
+    and answers (from E). Large, with lineages (M4).
+19. Types that can be added and are checked apart. Large.
+
+**Under it**
+
+20. An image that outlives a change of the kernel or the VM. Large, and the
+    first thing anybody who keeps one will ask for.
+21. Speed: caches with more than one entry, quick instructions for
+    arithmetic, and then a compiled tier (`RESEARCH.md`). Medium, medium,
+    large.
+22. Edge boards: a build and its measurements on one, and the NPU as an object
+    that is handed over. Medium. It is what the C99 core is for.
+23. The core as WebAssembly, in a browser. Medium ("On other virtual
+    machines").
+24. Looking up a machine's name without holding every vat up; links that send
+    messages ahead (pipelining), and two images introduced by a third.
+    Small, medium, medium.
+25. What is still C and need not be: the text of traces and of the journal's
+    listing. Small.
 
 ## Ideas from other languages (looked at 30 December 2026)
 
@@ -214,8 +234,8 @@ What Skep code can see of the running system, and what it cannot yet.
       VM's instruction set (`_Opcodes`)
 - [x] Where a value's behaviour comes from: `mirror behaviour`,
       `mirror holderOf:`
-- [ ] Evaluating an expression in a context; the line a context is at;
-      breakpoints
+- [x] What a context is at in its text (`lib/place.skep`)
+- [ ] Evaluating an expression in a context; breakpoints
 - [ ] Who is waiting for a halted turn's outcome (the VM knows; Skep code
       cannot ask)
 - [x] Refusing a message from its handler (`refuse:with:`)
@@ -464,8 +484,6 @@ primitives that are only conveniences.
         writes the same seed byte for byte
   - [ ] The seed is 214 KB and changes wholly when it is made anew. If
         that comes to be often, the repository will feel it
-- [ ] The prompt: line editing, history, pastes, the multi-line rule
-      (half of `main.c`). Needs a port for keys and a port for output.
 - [x] Promises: decided 30 December 2026 that they stay in C. They were
       built in Skep and measured first, and that build is kept as a
       proof of concept on the branch `promises-in-skep` (09e539f):
@@ -657,6 +675,8 @@ other kind. The steps, each of which leaves something that can be used:
       or the files reloaded, from the page
 - [x] Smalltalk's commands and their keys: do it, print it, inspect it,
       debug it, accept
+- [x] Filing out and in: an object, a method, the whole top level, the list
+      of changes (`lib/filing.skep`)
 - [x] The message a turn is at, marked in the text of each context
 - [x] `editor open` has the machine's browser open it
 - [ ] And after: an outline of an image over a link; the same outlines at
@@ -681,8 +701,8 @@ a journal records.
 - [ ] Timers, and a clock that only counts forward
 - [x] A command of the machine's run and waited for: `processes run:`
       answers its status, its output and how long it took (`lib/os.skep`)
-- [ ] Processes of the operating system: started, written to, read from,
-      waited for (the model's driver becomes one of these)
+- [x] Processes of the operating system: started, written to, read from
+      (`processes start:`). The model's driver is not yet one of these
 - [x] Sockets: `sockets` listens and connects, over TCP or at a path; a
       vat that accepts or reads and finds nothing waits by itself and
       the others run (`lib/net.skep`; `SPEC.md`, "Sockets")
@@ -695,8 +715,6 @@ a journal records.
       holds the whole socket port in a slot (needs facets, with `freeze`)
 - [x] A command given a text to read (`processes run:input:`), and the
       program's own standard input a line at a time (`console readLine`)
-- [ ] What a script is told: the words after its name on the command
-      line, and the environment
 - [ ] The threads the image runs on, and which vat each holds
 - [ ] Who is speaking to a served image (`--serve`): the host knows, the
       image does not
@@ -1094,7 +1112,5 @@ host's compiler for nothing. Weighed against what Skep is:
 
 - Errors can be caught but there is no cleanup on the way out of an
   abandoned block.
-- The string library is thin: no reverse, no search, no comparison with
-  `<`. Strings are bytes, so `at:` splits characters outside ASCII.
 - No licence has been chosen.
 - The syntax is a placeholder. See the open decisions in `SPEC.md`.

@@ -10,6 +10,44 @@ A skep is a woven straw beehive: one container holding a colony.
 This document records what has been decided, what is implemented, and what
 is still open. `ROADMAP.md` tracks progress.
 
+### Where it comes from
+
+What was taken, and where in this document it is.
+
+- **Smalltalk** (Kay, Ingalls, Goldberg and others, 1972 on). Objects and
+  messages for everything, conditions and loops included; blocks that are
+  closures and return from where they were written; the image as the program,
+  and a system that is changed while it runs; contexts as objects, and with
+  them a debugger that goes on from an error ("Halted turns"); methods kept
+  with their source; the workspace's commands; filing out and in. Its syntax,
+  but for objects. Not its classes, its globals, or `self` as the answer of a
+  method that names none. Its names work where Skep has others
+  (`lib/smalltalk.skep`).
+- **Self** (Ungar, Smith, 1986 on). Prototypes: slots, parents, cloning, and
+  no difference between reading a slot and sending a message (section 2).
+  Mirrors, so that looking inside is a right apart. The outliner. In the VM,
+  maps, and caches at each send. Not its copying down, nor its compilers.
+- **E** (Miller, Barnes and others, 1997 on). The vat and its turns; `<-` and
+  promises, which pass messages on and can break; object capabilities, and
+  with them no global names and no powers that are not handed over (section
+  8); what an object answers about itself to those who hold it (`offers`);
+  addresses that are the right to an object ("Links between images"). Left
+  for later: messages sent ahead to a promise's place, objects that travel as
+  copies, guards, and facets made easy.
+- **Erlang**. Supervisors and what they hear of; a heap for each, collected
+  alone; messages that are copied; a turn set down after so much work. Not its
+  processes, which are one loop each: a vat holds many objects, and a turn is
+  atomic.
+- **From languages for agents**, read on 30 December 2026: a value of the kind
+  asked for, from Jac; answers that stay as objects under a name, and code as
+  what a model does, from tacit; asking a person once, from Quasar; kinds of
+  errors, from Zero; bytes checked before they are believed, from Goose. From
+  Unison and Jacquard, a method known by its hash, which is planned. What each
+  became and what was left is in `ROADMAP.md` ("Ideas from other languages").
+- **Libraries** say in their own section whose ideas they are: SUnit (Beck),
+  PetitParser (Renggli), BM25, Noise (Perrin), and Monocypher (Vaillant), whose
+  code is in `src/monocypher.c` under its own licence.
+
 ## 1. Decisions
 
 | Area | Decision | Reason |
@@ -3867,6 +3905,16 @@ reference to be given back. Who has a turn go on becomes that turn, so what
 the desk asked for may never be answered; it asks for the turns again at
 once, which the vat gets to when the turn has stopped or is over.
 
+**Filing out and in** (`lib/filing.skep`) is for source that stands by itself,
+where a package has files it is tied to. An object is written by the writer
+packages have, a method as an `addSlots:` to the object, which has to be found
+from the top level by slots alone (a path that sends messages could make
+another object each time). The changes are written as statements that do them
+again. A file that exists and says something else is never written over: in a
+folder of source, `shop.skep` may be somebody's work. Filing in is a statement
+of the workspace like any other, so an error in the file halts there and the
+rest can go on.
+
 **The commands** are Smalltalk's, with its keys: do, print, inspect, debug,
 accept. The page sends where the selection begins and ends, and the desk
 takes from the text what is meant: what is selected, or the statement around
@@ -4118,15 +4166,13 @@ it would be a port, and an index of the same messages over it.
 
 ## 9. Planned, not built
 
-**The debugger, the rest.** Evaluating an expression in a context. The
-line a context is at. Stopping at a chosen place (breakpoints). `thisContext`. A halted turn reachable from another vat as a far
-reference. Telling a supervisor that a vat it supervises has halted.
+**The debugger, the rest.** Evaluating an expression in a context. Stopping
+at a chosen place (breakpoints). `thisContext`. Telling a supervisor that a
+vat it supervises has halted.
 
-**Vats, the rest of M2.** A scheduler with several threads, one vat on at
-most one of them. `freeze` and a space of frozen objects all vats can read,
-which will let the kernel be shared instead of copied and let records
-cross between vats without becoming far references. Quotas for memory and
-fuel. Telling a supervisor when a vat it supervises ends.
+**Vats, the rest of M2.** `freeze`, which will let records cross between vats
+without becoming far references. Telling a supervisor when a vat it supervises
+ends.
 
 **Persistence, the rest of M3.** Dropping the part of a journal that a
 saved image has made unnecessary. Stopping a rerun at a count of fuel, in
@@ -4134,12 +4180,11 @@ the middle of a turn, and stepping back from there. The journal as objects
 Skep code can read. Starting straight from a saved image, without first
 making a main vat. Saving the image when the VM itself has to stop.
 
-**Lineages and remote vats (M4).** Versioned frozen traits with upgrade
-turns. A transport that carries the same eventual sends between machines,
-content-addressed frozen objects, references that break visibly on partition.
+**Lineages (M4).** Versioned frozen traits with upgrade turns, and
+content-addressed frozen objects.
 
-**Environment.** A headless image with a wire protocol for inspect, evaluate
-and send, exposed over MCP as well, with a web or terminal front end.
+**Environment.** The editor's outlines over a link, at a terminal and in a
+chat.
 
 ## 10. Open decisions
 
@@ -4191,18 +4236,13 @@ and send, exposed over MCP as well, with a web or terminal front end.
 - A request to a port that was open when the image was saved, or when a
   journaled program stopped, is made again, so the outside may see it
   twice.
-- At the prompt the host turns halting off and on around showing each
-  result, and each of those is a journal entry. A prompt written in Skep
-  will not need them.
-
 - The prompt reads keys itself only while a line is being entered. What
   is typed while a statement runs is kept, but the terminal handles it in
   its own line mode until the next prompt, so text arrives whole and
   arrow keys among it do not work.
-- The debugger cannot evaluate an expression inside a context, and a
-  context does not say which line it is at. Stepping stops at sends and at
-  turns of a loop, which includes reading a slot and every send inside the
-  kernel's own methods.
+- The debugger cannot evaluate an expression inside a context. Stepping
+  stops at sends and at turns of a loop, which includes reading a slot and
+  every send inside the kernel's own methods.
 - A context's variable names are the first given to each place. Blocks
   compiled in line that follow one another share places, so the second
   one's variables show under the first one's names.
@@ -4214,9 +4254,6 @@ and send, exposed over MCP as well, with a web or terminal front end.
   receiver keeps refilling it.
 - One epoch for the whole vat: any change to any object's slots, or to any
   parent, empties every cache.
-- A method owns its caches. That is correct while a method belongs to one
-  vat. Frozen methods shared between vats (M2) must not be written by any
-  of them, so the caches will move to a per-vat table keyed by send site.
 - `addSlots:` is still an ordinary message that any holder of an object
   can send. Changing an object's structure should need a mirror, as reading
   it already does.
@@ -4230,11 +4267,8 @@ and send, exposed over MCP as well, with a web or terminal front end.
   and so no examples.
 - An example's arguments and expected value are whatever the expression
   computes; there is no shorter notation for a table of cases.
-- One thread runs every vat unless more are asked for, and then a
-  journal cannot be kept (section 8, Threads).
-- An object another vat has been given a reference to is kept for as long
-  as its vat lives. Releasing exports needs the two vats to agree that no
-  reference is left.
+- Objects of two vats that refer to each other are kept for as long as both
+  vats live: exports are given up by counting ("Giving up exports").
 - An ended vat leaves a record of about 8 KB behind, because far
   references and vat objects name vats by number.
 - A supervisor is not told when a vat it supervises ends.
@@ -4244,7 +4278,6 @@ and send, exposed over MCP as well, with a web or terminal front end.
   KB, and its collector copies that at every collection from then on.
 - A value nested more than 4,000 levels deep (a long linked list held
   through slots, say) cannot be copied into another vat.
-- Skep code cannot make a promise of its own and settle it later.
 - The command-line host finishes everything one statement started before
   it reads the next, so a script cannot yet have two statements' work
   interleave.

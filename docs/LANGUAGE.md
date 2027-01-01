@@ -4,8 +4,16 @@ A tutorial: how to write Skep and how it behaves. Every example here was
 run, and what it prints is shown as it came out. `SPEC.md` has the design
 and the reasons for it; this document is for writing programs.
 
-The syntax is a placeholder and will change. The behaviour described here
-is what the system does today.
+Skep will look familiar to some. Its messages, blocks, image and debugger are
+**Smalltalk**'s (section 16 is for who knows it). Its objects are **Self**'s:
+slots and parents, and no classes (sections 5 to 8). What runs at the same
+time is **E**'s: vats, `<-`, promises, and that a program can do only what it
+was handed (sections 9 and 12); supervisors are **Erlang**'s. What it has for
+models (section 13) took something from the languages made for agents lately.
+The README says what came from where, and what is different here.
+
+The syntax may still change. The behaviour described here is what the system
+does today.
 
 Contents
 
@@ -28,7 +36,8 @@ Contents
 17. [What the built-in values understand](#17-what-the-built-in-values-understand)
 18. [Libraries to build with](#18-libraries-to-build-with): tests, parsers, HTTP, a web server, searching
 19. [The editor](#19-the-editor), in a browser
-20. [Packages](#20-packages): source with a name, which an image runs, changes and writes again
+20. [Packages](#20-packages): source with a name, which an image runs, changes and saves again;
+    and filing out and in
 
 ## 1. Starting
 
@@ -4013,7 +4022,7 @@ is a prompt for the served image, with the line editor and its history:
 
 ```
 $ build/skep --ask /tmp/hive
-Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+Skep 0.3. Type exit or press Ctrl-D to leave.
 skep> shop stock
 3
 skep> p := (traits vat spawn: (| twice: n = ( n * 2 ) |)) <- twice: 21.
@@ -4965,8 +4974,15 @@ open as the top level they have. Beside the changes each says what it has
 that its files do not, with *Save*, *Revert*, and *Reload* for when
 the files were edited elsewhere.
 
+**Files.** *File out*, beside a name of the top level, at the bottom of that
+outline for all of them, and in a method that is open, writes source to a file
+in the folder the image runs in (section 20, "Filing out and in"). *File in* at
+the top lists the files of Skep there, and in the folders around; open one to
+read it, and *File in* beneath it runs it.
+
 **Changes** lists all that was done from the page, statements too, the
-newest first. A change to a slot shows how it was written before and after,
+newest first. *File out* there writes them, the oldest first, as statements
+that do it all again in another image. A change to a slot shows how it was written before and after,
 and can be put back. `editor changes` answers a promise for the same as
 data: for each `{ when. where. the slot. before. after }`, when being
 microseconds since 1970. The image is what holds your program. Save it
@@ -5207,6 +5223,37 @@ cup := (|
     fill = ( filled := true ).
 |).
 ```
+
+### Filing out and in
+
+A package keeps a tie to its files. To hand something on, or to keep a copy
+of it, it is filed out, as in Smalltalk: a file that stands by itself.
+
+```
+skep> packages fileOut: #cup
+'cup.skep'
+skep> packages fileOut: #fill of: 'cup'
+'cup-fill.skep'
+```
+
+The first has the statement that makes `cup` again, and the second one method,
+of an object found from the top level by the names of slots (`'shop shelf'`,
+`'traits integer'`):
+
+```
+cup addSlots: (|
+    fill = ( filled := true ).
+|).
+```
+
+`fileOut: #(cup plate)` puts several into one file and `fileOut:to:` says which
+file. Without that it is a new one, in the folder `skep` was started in: a file
+that is there and says something else is left alone, and the new one has a
+number (`cup-2.skep`). What no text can make is left out, and the file says so.
+
+`packages fileIn: 'cup.skep'` runs a file's statements at the top level, as if
+they were typed there, and answers how many there were. At one that goes wrong
+it stops, and can go on from the debugger.
 
 The same text, for any object, is what a mirror answers to `asSource` and
 `asSource: #cup`. An object that several have is written once and named by the

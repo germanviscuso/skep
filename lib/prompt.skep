@@ -127,7 +127,7 @@ traits promptTerminal addSlots: (|
     consoles = traits console.
     editors = traits lineEditor.
     vats = traits vat.
-    banner = 'Skep 0.3 (M2). Type exit or press Ctrl-D to leave.'.
+    banner = 'Skep 0.3. Type exit or press Ctrl-D to leave.'.
 
     start: aPort image: anImagePort listener: aListener kept: aCount = (
         console := consoles on: aPort.

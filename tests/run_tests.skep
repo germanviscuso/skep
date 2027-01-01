@@ -501,7 +501,7 @@ refused := there value: '-e "[ traits host run: lobby how: ''e'' ] onError: [ :e
 "A prompt is part of its image. Saved from inside, the image goes on at
  the prompt it had, in a program that prompts; in one that is given
  something to run, the prompt stays as it was and shows nothing."
-banner := 'Skep 0.3 (M2). Type exit or press Ctrl-D to leave.\n'.
+banner := 'Skep 0.3. Type exit or press Ctrl-D to leave.\n'.
 typed := [ :arguments :text |
     (processes run: 'cd ' , (quoted value: tmp) , ' && ' , (quoted value: abin) , ' ' , arguments , ' 2>&1'
         input: text) output ].

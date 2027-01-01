@@ -15,7 +15,7 @@ error: line 1: expected an expression
 error: this would not be a method the VM can run: in <top> at 4: it names a primitive, which only trusted code may
 2
 {2. 4}
-Skep 0.3 (M2). Type exit or press Ctrl-D to leave.
+Skep 0.3. Type exit or press Ctrl-D to leave.
 skep> 2
 skep> a promise
 skep> a promise for 42
