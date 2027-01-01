@@ -25,8 +25,13 @@
          v heading: 'Stock'.
          v row: 'Left' is: left.
          v text: 'Closed on Mondays'.
-         v button: 'Sell one' sends: #sellOne )."
-traits addSlots: (| view = (| |) |).
+         v button: 'Sell one' sends: #sellOne ).
+
+ The same makes a front end: a view has fields to write in, lists to choose
+ from and the like, all as data too, and `editor show: shop as: 'The shop'`
+ gives the object a place of its own in the editor. One whose parent is
+ `traits panel` can say `changed` when there is something else to see."
+traits addSlots: (| view = (| |). panel = (| |) |).
 
 traits mirror addSlots: (|
     "The object that is called `traits` everywhere, for the text of a slot:
@@ -147,8 +152,28 @@ traits mirror addSlots: (|
         (self kind == #object and: [ (self holderOf: #viewOn:) notNil ]) ifFalse: [ ^ nil ].
         v := views for: self.
         ^ [ subject viewOn: v. v rows ] onError: [ :e | { { #text. 'viewOn: went wrong: ' , e message } } ] ).
-    "What a button of its view does."
-    press: selector = ( subject perform: selector with: {}. ^ nil ).
+    "What a button of its view does. One that takes something is given what
+     came with the button, `{ it }`, or else what is written in the fields of
+     the view: a dictionary, made of an array with { a name. a text } for
+     each."
+    press: selector = ( ^ self press: selector with: nil fields: {} ).
+    press: selector with: given fields: pairs = ( | all |
+        (self takes: selector) ifFalse: [ subject perform: selector with: {}. ^ nil ].
+        given isNil ifFalse: [ subject perform: selector with: given. ^ nil ].
+        all := dictionaries new.
+        pairs do: [ :each | all at: (each at: 1) put: (each at: 2) ].
+        subject perform: selector with: { all }.
+        ^ nil ).
+    dictionaries = traits dictionary.
+    takes: selector = ( ^ selector asString endsWith: ':' ).
+    "Whoever shows the object wants to hear when it is another: see `traits
+     panel`. One that has nothing to tell is asked now and then."
+    watch: aDesk at: aNumber = (
+        (self kind == #object and: [ (self holderOf: #watch:at:) notNil ]) ifTrue: [ subject watch: aDesk at: aNumber ].
+        ^ nil ).
+    unwatch: aNumber = (
+        (self kind == #object and: [ (self holderOf: #unwatch:) notNil ]) ifTrue: [ subject unwatch: aNumber ].
+        ^ nil ).
 
     "Give the subject the slots that a text has, written as between (| and
      |). Answers what became of each: { its name. how it was written, or nil
@@ -318,9 +343,76 @@ traits view addSlots: (|
     add: row = ( rows := rows , { row }. ^ self ).
     heading: aString = ( self add: { #heading. aString asString asText } ).
     text: aString = ( self add: { #text. aString asString asText } ).
-    "A value under a name: it can be looked into."
-    row: label is: value = ( self add: { #row. label asString asText. mirror shown: value most: mirror mostText. mirror on: value } ).
-    "A button that sends the object a message without arguments."
-    button: label sends: selector = ( self add: { #button. label asString asText. selector } ).
+    "A value under a name: it can be looked into. A text is shown as it reads,
+     and not as it is written in Skep."
+    row: label is: value = (
+        self add: { #row. label asString asText.
+            (value isString and: [ value isSymbol not ])
+                ifTrue: [ (value asText copyFrom: 1 to: (value asText size min: mirror mostText)) copyReplaceAll: '\n' with: ' ' ]
+                ifFalse: [ mirror shown: value most: mirror mostText ].
+            mirror on: value } ).
+    "A button that sends the object a message. One that ends in a colon is
+     given what is written in the fields, a dictionary with a text under each
+     name; or what is given here, which has to cross to who shows it and
+     back."
+    button: label sends: selector = ( self add: { #button. label asString asText. selector. nil } ).
+    button: label sends: selector with: value = ( self add: { #button. label asString asText. selector. { value } } ).
+    "A line to write in, under a name, with what is in it now."
+    field: aName is: aString = ( ^ self field: aName is: aString hint: aName ).
+    field: aName is: aString hint: aHint = (
+        self add: { #field. aName. aString asString asText. aHint asString asText } ).
+    "What the block puts here belongs together: Enter in a field presses the
+     first button that is with it, and that is given these fields alone."
+    form: aBlock = ( | before |
+        before := rows.
+        rows := {}.
+        aBlock value.
+        rows := before , { { #form. rows } }.
+        ^ self ).
+    "One of many: each a value, or { a value. what is shown. and at the end of
+     the line }. The object is sent the message with the value that was
+     taken."
+    choose: selector from: things = ( ^ self choose: selector from: things chosen: nil ).
+    choose: selector from: things chosen: value = (
+        self add: { #choice. selector. things collect: [ :each | self choice: each chosen: value ] } ).
+    choice: each chosen: value = ( | all |
+        all := each isArray ifTrue: [ each ] ifFalse: [ { each } ].
+        ^ {
+            all at: 1.
+            (all size > 1 ifTrue: [ all at: 2 ] ifFalse: [ all at: 1 ]) asString asText.
+            (all size > 2 ifTrue: [ all at: 3 ] ifFalse: [ '' ]) asString asText.
+            (all at: 1) = value } ).
+    "How far something has come."
+    progress: n of: total = ( self add: { #progress. n. total } ).
+    "Lines of texts under their names, a line being an array."
+    table: lines headed: names = (
+        self add: { #table. names collect: [ :each | each asString asText ].
+            lines collect: [ :line | line collect: [ :each | each asString asText ] ] } ).
+    "What went wrong, to be seen as that."
+    trouble: aString = ( self add: { #trouble. aString asString asText } ).
     printString = ( 'a view' ).
+|).
+
+"The parent of an object that is a front end: it has a place of its own in the
+ editor (`editor show: it as: 'A name'`), says what is to be seen there
+ (`viewOn:`), and sends itself `changed` when that is another. It may be in
+ any vat, and whoever shows it may be in any other."
+traits panel addSlots: (|
+    mirrors = traits mirror.
+    "Who is to hear of it, each { a reference. the number it knows this by }."
+    watchers = {}.
+    watch: aDesk at: aNumber = (
+        ((mirrors on: self) names includes: #watchers) ifFalse: [ self addSlots: (| watchers := {} |) ].
+        self watchers: watchers , { { aDesk. aNumber } }.
+        ^ nil ).
+    unwatch: aNumber = (
+        watchers isEmpty ifFalse: [ self watchers: (watchers reject: [ :each | (each at: 2) = aNumber ]) ].
+        ^ nil ).
+    changed = (
+        watchers do: [ :each | ((each at: 1) <- panelChanged: (each at: 2)) whenBroken: [ :e | nil ] ].
+        ^ self ).
+    "What a mirror on it answers, for who has it from another vat and no
+     mirror there."
+    said = ( ^ (mirrors on: self) said ).
+    press: selector with: given fields: pairs = ( ^ (mirrors on: self) press: selector with: given fields: pairs ).
 |).

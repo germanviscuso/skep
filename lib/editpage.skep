@@ -22,13 +22,17 @@ traits editorPage addSlots: (|
 <header id="top"></header>
 <main>
 <nav id="vats"></nav>
-<div><section id="found"></section><section id="files"></section><section id="turns"></section><section id="panes"></section></div>
+<div><section id="ending"></section><section id="panels"></section><section id="found"></section><section id="files"></section><section id="turns"></section><section id="panes"></section></div>
 <aside><section id="work"></section><section id="changes"></section></aside>
 </main>
 <p id="gone" hidden>The environment does not answer. This page goes on when it does.</p>
 </body>
 </html>
 '.
+
+    "The same with nothing but the panels, for who uses a program that has a
+     front end and does not look into it."
+    panels = ( ^ page copyReplaceAll: '<html lang="en">' with: '<html lang="en" class="alone">' ).
 
     script = '"use strict";
 
@@ -93,6 +97,11 @@ events.addEventListener("part", (e) => {
   now.innerHTML = it.html;
   become(old, now);
   show();
+});
+events.addEventListener("over", () => {
+  events.close();
+  gone.textContent = "This environment was shut down.";
+  gone.hidden = false;
 });
 events.onopen = () => { gone.hidden = true; };
 events.onerror = () => { gone.hidden = false; };
@@ -318,6 +327,30 @@ button.row .value { white-space: pre; overflow: hidden; text-overflow: ellipsis;
 button.row.code { grid-template-columns: 14px minmax(0, 1fr) max-content; }
 button.row.vat { grid-template-columns: max-content minmax(0, 1fr) max-content; }
 .open { padding: 4px 0 8px 22px; }
+.list { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
+button.row.pick { grid-template-columns: 12px minmax(0, 1fr) max-content; padding: 4px 8px; align-items: center; }
+.list button.row:first-child { border-top: 0; }
+.dot { width: 10px; height: 10px; border: 1px solid var(--dim); border-radius: 50%; }
+[aria-pressed=true] .dot { background: var(--mark); border-color: var(--mark); }
+[aria-pressed=true] { color: var(--mark); }
+.button { margin-right: 6px; }
+.panel p { margin: 6px 0; }
+.field { display: inline-flex; flex-direction: column; vertical-align: bottom; margin-right: 6px; font-size: 12px; max-width: 100%; }
+.field .edit.line { width: auto; min-width: 22ch; max-width: 100%; }
+.card .acts:has(.field) { align-items: flex-end; }
+.panel h2 { margin: 14px 0 6px; }
+.panel .head { margin-bottom: 2px; }
+.progress { display: flex; gap: 10px; align-items: center; }
+progress { flex: 1; height: 10px; accent-color: var(--mark); }
+table { border-collapse: collapse; width: 100%; margin: 6px 0; }
+th, td { text-align: left; padding: 4px 12px 4px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
+th { font-weight: 600; color: var(--dim); border-top: 0; white-space: nowrap; }
+a.bare { color: var(--dim); text-decoration: none; padding: 0 4px; }
+a.bare:hover { color: var(--text); }
+.alone nav, .alone aside, .alone #found, .alone #files, .alone #turns, .alone #panes, .alone a.bare,
+.alone header > :not(b, .keep) { display: none; }
+.alone main { display: block; max-width: 760px; margin: 0 auto; }
+.alone .keep { margin-left: auto; }
 .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; align-items: baseline; }
 .edit { font: 12.5px/1.55 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--back); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; min-height: 32px; tab-size: 4; }

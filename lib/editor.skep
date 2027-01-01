@@ -5,6 +5,8 @@
      editor address          http://localhost:8017/?key=...
      editor opensBrowser: false      to be told only
      editor changes          a promise for all that was changed with it
+     editor show: shop as: 'The shop'      an object with a place of its own
+     editor hide: 'The shop'
      editor close
 
  It shows objects as outlines, which is how Self has it: a slot to a line,
@@ -23,7 +25,12 @@
  commands among it. So the site listens on this machine alone, and is only for
  who comes with the key that is in its address, once; the browser keeps it. The
  text of objects is never taken for HTML, and the page may fetch nothing from
- elsewhere."
+ elsewhere.
+
+ What an object of the program says of itself (`viewOn:`, lib/view.skep) can
+ have a place at the top of the page, with what is written and pressed there:
+ a front end, without a line of HTML. What the object wants shown is data, so
+ another than this editor can show it too."
 traits addSlots: (| editor = (| |). editorDesk = (| |). editorPane = (| |). painter = (| |) |).
 
 "What the top level has under the name `editor`."
@@ -37,7 +44,7 @@ traits editor addSlots: (|
      handed, and is shown apart."
     on: aLobby = (
         (| parent* = proto. lobby = aLobby. desk := nil. given = aLobby slotNames.
-           address := nil. opensBrowser := true |) ).
+           address := nil. opensBrowser := true. panels := {} |) ).
     open = ( self openOn: 8017 ).
     openOn: aNumber = ( | key ticket |
         desk isNil ifTrue: [
@@ -47,6 +54,9 @@ traits editor addSlots: (|
             desk <- main: vats current evaluator: (evaluators on: lobby)
                 lobby: lobby given: given mirror: (mirrors on: lobby) clock: lobby clockPort ].
         (lobby understands: #packages) ifTrue: [ desk <- packages: lobby packages ].
+        (lobby understands: #environmentPort) ifTrue: [ desk <- mayEnd: lobby environmentPort ].
+        panels do: [ :each | desk <- panel: (each at: 2) as: (each at: 1) ].
+        panels := {}.
         key := lobby random hex: 16.
         ticket := lobby random hex: 16.
         (desk <- listenOn: aNumber key: key sockets: lobby sockets port)
@@ -71,6 +81,21 @@ traits editor addSlots: (|
             [ -n "$DISPLAY$WAYLAND_DISPLAY" ] && command -v xdg-open > /dev/null || exit 1
             $(command -v setsid) xdg-open "$u" > /dev/null 2>&1 < /dev/null &') succeeded ).
     close = ( desk isNil ifFalse: [ desk <- close ]. address := nil. ^ self ).
+    "Give an object a place of its own on the page, under a name, where what it
+     says of itself is shown and what it offers can be pressed. It may be one
+     of another vat, if that has `traits panel` for a parent."
+    show: anObject as: aString = ( | it |
+        it := self shown: anObject.
+        desk isNil ifFalse: [ desk <- panel: it as: aString. ^ self ].
+        panels := (panels reject: [ :each | (each at: 1) = aString ]) , { { aString. it } }.
+        ^ self ).
+    hide: aString = (
+        panels := panels reject: [ :each | (each at: 1) = aString ].
+        desk isNil ifFalse: [ desk <- hide: aString ].
+        ^ self ).
+    shown: anObject = ( | m |
+        m := mirrors on: anObject.
+        ^ (m kind == #far or: [ m kind == #promise ]) ifTrue: [ anObject ] ifFalse: [ m ] ).
     "Each as { when, in microseconds since 1970. where. what. how it was
      written before. and after }: the oldest first."
     changes = ( ^ desk isNil ifTrue: [ {} <- yourself ] ifFalse: [ desk <- changes ] ).
@@ -157,6 +182,24 @@ traits painter addSlots: (|
             attribute: 'aria-label' is: aHint; attribute: 'data-hint' is: aHint;
             attribute: 'class' is: 'edit line'; attribute: 'data-name' is: aName; attribute: 'data-key' is: aName;
             raw: '></div>' ).
+    "The same with a text in it, which is no Skep."
+    line: aName hint: aHint text: aText saved: aNumber = (
+        ^ self raw: '<div contenteditable="plaintext-only" spellcheck="false" role="textbox" data-line data-plain';
+            attribute: 'aria-label' is: aHint; attribute: 'data-hint' is: aHint;
+            attribute: 'class' is: 'edit line'; attribute: 'data-name' is: aName; attribute: 'data-key' is: aName;
+            attribute: 'data-rev' is: aText hash printString; attribute: 'data-saved' is: aNumber printString;
+            raw: '>'; say: aText; raw: '</div>' ).
+    "One of a list, of which one is chosen."
+    pick: isChosen key: aKey inside: inside does: aBlock = (
+        acts add: aBlock.
+        self raw: '<button type="button" class="row pick"'; attribute: 'data-key' is: aKey;
+            attribute: 'aria-pressed' is: (isChosen ifTrue: [ 'true' ] ifFalse: [ 'false' ]);
+            attribute: 'data-act' is: region , ' ' , version printString , ' ' , acts size printString; raw: '>'.
+        inside value.
+        ^ self raw: '</button>' ).
+    "How far something has come, as a bar."
+    progress: n of: total = (
+        ^ self raw: '<progress'; attribute: 'value' is: n printString; attribute: 'max' is: total printString; raw: '></progress>' ).
     "What is written inside belongs to the buttons inside."
     form: aKey do: aBlock = (
         self raw: '<div data-form'; attribute: 'data-key' is: aKey; raw: '>'.
@@ -197,12 +240,13 @@ traits editorDesk addSlots: (|
     files = traits editorPage.
     jsons = traits json.
     sources = traits sourceReader.
-    regions = #('top' 'vats' 'found' 'files' 'turns' 'panes' 'work' 'changes').
+    regions = #('top' 'ending' 'panels' 'vats' 'found' 'files' 'turns' 'panes' 'work' 'changes').
     "How many results of the workspace are kept on the page, and changes."
     most = 20.
     "And how many of those that have or send a message."
     mostFound = 100.
-    new = ( | a b c d e f g h i |
+    new = ( | a b c d e f g h i j k |
+        j := lists new. k := dictionaries new.
         a := lists new. b := lists new. c := lists new. d := lists new.
         e := dictionaries new. f := dictionaries new. g := dictionaries new. h := dictionaries new. i := dictionaries new.
         ^ (| parent* = proto. site := nil. key := nil. ticket := nil.
@@ -224,7 +268,15 @@ traits editorDesk addSlots: (|
              "The folder that is looked at: { its path. the folders in it. the
               files of Skep. the one that is open, or nil. its text }."
              folder := nil.
+             "The objects that have a place of their own, the last first; the
+              number the last was given; what the buttons of that part did
+              when it was painted before."
+             front = j. lastPanel := 0. past = k.
+             "The environment, if it may be saved and ended from here, and
+              whether that is being asked about."
+             whole := nil. ending := false.
              showsAll := false |) ).
+    mayEnd: aPort = ( whole := environments on: aPort. self show: 'top' ).
     main: aVat evaluator: anEvaluator lobby: aLobby given: names mirror: aMirror clock: aPort = (
         given := names , #(#doIt).
         mainVat := aVat.
@@ -242,6 +294,7 @@ traits editorDesk addSlots: (|
         site := (webs on: (socketMaker on: aPort)) site.
         site guard: [ :r | self stranger: r ].
         site get: '/' do: [ :r | self said: files page type: 'text/html; charset=utf-8' to: r ].
+        site get: '/panels' do: [ :r | self said: files panels type: 'text/html; charset=utf-8' to: r ].
         site get: '/script.js' do: [ :r | self said: files script type: 'text/javascript; charset=utf-8' to: r ].
         site get: '/style.css' do: [ :r | self said: files style type: 'text/css; charset=utf-8' to: r ].
         site get: '/events' do: [ :r | self welcome: r events ].
@@ -290,16 +343,21 @@ traits editorDesk addSlots: (|
         aStream event: (jsons object: { 'id'. aRegion. 'html'. (painted at: aRegion) at: 2 }) named: 'part' ).
     "What was pressed: `region version number`. A page may press what has
      changed since; that is not what it meant."
-    do: it = ( | words painting n |
+    do: it = ( | words painting n acts |
         ((it isJsonObject and: [ (it at: 'act') isString ])) ifFalse: [ ^ nil ].
         (it at: 'act') = 'look' ifTrue: [ ^ self look ].
         words := ((it at: 'act') copyReplaceAll: ' ' with: '\n') lines.
         words size = 3 ifFalse: [ ^ nil ].
         painting := painted at: (words at: 1) ifAbsent: [ ^ nil ].
-        (words at: 2) asInteger = (painting at: 1) ifFalse: [ ^ nil ].
+        n := (words at: 2) asInteger.
+        acts := n = (painting at: 1) ifTrue: [ painting at: 3 ] ifFalse: [
+            "A panel may change all the time, and what is pressed there is a
+             message, which means the same a moment later."
+            (words at: 1) = 'panels' ifFalse: [ ^ nil ].
+            past at: n ifAbsent: [ ^ nil ] ].
         n := (words at: 3) asInteger.
-        (n between: 1 and: (painting at: 3) size) ifFalse: [ ^ nil ].
-        ((painting at: 3) at: n) value: ((it at: 'fields') isJsonObject ifTrue: [ it at: 'fields' ] ifFalse: [ jsons object ]).
+        (n between: 1 and: acts size) ifFalse: [ ^ nil ].
+        (acts at: n) value: ((it at: 'fields') isJsonObject ifTrue: [ it at: 'fields' ] ifFalse: [ jsons object ]).
         ^ nil ).
 
     "Paint a part of the page, and send it if it is not what the page has.
@@ -315,12 +373,17 @@ traits editorDesk addSlots: (|
             ^ nil ].
         painter := self paint: aRegion version: (was at: 1) + 1.
         painted at: aRegion put: { (was at: 1) + 1. painter contents. painter acts }.
+        (aRegion = 'panels' and: [ (was at: 3) notNil ]) ifTrue: [
+            past at: (was at: 1) put: (was at: 3).
+            past removeKey: (was at: 1) - 50 ifAbsent: [ nil ] ].
         (readers select: [ :each | each gone ]) asArray do: [ :each | readers remove: each ].
         readers do: [ :each | self send: aRegion to: each ].
         ^ nil ).
     paint: aRegion version: aNumber = ( | p |
         p := painters for: aRegion version: aNumber.
         aRegion = 'top' ifTrue: [ self paintTop: p ].
+        aRegion = 'ending' ifTrue: [ self paintEnding: p ].
+        aRegion = 'panels' ifTrue: [ front do: [ :each | self paintPanel: each on: p ] ].
         aRegion = 'vats' ifTrue: [ self paintVats: p ].
         aRegion = 'found' ifTrue: [ self paintFound: p ].
         aRegion = 'files' ifTrue: [ self paintFiles: p ].
@@ -335,8 +398,105 @@ traits editorDesk addSlots: (|
         self lookAtVats.
         self lookAtTurns.
         self lookAtPackages.
+        front do: [ :each | self refreshPanel: each ].
         panes do: [ :each | self refresh: each ].
         ^ nil ).
+
+    "------------------------------------------------------------ panels"
+
+    "An object of the program with a place of its own. What is given is a
+     mirror on it, or a reference to one of another vat, which answers the
+     same (`traits panel`)."
+    panel: aReference as: aName = ( | it |
+        self hide: aName.
+        lastPanel := lastPanel + 1.
+        it := (| number = lastPanel. path = aName. mirror = aReference. isMain = false.
+                 rows := nil. asking := false. again := false. saved := 0. trouble := nil |).
+        front add: it at: 1.
+        (aReference <- watch: self at: lastPanel) whenBroken: [ :e | nil ].
+        ^ self refreshPanel: it ).
+    hide: aName = (
+        (front select: [ :each | each path = aName ]) asArray do: [ :each |
+            front remove: each.
+            (each mirror <- unwatch: each number) whenBroken: [ :e | nil ] ].
+        ^ self show: 'panels' ).
+    panelChanged: aNumber = (
+        front do: [ :each | each number = aNumber ifTrue: [ self refreshPanel: each ] ].
+        ^ nil ).
+    "However often it changes, it is asked once at a time."
+    refreshPanel: it = (
+        it asking ifTrue: [ it again: true. ^ nil ].
+        it asking: true.
+        (it mirror <- said)
+            whenResolved: [ :rows | it rows: (rows ifNil: [ { { #text. 'It does not say what there is to see of it: `viewOn:`.' } } ]). self panelSaid: it ]
+            whenBroken: [ :e | it trouble: e message. self panelSaid: it ].
+        ^ nil ).
+    panelSaid: it = (
+        it asking: false.
+        self show: 'panels'.
+        it again ifTrue: [ it again: false. self refreshPanel: it ].
+        ^ nil ).
+    paintPanel: it on: p = (
+        p tag: 'div' class: 'card panel' key: 'panel' , it number printString do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: nil say: it path.
+                p tag: 'span' class: 'end' do: [
+                    p raw: '<a class="bare" href="/panels" target="_blank" title="The panels alone, in a page of their own">On its own</a>'.
+                    p aside: 'Close' does: [ :f | self hide: it path ] ] ].
+            it trouble isNil ifFalse: [ p tag: 'p' class: 'bad' say: it trouble ].
+            it rows isNil ifFalse: [ p form: 'panel' do: [ self paintSaid: it rows of: it on: p ] ] ] ).
+    "The names of the fields in a view."
+    fieldsIn: rows = ( ^ rows inject: {} into: [ :all :row |
+        (row at: 1) == #field ifTrue: [ all , { row at: 2 } ] ifFalse: [
+            (row at: 1) == #form ifTrue: [ all , (self fieldsIn: (row at: 2)) ] ifFalse: [ all ] ] ] ).
+    "Send what a button says, with what is written in the fields if it is
+     given nothing else. What was written is the object's from then on, which
+     says what is in them now."
+    press: selector with: given in: rows of: it fields: f = ( | pairs |
+        pairs := {}.
+        given isNil ifTrue: [
+            (self fieldsIn: rows) do: [ :name | | text |
+                text := f at: name asString.
+                text isString ifTrue: [ pairs := pairs , { { name. text } } ] ].
+            pairs isEmpty ifFalse: [ it saved: it saved + 1 ] ].
+        (it mirror <- press: selector with: given fields: pairs)
+            whenResolved: [ :x | it trouble: nil. self pressed: it ]
+            whenBroken: [ :e | it trouble: e message. self pressed: it ].
+        ^ nil ).
+    pressed: it = ( ^ (front includes: it) ifTrue: [ self refreshPanel: it ] ifFalse: [ self refresh: it ] ).
+
+    "------------------------------------------------------------ the end"
+
+    "What is here ends when the program does. It can be saved first, and gone
+     on from."
+    paintEnding: p = (
+        ending ifFalse: [ ^ nil ].
+        p tag: 'div' class: 'card' key: 'ending' do: [
+            p tag: 'div' class: 'head' do: [
+                p tag: 'b' class: nil say: 'Shut down this environment?'.
+                p tag: 'span' class: 'end' do: [ p aside: 'Close' does: [ :f | ending := false. self show: 'ending' ] ] ].
+            p tag: 'p' class: nil say: 'Everything that runs in it ends, for everybody who uses it. Saved to a file, it goes on from there when it is loaded:'.
+            p tag: 'pre' class: nil say: 'build/skep --load work.image -e "editor open"'.
+            p form: 'ending' do: [
+                p tag: 'div' class: 'acts' do: [
+                    p line: 'file' hint: 'The file' text: 'work.image' saved: 0.
+                    p button: 'Save' does: [ :f | self saveTo: (f at: 'file') then: false ].
+                    p button: 'Save and shut down' does: [ :f | self saveTo: (f at: 'file') then: true ].
+                    p button: 'Shut down without saving' does: [ :f | self shutDown ] ] ] ] ).
+    saveTo: aName then: isLast = ( | name isLater |
+        name := (aName isString ifTrue: [ aName ] ifFalse: [ '' ]) trimmed.
+        name isEmpty ifTrue: [ ^ self complain: 'a file to save to has a name' ].
+        ending := false.
+        self show: 'ending'.
+        isLater := [ whole save: name ] onError: [ :e | ^ self complain: e message ].
+        "(The one that was loaded from the file goes on here too.)"
+        isLater ifTrue: [ ^ nil ].
+        isLast ifTrue: [ ^ self shutDown ].
+        ^ self result: 'saved in ' , name ok: true ).
+    "Once every page has been told."
+    shutDown = (
+        ^ (promises all: (readers asArray collect: [ :each | each event: '1' named: 'over' ])) whenResolved: [ :x | whole exit ] ).
+    promises = traits promise.
 
     "------------------------------------------------------------ the top"
 
@@ -350,7 +510,10 @@ traits editorDesk addSlots: (|
                 folder isNil ifTrue: [ self open: '.' ] ifFalse: [ folder := nil. self show: 'files' ] ] ].
         p form: 'find' do: [
             p line: 'message' hint: 'Find a message: sell:'.
-            p button: 'Find' does: [ :f | self find: (f at: 'message') ] ] ).
+            p button: 'Find' does: [ :f | self find: (f at: 'message') ] ].
+        whole isNil ifFalse: [
+            p tag: 'span' class: 'keep' do: [
+                p button: 'Shut down' does: [ :f | ending := ending not. self show: 'ending' ] ] ] ).
     seek: aPromise with: aBlock as: aPath isMain: aBoolean = ( ^ self seek: aPromise with: aBlock as: aPath isMain: aBoolean in: nil ).
     seek: aPromise with: aBlock as: aPath isMain: aBoolean in: aVat = (
         (aPromise whenResolved: aBlock)
@@ -757,23 +920,47 @@ traits editorDesk addSlots: (|
         p tag: 'div' class: 'acts' key: 'given' do: [
             p aside: (showsGiven ifTrue: [ 'Hide what was there from the start' ] ifFalse: [ 'Show ' , (entries size - own size) printString , ' that were there from the start' ])
                 does: [ :f | showsGiven := showsGiven not. self show: 'panes' ] ] ).
-    "What the object says of itself (viewOn:)."
+    "What the object says of itself (viewOn:), in an outline or a panel."
     paintSaid: rows of: pane on: p = (
         rows do: [ :row | | what |
             what := row at: 1.
             what == #heading ifTrue: [ p tag: 'h2' class: nil say: (row at: 2) ].
             what == #text ifTrue: [ p tag: 'p' class: nil say: (row at: 2) ].
+            what == #trouble ifTrue: [ p tag: 'p' class: 'bad' say: (row at: 2) ].
             what == #button ifTrue: [
-                p tag: 'span' class: nil do: [
-                    p button: (row at: 2) does: [ :f |
-                        self heed: (pane mirror <- press: (row at: 3)) of: pane do: [ :x | nil ] ] ] ].
+                p tag: 'span' class: 'button' do: [
+                    p button: (row at: 2) does: [ :f | self press: (row at: 3) with: (row at: 4) in: rows of: pane fields: f ] ] ].
+            what == #field ifTrue: [
+                p tag: 'span' class: 'field' do: [
+                    p tag: 'span' class: 'dim' say: (row at: 4).
+                    p line: (row at: 2) asString hint: (row at: 4) text: (row at: 3) saved: pane saved ] ].
+            what == #form ifTrue: [
+                p form: 'form' do: [ p tag: 'div' class: 'acts' do: [ self paintSaid: (row at: 2) of: pane on: p ] ] ].
+            what == #progress ifTrue: [
+                p tag: 'p' class: 'progress' do: [
+                    p progress: (row at: 2) of: (row at: 3).
+                    p tag: 'span' class: 'dim' say: (row at: 2) printString , ' of ' , (row at: 3) printString ] ].
+            what == #choice ifTrue: [
+                p tag: 'div' class: 'list' key: 'list-' , (row at: 2) asString do: [
+                    (row at: 3) doWithIndex: [ :each :i |
+                        p pick: (each at: 4) key: 'pick-' , (each at: 2)
+                            inside: [
+                                p tag: 'span' class: 'dot' say: ''.
+                                p tag: 'span' class: nil say: (each at: 2).
+                                p tag: 'span' class: 'dim' say: (each at: 3) ]
+                            does: [ :f | self press: (row at: 2) with: { each at: 1 } in: rows of: pane fields: f ] ] ] ].
+            what == #table ifTrue: [
+                p tag: 'table' class: nil do: [
+                    p tag: 'tr' class: nil do: [ (row at: 2) do: [ :each | p tag: 'th' class: nil say: each ] ].
+                    (row at: 3) do: [ :line |
+                        p tag: 'tr' class: nil do: [ line do: [ :each | p tag: 'td' class: nil say: each ] ] ] ] ].
             what == #row ifTrue: [
                 p button: [
                         p tag: 'span' class: nil say: ''.
                         p tag: 'span' class: nil say: (row at: 2).
                         p tag: 'span' class: 'value' say: (row at: 3) ]
                     class: 'row' key: 'said-' , (row at: 2) hint: nil
-                    does: [ :f | self look: (row at: 4) as: pane path , ', ' , (row at: 2) isMain: pane isMain after: pane ] ] ] ).
+                    does: [ :f | self look: (row at: 4) as: pane path , ', ' , (row at: 2) isMain: pane isMain after: ((panes includes: pane) ifTrue: [ pane ]) ] ] ] ).
     paintEntry: entry of: pane on: p = ( | place label isCode text |
         place := entry at: 1.
         isCode := (entry at: 2) == #method or: [ (entry at: 2) == #unwritten ].

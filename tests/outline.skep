@@ -60,7 +60,7 @@ outlines := (|
         self assert: (it at: 1) equals: { #heading. 'Stock' }.
         self assert: ((it at: 2) copyFrom: 1 to: 3) equals: { #row. 'Left'. '7' }.
         self assert: ((it at: 2) at: 4) title equals: '7'.
-        self assert: (it at: 3) equals: { #button. 'Sell'. #sellOne }.
+        self assert: (it at: 3) equals: { #button. 'Sell'. #sellOne. nil }.
         m press: #sellOne.
         self assert: shop left equals: 6 ).
     testNobodyIsAsked = ? 'An object that passes on whatever it is sent, or fails at it, is shown all the same' ( | it |

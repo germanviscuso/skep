@@ -1,0 +1,155 @@
+"Front ends: what an object of a program says of itself, with fields to write
+ in and lists to choose from, in a place of its own on the editor's page
+ (lib/view.skep, `traits panel`; lib/editor.skep). As in desk.skep the page is
+ a stand-in that keeps what it is sent."
+traits vat current spare: true.
+given := lobby slotNames.
+"What is shown: a shop where one looks for something and takes it."
+makeShop := [ (|
+    parent* = traits panel.
+    all = { 'apple'. 'pear'. 'grape'. 'plum' }.
+    part := ''.
+    taken := nil.
+    done := 0.
+    viewOn: v = (
+        v heading: 'What there is'.
+        v form: [
+            v field: #part is: part hint: 'Part of a name'.
+            v button: 'Look' sends: #look: ].
+        v choose: #take: from: self found chosen: taken.
+        v progress: done of: 4.
+        v table: { { 'apple'. 3 }. { 'a <b>'. 1 } } headed: #('What' 'Left').
+        v button: 'Buy two' sends: #buy: with: 2.
+        v button: 'Break' sends: #break.
+        taken isNil ifFalse: [ v trouble: 'you have to pay for ' , taken ] ).
+    found = ( ^ (all select: [ :each | each includesSubstring: part ]) collect: [ :each | { each. each , 's'. each size } ] ).
+    look: fields = ( part := fields at: #part. self changed ).
+    take: aName = ( taken := aName. self changed ).
+    buy: n = ( done := done + n. self changed ).
+    break = ( self error: 'it broke' ).
+|) ].
+page := (|
+    parts := nil.
+    gone := false.
+    dictionaries = traits dictionary.
+    new = ( | d | d := dictionaries new. ^ (| parent* = self. parts := d. gone := false |) ).
+    event: it named: aName = ( aName = 'part' ifTrue: [ parts at: (it at: 'id') put: (it at: 'html') ]. ^ (true <- yourself) ).
+    close = ( gone := true ).
+|).
+showing := (|
+    parent* = traits testCase.
+    name = 'panels'.
+    desks = traits editorDesk.
+    evaluators = traits evaluator.
+    mirrors = traits mirror.
+    vats = traits vat.
+    json = traits json.
+    top = lobby.
+    given = given.
+    pages = page.
+    maker = makeShop.
+    port = clockPort.
+    desk := nil.
+    seen := nil.
+    shop := nil.
+    setUp = (
+        shop := maker value.
+        desk := desks new.
+        desk main: vats current evaluator: (evaluators on: top) lobby: top given: given mirror: (mirrors on: top) clock: port.
+        seen := pages new.
+        desk welcome: seen ).
+    until: aBlock = ( ^ self until: aBlock left: 5000 ).
+    until: aBlock left: n = (
+        aBlock value ifTrue: [ ^ self ].
+        n = 0 ifTrue: [ ^ self error: 'it did not come to that' ].
+        ^ self <- until: aBlock left: n - 1 ).
+    part: aName = ( ^ seen parts at: aName ifAbsent: [ '' ] ).
+    shows: aString = ( ^ self until: [ (self part: 'panels') includesSubstring: aString ] ).
+    lacks: aString = ( ^ self until: [ ((self part: 'panels') includesSubstring: aString) not ] ).
+    "What the button with this on it, or in it, tells when it is pressed."
+    actOf: label in: html = ( | at to |
+        at := html indexOf: '>' , label , '<'.
+        at = 0 ifTrue: [ ^ self error: 'no button ' , label , ' in ' , html ].
+        [ (html copyFrom: at to: at + 9) = 'data-act="' ] whileFalse: [ at := at - 1 ].
+        to := html indexOf: '"' from: at + 10.
+        ^ html copyFrom: at + 10 to: to - 1 ).
+    act: aString with: fields = ( desk do: (json object: { 'act'. aString. 'fields'. json object: fields }) ).
+    press: label with: fields = ( self act: (self actOf: label in: (self part: 'panels')) with: fields ).
+    press: label = ( self press: label with: {} ).
+    testView = ? 'A view is data: each thing in it an array' ( | rows |
+        rows := (mirrors on: shop) said.
+        self assert: (rows at: 2) equals: { #form. { { #field. #part. ''. 'Part of a name' }. { #button. 'Look'. #look:. nil } } }.
+        self assert: ((rows at: 3) at: 3) first equals: { 'apple'. 'apples'. '5'. false }.
+        self assert: (rows at: 4) equals: { #progress. 0. 4 }.
+        self assert: ((rows at: 5) at: 3) first equals: { 'apple'. '3' }.
+        self assert: (rows at: 6) equals: { #button. 'Buy two'. #buy:. { 2 } } ).
+    testPress = ? 'A message that takes something gets what came with the button, or the fields' ( | m |
+        m := mirrors on: shop.
+        m press: #look: with: nil fields: { { #part. 'ap' } }.
+        self assert: shop found size equals: 2.
+        m press: #take: with: { 'grape' } fields: { { #part. 'zz' } }.
+        self assert: shop taken equals: 'grape'.
+        self assert: shop part equals: 'ap' ).
+    testHere = ? 'An object of this vat: fields, a list, what goes wrong' (
+        desk panel: (mirrors on: shop) as: 'The shop'.
+        ^ (self shows: 'apples') whenResolved: [ :x |
+            self assert: ((self part: 'panels') includesSubstring: '<td>a &lt;b&gt;</td>').
+            self assert: ((self part: 'panels') includesSubstring: '<progress value="0" max="4">').
+            self press: 'Look' with: { 'part'. 'pl'. 'from'. 3 }.
+            (self lacks: 'pears') whenResolved: [ :y |
+                self assert: ((self part: 'panels') includesSubstring: 'data-saved="1">pl</div>').
+                self press: 'plums'.
+                (self shows: 'you have to pay for plum') whenResolved: [ :z |
+                    self assert: ((self part: 'panels') includesSubstring: 'aria-pressed="true"').
+                    self press: 'Break'.
+                    (self shows: '<p class="bad">it broke</p>') whenResolved: [ :w |
+                        self press: 'Buy two'.
+                        (self shows: '>2 of 4<') whenResolved: [ :v | self lacks: 'it broke' ] ] ] ] ] ).
+    testFar = ? 'One of another vat, which says by itself that it has changed' ( | v |
+        v := vats start: shop.
+        desk panel: v root as: 'The shop'.
+        ^ (self shows: 'apples') whenResolved: [ :x |
+            v root <- buy: 3.
+            (self shows: '>3 of 4<') whenResolved: [ :y |
+                self press: 'pears'.
+                (self shows: 'you have to pay for pear') whenResolved: [ :z |
+                    desk hide: 'The shop'.
+                    self assert: (self part: 'panels') equals: ''.
+                    (v root <- watchers) whenResolved: [ :all | v end. self assert: all isEmpty ] ] ] ] ).
+    testOften = ? 'What was pressed on a panel that has changed since is done all the same' ( | act |
+        desk panel: (mirrors on: shop) as: 'The shop'.
+        ^ (self shows: 'apples') whenResolved: [ :x |
+            act := self actOf: 'Buy two' in: (self part: 'panels').
+            shop buy: 1.
+            (self shows: '>1 of 4<') whenResolved: [ :y |
+                self deny: act equals: (self actOf: 'Buy two' in: (self part: 'panels')).
+                self act: act with: {}.
+                (self shows: '>3 of 4<') whenResolved: [ :z | nil ] ] ] ).
+    testAgain = ? 'A name has one panel, and one with nothing to say says that' (
+        desk panel: (mirrors on: shop) as: 'It'.
+        desk panel: (mirrors on: (| a = 1 |)) as: 'It'.
+        ^ (self shows: 'It does not say what there is to see of it') whenResolved: [ :x |
+            self assert: shop watchers isEmpty.
+            self assert: desk front size equals: 1 ] ).
+    testOutline = ? 'The same view in an outline' (
+        top addSlots: (| shelf := nil |).
+        top shelf: shop.
+        desk look: (mirrors on: shop) as: 'shelf' isMain: true after: nil.
+        ^ (self until: [ (self part: 'panes') includesSubstring: 'apples' ]) whenResolved: [ :x |
+            self act: (self actOf: 'Look' in: (self part: 'panes')) with: { 'part'. 'pl' }.
+            self until: [ ((self part: 'panes') includesSubstring: 'pears') not ] ] ).
+    testShutDown = ? 'The environment is saved and ended from the page, when that was said twice' ( | told |
+        told := traits list new.
+        desk mayEnd: (| told = told. ask: a = ( told add: a. ^ '' ) |).
+        self act: (self actOf: 'Shut down' in: (self part: 'top')) with: {}.
+        self assert: told isEmpty.
+        self act: (self actOf: 'Save' in: (self part: 'ending')) with: { 'file'. ' a.image ' }.
+        self assert: told asArray equals: { 'save a.image' }.
+        self assert: (self part: 'ending') equals: ''.
+        self act: (self actOf: 'Shut down' in: (self part: 'top')) with: {}.
+        self act: (self actOf: 'Shut down without saving' in: (self part: 'ending')) with: {}.
+        ^ (self until: [ told size = 2 ]) whenResolved: [ :x | self assert: told last equals: 'exit' ] ).
+    traits = traits.
+|).
+r := (traits testSuite of: { showing }) run.
+r check.
