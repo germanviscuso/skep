@@ -19,6 +19,7 @@ A skep is a woven straw beehive: one container, holding a colony.
 - [A tour](#a-tour)
 - [How it is made](#how-it-is-made)
 - [Documents](#documents)
+- [Licence](#licence)
 
 ## Where it comes from
 
@@ -302,3 +303,10 @@ runner among them.
 - [`CLAUDE.md`](CLAUDE.md): a map of the source, its commands, and the rules
   that keep it right, for people and for coding agents
 - [`editors/vscode`](editors/vscode): colours for `.skep` files
+
+## Licence
+
+MIT (`LICENSE`), with parts from elsewhere under their own: today that is
+Monocypher, under BSD-2-Clause or CC0. What may come in, and how it is marked,
+is in [`THIRD-PARTY.md`](THIRD-PARTY.md): as in Pharo, that includes parts
+under the Apache License 2.0.

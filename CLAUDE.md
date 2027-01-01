@@ -385,6 +385,13 @@ another.
 names. Never run it against a paid endpoint without being asked to, and
 never commit `.env.local` or anything under `tests/live/out/`.
 
+## Code from elsewhere
+
+Skep is under the MIT License. A part that is ported or copied keeps its own
+(MIT, BSD, CC0 or Apache 2.0, nothing that reaches the rest), says at the top
+of its file where it is from, whose it is and what was changed, and has a
+line in `THIRD-PARTY.md`, in the same commit.
+
 ## Tools are Skep programs
 
 A new tool or script is written in Skep and run by `build/skep`, with
