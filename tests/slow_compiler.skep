@@ -7,11 +7,19 @@ walk := (|
     compiler = traits compiler.
     same := 0.
     wrong := 0.
+    "8 among the flags says that a method is closed to other vats, which is no
+     part of its text."
+    opened: parts = (
+        (parts at: 4) >= 8 ifTrue: [ parts at: 4 put: (parts at: 4) - 8 ].
+        (parts at: 6) isArray ifTrue: [
+            (parts at: 6) do: [ :each |
+                (each isArray and: [ (each at: 1) == #method ]) ifTrue: [ self opened: (each at: 2) ] ] ] ).
     all: aMirror = (
         aMirror names do: [ :name |
             (aMirror kindOf: name) == #method ifTrue: [ self method: name of: aMirror ] ] ).
     method: name of: aMirror = ( | theirs mine |
         theirs := aMirror partsOf: name.
+        self opened: theirs.
         mine := [ (((compiler slots: (theirs at: 8)) at: 6) at: 1) at: 2 ] onError: [ :e | e message ].
         mine = theirs
             ifTrue: [ same := same + 1 ]

@@ -61,7 +61,7 @@ What was taken, and where in this document it is.
 | Isolation | One vat per agent. A vat is a heap, a mailbox and one thread of control. | No data races, per-agent memory and CPU accounting, and an agent that can be saved or moved on its own. |
 | Sends | Synchronous inside a vat. Between vats, only eventual sends that return a promise. | A network call can never look like a local one. |
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
-| Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is to be the sandbox for code written by a model, and has a hole today (section 11). |
+| Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model (section 8, "The wall between vats"). |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
 | A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the environment, the compiler, the prompt and the editor included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (the files of `kernel/`), in Smalltalk's sense of the word; making an environment from it is the bootstrap. |
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
@@ -273,7 +273,13 @@ Rules worth knowing:
   `( | a b | ... )` with code after it is a method with temporaries.
 - Slot values are computed where the literal is written, each time it runs.
 - Write a space before the parent marker's `=`: `parent* = traits object`.
-- Names starting with `_` are primitives and are for the kernel.
+- `_` and a capital begins the name of a primitive, which only the kernel, the
+  libraries and a program's own file can name. `_` and anything else is a
+  name like any other, and private to its vat ("The wall between vats").
+- An object may have a slot `x := 0` and a method `x: n = ( ... )`. The message
+  `x:` runs the method, and the assignment `x := 1` sets the slot, whichever was
+  written first. (Until January 2027 the one written first had both: the method
+  was never run, or called itself for ever.)
 - Strings accept `''` for a quote and the escapes `\n`, `\t`, `\r`, `\\`.
 - Indexing is 1-based.
 - There is no character type. `'hello' at: 1` is the string `'h'`;
@@ -399,6 +405,9 @@ Where more than one names the same there is a reason:
   `break:` both name `_Resolver:Settle:With:`; if they went through a third
   method, whoever settled a promise twice would be shown that method too.
 - *Two kinds of value share one* (`_StrSize`, for strings and symbols).
+- *`_Traits` is named wherever a library needs what has power*, a mirror or the
+  vats. A method that answered it, or a slot that held it, would give it to
+  whoever has the object ("The wall between vats", 2).
 - *What the thing says of itself is not to be asked.* A mirror, the
   synthesiser and a link look at objects they know nothing about, some of
   which answer every message; so they use `_SlotAt:` and `_Kind`. Others ask
@@ -1425,7 +1434,7 @@ doing, and stop or end it. Nobody gets it by being sent a far reference.
 v := traits vat start: proto.       the vat; spawn: answers v root instead
 v root                              a far reference to its first object
 traits vat current                  the vat this code is running in
-traits environment vats                   every vat in the environment that has not ended
+environment vats                   every vat in the environment that has not ended
 v traits                            a far reference to the object `traits` there
 ```
 
@@ -1441,6 +1450,7 @@ v traits                            a far reference to the object `traits` there
 | `collections` | how often its memory has been collected |
 | `exports`, `pending` | how many of its objects other vats can refer to; how many of its promises wait on another vat |
 | `supervisor` | who is told of its errors |
+| `started` | the vats it started or had copied that have not ended |
 
 So while an agent waits for a model, another vat can see that it is
 `#waiting` on `#model` in the middle of `#greet:`. A vat sees selectors,
@@ -1462,14 +1472,14 @@ at the copy; and it is why nobody gets the vat with a far reference. For the
 VM it is the reference with number 0, which every vat answers to without its
 table of exports knowing of it: nothing to count, to save or to give up.
 
-`traits environment` is the whole environment: whoever holds it holds every
-vat. Like `traits vat`, it can be named only where `traits` can, which is at
-the top level, so anything else has it only if it was handed it.
+`environment`, which the host hands the top level, is the whole of it: whoever
+holds it holds every vat. What makes it so is the port it has, which
+`_EnvironmentVats` asks for; `traits environment` alone answers none.
 
 ### The wall between vats
 
-Decided 1 January 2027, and being built in this order. What is ticked in
-`ROADMAP.md` ("The wall around what is loaded") is there; the rest is design.
+Decided and built 1 January 2027. Tests: `tests/outside_reach.skep`,
+`walls.skep`, `vats_list.skep` and `package_apart.skep`.
 
 **What was wrong.** A message from another vat was looked up as one from within.
 In Skep a slot is a message, so a far reference to an agent was enough to read
@@ -1529,7 +1539,7 @@ not trusted gets a vat of its own.
 - `perform:with:` from outside is the message it carries, and is judged as that.
 - A message nobody has a slot for goes its usual way, to `notUnderstood:with:`.
   An open agent is meant to be asked what it does not know yet.
-- What is refused is an error of the kind `#closed`, whose text says why.
+- What is refused is an error of the kind `#refused`, whose text says why.
 
 **What is from outside.** A message that came out of a mailbox, which is every
 one another vat sent, and every one that came over a link. `self <- _step` and a
@@ -1549,7 +1559,9 @@ outside: is there a method for it, is that open, and does its name begin with
 `_`? If so the turn starts as it always did. If not it starts in
 `traits vat arrived:to:with:`, which is Skep, and decides: what it refuses and
 what it says are no business of the VM's. (All of it in Skep was tried. It made a
-message between vats two thirds dearer.) A method has one flag more, closed,
+message between vats two thirds dearer. In C, and with the place of a receiver's
+own method kept where that of its assignments is, `ring`, `asks`, `chatter` and
+`fanout` take as long as before.) A method has one flag more, closed,
 which the loader sets for what is built in and `_Open:` takes away.
 
 **`offers` says the same.** It lists what may be asked from outside and nothing
@@ -1570,9 +1582,10 @@ kernel and the libraries can name a primitive. The rule that a primitive is name
 in one method is broken for this one on purpose, since a method that answered it
 would be the way again.
 
-`tests/reach.skep` walks from every built-in object by its slots, and fails if one
+`tests/walls.skep` walks from every built-in object by its slots, and fails if one
 that is not itself a power (a list in the test) leads to a mirror, to
-`traits`, to a vat, the environment, the compiler or an evaluator.
+`traits`, to a vat, the environment, the compiler or an evaluator. Before, 47 of
+131 did; none does.
 
 This is less than a wall. It is what makes "an agent's method can use what it was
 handed" true of a method a model wrote, in the vat where it runs; methods that
@@ -1596,10 +1609,18 @@ is given that vat.
 As `load:granting:`, and the package runs in a vat that is started for it, with
 what it needs, its own copies of them. What it offers arrives as far references.
 It has what it asked for and was given, and a smaller `traits`: the built-in
-objects that have no power, which is those `tests/reach.skep` finds to lead
-nowhere. Without a mirror, `traits vat` or the compiler it cannot look
+objects but for those that have power (`withheld` in `lib/package.skep`). Without a
+mirror, `traits vat` or the compiler it cannot look
 around in its vat or lift the limits the vat was given. Its vat may
-change built-in objects, since the copies are its own.
+change built-in objects, since the copies are its own. What is copied into the
+vat is the text of each package and what was granted, and nothing that leads back
+to who started it.
+
+An agent's crew and a model's code start vats, so a package can have them
+started. A vat begins with the limits of the one that started it, and a vat that
+has a limit gives no other vat more than that. How many it starts is not
+limited. Each vat knows which one started or copied it, so what a package started
+ends with it (`aVat started`, `endAll`).
 
 `(packages at: 'stock') vat` is the vat, to limit or end; `packages remove:` ends it.
 What is running there cannot be compared with its text from here, so `changes`,
@@ -1620,32 +1641,30 @@ What is running there cannot be compared with its text from here, so `changes`,
 ### What an object offers
 
 `anObject offers` answers what the object can be asked, as data: an
-array with, for each message it understands by a slot of its own or of
-a parent, `{ selector. how it is called. intent or nil. kind of slot }`.
+array with, for each of its methods or of a parent's that another vat may call,
+`{ selector. how it is called. intent or nil. #method or #unwritten }`.
 How it is called is the selector written out with the names of its
-arguments (`'sell: n'`), the kind is `#method`, `#unwritten`,
-`#constant` or `#assignable`, and an assignable slot is two entries.
-Because it is strings, symbols and arrays it crosses between vats as a
-copy (the table under "What crosses"), so `aFarReference <- offers`
-asks an object of another vat, and the answer can be kept, printed or
-put in a request to a model. `offers` sent to a far reference itself
-answers that promise.
+arguments (`'sell: n'`). Because it is strings, symbols and arrays it crosses
+between vats as a copy (the table under "What crosses"), so
+`aFarReference <- offers` asks an object of another vat, and the answer can be
+kept, printed or put in a request to a model. `offers` sent to a far reference
+itself answers that promise.
 
 It is a method of `traits object`, written in Skep over the primitives
-a mirror uses, and so an object may define its own. That is on purpose,
-and is what E does with the messages every object answers about itself
-(`__getAllegedType`): the answer is what the object alleges. A holder
-of a reference can send it any message whatever `offers` says, and an
-object's authority is what its methods do, not what it lists; so
-listing is no check and hiding is no protection, and neither is
-pretended. What it is for is the opposite of guessing: two agents
-written apart, one holding a reference to the other, and no shared
-names.
+a mirror uses, and so an object may define its own, as E lets an object answer
+for itself (`__getAllegedType`): the answer is what the object alleges. The one
+it inherits lists exactly what is open. Leaving something out of one's own
+is no protection, and is not meant as one: that is what `_` is for. What `offers`
+is for is the opposite of guessing: two agents written apart, one holding a
+reference to the other, and no shared names.
 
-Left out, by the method of `traits object`: the source of methods and
-what slots hold; what every value understands; a name hidden by a
-nearer slot; the parent slots themselves. Parents are followed nearest
-first, eight deep, each once however it is reached.
+Left out, by the method of `traits object`: slots that hold something, private
+and closed methods, the source of methods; what every value understands; a name
+hidden by a nearer slot. Parents are followed nearest first, eight deep, each
+once however it is reached.
+
+(Before the wall it listed slots too, `stock` and `stock: value` among them, and
+a model that was shown it was being told how to set them.)
 
 An environment that holds a far reference into another environment asks the
 same message the same way (Links between environments).
@@ -3374,7 +3393,7 @@ terminal (`traits promptTerminal`): it reads what is typed, hands a text
 to the evaluator when its brackets are closed, and reads again when the
 answer has come. The vat that is spoken to never waits for a key, so
 what other vats send it while someone types, it takes. A person at the
-prompt sees one more vat than they started: `traits environment vats` has it,
+prompt sees one more vat than they started: `environment vats` has it,
 and it is `prompter terminal`.
 
 **What the host gives.** The terminal, as requests of the console port:
@@ -4420,17 +4439,9 @@ chat.
 
 ## 11. Known simplifications
 
-- **Vats are no wall against code that means harm.** `traits environment
-  vats` answers every vat to whoever has `traits`; who has a vat has `aVat
-  traits`, a mirror in it, and `end`. A package is given `traits`, and runs in the
-  vat that loads it. What is not given it finds it: the built-in objects hold
-  each other in slots, and from an agent it is `self tasks coders runner mirrors
-  kinds`. So section 8's "only what it was handed" is true of names and of ports
-  and not of this. It is no better from outside: a message from another vat, or over
-  a link, is looked up as one from within, so who holds a far reference to an agent
-  reads and sets its slots, walks by them to a mirror, and has it evaluate
-  text there. To be changed: "The wall between
-  vats" (section 8).
+- **The wall between vats is new, and has been tried by nobody but its author.**
+  What it is for and what it leaves out is in section 8 ("What this does not do").
+  A package that is loaded, and not started, still runs in the vat that loads it.
 - A saved image is loaded only by the very program that saved it, and
   holds the copy of the built-in objects of each vat that took one. There
   is no way

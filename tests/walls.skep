@@ -1,0 +1,55 @@
+"No way by slots from a built-in object to what has power: a mirror, the vats,
+ the environment, the compiler, what evaluates text, a halted turn, or `traits`,
+ where all of them are. The library names them in its methods (`_Traits`), and
+ holds them in no slot, from where anything that has the object could take
+ them."
+walk := (|
+    mirrors = traits mirror.
+    all = traits.
+    "What has power, and may hold what has."
+    powers = #(vat mirror compiler environment evaluator halt context runner reader host sourceReader placer).
+    valueOf: name = ( ^ (mirrors on: all) valueOf: name ).
+    isPower: m = (
+        (m isOn: all) ifTrue: [ ^ 'traits' ].
+        powers do: [ :each | (m isOn: (self valueOf: each)) ifTrue: [ ^ each asString ] ].
+        ^ nil ).
+    "The shortest way from an object to one of them, or nil. What an array holds
+     is looked at, and so is what a block was made in, by its receiver."
+    from: anObject = ( | seen waiting |
+        seen := { anObject }.
+        waiting := { { anObject. '' } }.
+        [ waiting isEmpty ] whileFalse: [ | next |
+            next := {}.
+            waiting do: [ :it |
+                (self thingsIn: (it at: 1)) do: [ :each | | what m |
+                    m := mirrors on: (each at: 2).
+                    what := self isPower: m.
+                    what isNil ifFalse: [ ^ (it at: 2) , ' ' , (each at: 1) ].
+                    (seen anySatisfy: [ :old | m isOn: old ]) ifFalse: [
+                        seen := seen , { each at: 2 }.
+                        next := next , { { each at: 2. (it at: 2) , ' ' , (each at: 1) } } ] ] ].
+            waiting := next ].
+        ^ nil ).
+    thingsIn: thing = ( | m out |
+        m := mirrors on: thing.
+        out := {}.
+        m kind == #array ifTrue: [ thing doWithIndex: [ :each :i | (self isThing: each) ifTrue: [ out := out , { { i printString. each } } ] ] ].
+        m names do: [ :name | | how value |
+            how := m kindOf: name.
+            (how == #method or: [ how == #unwritten ]) ifFalse: [
+                value := m valueOf: name.
+                (self isThing: value) ifTrue: [ out := out , { { name asString. value } } ] ] ].
+        ^ out ).
+    isThing: value = ( | k | k := mirrors typeOf: value. ^ k == #object or: [ k == #array ] ).
+|).
+found := 0.
+(traits mirror on: traits) names do: [ :name |
+    (walk powers includes: name) ifFalse: [ | way |
+        way := walk from: (walk valueOf: name).
+        way isNil ifFalse: [ found := found + 1. (name asString , ':' , way) printLine ] ] ].
+found printLine.
+"What a program has of its own, by what it inherits."
+{ (| parent* = traits agent. intent = 'x' |). (| parent* = traits panel |). (| parent* = traits testCase |). (| a = 1 |) } do: [ :each |
+    (walk from: each) printLine ].
+"It does find one."
+(walk from: (| inner = { 1. (| m = traits mirror |) } |)) printLine.

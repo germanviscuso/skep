@@ -23,3 +23,6 @@ traits block addSlots: (|
     printString = ( 'a block' ).
 |).
 
+
+"A block that was handed over is there to be called."
+traits block _Open: #( value value: value:value: value:value:value: value:value:value:value: ).

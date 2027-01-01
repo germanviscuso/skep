@@ -13,9 +13,6 @@
 traits addSlots: (| host = (| |) |).
 
 traits host addSlots: (|
-    mirrors = traits mirror.
-    kinds = traits.
-    runners = traits runner.
 
     "The ports the host has given the top level: each gets the object
      that asks it, if what makes that object is built in and the top
@@ -29,38 +26,38 @@ traits host addSlots: (|
         self give: #sockets port: #socketPort slot: (| sockets := nil |) to: aLobby.
         self give: #random port: #randomPort slot: (| random := nil |) to: aLobby.
         "Made of two of these, for the library that links environments."
-        ((kinds understands: #links) and: [ (aLobby understands: #links) not
+        ((_Traits understands: #links) and: [ (aLobby understands: #links) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
                 aLobby addSlots: (| links := nil |).
-                aLobby links: (kinds links on: aLobby sockets random: aLobby random) ].
+                aLobby links: (_Traits links on: aLobby sockets random: aLobby random) ].
         "And of two others, for the one that speaks HTTP."
-        ((kinds understands: #http) and: [ (aLobby understands: #http) not
+        ((_Traits understands: #http) and: [ (aLobby understands: #http) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #processes ] ] ]) ifTrue: [
                 aLobby addSlots: (| http := nil |).
-                aLobby http: (kinds http on: aLobby sockets processes: aLobby processes) ].
+                aLobby http: (_Traits http on: aLobby sockets processes: aLobby processes) ].
         "And of one, for the one that answers it."
-        ((kinds understands: #web) and: [ (aLobby understands: #web) not
+        ((_Traits understands: #web) and: [ (aLobby understands: #web) not
             and: [ aLobby understands: #sockets ] ]) ifTrue: [
                 aLobby addSlots: (| web := nil |).
-                aLobby web: (kinds web on: aLobby sockets) ].
+                aLobby web: (_Traits web on: aLobby sockets) ].
         "And of the files, for packages."
-        ((kinds understands: #packages) and: [ (aLobby understands: #packages) not
+        ((_Traits understands: #packages) and: [ (aLobby understands: #packages) not
             and: [ aLobby understands: #files ] ]) ifTrue: [
                 aLobby addSlots: (| packages := nil |).
-                aLobby packages: (kinds packages on: aLobby) ].
+                aLobby packages: (_Traits packages on: aLobby) ].
         "And of all of them, for the editor."
-        ((kinds understands: #editor) and: [ (aLobby understands: #editor) not
+        ((_Traits understands: #editor) and: [ (aLobby understands: #editor) not
             and: [ (aLobby understands: #sockets) and: [ aLobby understands: #random ] ] ]) ifTrue: [
                 aLobby addSlots: (| editor := nil |).
-                aLobby editor: (kinds editor on: aLobby) ].
+                aLobby editor: (_Traits editor on: aLobby) ].
         ^ nil ).
     give: name port: port slot: aSlot to: aLobby = (
         (aLobby understands: port) ifFalse: [ ^ nil ].
         (aLobby understands: name) ifTrue: [ ^ nil ].
-        (kinds understands: name) ifFalse: [ ^ nil ].
+        (_Traits understands: name) ifFalse: [ ^ nil ].
         aLobby addSlots: aSlot.
         aLobby perform: (name asString , ':') asSymbol
-            with: { (kinds perform: name with: {}) on: (aLobby perform: port with: {}) } ).
+            with: { (_Traits perform: name with: {}) on: (aLobby perform: port with: {}) } ).
 
     "Run the text the host has at the top level: a file's, or what came
      with -e (kernel/runner.skep). `how` has an e in it if each answer is
@@ -69,7 +66,7 @@ traits host addSlots: (|
      that makes methods as the kernel's own are made, primitives and all."
     run: aLobby how: how = (
         _HostTurn ifFalse: [ ^ self error: 'only the host has a text of its own run' kind: #refused ].
-        runners runIn: aLobby echo: (how includesSubstring: 'e') keepGoing: (how includesSubstring: 'k')
+        _Traits runner runIn: aLobby echo: (how includesSubstring: 'e') keepGoing: (how includesSubstring: 'k')
             maker: (| methodFrom: parts = ( _MethodFromTrusted: parts ) |).
         ^ nil ).
 |).

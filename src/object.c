@@ -443,34 +443,40 @@ Value obj_set_slot(Vat *v, Value obj, Value name, int flags, Value value)
  */
 #define LOOKUP_BUDGET 512
 
-static int lookup_in(Value obj, Value sel, Lookup *out, int *budget)
+static int lookup_in(Value obj, Value sel, int assigns, Lookup *out,
+                     int *budget)
 {
     if (!is_type(obj, T_SLOTS) || (*budget)-- <= 0)
         return 0;
     Obj *o = OBJ(obj);
     Obj *m = OBJ(o->f[0]);
-    int64_t n = MAP_N(m);
+    int64_t n = MAP_N(m), read = -1, write = -1;
     for (int64_t i = 0; i < n; i++) {
         if (MAP_NAME(m, i) == sel) {
-            out->kind = LK_READ;
-            out->holder = obj;
-            out->index = i;
-            out->value = o->f[1 + i];
-            out->flags = (int)INT_VAL(MAP_FLAGS(m, i));
-            return 1;
+            read = i;
+            if (!assigns)
+                break;
+        } else if (MAP_SETTER(m, i) == sel) {
+            write = i;
+            if (assigns)
+                break;
         }
-        if (MAP_SETTER(m, i) == sel) {
-            out->kind = LK_WRITE;
-            out->holder = obj;
-            out->index = i;
-            out->value = V_NIL;
-            out->flags = (int)INT_VAL(MAP_FLAGS(m, i));
-            return 1;
-        }
+    }
+    /* An object may have both a slot `x` and a method written `x: n`. A
+     * message is for the method, and an assignment for the slot. */
+    int writes = write >= 0 && (assigns || read < 0);
+    int64_t at = writes ? write : read;
+    if (at >= 0) {
+        out->kind = writes ? LK_WRITE : LK_READ;
+        out->holder = obj;
+        out->index = at;
+        out->value = writes ? V_NIL : o->f[1 + at];
+        out->flags = (int)INT_VAL(MAP_FLAGS(m, at));
+        return 1;
     }
     for (int64_t i = 0; i < n; i++)
         if ((INT_VAL(MAP_FLAGS(m, i)) & SLOT_PARENT) &&
-            lookup_in(o->f[1 + i], sel, out, budget))
+            lookup_in(o->f[1 + i], sel, assigns, out, budget))
             return 1;
     return 0;
 }
@@ -525,7 +531,7 @@ Value vat_behavior(Vat *v, Value x)
  * parents depth-first, then the root object every lookup falls back to.
  * Lookup never allocates.
  */
-int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
+static int look_up(Vat *v, Value recv, Value sel, int assigns, Lookup *out)
 {
     int budget = LOOKUP_BUDGET;
     out->kind = LK_NONE;
@@ -548,13 +554,25 @@ int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
         out->key = start;
     }
 
-    if (lookup_in(start, sel, out, &budget))
+    if (lookup_in(start, sel, assigns, out, &budget))
         return 1;
     budget = LOOKUP_BUDGET;
     if (start != v->wk[WK_OBJECT] &&
-        lookup_in(v->wk[WK_OBJECT], sel, out, &budget))
+        lookup_in(v->wk[WK_OBJECT], sel, assigns, out, &budget))
         return 1;
     return 0;
+}
+
+int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out)
+{
+    return look_up(v, recv, sel, 0, out);
+}
+
+/* The same for `x := value`, which looks for what has the slot: `sel` is
+ * `x:`. */
+int vat_lookup_assign(Vat *v, Value self, Value sel, Lookup *out)
+{
+    return look_up(v, self, sel, 1, out);
 }
 
 /* ------------------------------------- assignments to an object's own slot */
@@ -587,6 +605,44 @@ void assigns_keep(Vat *v, Value map, Value setter, int64_t index)
     v->assigns.map[at] = map;
     v->assigns.setter[at] = setter;
     v->assigns.index[at] = (uint16_t)index;
+}
+
+/*
+ * What a message from another vat would come to: REACH_NONE if nothing
+ * answers it, which is for notUnderstood:with: to deal with; REACH_OPEN for a
+ * method. A name that begins with `_` is the vat's own whatever it is, a
+ * slot that is no method is neither read nor set from outside, and a method
+ * that is built in is closed unless its object opened it. What is done about
+ * it is decided in Skep (`traits vat arrived:to:with:`).
+ */
+int outside_reach(Vat *v, Value recv, Value sel)
+{
+    /* Where an object's own method is, is kept with where its assignments go,
+     * under a key that no symbol is. The method is looked at each time: two
+     * objects of one shape may have different ones. */
+    Value map = is_type(recv, T_SLOTS) ? OBJ(recv)->f[0] : 0;
+    int64_t known = map ? assigns_find(v, map, sel + 1) : -1;
+    Value m;
+    if (known >= 0) {
+        m = OBJ(recv)->f[1 + known];
+    } else {
+        Lookup lk;
+        if (bytes_len(OBJ(sel)) && bytes_ptr(OBJ(sel))[0] == '_')
+            return REACH_PRIVATE;
+        /* What a promise came to, and crosses as the value itself. */
+        if (!map && !is_type(recv, T_BLOCK) && !is_type(recv, T_ARRAY) &&
+            !is_type(recv, T_METHOD) && !is_type(recv, T_CONTEXT))
+            return REACH_OPEN;
+        if (!vat_lookup(v, recv, sel, &lk))
+            return REACH_NONE;
+        m = lk.kind == LK_READ ? lk.value : V_NIL;
+        if (is_type(m, T_METHOD) && map && lk.holder == recv)
+            assigns_keep(v, map, sel + 1, lk.index);
+    }
+    if (!is_type(m, T_METHOD))
+        return REACH_SLOT;
+    return INT_VAL(OBJ(m)->f[M_FLAGS]) & METHOD_CLOSED ? REACH_CLOSED
+                                                       : REACH_OPEN;
 }
 
 /* A short description of a value for error messages. */

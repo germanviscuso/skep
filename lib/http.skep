@@ -279,7 +279,6 @@ traits httpRequest addSlots: (|
     answers = traits httpAnswer.
     carriers = traits carried.
     senders = traits httpSender.
-    vats = traits vat.
     jsons = traits json.
     "What a name of a header is made of, and what a method is."
     names = traits string setOf: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&''*+-.^_`|~'.
@@ -318,7 +317,7 @@ traits httpRequest addSlots: (|
         me := self copy.
         plain := web changed: (| promises = false. waited = true |).
         me addSlots: (| web = plain |).
-        ^ ((vats spawn: (senders for: me)) <- run) whenResolved: [ :it | answers of: self from: it ] ).
+        ^ ((_Traits vat spawn: (senders for: me)) <- run) whenResolved: [ :it | answers of: self from: it ] ).
     "The answer as soon as it begins. Who opens one closes it."
     open = ( | answer to |
         web promises ifTrue: [ ^ self error: 'an answer that is read as it comes cannot be promised' kind: #refused ].
@@ -387,13 +386,12 @@ traits httpRequest addSlots: (|
 "The vat that asks when an answer is promised."
 traits httpSender addSlots: (|
     proto = traits httpSender.
-    vats = traits vat.
     for: aRequest = ( ^ (| parent* = proto. request = aRequest |) ).
     run = ( | answer |
         self <- end.
         answer := request send.
         ^ { answer status. answer reason. answer headers. answer bytes } ).
-    end = ( vats current end ).
+    end = ( _Traits vat current end ).
 |).
 
 "What comes from curl: all the server sends as it sends it, and at the very
@@ -666,3 +664,5 @@ traits httpBody addSlots: (|
     patience: millis = ( from patience: millis ).
     printString = ( 'a body' ).
 |).
+
+traits httpSender _Open: #( run ).

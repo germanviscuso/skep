@@ -709,3 +709,7 @@ traits agent addSlots: (|
      that says within what limits (lib/code.skep)."
     coding = false.
 |).
+
+"The door of an agent for other vats. To have a method written again
+ (rewrite:because:) is for its own vat."
+traits agent _Open: #( ask: ask:as: ).

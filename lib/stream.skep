@@ -122,3 +122,6 @@ traits readStream addSlots: (|
     do: aBlock = ( [ self atEnd ] whileFalse: [ aBlock value: self next ] ).
     printString = ( 'a read stream' ).
 |).
+
+traits writeStream _Open: traits writeStream _SlotNames.
+traits readStream _Open: traits readStream _SlotNames.

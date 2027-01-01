@@ -16,7 +16,7 @@ receiver:
   costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'
 ---
 2
-{'onHand'. 'onHand: value'. 'order: n'. 'price'}
+{'order: n'. 'price'}
 true
 --- request
 skep synthesise 1
@@ -34,13 +34,9 @@ receiver:
   restock: n = ( ^ source <- order: n )
   costOf: n = ? 'Answer a promise for what n of them cost at the price of the source'
 source offers:
-  onHand
-  onHand: value
   order: n ? 'Send n of them, if there are that many, and answer how many are on the way'
   price ? 'What one of them costs'
 backup offers:
-  onHand
-  onHand: value
   order: n ? 'Send n of them, if there are that many, and answer how many are on the way'
   price ? 'What one of them costs'
 ---

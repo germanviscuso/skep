@@ -1074,6 +1074,61 @@ static int prim_holder_of(Vat *v, Value *res)
     return PRIM_OK;
 }
 
+/* `value _Reach: selector`: what a message from another vat would come to:
+ * #none, #open, #private, #slot or #closed (outside_reach). */
+static int prim_reach(Vat *v, Value *res)
+{
+    static const char *const names[] = {"none", "open", "private", "slot",
+                                        "closed"};
+    if (!is_type(P_ARG(0), T_SYMBOL))
+        return fail(v, KIND("argument") "a message is named by a symbol");
+    *res = intern(v, names[outside_reach(v, P_RECV, P_ARG(0))]);
+    return PRIM_OK;
+}
+
+/* `anObject _Open: names`: let other vats call the methods in these slots. A
+ * slot that is no method is passed by; a name that is no slot is an error. */
+static int prim_open(Vat *v, Value *res)
+{
+    Value names = P_ARG(0);
+    if (!is_type(names, T_ARRAY))
+        return fail(v, KIND("argument") "the names to open are an array");
+    for (int change = 0; change < 2; change++) /* all of it, or none */
+        for (size_t i = 0; i < obj_size(OBJ(names)); i++) {
+            Value name = OBJ(names)->f[i];
+            int64_t at = slot_index(P_RECV, name);
+            if (at < 0) {
+                if (is_type(name, T_SYMBOL))
+                    vat_error(v, KIND("missing") "there is no slot '%.*s' to open",
+                              (int)bytes_len(OBJ(name)), bytes_ptr(OBJ(name)));
+                else
+                    vat_error(v, KIND("argument") "a slot is named by a symbol");
+                return PRIM_FAIL;
+            }
+            Value m = OBJ(P_RECV)->f[1 + at];
+            if (!is_type(m, T_METHOD))
+                continue;
+            if (is_shared(v, m)) {
+                vat_frozen(v);
+                return PRIM_FAIL;
+            }
+            if (change)
+                OBJ(m)->f[M_FLAGS] =
+                    MK_INT(INT_VAL(OBJ(m)->f[M_FLAGS]) & ~METHOD_CLOSED);
+        }
+    *res = P_RECV;
+    return PRIM_OK;
+}
+
+/* `_Traits`: the object all that is built in is found in. For the kernel and
+ * the libraries, whose methods name what has power here and hold it in no
+ * slot, from where anything could take it. */
+static int prim_traits(Vat *v, Value *res)
+{
+    *res = v->wk[WK_TRAITS];
+    return PRIM_OK;
+}
+
 static int prim_slot_at(Vat *v, Value *res)
 {
     int64_t i = slot_index(P_RECV, P_ARG(0));
@@ -1364,6 +1419,9 @@ const PrimDef skep_prims[] = {
     {"_Understands:", 1, prim_understands},
     {"_Behavior", 0, prim_behavior},
     {"_HolderOf:", 1, prim_holder_of},
+    {"_Reach:", 1, prim_reach},
+    {"_Open:", 1, prim_open},
+    {"_Traits", 0, prim_traits},
     {"_SlotAt:Put:", 2, prim_slot_at_put},
     {"_RemoveSlot:", 1, prim_remove_slot},
     {"_Protect", 0, prim_protect},
@@ -1393,6 +1451,7 @@ const PrimDef skep_prims[] = {
     {"_EnvironmentVats", 0, vat_all_prim},
     {"_VatInfo:", 1, vat_info_prim},
     {"_VatRoot", 0, vat_root_prim},
+    {"_VatStarted", 0, vat_started_prim},
     {"_VatTraits", 0, vat_traits_prim},
     {"_VatStop", 0, outside_vat_stop_prim},
     {"_VatCollect", 0, outside_vat_collect_prim},

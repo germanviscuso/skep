@@ -115,7 +115,7 @@ showing := (|
                 (self shows: 'you have to pay for pear') whenResolved: [ :z |
                     desk hide: 'The shop'.
                     self assert: (self part: 'panels') equals: ''.
-                    (v root <- watchers) whenResolved: [ :all | v end. self assert: all isEmpty ] ] ] ] ).
+                    (((v traits <- mirror) <- on: v root) <- valueOf: #watchers) whenResolved: [ :all | v end. self assert: all isEmpty ] ] ] ] ).
     testOften = ? 'What was pressed on a panel that has changed since is done all the same' ( | act |
         desk panel: (mirrors on: shop) as: 'The shop'.
         ^ (self shows: 'apples') whenResolved: [ :x |

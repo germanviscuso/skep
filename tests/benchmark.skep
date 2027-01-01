@@ -46,8 +46,8 @@ benching := (|
     run: aModel questions: n = (
         ^ ((self bench <- connectTo: at key: 'HOME') whenResolved: [ :x |
             self bench <- choose: aModel.
-            self bench <- count: n.
-            self bench <- most: limit.
+            self bench <- askFor: n.
+            self bench <- spendAtMost: limit.
             self bench <- start ]) whenResolved: [ :x | self over ] ).
     "How many of the first n it asks have a letter for their answer."
     with: aLetter in: n = ( ^ (maker sample: n) inject: 0 into: [ :sum :q | (q at: 5) = aLetter ifTrue: [ sum + 1 ] ifFalse: [ sum ] ] ).

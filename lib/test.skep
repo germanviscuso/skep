@@ -42,7 +42,6 @@ traits addSlots: (| testCase = (| |). testSuite = (| |). testResult = (| |) |).
 
 traits testCase addSlots: (|
     suites = traits testSuite.
-    mirrors = traits mirror.
     name = 'a test case'.
     "What a test waits for beside what it answers, and what a check that
      fails when its test is over already tells of it. Each copy a test runs
@@ -85,7 +84,7 @@ traits testCase addSlots: (|
     isTestCase = ( true ).
     "The parents of one, without the case all others are made from."
     parentsOf: anObject = ( | mirror |
-        mirror := mirrors on: anObject.
+        mirror := _Traits mirror on: anObject.
         ^ ((anObject slotNames select: [ :each | (mirror kindOf: each) == #parent ])
             collect: [ :each | anObject perform: each with: {} ])
                 select: [ :each | (each == base) not ] ).

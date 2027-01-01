@@ -121,12 +121,11 @@ traits sourceReader addSlots: (|
 "A text, and what is written in it. An error if it is no Skep."
 traits source addSlots: (|
     proto = traits source.
-    readers = traits sourceReader.
     lists = traits list.
     reading: aText named: aString = ( | s at all |
         all := lists new.
         at := 0.
-        [ s := readers statementAfter: at of: aText. s notNil ] whileTrue: [
+        [ s := _Traits sourceReader statementAfter: at of: aText. s notNil ] whileTrue: [
             all add: s.
             at := s next ].
         ^ (| parent* = proto. text = aText asText. name = aString. statements = all. writing := nil |) ).
@@ -269,15 +268,13 @@ traits source addSlots: (|
  nil in the text and told of in `lost`."
 traits sourceWriter addSlots: (|
     proto = traits sourceWriter.
-    mirrors = traits mirror.
-    kinds = traits.
     lists = traits list.
     new = ( | w all |
-        all := mirrors on: kinds.
+        all := _Traits mirror on: _Traits.
         w := (| parent* = proto. known = lists new. names = lists new. later = lists new. lost = lists new. statements = lists new. used = lists new. tooEarly := false |).
-        w know: kinds as: 'traits'.
+        w know: _Traits as: 'traits'.
         all names do: [ :name |
-            (mirrors typeOf: (all valueOf: name)) == #object ifTrue: [ w know: (all valueOf: name) as: 'traits ' , name asString ] ].
+            (_Traits mirror typeOf: (all valueOf: name)) == #object ifTrue: [ w know: (all valueOf: name) as: 'traits ' , name asString ] ].
         ^ w ).
     "An object by what is written for it, and whether that can be used yet."
     know: object as: aText = ( ^ self know: object as: aText ready: true ).
@@ -286,7 +283,7 @@ traits sourceWriter addSlots: (|
         known add: it.
         ^ it ).
     knownAs: object = ( | m |
-        m := mirrors on: object.
+        m := _Traits mirror on: object.
         known do: [ :each | (m isOn: each object) ifTrue: [ ^ each ] ].
         ^ nil ).
 
@@ -339,7 +336,7 @@ traits sourceWriter addSlots: (|
         ^ aText ).
 
     value: v at: place indent: n = ( | what |
-        what := mirrors typeOf: v.
+        what := _Traits mirror typeOf: v.
         what == #object ifTrue: [ ^ self object: v at: place indent: n ].
         what == #array ifTrue: [ ^ self array: v at: place indent: n ].
         what == #symbol ifTrue: [ ^ self symbol: v ].
@@ -351,7 +348,7 @@ traits sourceWriter addSlots: (|
         ^ 'nil' ).
     "(A name that is not written as one is made from its text.)"
     symbol: v = ( | made |
-        made := [ (kinds sourceReader statementAfter: 0 of: '#' , v asString) parts at: 6 ] onError: [ :e | nil ].
+        made := [ (_Traits sourceReader statementAfter: 0 of: '#' , v asString) parts at: 6 ] onError: [ :e | nil ].
         (made notNil and: [ made size = 1 and: [ (made at: 1) == v ] ]) ifTrue: [ ^ v printString ].
         ^ v asString printString , ' asSymbol' ).
     float: v = (
@@ -401,7 +398,7 @@ traits sourceWriter addSlots: (|
             ^ 'nil' ].
         "One that is to have a name of its own is written under it."
         names do: [ :each |
-            (each state == #waiting and: [ (mirrors on: v) isOn: each value ]) ifTrue: [
+            (each state == #waiting and: [ (_Traits mirror on: v) isOn: each value ]) ifTrue: [
                 (place expression = each name asString) ifFalse: [
                     self writeName: each.
                     ^ self object: v at: place indent: n ] ] ].
@@ -410,7 +407,7 @@ traits sourceWriter addSlots: (|
     "An object may say itself what makes it, with `storedAs`: an array of
      texts, each followed by a value that is written after it."
     made: v at: place indent: n = ( | m all out |
-        m := mirrors on: v.
+        m := _Traits mirror on: v.
         (m holderOf: #storedAs) notNil ifTrue: [
             all := v storedAs.
             out := ''.
@@ -453,7 +450,7 @@ traits mirror addSlots: (|
      that name."
     asSource = ( self asSource: #it ).
     asSource: aName = ( | w |
-        w := kinds sourceWriter new.
+        w := _Traits sourceWriter new.
         ^ (w write: subject as: aName) inject: '' into: [ :all :each | all , each , '\n' ] ).
 |).
 
@@ -471,3 +468,6 @@ traits dictionary addSlots: (|
         self keysAndValuesDo: [ :key :each | out at: n + 1 put: key. out at: n + 2 put: each. n := n + 2 ].
         ^ { 'traits dictionary newFromPairs: '. out } ).
 |).
+
+"(A mirror is open to other vats in all it can do: kernel/mirror.skep.)"
+traits mirror _Open: traits mirror _SlotNames.

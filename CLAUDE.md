@@ -252,7 +252,14 @@ build/skep FILE ARGS...        run a program; what follows its file is
 6. **No ambient authority.** Methods do not see the lobby. Do not add global
    lookups, and do not add primitives that reach the outside world except
    through a port. Code compiled at run time must never be able to name a
-   primitive.
+   primitive (`_` and a capital; `_` and a small letter is a private name). A
+   library holds what has power (a mirror, a vat, the compiler, the
+   environment, an evaluator) in no slot, from where anything could take it:
+   its methods name it, `_Traits mirror on: x`. `tests/walls.skep` walks. Every
+   built-in method is closed to other vats until `_Open:` opens it, at the end
+   of its file: open what others are to call, and nothing that changes or
+   shows the object that has it. What sends on a message whose name came from
+   another vat asks `traits vat judge:for:` first.
 7. **Behaviour belongs in Skep code.** What every object needs goes in
    the kernel, and the kernel never needs a library: `make test` runs it
    alone. What only some programs need is a library in `lib/`, and a test

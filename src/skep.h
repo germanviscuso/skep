@@ -311,7 +311,12 @@ SkepVat *skep_env_waiting_after(SkepEnv *env, SkepVat *after);
  * with skep_reply or skep_reply_error, and runs the environment again; the
  * turn continues at the send that asked. The request text is valid only until
  * the vat is replied to.
+ *
+ * One name means something to the VM: who holds the port SKEP_ENVIRONMENT_PORT
+ * can list every vat of the environment, and who has a vat has all that is in
+ * it. Hand it to whoever is to rule the whole, and to nobody else.
  */
+#define SKEP_ENVIRONMENT_PORT "environmentPort"
 int skep_port_add(SkepVat *vat, const char *name);
 int skep_request(SkepVat *vat, int *port, const char **text, size_t *len);
 void skep_reply(SkepVat *vat, const char *text, size_t len);

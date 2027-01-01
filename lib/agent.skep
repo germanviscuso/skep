@@ -77,8 +77,6 @@ traits openAgent addSlots: (|
  In place of a port it takes whatever answers `ask:` as one does: a model
  chosen by name (`traits model on: model named: 'large'`, lib/task.skep)."
 traits synthesiser addSlots: (|
-    mirrors = traits mirror.
-    compilers = traits compiler.
     plainAgent = traits agent.
     openAgent = traits openAgent.
     on: aPort = ( (| parent* = self. port = aPort. memory. known. attempts := 3. mends := true |) ).
@@ -131,20 +129,20 @@ traits synthesiser addSlots: (|
 
     describe: agent asking: selector with: arguments = ( | kinds |
         kinds := ''.
-        arguments do: [ :each | kinds := kinds , ' ' , (mirrors typeOf: each) asString ].
+        arguments do: [ :each | kinds := kinds , ' ' , (_Traits mirror typeOf: each) asString ].
         ^ 'arguments:' , kinds , '\n' , (self receiver: agent asking: selector) ).
     "The receiver as a request shows it: why it is there, if it says
      (a slot `intent`), its own slots with the source of its methods,
      and what it understands through its parents. The method asked for
      is not listed among those."
     receiver: agent asking: selector = ( | why m text |
-        m := mirrors on: agent.
+        m := _Traits mirror on: agent.
         why := m intent.
         text := (why isString ifTrue: [ 'about: ' , why , '\n' ] ifFalse: [ '' ]) , 'receiver:\n'.
         m names do: [ :name |
             text := text , '  ' ,
                 ((m kindOf: name) == #parent
-                    ifTrue: [ name asString , '* = <' , (mirrors typeOf: (agent _SlotAt: name)) asString , '>' ]
+                    ifTrue: [ name asString , '* = <' , (_Traits mirror typeOf: (agent _SlotAt: name)) asString , '>' ]
                     ifFalse: [ m describeSlot: name ]) , '\n' ].
         ^ text , (self inherited: agent asking: selector) , (self collaborators: agent) ).
     "For each slot of the receiver that holds an object of another vat
@@ -152,7 +150,7 @@ traits synthesiser addSlots: (|
      said itself."
     collaborators: agent = ( | text value told shown |
         text := ''.
-        (mirrors on: agent) names do: [ :name |
+        (_Traits mirror on: agent) names do: [ :name |
             value := agent _SlotAt: name.
             told := value isFar ifTrue: [ self offersOf: value ] ifFalse: [ nil ].
             told notNil ifTrue: [
@@ -180,25 +178,25 @@ traits synthesiser addSlots: (|
               ifTrue: [ '  and ' , (found count - most) printString , ' more\n' ]
               ifFalse: [ '' ]) ).
     gather: agent from: anObject depth: depth into: found = (
-        (mirrors typeOf: anObject) == #object ifFalse: [ ^ self ].
+        (_Traits mirror typeOf: anObject) == #object ifFalse: [ ^ self ].
         (anObject == plainAgent or: [ anObject == openAgent ]) ifTrue: [ ^ self ].
         anObject == agent ifFalse: [
-            (mirrors on: anObject) names do: [ :name |
-                (((mirrors on: anObject) kindOf: name) == #parent or: [
+            (_Traits mirror on: anObject) names do: [ :name |
+                (((_Traits mirror on: anObject) kindOf: name) == #parent or: [
                     name == #synthesiser or: [ name == found asked or: [
-                        (((mirrors on: agent) holderOf: name) == anObject) not ] ] ])
+                        (((_Traits mirror on: agent) holderOf: name) == anObject) not ] ] ])
                         ifFalse: [
                             found count: found count + 1.
                             found count <= most ifTrue: [
                                 found text: found text , '  ' , (self line: name of: anObject) , '\n' ] ] ] ].
         depth > 0 ifTrue: [
-            (mirrors on: anObject) names do: [ :name |
-                ((mirrors on: anObject) kindOf: name) == #parent ifTrue: [
+            (_Traits mirror on: anObject) names do: [ :name |
+                ((_Traits mirror on: anObject) kindOf: name) == #parent ifTrue: [
                     self gather: agent from: (anObject _SlotAt: name) depth: depth - 1 into: found ] ] ].
         ^ self ).
     line: name of: holder = ( | m why |
-        m := mirrors on: holder.
-        (mirrors typeOf: (holder _SlotAt: name)) == #method ifFalse: [ ^ m describeSlot: name ].
+        m := _Traits mirror on: holder.
+        (_Traits mirror typeOf: (holder _SlotAt: name)) == #method ifFalse: [ ^ m describeSlot: name ].
         why := (holder _SlotAt: name) _MethodIntent.
         ^ (m signatureOf: name) , (why isString ifTrue: [ ' ? ' , why printString ] ifFalse: [ '' ]) ).
 
@@ -219,10 +217,10 @@ traits synthesiser addSlots: (|
      the check itself may ask."
     rewrite: selector on: agent because: reason asking: ports ensuring: aCheck = (
         | old why examples request question tries source problem |
-        (mirrors typeOf: agent) == #object ifFalse: [
+        (_Traits mirror typeOf: agent) == #object ifFalse: [
             ^ self error: 'a method can only be written for an object' ].
         old := agent _SlotAt: selector.
-        (mirrors typeOf: old) == #method ifFalse: [
+        (_Traits mirror typeOf: old) == #method ifFalse: [
             ^ self error: 'there is no method named ' , selector asString , ' to write again' ].
         why := old _MethodIntent.
         examples := old _MethodExamples.
@@ -263,13 +261,13 @@ traits synthesiser addSlots: (|
      wrong with it: it is not that one method, an example of its own
      does not hold, or with it in place another method's does not."
     put: source as: selector on: agent intent: why examples: examples = ( | parsed problem broken |
-        parsed := compilers parse: source.
+        parsed := _Traits compiler parse: source.
         problem := self check: parsed defines: selector.
         problem isNil ifFalse: [ ^ self error: problem ].
         self install: parsed as: selector on: agent intent: why examples: examples.
         problem := self try: examples on: agent.
         problem isNil ifFalse: [ ^ self error: problem ].
-        broken := (mirrors on: agent) failing.
+        broken := (_Traits mirror on: agent) failing.
         broken isEmpty ifFalse: [
             ^ self error: 'with it in place the examples of ' , (self names: broken) , ' do not hold' ].
         ^ self ).
@@ -294,7 +292,7 @@ traits synthesiser addSlots: (|
         examples isNil ifTrue: [ ^ nil ].
         1 to: examples size do: [ :i |
             failure := nil.
-            held := [ (examples at: i) _RunOn: (mirrors on: agent) trial ]
+            held := [ (examples at: i) _RunOn: (_Traits mirror on: agent) trial ]
                         onError: [ :error | failure := error. nil ].
             failure notNil ifTrue: [
                 ^ 'example ' , i printString , ' raised an error: ' , failure summary ].
@@ -312,23 +310,23 @@ traits synthesiser addSlots: (|
     supply: request as: selector on: agent intent: why examples: examples
     with: arguments = (
         | source tries problem parsed question hadSlot before failure result |
-        (mirrors typeOf: agent) == #object ifFalse: [
+        (_Traits mirror typeOf: agent) == #object ifFalse: [
             ^ self error: 'a method can only be written for an object' ].
         source := self recall: request.
         source notNil ifTrue: [
-            self install: (compilers parse: source) as: selector on: agent intent: why
+            self install: (_Traits compiler parse: source) as: selector on: agent intent: why
                  examples: examples.
             self vouch: selector on: agent
                  as: { { #kind. why isNil ifTrue: [ #open ] ifFalse: [ #declared ] }. { #replies. 0 }. { #passed. { #before } } }.
             ^ agent _Perform: selector With: arguments ].
-        hadSlot := ((mirrors on: agent) kindOf: selector) notNil.
+        hadSlot := ((_Traits mirror on: agent) kindOf: selector) notNil.
         before := agent _SlotAt: selector.
         tries := 0.
         question := request.
         [ tries < attempts ] whileTrue: [
             tries := tries + 1.
             source := port ask: question.
-            parsed := compilers parse: source.
+            parsed := _Traits compiler parse: source.
             problem := self check: parsed defines: selector.
             problem isNil ifTrue: [
                 problem := self passing: parsed as: selector on: agent declared: why notNil ].
@@ -368,7 +366,7 @@ traits synthesiser addSlots: (|
      and nothing else here would check it. Answers nil, or what to tell
      the model."
     passing: parsed as: selector on: agent declared: declared = ( | m target near |
-        m := mirrors on: parsed.
+        m := _Traits mirror on: parsed.
         target := m passOnOf: selector.
         target isNil ifTrue: [ ^ nil ].
         target == selector ifTrue: [ ^ 'it passes the message on to itself' ].
@@ -397,7 +395,7 @@ traits synthesiser addSlots: (|
 
     check: parsed defines: selector = ( | names |
         parsed isString ifTrue: [ ^ parsed ].
-        names := (mirrors on: parsed) names.
+        names := (_Traits mirror on: parsed) names.
         names size = 1 ifFalse: [
             ^ 'define exactly one method, ' , selector asString ].
         (names at: 1) == selector ifFalse: [
@@ -438,8 +436,8 @@ traits synthesiser addSlots: (|
         kinds := ''.
         arguments do: [ :each |
             kinds isEmpty ifFalse: [ kinds := kinds , ', ' ].
-            kinds := kinds , (mirrors typeOf: each) asString ].
-        self rewrite: selector on: ((mirrors on: agent) holderOf: selector)
+            kinds := kinds , (_Traits mirror typeOf: each) asString ].
+        self rewrite: selector on: ((_Traits mirror on: agent) holderOf: selector)
              because: 'it raised an error when called with (' , kinds , '): ' , anError summary
              asking: nil
              ensuring: [
@@ -474,12 +472,12 @@ traits synthesiser addSlots: (|
      understands, or two when both are long, is a mistake and not a wish.
      Names under four letters are too short to judge."
     nearest: selector in: anObject depth: depth = ( | found |
-        (mirrors typeOf: anObject) == #object ifFalse: [ ^ nil ].
-        (mirrors on: anObject) names do: [ :name |
+        (_Traits mirror typeOf: anObject) == #object ifFalse: [ ^ nil ].
+        (_Traits mirror on: anObject) names do: [ :name |
             (self is: name asString near: selector asString) ifTrue: [ ^ name ] ].
         depth > 0 ifTrue: [
-            (mirrors on: anObject) names do: [ :name |
-                ((mirrors on: anObject) kindOf: name) == #parent ifTrue: [
+            (_Traits mirror on: anObject) names do: [ :name |
+                ((_Traits mirror on: anObject) kindOf: name) == #parent ifTrue: [
                     found := self nearest: selector in: (anObject _SlotAt: name)
                                   depth: depth - 1.
                     found notNil ifTrue: [ ^ found ] ] ] ].

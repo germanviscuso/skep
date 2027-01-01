@@ -1,0 +1,18 @@
+"Every vat of the environment, for who holds the environment's port. Who has a
+ vat has all that is in it, and the name of the port is no port."
+environment vats size printLine.
+ask := [ :thing | [ thing vats size ] onError: [ :e | e kind ] ].
+(ask value: traits environment) printLine.
+(ask value: (traits environment on: clockPort)) printLine.
+(ask value: (traits environment on: #environmentPort)) printLine.
+(ask value: (| parent* = traits environment. port = 'environmentPort' |)) printLine.
+(ask value: (traits environment on: environmentPort)) printLine.
+"One that was handed it has it in another vat too, and one that was not has not,
+ with all of `traits` in its hands."
+v := traits vat spawn: (|
+    all = traits.
+    with: aPort = ( ^ (all environment on: aPort) vats size ).
+    without = ( ^ [ all environment vats size ] onError: [ :e | e kind ] ).
+|).
+(v <- with: environmentPort) whenResolved: [ :n | n printLine ].
+(v <- without) whenResolved: [ :k | k printLine ].

@@ -13,9 +13,9 @@ chain := nil.
 1 to: 5000 do: [ :i | chain := (| next = chain |) ].
 traits vat spawn: chain.
 
-"An assignable slot can be set from afar. The answer is the object, which
- arrives as a far reference equal to the one already held."
-box := traits vat spawn: (| value := 1 |).
+"An object that answers itself arrives as a far reference equal to the one
+ already held."
+box := traits vat spawn: (| held := 1. value: x = ( held := x. ^ self ). value = ( ^ held ) |).
 (box <- value: 42) whenResolved: [ :b | (b = box) printLine ].
 (box <- value) whenResolved: [ :v | v printLine ].
 

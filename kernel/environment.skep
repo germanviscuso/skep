@@ -1,9 +1,13 @@
-"The environment: what is running, with every vat in it. Whoever holds this
- object holds them all. Saved in a file it is an image."
+"The environment: what is running, with every vat in it. The host hands the top
+ level one (`environment`), and who holds that holds every vat. Saved in a file
+ it is an image."
 traits environment addSlots: (|
     hasSlots = ( false ).
     proto = traits environment.
-    vats = ( _EnvironmentVats ).
+    port = nil.
+    "Every vat there is, for who was handed the environment: this asks with
+     its port, and no program can make one."
+    vats = ( port _EnvironmentVats ).
     "The host hands the top level an environment that can be saved: every vat,
      as it stands, to a file, an image. `save:` answers false when the
      environment has been saved and goes on, and true in a program that was

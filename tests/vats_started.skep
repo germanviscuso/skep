@@ -1,0 +1,28 @@
+"Who started whom, and a vat ended with all that it started."
+maker := (|
+    vats = traits vat.
+    kept := nil.
+    make: n = (
+        kept := vats start: (| parent* = self. kept := nil |).
+        ^ n > 1 ifTrue: [ kept root <- make: n - 1 ] ifFalse: [ 'made' ] ).
+    copy = ( ^ vats current fork id ).
+|).
+v := traits vat start: maker.
+w := traits vat start: (| a = ( 1 ) |).
+(v root <- make: 3) whenResolved: [ :x | x printLine ].
+ids := [ :all | all collect: [ :each | each id ] ].
+(ids value: environment vats) printLine.
+(ids value: v started) printLine.
+(ids value: traits vat current started) printLine.
+(v root <- copy) whenResolved: [ :n | n printLine ].
+(ids value: v started) printLine.
+v endAll.
+(ids value: environment vats) printLine.
+v started printLine.
+"One that has ended is still known to have started what it did."
+x := traits vat start: maker.
+(x root <- make: 1) whenResolved: [ :y | nil ].
+x end.
+(ids value: x started) printLine.
+x endAll.
+(ids value: environment vats) printLine.

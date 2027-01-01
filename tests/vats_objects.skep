@@ -14,7 +14,7 @@ traits vat current printLine.
 traits vat current root printLine.
 traits vat printLine.
 (traits vat = traits vat) printLine.
-(worker = (traits environment vats at: 3)) printLine.
+(worker = (environment vats at: 3)) printLine.
 (worker == traits vat current) printLine.
 far := worker root.
 far printLine.
@@ -76,7 +76,7 @@ slowVat isEnded printLine.
 slowVat heapUsed printLine.
 (slowVat root <- think) whenBroken: [ :e | e message printLine ].
 slowVat root <- think.
-(traits environment vats collect: [ :v | v id ]) printLine.
+(environment vats collect: [ :v | v id ]) printLine.
 
 "A vat can end itself. The rest of the turn does not run."
 (far <- quit) whenBroken: [ :e | e message printLine ].

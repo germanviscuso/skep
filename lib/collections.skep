@@ -451,3 +451,11 @@ traits set addSlots: (|
     hash = ( self size ).
     printString = ( 'set ' , self asArray printString ).
 |).
+
+"A list that was handed over is there to be used."
+traits object _Open: #( hash isList isDictionary ).
+traits collection _Open: traits collection _SlotNames.
+traits sequence _Open: traits sequence _SlotNames.
+traits list _Open: traits list _SlotNames.
+traits dictionary _Open: traits dictionary _SlotNames.
+traits set _Open: traits set _SlotNames.

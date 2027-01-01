@@ -1,0 +1,23 @@
+"A message from another vat that was refused is not kept as a halted turn, in a
+ vat that keeps what fails: nothing in it went wrong, and whoever has a
+ reference could fill it with them. What its own methods get wrong is kept, a
+ refusal of their own as well."
+me := traits vat current.
+me haltOnError: true.
+bank := (|
+    _gold := 100.
+    sesame: word = ( ^ self error: 'not with ' , word kind: #refused ).
+|).
+asker := traits vat spawn: (|
+    try: it = ( ^ (it <- addSlots: (| |)) whenBroken: [ :e | e message ] ).
+    look: it = ( ^ (it <- _gold) whenBroken: [ :e | e kind ] ).
+    perform: it = ( ^ (it <- perform: #clone with: {}) whenBroken: [ :e | e kind ] ).
+    ask: it = ( it <- sesame: 'please'. ^ 'asked' ).
+|).
+(asker <- try: bank) whenResolved: [ :said | said printLine ].
+(asker <- look: bank) whenResolved: [ :said | said printLine ].
+(asker <- perform: bank) whenResolved: [ :said | said printLine ].
+me halted size printLine.
+(asker <- ask: bank) whenResolved: [ :said | said printLine ].
+me halted size printLine.
+(me halted at: 1) message printLine.

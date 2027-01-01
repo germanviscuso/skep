@@ -248,8 +248,10 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
     if (!count(d->f[D_NARGS], 255) || !count(d->f[D_NTEMPS], 255))
         return (Value)wrong(v, "arguments and temporaries are counts");
     if (!count(d->f[D_FLAGS], METHOD_BLOCK | METHOD_UNWRITTEN |
-                                  (trusted ? METHOD_PROTECTS : 0)))
-        return (Value)wrong(v, "the flags are 0 to 3");
+                                  METHOD_PROTECTS | METHOD_CLOSED) ||
+        (!trusted && (INT_VAL(d->f[D_FLAGS]) & METHOD_PROTECTS)))
+        return (Value)wrong(v, "the flags are 0 to 3, and 8 more for a "
+                               "method that is closed to other vats");
     int full = trusted && obj_size(d) >= D_SIZE;
     if (full && ((d->f[D_PRIM] != V_NIL &&
                   !count(d->f[D_PRIM], skep_nprims - 1)) ||
@@ -304,6 +306,9 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
     M->f[M_NARGS] = D->f[D_NARGS];
     M->f[M_NTEMPS] = D->f[D_NTEMPS];
     M->f[M_FLAGS] = D->f[D_FLAGS];
+    if (trusted == TRUSTED_KERNEL &&
+        !(INT_VAL(D->f[D_FLAGS]) & METHOD_BLOCK))
+        M->f[M_FLAGS] = MK_INT(INT_VAL(D->f[D_FLAGS]) | METHOD_CLOSED);
     M->f[M_MAXSTACK] = MK_INT(STACK_SLACK); /* until it is counted */
     if (full) {
         /* The verifier counts these again, when there is one. */
@@ -328,7 +333,7 @@ static Value make_method(Vat *v, Value parts, int inside, int trusted)
          * them (`wrapped:` in kernel/compiler.skep). */
         if (!full && n == 2 && b[0] <= OP_PUSH_FALSE && b[1] == OP_RETURN &&
             D->f[D_NARGS] == MK_INT(0) && D->f[D_NTEMPS] == MK_INT(0) &&
-            D->f[D_FLAGS] == MK_INT(0))
+            !(INT_VAL(D->f[D_FLAGS]) & ~METHOD_CLOSED))
             M->f[M_PRIM] = MK_INT(b[0]);
     }
     if (D->f[D_NAMES] != V_NIL) {

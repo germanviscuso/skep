@@ -21,6 +21,7 @@ shop := (|
     provisional: selector failedWith: arguments because: anError = (
         log := { selector. arguments. anError message. log }.
         ^ #mended ).
+    noted = ( ^ log ).
 |).
 m := traits mirror on: shop.
 
@@ -107,4 +108,4 @@ m provisional: #sell:.
 (shop <- sell: 9) whenResolved: [ :x | x printLine ].
 there := traits vat start: shop.
 (there root <- sell: 9) whenResolved: [ :x | x printLine ].
-(there root <- log) whenResolved: [ :x | (x at: 3) printLine ].
+(there root <- noted) whenResolved: [ :x | (x at: 3) printLine ].

@@ -47,7 +47,6 @@ traits addSlots: (| coder = (| |). codeRunner = (| |). codeBench = (| |). codeTh
 traits coder addSlots: (|
     proto = traits coder.
     json = traits json.
-    vats = traits vat.
     lists = traits list.
     makers = traits tool.
     runner = traits codeRunner.
@@ -109,7 +108,7 @@ traits coder addSlots: (|
         run := (| unseen := false. count := 0. went := nil |).
         run went: tallies new.
         desk := [ :called :given | self serve: called with: given in: run ].
-        v := vats start: runner.
+        v := _Traits vat start: runner.
         v turnLimit: fuel.
         v memoryLimit: memory.
         ^ (v root <- run: text tools: table door: desk)
@@ -192,21 +191,18 @@ Your tools are messages in this code, written as follows, with your values in pl
  a tool is paused, and the turn the answer arrives in goes on with it."
 traits codeRunner addSlots: (|
     json = traits json.
-    vats = traits vat.
-    mirrors = traits mirror.
-    compilers = traits compiler.
     streams = traits writeStream.
     lists = traits list.
     bench = traits codeBench.
     things = traits codeThing.
     run: text tools: table door: aDoor = ( | out parts pos made top value |
         out := streams new.
-        mirrors output: out.
+        _Traits mirror output: out.
         "All of it is read before any of it is run."
         parts := lists new.
         pos := 0.
         [ pos < text size ] whileTrue: [
-            made := [ compilers statement: text from: pos ]
+            made := [ _Traits compiler statement: text from: pos ]
                 onError: [ :e | ^ { false. ''. nil. 'error: nothing was run. ' , e message } ].
             made isNil
                 ifTrue: [ pos := text size ]
@@ -214,7 +210,7 @@ traits codeRunner addSlots: (|
         top := self benchFor: nil in: table door: aDoor.
         value := nil.
         1 to: parts size do: [ :i |
-            [ value := compilers run: (parts at: i) in: top ] onError: [ :e |
+            [ value := _Traits compiler run: (parts at: i) in: top ] onError: [ :e |
                 ^ { false. out contents. nil.
                     'error in statement ' , i printString , ': ' , e message } ] ].
         (self canSay: value) ifFalse: [
@@ -257,9 +253,9 @@ traits codeRunner addSlots: (|
         ^ self ask: (entry at: 6) with: arguments door: aDoor ).
     ask: called with: arguments door: aDoor = ( | got |
         (aDoor <- value: called value: (json write: arguments))
-            whenResolved: [ :v | (vats current halted at: 1) proceed: v ]
-            whenBroken: [ :e | (vats current halted at: 1) proceed: { false. e message } ].
-        got := vats current pause.
+            whenResolved: [ :v | (_Traits vat current halted at: 1) proceed: v ]
+            whenBroken: [ :e | (_Traits vat current halted at: 1) proceed: { false. e message } ].
+        got := _Traits vat current pause.
         (got at: 1) ifFalse: [ ^ self error: (got at: 2) ].
         ^ self hearing: (json parse: (got at: 3)) ).
 
@@ -322,3 +318,5 @@ traits codeThing addSlots: (|
         called isNil ifTrue: [ ^ self refuse: selector with: given ].
         ^ self error: text , ' can only be handed to a tool here: it does not do ' , selector asString ).
 |).
+
+traits codeRunner _Open: #( run:tools:door: ).

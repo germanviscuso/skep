@@ -43,7 +43,7 @@ teller := (|
                 (n printString , ' models at ' , address) printLine.
                 bench <- choose: model ])
             whenResolved: [ :x |
-                bench <- count: many.
+                bench <- askFor: many.
                 bench <- forecast ])
             whenResolved: [ :text |
                 text printLine.

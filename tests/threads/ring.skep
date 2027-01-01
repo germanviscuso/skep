@@ -3,6 +3,7 @@
  answer comes back through three hundred promises."
 link := (|
     next := nil.
+    next: other = ( next := other ).
     pass: n = ( n = 0 ifTrue: [ ^ 'round' ]. ^ next <- pass: n - 1 ).
 |).
 ring := traits array new: 6.

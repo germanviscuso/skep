@@ -303,3 +303,5 @@ traits jsonReader addSlots: (|
 traits json addSlots: (| quiet = traits string setWithout: '"\\' |).
 0 to: 31 do: [ :c | traits string set: traits json quiet at: c put: nil ].
 traits jsonReader addSlots: (| inText = traits string setWithout: '"\\' |).
+
+traits jsonObject _Open: traits jsonObject _SlotNames.

@@ -34,7 +34,7 @@
 #define SNAP_MAGIC 0x3130474d49504b53u /* "SKPIMG01", read as bytes */
 /* Raise this when the file is laid out differently or vat_record changes:
  * the stamp below sees the kernel and the primitives, not this file. */
-#define SNAP_FORMAT 12
+#define SNAP_FORMAT 13
 #define AT_SHARED ((uint64_t)1 << 32)  /* as in a boot image */
 #define AT_OWN ((uint64_t)1 << 40)
 
@@ -163,6 +163,7 @@ static void vat_record(IO *io, Vat *v)
     NUMBER(v->turn_queued);
     NUMBER(v->turn_reply_vat);
     NUMBER(v->turn_reply_id);
+    NUMBER(v->starter);
     NUMBER(v->turn_limit);
     NUMBER(v->turn_used);
     NUMBER(v->memory_limit);

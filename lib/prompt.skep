@@ -25,11 +25,9 @@ traits addSlots: (| prompt = (| |). promptTerminal = (| |). promptRemote = (| |)
 
 traits prompt addSlots: (|
     proto = traits prompt.
-    evaluators = traits evaluator.
     terminals = traits promptTerminal.
     askers = traits asker.
     remotes = traits promptRemote.
-    vats = traits vat.
 
     "A prompt for the top level `aLobby`, which is to be this vat's. It
      is the top level's `prompter` from then on. If one is there and
@@ -37,16 +35,16 @@ traits prompt addSlots: (|
      it back), that one goes on and no other is started."
     startIn: aLobby = ( | e t p |
         (self in: aLobby) notNil ifTrue: [ ^ self in: aLobby ].
-        vats current haltOnError: true.
-        t := vats start: (| parent* = terminals. console := nil. environmentPort := nil. listener := nil.
+        _Traits vat current haltOnError: true.
+        t := _Traits vat start: (| parent* = terminals. console := nil. environmentPort := nil. listener := nil.
                             editor := nil. editing := false. kept := 0. own := true |).
-        e := evaluators on: aLobby.
+        e := _Traits evaluator on: aLobby.
         e forPrompt: t root.
         p := (| parent* = proto. evaluator = e. terminal = t |).
         (aLobby understands: #prompter) ifFalse: [ aLobby addSlots: (| prompter := nil |) ].
         aLobby prompter: p.
         t root <- start: aLobby consolePort environment: aLobby environmentPort listener: e
-            kept: vats current halted size.
+            kept: _Traits vat current halted size.
         ^ p ).
     "The prompt that is running for a top level, or nil."
     in: aLobby = ( | p |
@@ -126,7 +124,6 @@ traits promptRemote addSlots: (|
 traits promptTerminal addSlots: (|
     consoles = traits console.
     editors = traits lineEditor.
-    vats = traits vat.
     banner = 'Skep 0.3. Type exit or press Ctrl-D to leave.'.
 
     start: aPort environment: anEnvironmentPort listener: aListener kept: aCount = (
@@ -190,7 +187,7 @@ traits promptTerminal addSlots: (|
         environmentPort ask: 'exit'.
         ^ self over ).
     over = (
-        own ifTrue: [ vats current end ].
+        own ifTrue: [ _Traits vat current end ].
         ^ nil ).
     "The evaluator asks this between running a statement and showing
      what it answered. It is this vat that waits, and not the one that
@@ -300,3 +297,5 @@ traits host addSlots: (|
     ask: aLobby at: aPath file: aName = ( prompts ask: aPath file: aName in: aLobby. ^ nil ).
     stop: aLobby at: aPath = ( prompts stop: aPath in: aLobby. ^ nil ).
 |).
+
+traits promptTerminal _Open: #( start:environment:listener:kept: settled history ).

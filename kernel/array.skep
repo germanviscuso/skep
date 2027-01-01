@@ -41,3 +41,5 @@ traits array addSlots: (|
             text := text , (self at: i) printString ].
         ^ text , '}' ).
 |).
+
+traits array _Open: #( at: size ).

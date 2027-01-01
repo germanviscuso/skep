@@ -121,7 +121,7 @@ away := (|
     parent* = traits testCase.
     name = 'away'.
     vats = traits vat.
-    environments = traits environment.
+    environment = environment.
     kinds = traits.
     vat := nil.
     "What was asked of the vat, and is answered once it goes on."
@@ -134,7 +134,7 @@ away := (|
             equals: { 'the one there'. { #left. #assignable. 'left'. 'left := 7'. true } } ).
     testDefine = ( | m |
         m := self mirror.
-        self promise: ((m <- define: 'left := 8') whenResolved: [ :it | (vat root <- left) whenResolved: [ :n | { it. n } ] ])
+        self promise: ((m <- define: 'left := 8') whenResolved: [ :it | (((vat traits <- mirror) <- on: vat root) <- valueOf: #left) whenResolved: [ :n | { it. n } ] ])
             equals: { { { #left. 'left := 7'. 'left := 8' } }. 8 } ).
     testTurns = ? 'A turn that failed in a vat that keeps them: what it is, mended from outside, and gone on' ( | v m |
         v := vats start: (| n := 1. add: k = ( | sum | sum := k + 1. ^ sum + self zork ) |).
@@ -178,7 +178,7 @@ away := (|
         self promise: ((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- title ]) equals: 'traits'.
         self promise: (((vat traits <- mirror) whenResolved: [ :m | (m <- on: vat traits) <- mirrorAt: #integer ]) <- define: 'one = 1') breaks: #shared ).
     testOwn = ( self assert: vats current traits == kinds ).
-    testMain = ( self promise: (((environments vats at: 1) traits <- mirror) <- isNil) equals: false ).
+    testMain = ( self promise: (((environment vats at: 1) traits <- mirror) <- isNil) equals: false ).
     testEnded = (
         vat end.
         self promise: (vat traits <- mirror) breaks: #ended ).

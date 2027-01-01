@@ -16,6 +16,7 @@ worker := (|
     maker = traits vat.
     total := 0.
     held := nil.
+    sofar = ( ^ total ).
     fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ).
     learn: aLog = ( ^ (aLog <- part) whenResolved: [ :p | held := p. true ] ).
     work = ( total := total + (self fib: 15). ^ total ).
@@ -44,7 +45,7 @@ tally := (|
 tally made: (traits array new: 12).
 try := [ :f |
     tally keep: f.
-    (f root <- total) whenResolved: [ :before |
+    (f root <- sofar) whenResolved: [ :before |
         (f root <- work) whenResolved: [ :after |
             tally ok: ((after - before) = 610 and: [ (before \\ 610) = 0 ]) ] ].
     (f root <- note) whenResolved: [ :k | tally noted ] ].

@@ -60,11 +60,14 @@ silent
 primitives
 letters
 outline
+outside_reach
+walls
 desk
 find
 place
 source
 package
+package_apart
 filing
 idle
 panels

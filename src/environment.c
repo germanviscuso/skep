@@ -619,7 +619,8 @@ static void post_outcome(Vat *v, int state, int to, int64_t id)
 /*
  * Send a message, eventually. ST(3) is the receiver, ST(2) the selector,
  * ST(1) the arguments and ST(0) a promise for the answer, or nil if no one
- * wants it. All four are popped.
+ * wants it. All four are popped. `arrived` says that it is not this vat's
+ * own: another vat sent it to a promise here.
  *
  *   an object of this vat     the message joins this vat's queue
  *   a far reference           it is written out and put in the other vat's
@@ -633,7 +634,7 @@ static void post_outcome(Vat *v, int state, int to, int64_t id)
  * for a vat that has ended is not an error in the sender: it is dropped and
  * its answer is broken.
  */
-static int dispatch(Vat *v, int raise)
+static int dispatch(Vat *v, int raise, int arrived)
 {
     for (;;) {
         Value target = ST(3);
@@ -641,7 +642,7 @@ static int dispatch(Vat *v, int raise)
             Obj *p = OBJ(target);
             int state = (int)INT_VAL(p->f[PR_STATE]);
             if (state == PROMISE_PENDING) {
-                waiter_add(v, W_MESSAGE);
+                waiter_add(v, arrived ? W_ARRIVED : W_MESSAGE);
                 return 0;
             }
             if (state == PROMISE_RESOLVED) {
@@ -655,7 +656,7 @@ static int dispatch(Vat *v, int raise)
             return 0;
         }
         if (!is_type(target, T_FAR)) {
-            queue_push(v, Q_SEND, -1, -1);
+            queue_push(v, arrived ? Q_ARRIVED : Q_SEND, -1, -1);
             return 0;
         }
 
@@ -765,12 +766,14 @@ static void settle(Vat *v, int state)
             break;
         }
         case W_MESSAGE:
+        case W_ARRIVED:
             if (resolved) {
+                int arrived = w->f[W_KIND] == MK_INT(W_ARRIVED);
                 PUSH(value);
                 PUSH(a);
                 PUSH(b);
                 PUSH(c);
-                dispatch(v, 0);
+                dispatch(v, 0, arrived);
             } else if (c != V_NIL) {
                 queue_settle(v, c, state, value);
             }
@@ -850,7 +853,10 @@ static void drain(Vat *v)
             PUSH(pair->f[1]);
             if (!is_type(target, T_PROMISE)) {
                 PUSH(V_NIL);
-                queue_push(v, Q_SEND, m->from, m->reply);
+                /* Who sends to number 0 has the vat itself, and with it all
+                 * that is in it: `aVat traits`. */
+                queue_push(v, m->target == 0 ? Q_SEND : Q_ARRIVED, m->from,
+                           m->reply);
             } else {
                 /* A message for whatever the promise comes to. Its answer
                  * returns to the sender through a promise of our own. */
@@ -864,7 +870,7 @@ static void drain(Vat *v)
                 } else {
                     PUSH(V_NIL);
                 }
-                dispatch(v, 0);
+                dispatch(v, 0, 1);
             }
         } else {
             PUSH(x);
@@ -982,7 +988,8 @@ static void break_orphans(Vat *v)
  *
  * A message is delivered by `traits vat deliver:to:with:`, a kernel method
  * that performs it, so a delivered message goes through exactly the lookup
- * and the hooks an ordinary send does.
+ * and the hooks an ordinary send does. One from another vat that its
+ * receiver is not open to starts in `arrived:to:with:`, which refuses it.
  */
 static int start_turn(Vat *v)
 {
@@ -1017,16 +1024,21 @@ static int start_turn(Vat *v)
         v->turn_promise = n->f[Q_PROMISE];
         v->turn_reply_vat = (int)INT_VAL(n->f[Q_REPLY_VAT]);
         v->turn_reply_id = INT_VAL(n->f[Q_REPLY_ID]);
-        v->turn_what = kind == Q_SEND ? n->f[Q_B] : V_TRUE;
+        v->turn_what = kind == Q_REACT ? V_TRUE : n->f[Q_B];
         v->turn_count++;
         v->err[0] = 0;
         v->trace[0] = 0;
         v->ctx = V_NIL;
         PUSH(node);
         Obj *c;
-        if (kind == Q_SEND) {
+        if (kind != Q_REACT) {
+            int refused = 0;
+            if (kind == Q_ARRIVED && v->wk[WK_ARRIVED] != V_NIL) {
+                int reach = outside_reach(v, n->f[Q_A], n->f[Q_B]);
+                refused = reach != REACH_OPEN && reach != REACH_NONE;
+            }
             PUSH(v->wk[WK_VAT]);
-            PUSH(v->wk[WK_TURN]);
+            PUSH(v->wk[refused ? WK_ARRIVED : WK_TURN]);
             c = vat_new_context(v);
             POPN(2);
             n = OBJ(ST(0));
@@ -2571,7 +2583,7 @@ int vat_eventual_send(Vat *v, Value *res)
     PUSH(P_ARG(0));
     PUSH(P_ARG(1));
     PUSH(ST(3));
-    if (dispatch(v, 1) < 0) {
+    if (dispatch(v, 1, 0) < 0) {
         POPN(1);
         return PRIM_FAIL;
     }
@@ -2592,7 +2604,7 @@ int vat_eventual_tell(Vat *v, Value *res)
     PUSH(P_ARG(0));
     PUSH(P_ARG(1));
     PUSH(V_NIL);
-    if (dispatch(v, 1) < 0)
+    if (dispatch(v, 1, 0) < 0)
         return PRIM_FAIL;
     *res = V_NIL;
     return PRIM_OK;
@@ -2828,6 +2840,10 @@ int vat_start_prim(Vat *v, Value *res)
         vat_error(v, "a vat could not be started: %.200s", err);
         return PRIM_FAIL;
     }
+    /* What its starter is held to, it is held to. */
+    nv->turn_limit = v->turn_limit;
+    nv->memory_limit = v->memory_limit;
+    nv->memory_checked = nv->alloc_bytes;
     /* On several threads the new vat is in the table already, held by
      * this thread until it is whole. What making it sends (a reference
      * passed on to it is counted) is sent by this vat. */
@@ -3028,8 +3044,8 @@ int vat_current_prim(Vat *v, Value *res)
     return PRIM_OK;
 }
 
-/* Every vat of the environment that has not ended. */
-int vat_all_prim(Vat *v, Value *res)
+/* The vats that have not ended, or those of them that vat `starter` started. */
+static int vat_list(Vat *v, Value *res, int starter)
 {
     Env *env = v->env;
     /* Which there are is read in one go, under the lock when the environment
@@ -3042,7 +3058,8 @@ int vat_all_prim(Vat *v, Value *res)
     if (!ids)
         vat_fatal("out of memory");
     for (int i = 0; i < all; i++)
-        if (!env->vats[i]->ended)
+        if (!env->vats[i]->ended &&
+            (starter < 0 || env->vats[i]->starter == starter))
             ids[n++] = i;
     vat_unlock(v);
     PUSH(VAL(vat_alloc_values(v, T_ARRAY, n)));
@@ -3054,6 +3071,35 @@ int vat_all_prim(Vat *v, Value *res)
     *res = ST(0);
     POPN(1);
     return PRIM_OK;
+}
+
+/* `aPort _EnvironmentVats`: every vat of the environment that has not ended.
+ * Who has a vat has all that is in it, so this is for who was handed the
+ * environment: the receiver is the host's port of that name, which no program
+ * can make. */
+int vat_all_prim(Vat *v, Value *res)
+{
+    size_t n_name = sizeof SKEP_ENVIRONMENT_PORT - 1;
+    Obj *name = is_type(P_RECV, T_PORT) ? OBJ(OBJ(P_RECV)->f[PORT_NAME]) : NULL;
+    if (!name || bytes_len(name) != n_name ||
+        memcmp(bytes_ptr(name), SKEP_ENVIRONMENT_PORT, n_name) != 0) {
+        vat_error(v, KIND("refused") "every vat is for who holds the "
+                                     "environment: `environment vats`, at "
+                                     "the top level");
+        return PRIM_FAIL;
+    }
+    return vat_list(v, res, -1);
+}
+
+/* `aVat _VatStarted`: the vats it started, or had copied, that have not ended.
+ * It may have ended itself. */
+int vat_started_prim(Vat *v, Value *res)
+{
+    if (!is_type(P_RECV, T_VAT)) {
+        vat_error(v, "not a vat");
+        return PRIM_FAIL;
+    }
+    return vat_list(v, res, (int)INT_VAL(OBJ(P_RECV)->f[VAT_ID]));
 }
 
 /* The object a vat was started from: the object itself when asked from
@@ -3136,7 +3182,7 @@ static void queue_names(const Vat *by, const Vat *t, Names *ns)
     for (Value node = t->q_head; node != V_NIL; node = OBJ(node)->f[Q_NEXT]) {
         Obj *n = OBJ(node);
         int kind = (int)INT_VAL(n->f[Q_KIND]);
-        if (kind == Q_SEND)
+        if (kind == Q_SEND || kind == Q_ARRIVED)
             names_add(ns, bytes_ptr(OBJ(n->f[Q_B])), bytes_len(OBJ(n->f[Q_B])));
         else if (kind == Q_REACT)
             names_add(ns, "value:", 6);
@@ -3313,7 +3359,12 @@ int vat_limit_prim(Vat *v, Value *res)
         return PRIM_FAIL;
     }
     int64_t limit = n == V_NIL ? 0 : INT_VAL(n);
-    if (bytes_len(OBJ(P_ARG(0))) == 4) {
+    int turn = bytes_len(OBJ(P_ARG(0))) == 4;
+    /* A vat gives another no more than it may use itself. */
+    int64_t own = turn ? v->turn_limit : (int64_t)v->memory_limit;
+    if (t != v && own > 0 && (limit == 0 || limit > own))
+        limit = own;
+    if (turn) {
         t->turn_limit = limit;
     } else {
         t->memory_limit = (size_t)limit;

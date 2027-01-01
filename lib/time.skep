@@ -233,3 +233,7 @@ traits clock addSlots: (|
     today = ( self now date ).
     printString = ( 'a clock' ).
 |).
+
+traits date _Open: traits date _SlotNames.
+traits dateTime _Open: traits dateTime _SlotNames.
+traits clock _Open: traits clock _SlotNames.

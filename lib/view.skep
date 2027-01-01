@@ -36,8 +36,6 @@ traits addSlots: (| view = (| |). panel = (| |) |).
 traits mirror addSlots: (|
     "The object that is called `traits` everywhere, for the text of a slot:
      `items := traits list new`."
-    kinds = traits.
-    vats = traits vat.
     streams = traits writeStream.
     views = traits view.
     "How many things of a collection are shown, and how long a text may be."
@@ -71,7 +69,7 @@ traits mirror addSlots: (|
     "`traits list` for that object, and nil for what is not in traits."
     known: value = ( | all it |
         (self typeOf: value) == #object ifFalse: [ ^ nil ].
-        all := self on: kinds.
+        all := self on: _Traits.
         (all isOn: value) ifTrue: [ ^ 'traits' ].
         it := self on: value.
         all names do: [ :name | (it isOn: (all valueOf: name)) ifTrue: [ ^ 'traits ' , name asString ] ].
@@ -191,9 +189,9 @@ traits mirror addSlots: (|
         self kind == #object ifFalse: [
             ^ self error: 'only an object made of slots can be given one, and this is ' , self title kind: #argument ].
         whole := '(|' , aText , '\n|)'.
-        parts := compilers statement: whole from: 0.
+        parts := _Traits compiler statement: whole from: 0.
         (parts at: 2) = whole size ifFalse: [ ^ self error: 'that is more than slots' kind: #syntax ].
-        made := self run: (self methodFrom: (parts at: 1)) on: (| place* = aPlace. subject* = subject. traits = kinds |).
+        made := self run: (self methodFrom: (parts at: 1)) on: (| place* = aPlace. subject* = subject. traits = _Traits |).
         (self typeOf: made) == #object ifFalse: [ ^ self error: 'those are no slots' kind: #syntax ].
         names := (self on: made) names.
         names isEmpty ifTrue: [ ^ self error: 'there is no slot in that' kind: #syntax ].
@@ -216,7 +214,7 @@ traits mirror addSlots: (|
     evaluate: aText = ( | from made answer |
         from := 0.
         answer := { nil }.
-        ^ [ [ made := compilers statement: aText from: from. made notNil ] whileTrue: [
+        ^ [ [ made := _Traits compiler statement: aText from: from. made notNil ] whileTrue: [
                 answer := { self run: (self methodFrom: (made at: 1)) on: subject }.
                 from := made at: 2 ].
             { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ]
@@ -228,17 +226,17 @@ traits mirror addSlots: (|
      that first message. (A step from a halt sends the message that comes
      next, and that is `yourself`.)"
     debug: aText = ( | made answer |
-        made := [ compilers statement: placers opening , aText , placers closing from: 0 ] onError: [ :e | ^ { false. e message. nil } ].
+        made := [ _Traits compiler statement: placers opening , aText , placers closing from: 0 ] onError: [ :e | ^ { false. e message. nil } ].
         made := made at: 1.
         "The block is what is looked at, and has the text to show."
         (made at: 6) do: [ :each |
             ((self typeOf: each) == #array and: [ (each at: 1) == #method ]) ifTrue: [ (each at: 2) at: 8 put: aText ] ].
-        vats current haltOnError: true.
+        _Traits vat current haltOnError: true.
         answer := { self run: (self methodFrom: made) on: subject }.
         ^ { true. self printed: (answer at: 1) most: 100000. self on: (answer at: 1) } ).
     placers = traits placer.
     begin = ( | all |
-        all := vats current halted.
+        all := _Traits vat current halted.
         (all isEmpty not and: [ (self isDebugging: all last) and: [ all last reason == #halt ] ]) ifTrue: [ all last step ].
         ^ nil ).
     isDebugging: aTurn = ( ^ aTurn wholeStack anySatisfy: [ :c | c selector == #debug: ] ).
@@ -272,8 +270,8 @@ traits mirror addSlots: (|
      The turn crosses as a reference and is given back to say which is
      meant."
     turns = (
-        vats current halted do: [ :turn | (self isPast: turn) ifTrue: [ (self <- retry: turn) whenBroken: [ :e | nil ] ] ].
-        ^ (vats current halted reject: [ :turn | self isPast: turn ]) collect: [ :turn |
+        _Traits vat current halted do: [ :turn | (self isPast: turn) ifTrue: [ (self <- retry: turn) whenBroken: [ :e | nil ] ] ].
+        ^ (_Traits vat current halted reject: [ :turn | self isPast: turn ]) collect: [ :turn |
             { turn. turn message. turn where. turn canRetry. turn canProceed.
               self contextsOf: turn } ] ).
     contextsOf: aTurn = ( | all out |
@@ -398,11 +396,10 @@ traits view addSlots: (|
  (`viewOn:`), and sends itself `changed` when that is another. It may be in
  any vat, and whoever shows it may be in any other."
 traits panel addSlots: (|
-    mirrors = traits mirror.
     "Who is to hear of it, each { a reference. the number it knows this by }."
     watchers = {}.
     watch: aDesk at: aNumber = (
-        ((mirrors on: self) names includes: #watchers) ifFalse: [ self addSlots: (| watchers := {} |) ].
+        ((_Traits mirror on: self) names includes: #watchers) ifFalse: [ self addSlots: (| watchers := {} |) ].
         self watchers: watchers , { { aDesk. aNumber } }.
         ^ nil ).
     unwatch: aNumber = (
@@ -412,7 +409,14 @@ traits panel addSlots: (|
         watchers do: [ :each | ((each at: 1) <- panelChanged: (each at: 2)) whenBroken: [ :e | nil ] ].
         ^ self ).
     "What a mirror on it answers, for who has it from another vat and no
-     mirror there."
-    said = ( ^ (mirrors on: self) said ).
-    press: selector with: given fields: pairs = ( ^ (mirrors on: self) press: selector with: given fields: pairs ).
+     mirror there. What is pressed is a message whose name comes from
+     outside, and is judged as one: a button sends what is open."
+    said = ( ^ (_Traits mirror on: self) said ).
+    press: selector with: given fields: pairs = (
+        _Traits vat judge: selector for: self.
+        ^ (_Traits mirror on: self) press: selector with: given fields: pairs ).
 |).
+
+"A panel for the desk that shows it, and all a mirror has learned here."
+traits panel _Open: #( said press:with:fields: watch:at: unwatch: ).
+traits mirror _Open: traits mirror _SlotNames.

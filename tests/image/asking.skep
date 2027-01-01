@@ -4,17 +4,17 @@
  saved while the question is still open."
 saver := (|
     port := nil.
-    port: aPort = ( port := aPort ).
+    hand: aPort = ( port := aPort ).
     snap = ( ^ port ask: 'save skep-test.image' ).
 |).
 asker := (|
     port := nil.
-    port: aPort = ( port := aPort ).
+    hand: aPort = ( port := aPort ).
     think = ( ^ port ask: 'what next?' ).
 |).
 s := traits vat start: saver.
 q := traits vat start: asker.
-s root <- port: environmentPort.
-q root <- port: model.
+s root <- hand: environmentPort.
+q root <- hand: model.
 results := { q root <- think. s root <- snap }.
 results printLine.

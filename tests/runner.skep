@@ -4,11 +4,11 @@
  statement at a time. Both can be seen."
 me := traits vat current.
 me id printLine.
-(traits environment vats collect: [ :v | v id ]) printLine.
+(environment vats collect: [ :v | v id ]) printLine.
 "(A program can be told to collect at every allocation, to test the VM;
  the tests are run so. The reader says of its own vat that it is spared
  that: what it runs is the compiler, which has a test of its own.)"
-(traits environment vats collect: [ :v | v isSpared ]) printLine.
+(environment vats collect: [ :v | v isSpared ]) printLine.
 me doing printLine.
 "(The runner is kept for the reader, which holds a reference to it.)"
 me exports printLine.

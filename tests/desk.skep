@@ -31,6 +31,7 @@ pressing := (|
     given = given.
     pages = page.
     port = clockPort.
+    whole = environmentPort.
     desk := nil.
     seen := nil.
     p := nil.
@@ -44,6 +45,7 @@ pressing := (|
         |).
         desk := desks new.
         desk main: vats current evaluator: (evaluators on: top) lobby: top given: given mirror: (mirrors on: top) clock: port.
+        desk mayEnd: whole.
         seen := pages new.
         desk welcome: seen ).
     "A promise for when a block answers true."
@@ -239,7 +241,7 @@ pressing := (|
         desk do: json object.
         self assert: desk panes size equals: 1 ).
     testVats = ( | v |
-        v := vats start: (| n := 1. printString = ( 'a thing far off' ) |).
+        v := vats start: (| n := 1. now = ( ^ n ). printString = ( 'a thing far off' ) |).
         ^ (self until: [ desk lookAtVats. (self part: 'vats') includesSubstring: 'a thing far off' ]) whenResolved: [ :x |
             self press: 'a thing far off' in: 'vats' after: 'vat' , v id printString.
             (self shows: '>n<' in: 'panes') whenResolved: [ :y |
@@ -247,7 +249,7 @@ pressing := (|
                 desk show: 'panes'.
                 self press: 'Accept' in: 'panes' after: 'openslot-n' with: { 'source'. 'n := 2' }.
                 (self until: [ desk changes size = 1 ]) whenResolved: [ :z |
-                    ((v root <- n) whenResolved: [ :n | v end. self assert: n equals: 2 ]) ] ] ] ).
+                    ((v root <- now) whenResolved: [ :n | v end. self assert: n equals: 2 ]) ] ] ] ).
 |).
 
 "Over a socket: who has the key, and who has not."
@@ -292,7 +294,7 @@ let := (|
         ^ (desk <- listenOn: 0 key: 'sesame' sockets: port) whenResolved: [ :address | | number cookie |
             number := (address copyFrom: 18 to: (address indexOf: '/' from: 9) - 1) asInteger.
             cookie := 'Set-Cookie: skep-' , number printString , '=sesame; HttpOnly; SameSite=Strict; Path=/'.
-            (desk <- ticket: 'once') whenResolved: [ :x |
+            (desk <- admit: 'once') whenResolved: [ :x |
                 self assert: (self told: 'once' by: number) equals: { 'HTTP/1.1 303 See Other'. cookie }.
                 self assert: (self told: 'once' by: number) equals: { 'HTTP/1.1 403 Forbidden' }.
                 self assert: (self told: 'sesame' by: number) equals: { 'HTTP/1.1 303 See Other'. cookie }.

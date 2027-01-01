@@ -24,3 +24,5 @@ me haltedCount printLine.
 w end.
 (clock now seconds > 1766000000) printLine.
 (environment save: 'skep-test.again') printLine.
+"Who started it is known after that too."
+(me started collect: [ :each | each id ]) printLine.

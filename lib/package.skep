@@ -10,6 +10,8 @@
      p reload                             what was changed in the files since
      packages make: 'stock' of: #(shop)   a new one, of names of the top level
      packages remove: 'stock'
+     apart := packages start: 'stock'     run in a vat of its own, where it has
+     apart shelf <- sell: 3.              what it was given and no more
 
  A package is a folder. Its files are Skep as any program is, a text of
  statements. What is different is the top level they run at: it is the
@@ -43,8 +45,6 @@ traits packages addSlots: (|
     makers = traits package.
     lists = traits list.
     dictionaries = traits dictionary.
-    compilers = traits compiler.
-    mirrors = traits mirror.
     writers = traits sourceWriter.
     description = 'package.skep'.
 
@@ -74,27 +74,64 @@ traits packages addSlots: (|
     "`what` is names of the top level, #(clock files), or an object that has
      something under the names that are asked for: `(| files = files in:
      'data' |)` gives less."
-    load: aString granting: what = ( | plan grants asked |
+    load: aString granting: what = ( | plan grants |
         plan := lists new.
         self plan: aString beside: nil path: {} into: plan.
         plan isEmpty ifTrue: [ ^ (self at: (self lastOf: aString)) offered ].
         grants := self grantsOf: what.
-        asked := lists new.
-        plan do: [ :p | p asks do: [ :each |
-            ((grants understands: each) or: [ asked includes: each ]) ifFalse: [ asked add: each ] ] ].
-        asked isEmpty ifFalse: [
-            ^ self error: aString , ' asks for ' , (self listed: asked) , ': give it with packages load: ' , aString printString ,
-                ' granting: #( ' , (self spaced: asked) , ' )' kind: #refused ].
+        self check: grants for: plan of: aString by: 'load:'.
         plan do: [ :p |
             p runWith: grants.
             loaded at: p name put: p ].
         ^ plan last offered ).
+    check: grants for: plan of: aString by: how = ( | asked |
+        asked := lists new.
+        plan do: [ :p | p asks do: [ :each |
+            ((grants understands: each) or: [ asked includes: each ]) ifFalse: [ asked add: each ] ] ].
+        asked isEmpty ifFalse: [
+            ^ self error: aString , ' asks for ' , (self listed: asked) , ': give it with packages ' , how , ' ' , aString printString ,
+                ' granting: #( ' , (self spaced: asked) , ' )' kind: #refused ] ).
+
+    "------------------------------------------------------------ in a vat of its own"
+
+    "Run a package, and its own copies of what it needs, in a vat that is
+     started for it. Answers an object that has what it offers under its
+     names, each a promise for a far reference, so a message can be sent at
+     once. The package has what it is given here and a smaller `traits`: no
+     mirror, no vats, nothing else that could show it more. What it offers
+     is asked as any object of another vat is.
+
+     `(packages at: 'stock') ready` answers a promise: that it ran, or
+     what went wrong; `vat` is the vat, to put a limit on, and `remove:`
+     ends it."
+    start: aString = ( self start: aString granting: {} ).
+    start: aString granting: what = ( | plan grants last room v opened out m |
+        plan := lists new.
+        "As if nothing were loaded: it has copies of its own."
+        (| parent* = self. loaded = dictionaries new |) plan: aString beside: nil path: {} into: plan.
+        last := plan last.
+        (loaded includesKey: last name) ifTrue: [
+            ^ self error: 'a package named ' , last name , ' is here already' kind: #refused ].
+        grants := self grantsOf: what.
+        self check: grants for: plan of: aString by: 'start:'.
+        "What is copied into the vat has no way back to here."
+        room := rooms for: (plan asArray collect: [ :p | p alone ]) granting: grants.
+        v := _Traits vat startOwning: room.
+        m := _Traits mirror on: (| |).
+        opened := v root <- open.
+        last offeredNames doWithIndex: [ :each :i |
+            m install: (opened whenResolved: [ :all | all at: i ]) as: each ].
+        out := (| parent* = aparts. of = last. vat = v. offered = m subject. ready = opened whenResolved: [ :all | true ] |).
+        out ready whenBroken: [ :e | v endAll ].
+        loaded at: last name put: out.
+        ^ out offered ).
+
     lastOf: aPath = ( | all |
         all := aPath substrings: '/'.
         ^ all last ).
     grantsOf: what = ( | m out |
         what isArray ifFalse: [ ^ what ].
-        m := mirrors on: (| |).
+        m := _Traits mirror on: (| |).
         what do: [ :each |
             ((given includes: each) and: [ lobby understands: each ]) ifFalse: [
                 ^ self error: 'the top level was not handed anything named ' , each asString kind: #missing ].
@@ -118,6 +155,8 @@ traits packages addSlots: (|
     suits: aName as: wanted in: plan = ( | p |
         p := loaded at: aName ifAbsent: [ (plan select: [ :each | each name = aName ]) inject: nil into: [ :all :each | each ] ].
         p isNil ifTrue: [ ^ false ].
+        p isApart ifTrue: [
+            ^ self error: aName , ' runs in a vat of its own, and is not loaded here' kind: #refused ].
         self check: p against: wanted.
         ^ true ).
     "What is wanted is a name, the lowest version that will do, and the
@@ -181,7 +220,7 @@ traits packages addSlots: (|
         (loaded includesKey: aName asString) ifTrue: [ ^ self error: aName asString , ' is loaded already' kind: #refused ].
         w := writers new.
         given do: [ :each |
-            ((lobby understands: each) and: [ (mirrors typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
+            ((lobby understands: each) and: [ (_Traits mirror typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
                 w know: (lobby perform: each with: {}) as: each asString ] ].
         texts := w writeAll: (names collect: [ :each |
             (lobby understands: each) ifFalse: [ ^ self error: 'the top level has no ' , each asString kind: #missing ].
@@ -208,7 +247,7 @@ traits packages addSlots: (|
     cards = (
         ^ (loaded values collect: [ :p |
             { p name. p version. [ p changes collect: [ :each | each printString ] ] onError: [ :e | { e message } ].
-              (mirrors on: p top) within: p top } ]) asArray ).
+              (_Traits mirror on: p top) within: p top } ]) asArray ).
     "Have a package #save, #revert or #reload, and answer { true. how many
      slots that was }, or { false. what went wrong }."
     have: aName do: selector = (
@@ -229,15 +268,65 @@ traits packages addSlots: (| change = (|
             (trouble isNil ifTrue: [ '' ] ifFalse: [ ', and cannot be written: ' , trouble ]) ).
 |) |).
 
+"What `packages at:` has for a package that runs in a vat of its own. Its text
+ is known here, and what it has made there is not."
+traits packages addSlots: (| aparts = (|
+    isApart = true.
+    name = ( of name ).
+    version = ( of version ).
+    intent = ( of intent ).
+    needs = ( of needs ).
+    asks = ( of asks ).
+    fingerprint = ( of fingerprint ).
+    top = ( offered ).
+    changes = ( {} ).
+    takeBack = ( vat endAll ).
+    save = ( self notHere ).
+    revert = ( self notHere ).
+    reload = ( self notHere ).
+    notHere = ( self error: self name , ' runs in a vat of its own: what was changed there is not seen from here' kind: #refused ).
+    printString = ( 'the package ' , self name , ' ' , self version , ', in ' , vat printString ).
+|) |).
+
+"The vat a package runs in starts from one of these. It is the `packages` of
+ those that run there, as far as they need one, and is nothing they can get at."
+traits packages addSlots: (| rooms = (|
+    parent* = traits packages.
+    "What is built in and has power: who has one of these can look at what it was
+     not given, or make more of itself than it was allowed."
+    withheld = #(
+        vat mirror compiler environment evaluator halt context runner reader host
+        sourceReader placer source sourceWriter package packages
+        server serverDoor serverAsker asker prompt promptTerminal promptRemote
+        editor editorDesk editorPane coder codeRunner
+    ).
+    for: some granting: anObject = (
+        ^ (| parent* = self. all = some. grants = anObject. loaded := nil |) ).
+    "Their `traits`: an object of its own, so that a package can add to it."
+    given = ( | m own |
+        m := _Traits mirror on: _Traits.
+        own := _Traits mirror on: (| |).
+        m names do: [ :each | (withheld includes: each) ifFalse: [ own install: (m valueOf: each) as: each ] ].
+        ^ own subject ).
+    "Run them all. Answers what the last one offers, in the order of its names."
+    open = ( | kinds offered |
+        loaded := dictionaries new.
+        kinds := self given.
+        all do: [ :p |
+            p within: self having: kinds.
+            p runWith: grants.
+            loaded at: p name put: p ].
+        offered := _Traits mirror on: all last offered.
+        ^ all last offeredNames collect: [ :each | offered valueOf: each ] ).
+|) |).
+traits packages rooms _Open: #( open ).
+
 "A package: what its folder says, the text of its files, and what came of
  running them."
 traits package addSlots: (|
     proto = traits package.
-    kinds = traits.
     lists = traits list.
     dictionaries = traits dictionary.
-    compilers = traits compiler.
-    mirrors = traits mirror.
     texts = traits source.
     writers = traits sourceWriter.
     changeKind = traits packages change.
@@ -253,7 +342,7 @@ traits package addSlots: (|
         about := self describedBy: (reach read: aMaker description) at: aFolder.
         all := lists new.
         about files do: [ :each | all add: (self reading: (reach read: each) named: each of: about name) ].
-        ^ (| parent* = proto. maker = aMaker. folder = aFolder. reach = reach. about := about. sources := all.
+        ^ (| parent* = proto. maker := aMaker. folder = aFolder. reach := reach. kinds := nil. about := about. sources := all.
              "The text of each file when it was last read or written."
              disk := all collect: [ :each | each text ].
              aboutText := reach read: aMaker description.
@@ -268,11 +357,11 @@ traits package addSlots: (|
         ^ [ texts reading: aText named: aFile ] onError: [ :e |
             self error: aName , '/' , aFile , ': ' , e message kind: #syntax ] ).
     describedBy: aText at: aFolder = ( | made parts ops code pc what it |
-        made := [ compilers statement: aText from: 0 ] onError: [ :e |
+        made := [ _Traits compiler statement: aText from: 0 ] onError: [ :e |
             ^ self error: aFolder , '/package.skep: ' , e message kind: #syntax ].
         made isNil ifTrue: [ ^ self error: aFolder , '/package.skep is empty' kind: #syntax ].
         parts := made at: 1.
-        ops := mirrors instructions.
+        ops := _Traits mirror instructions.
         code := parts at: 5.
         pc := 1.
         [ pc <= code size ] whileTrue: [
@@ -280,22 +369,33 @@ traits package addSlots: (|
             (still includes: (what at: 1)) ifFalse: [ ^ self isNoDescription: aFolder ].
             pc := pc + (what at: 2) ].
         (parts at: 6) do: [ :each |
-            ((mirrors typeOf: each) == #array and: [ (each at: 1) == #method ]) ifTrue: [ ^ self isNoDescription: aFolder ] ].
-        it := mirrors run: (mirrors methodFrom: parts) on: nil.
-        (mirrors typeOf: it) == #object ifFalse: [ ^ self isNoDescription: aFolder ].
-        made := mirrors on: (| parent* = plain |).
+            ((_Traits mirror typeOf: each) == #array and: [ (each at: 1) == #method ]) ifTrue: [ ^ self isNoDescription: aFolder ] ].
+        it := _Traits mirror run: (_Traits mirror methodFrom: parts) on: nil.
+        (_Traits mirror typeOf: it) == #object ifFalse: [ ^ self isNoDescription: aFolder ].
+        made := _Traits mirror on: (| parent* = plain |).
         made give: it.
         it := made subject.
         ((made names includes: #name) and: [ it name isString and: [ self isName: it name ] ]) ifFalse: [
             ^ self error: aFolder , '/package.skep gives no name, which is letters and digits' kind: #syntax ].
         #(files needs asks) do: [ :each |
-            (mirrors typeOf: (it perform: each with: {})) == #array ifFalse: [
+            (_Traits mirror typeOf: (it perform: each with: {})) == #array ifFalse: [
                 ^ self error: aFolder , '/package.skep: ' , each asString , ' is an array, as in #( ''one'' ''two'' )' kind: #syntax ] ].
         ^ it ).
     isNoDescription: aFolder = (
         self error: aFolder , '/package.skep is to be one object, (| name = ''...''. ... |), that holds numbers, strings and arrays' kind: #syntax ).
     isName: aString = (
-        ^ [ ((kinds sourceReader statementAfter: 0 of: aString , ' := 1') path at: 1) asString = aString ] onError: [ :e | false ] ).
+        ^ [ ((_Traits sourceReader statementAfter: 0 of: aString , ' := 1') path at: 1) asString = aString ] onError: [ :e | false ] ).
+    isApart = false.
+    "A copy to be run somewhere else, which has its text and no way to where it
+     was read from; and, there, what it is to have as `traits`."
+    alone = ( | p | p := self clone. p maker: nil. p reach: nil. ^ p ).
+    within: aMaker having: someKinds = ( maker := aMaker. kinds := someKinds ).
+    "The names it offers: those its description has, or else all that its
+     files make."
+    offeredNames = (
+        about offers isNil ifFalse: [ ^ about offers ].
+        self lookIn: sources.
+        ^ ((index at: (self key: {} name: '') ifAbsent: [ ^ {} ]) at: 2) keys asArray ).
     name = ( about name ).
     version = ( about version ).
     intent = ( about intent ).
@@ -312,8 +412,8 @@ traits package addSlots: (|
 
     "Its top level: what it is handed is behind it, and what it makes in it."
     topWith: grants = ( | g m |
-        m := mirrors on: (| |).
-        m install: kinds as: #traits.
+        m := _Traits mirror on: (| |).
+        m install: (kinds ifNil: [ _Traits ]) as: #traits.
         about needs do: [ :each | | p |
             p := maker at: (maker lastOf: (each substrings at: 1)).
             m install: p offered as: p name asSymbol ].
@@ -335,7 +435,7 @@ traits package addSlots: (|
         self hold: {}.
         ^ self ).
     run: statement of: aSource = (
-        ^ [ mirrors run: (mirrors methodFrom: statement parts) on: top ] onError: [ :e |
+        ^ [ _Traits mirror run: (_Traits mirror methodFrom: statement parts) on: top ] onError: [ :e |
             self error: self name , '/' , aSource name , ' line ' , (self lineOf: statement from in: aSource text) printString , ': ' , e message
                 kind: e kind ] ).
     lineOf: place in: aText = ( | n |
@@ -345,17 +445,17 @@ traits package addSlots: (|
     "What it offers, as constant slots of an object that has nothing else:
      who has that has not what the package was handed."
     offer = ( | names m had |
-        m := mirrors on: offered.
-        had := (mirrors on: top) names.
+        m := _Traits mirror on: offered.
+        had := (_Traits mirror on: top) names.
         names := about offers ifNil: [ had reject: [ :each | each == #given ] ].
         names do: [ :each |
             (had includes: each) ifFalse: [ ^ self error: self name , ' offers ' , each asString , ', and makes nothing of that name' kind: #missing ].
-            m install: ((mirrors on: top) valueOf: each) as: each ].
+            m install: ((_Traits mirror on: top) valueOf: each) as: each ].
         m names do: [ :each | (names includes: each) ifFalse: [ m removeSlot: each ] ] ).
     "For a package that is made of what is there already."
     adopt: all with: grants = ( | m |
         top := self topWith: grants.
-        m := mirrors on: top.
+        m := _Traits mirror on: top.
         "(A name that a statement makes can be assigned.)"
         all do: [ :each | self run: (texts reading: (each at: 1) asString , ' := nil' named: 'made') statements first of: sources first.
             m install: (each at: 2) as: (each at: 1) ].
@@ -390,12 +490,12 @@ traits package addSlots: (|
         ^ (it at: 2) at: aName ifAbsent: [ nil ] ).
     "A mirror on the object a path leads to now, or nil."
     mirrorAt: path = ( | m |
-        m := mirrors on: top.
+        m := _Traits mirror on: top.
         path doWithIndex: [ :each :i | | how |
-            (i = 1 and: [ (m names includes: each) not ]) ifTrue: [ m := mirrors on: top given ].
+            (i = 1 and: [ (m names includes: each) not ]) ifTrue: [ m := _Traits mirror on: top given ].
             how := (m names includes: each) ifTrue: [ m kindOf: each ] ifFalse: [ nil ].
             (how isNil or: [ how == #method or: [ how == #unwritten ] ]) ifTrue: [ ^ nil ].
-            m := mirrors on: (m valueOf: each) ].
+            m := _Traits mirror on: (m valueOf: each) ].
         ^ m ).
     "Whether a path begins with a name that the text makes."
     isOwn: path in: anIndex = (
@@ -447,7 +547,7 @@ traits package addSlots: (|
                             ifFalse: [ held removeKey: k ifAbsent: [ nil ] ] ] ] ] ] ).
     isHeld: k by: m at: aName = ( | now was |
         was := held at: k ifAbsent: [ ^ false ].
-        now := mirrors on: (m valueOf: aName).
+        now := _Traits mirror on: (m valueOf: aName).
         (now isOn: (was at: 1)) ifTrue: [ ^ true ].
         ^ (m isWritten: now subject depth: 0) and: [ (m isWritten: (was at: 1) depth: 0) and: [
             now subject printString = (was at: 1) printString ] ] ).
@@ -473,7 +573,7 @@ traits package addSlots: (|
         claimed at: (self key: path name: aName) put: { path. aName asSymbol }.
         ^ self ).
     pathOf: anObject = ( | it |
-        (mirrors on: top) subject == anObject ifTrue: [ ^ {} ].
+        (_Traits mirror on: top) subject == anObject ifTrue: [ ^ {} ].
         it := (self writerBefore: nil) knownAs: anObject.
         it isNil ifTrue: [ ^ self error: 'that is no object the package has a name for' kind: #missing ].
         ^ it expression substrings collect: [ :each | each asSymbol ] ).
@@ -496,7 +596,7 @@ traits package addSlots: (|
         slots do: [ :each | | how |
             how := (m names includes: each name) ifTrue: [ m kindOf: each name ] ifFalse: [ nil ].
             (how notNil and: [ each node notNil and: [ (self isData: how) and: [
-                (mirrors typeOf: (m valueOf: each name)) == #object and: [ path isEmpty or: [ how == each kind ] ] ] ] ])
+                (_Traits mirror typeOf: (m valueOf: each name)) == #object and: [ path isEmpty or: [ how == each kind ] ] ] ] ])
                     ifTrue: [ self compare: path , { each name } isOwn: true into: out done: done ]
                     ifFalse: [
                         (self is: each as: m how: how) ifFalse: [
@@ -523,22 +623,22 @@ traits package addSlots: (|
      made before a statement, given by its number: all of it, with nil."
     writerBefore: n = ( | w |
         w := writers new.
-        (mirrors on: top given) names do: [ :each | | v |
-            v := (mirrors on: top given) valueOf: each.
-            (mirrors typeOf: v) == #object ifTrue: [
+        (_Traits mirror on: top given) names do: [ :each | | v |
+            v := (_Traits mirror on: top given) valueOf: each.
+            (_Traits mirror typeOf: v) == #object ifTrue: [
                 w know: v as: each asString.
                 (each == #traits) ifFalse: [
                     (maker includes: each) ifTrue: [
-                        (mirrors on: v) names do: [ :name | | inner |
-                            inner := (mirrors on: v) valueOf: name.
-                            (mirrors typeOf: inner) == #object ifTrue: [ w know: inner as: each asString , ' ' , name asString ] ] ] ] ] ].
+                        (_Traits mirror on: v) names do: [ :name | | inner |
+                            inner := (_Traits mirror on: v) valueOf: name.
+                            (_Traits mirror typeOf: inner) == #object ifTrue: [ w know: inner as: each asString , ' ' , name asString ] ] ] ] ] ].
         index do: [ :it | | m |
             (self isOwn: (it at: 1) in: index) ifTrue: [
                 m := self mirrorAt: (it at: 1).
                 m isNil ifFalse: [
                     (it at: 2) do: [ :each |
                         ((m names includes: each name) and: [ (self isData: (m kindOf: each name)) and: [
-                            (mirrors typeOf: (m valueOf: each name)) == #object and: [ (w knownAs: (m valueOf: each name)) isNil ] ] ]) ifTrue: [
+                            (_Traits mirror typeOf: (m valueOf: each name)) == #object and: [ (w knownAs: (m valueOf: each name)) isNil ] ] ]) ifTrue: [
                                 w know: (m valueOf: each name) as: (self key: each path name: each name) ready: (n isNil or: [ each order < n ]) ] ] ] ] ].
         ^ w ).
 
@@ -681,7 +781,7 @@ traits package addSlots: (|
         "What a model wrote has its purpose apart. In a file it is one text,
          and from now on it is that in the environment."
         done do: [ :each |
-            (each after notNil and: [ (mirrors on: each mirror subject) names includes: each name ]) ifTrue: [
+            (each after notNil and: [ (_Traits mirror on: each mirror subject) names includes: each name ]) ifTrue: [
                 ((each mirror kindOf: each name) == #method and: [ (each mirror textOf: each name) ~= each after ])
                     ifTrue: [ each mirror define: each after in: top ] ] ].
         "What is given to others from now on goes with the package."
@@ -738,7 +838,7 @@ traits package addSlots: (|
         sources := other sources.
         disk := other disk.
         index := other index.
-        m := mirrors on: top given.
+        m := _Traits mirror on: top given.
         about needs do: [ :each | | p |
             p := maker at: (maker lastOf: (each substrings at: 1)).
             m install: p offered as: p name asSymbol ].

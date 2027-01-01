@@ -5,6 +5,7 @@
  statement they have ended."
 worker := (|
     others := nil.
+    others: all = ( others := all ).
     fib: n = ( n < 2 ifTrue: [ n ] ifFalse: [ (self fib: n - 1) + (self fib: n - 2) ] ).
     work = ( ^ self fib: 18 ).
     look = ( | n |

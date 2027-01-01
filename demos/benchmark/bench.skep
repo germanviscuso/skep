@@ -226,6 +226,9 @@ bench := (|
 
     "------------------------------------------------------------ running"
 
+    "For who starts it without the fields of the view."
+    askFor: n = ( count := n ).
+    spendAtMost: dollars = ( most := dollars ).
     start: fields = ( | n at limit |
         n := self number: (fields at: #count) named: 'how many questions'.
         at := self number: (fields at: #atOnce) named: 'how many at a time'.

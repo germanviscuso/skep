@@ -36,10 +36,7 @@ traits addSlots: (| editor = (| |). editorDesk = (| |). editorPane = (| |). pain
 "What the top level has under the name `editor`."
 traits editor addSlots: (|
     proto = traits editor.
-    vats = traits vat.
     desks = traits editorDesk.
-    evaluators = traits evaluator.
-    mirrors = traits mirror.
     "What the top level had when this was made is what the program was
      handed, and is shown apart."
     on: aLobby = (
@@ -48,12 +45,12 @@ traits editor addSlots: (|
     open = ( self openOn: 8017 ).
     openOn: aNumber = ( | key ticket |
         desk isNil ifTrue: [
-            desk := vats spawn: desks new.
+            desk := _Traits vat spawn: desks new.
             "A turn that fails is kept, as at the prompt, to be looked at."
-            vats current haltOnError: true.
-            desk <- main: vats current evaluator: (evaluators on: lobby)
-                lobby: lobby given: given mirror: (mirrors on: lobby) clock: lobby clockPort ].
-        (lobby understands: #packages) ifTrue: [ desk <- packages: lobby packages ].
+            _Traits vat current haltOnError: true.
+            desk <- main: _Traits vat current evaluator: (_Traits evaluator on: lobby)
+                lobby: lobby given: given mirror: (_Traits mirror on: lobby) clock: lobby clockPort ].
+        (lobby understands: #packages) ifTrue: [ desk <- lend: lobby packages ].
         (lobby understands: #environmentPort) ifTrue: [ desk <- mayEnd: lobby environmentPort ].
         panels do: [ :each | desk <- panel: (each at: 2) as: (each at: 1) ].
         panels := {}.
@@ -62,7 +59,7 @@ traits editor addSlots: (|
         (desk <- listenOn: aNumber key: key sockets: lobby sockets port)
             whenResolved: [ :it |
                 address := it.
-                desk <- ticket: ticket.
+                desk <- admit: ticket.
                 (opensBrowser and: [ self browse: (it copyReplaceAll: key with: ticket) ])
                     ifTrue: [ 'the editor is open in your browser (`editor address` is where)' printLine ]
                     ifFalse: [ ('the editor is at ' , it) printLine ] ]
@@ -94,7 +91,7 @@ traits editor addSlots: (|
         desk isNil ifFalse: [ desk <- hide: aString ].
         ^ self ).
     shown: anObject = ( | m |
-        m := mirrors on: anObject.
+        m := _Traits mirror on: anObject.
         ^ (m kind == #far or: [ m kind == #promise ]) ifTrue: [ anObject ] ifFalse: [ m ] ).
     "Each as { when, in microseconds since 1970. where. what. how it was
      written before. and after }: the oldest first."
@@ -228,8 +225,6 @@ traits editorPane addSlots: (|
 traits editorDesk addSlots: (|
     proto = traits editorDesk.
     isBackstage = ( true ).
-    environments = traits environment.
-    vats = traits vat.
     lists = traits list.
     dictionaries = traits dictionary.
     painters = traits painter.
@@ -239,7 +234,6 @@ traits editorDesk addSlots: (|
     clocks = traits clock.
     files = traits editorPage.
     jsons = traits json.
-    sources = traits sourceReader.
     regions = #('top' 'ending' 'panels' 'vats' 'found' 'files' 'turns' 'panes' 'work' 'changes').
     "How many results of the workspace are kept on the page, and changes."
     most = 20.
@@ -276,7 +270,13 @@ traits editorDesk addSlots: (|
               whether that is being asked about."
              whole := nil. ending := false.
              showsAll := false |) ).
-    mayEnd: aPort = ( whole := environments on: aPort. self show: 'top' ).
+    "The port of the environment: with it all vats can be shown, and the whole
+     saved and ended."
+    mayEnd: aPort = ( whole := _Traits environment on: aPort. self show: 'top' ).
+    everyVat = ( ^ whole isNil ifTrue: [ {} ] ifFalse: [ whole vats ] ).
+    lend: somePackages = ( packages := somePackages ).
+    "Who comes with this is let in, once."
+    admit: aTicket = ( ticket := aTicket ).
     main: aVat evaluator: anEvaluator lobby: aLobby given: names mirror: aMirror clock: aPort = (
         given := names , #(#doIt).
         mainVat := aVat.
@@ -533,7 +533,7 @@ traits editorDesk addSlots: (|
         it := { name. lists new. lists new. dictionaries new }.
         found := it.
         self find: it with: lobbyMirror in: nil.
-        environments vats do: [ :v |
+        self everyVat do: [ :v |
             (v isEnded or: [ v = mainVat or: [ self isHidden: v ] ]) ifFalse: [
                 (v traits <- mirror) whenResolved: [ :m |
                     (m <- on: v root) whenResolved: [ :root | self find: it with: root in: v ] ] ] ].
@@ -604,12 +604,12 @@ traits editorDesk addSlots: (|
     "------------------------------------------------------------ vats"
 
     lookAtVats = (
-        environments vats do: [ :v | (cards includesKey: v id) ifFalse: [ self meet: v ] ].
+        self everyVat do: [ :v | (cards includesKey: v id) ifFalse: [ self meet: v ] ].
         self show: 'vats' ).
     meet: aVat = ( | id |
         id := aVat id.
         aVat = mainVat ifTrue: [ cards at: id put: { 'main'. false }. ^ nil ].
-        aVat = vats current ifTrue: [ cards at: id put: { 'the editor'. true }. ^ nil ].
+        aVat = _Traits vat current ifTrue: [ cards at: id put: { 'the editor'. true }. ^ nil ].
         "(Until it has answered, which may take long, there is its number.)"
         cards at: id put: { ''. true }.
         ((aVat traits <- mirror) whenResolved: [ :m | m <- cardOf: aVat root ])
@@ -617,7 +617,7 @@ traits editorDesk addSlots: (|
             whenBroken: [ :e | cards removeKey: id ifAbsent: [ nil ] ] ).
     paintVats: p = ( | all hidden |
         p tag: 'h2' class: nil say: 'Vats'.
-        all := environments vats select: [ :v | v isEnded not ].
+        all := self everyVat select: [ :v | v isEnded not ].
         hidden := (all select: [ :v | self isHidden: v ]) size.
         all do: [ :v | (showsAll or: [ (self isHidden: v) not ]) ifTrue: [ self paintVat: v on: p ] ].
         hidden > 0 ifTrue: [
@@ -660,7 +660,7 @@ traits editorDesk addSlots: (|
 
     "Those that a vat keeps, for each vat that keeps any."
     lookAtTurns = (
-        environments vats do: [ :v |
+        self everyVat do: [ :v |
             v haltedCount > 0 ifTrue: [
                 "A vat that ended before it answered has none."
                 ((v traits <- mirror) whenResolved: [ :m |
@@ -1044,7 +1044,7 @@ traits editorDesk addSlots: (|
      is the one where it is no far reference."
     follow: pane = (
         (pane mirror <- subject) whenResolved: [ :far |
-            environments vats do: [ :v |
+            self everyVat do: [ :v |
                 ((v traits <- mirror) whenResolved: [ :m | m <- on: far ]) whenResolved: [ :m |
                     (m <- kind) whenResolved: [ :kind |
                         kind == #far ifFalse: [
@@ -1152,7 +1152,7 @@ traits editorDesk addSlots: (|
     statementIn: text at: place = ( | found at s |
         found := nil.
         at := 0.
-        [ s := [ sources statementAfter: at of: text ] onError: [ :e | ^ self lineIn: text at: place ].
+        [ s := [ _Traits sourceReader statementAfter: at of: text ] onError: [ :e | ^ self lineIn: text at: place ].
           s notNil and: [ found isNil or: [ s from <= place ] ] ] whileTrue: [
             found := s.
             at := s next ].
@@ -1315,3 +1315,9 @@ traits editorDesk addSlots: (|
         ^ nil ).
     printString = ( 'the desk of the editor' ).
 |).
+
+"What the editor says to its desk, and the panels it shows."
+traits editorDesk _Open: #(
+    main:evaluator:lobby:given:mirror:clock: lend: mayEnd: panel:as: hide:
+    changes admit: listenOn:key:sockets: close panelChanged:
+).

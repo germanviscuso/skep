@@ -7,6 +7,7 @@ shop := (|
         n > stock ifTrue: [ ^ self error: 'there are not that many' ].
         stock := stock - n.
         ^ stock ).
+    left = ( ^ stock ).
 |).
 me := traits vat current.
 
@@ -20,7 +21,7 @@ shop stock printLine.
 
 "What either does from then on is its own."
 shop sell: 1.
-(trial root <- stock) whenResolved: [ :n | n printLine ].
+(trial root <- left) whenResolved: [ :n | n printLine ].
 shop stock printLine.
 (trial root <- sell: 9) whenBroken: [ :e | e message printLine ].
 
@@ -85,6 +86,7 @@ counter resume.
  it then."
 slow := traits vat start: (|
     done := 0.
+    times = ( ^ done ).
     run = ( | i | i := 0. [ i < 200000 ] whileTrue: [ i := i + 1 ]. done := done + 1. ^ done ).
 |).
 mid := nil.
@@ -92,9 +94,9 @@ mid := nil.
   1 to: 30000 do: [ :i | ].
   mid := slow fork.
   { slow doing. slow state. mid doing. mid state. mid queued } printLine ] value.
-(mid root <- done) whenResolved: [ :n | n printLine ].
+(mid root <- times) whenResolved: [ :n | n printLine ].
 (mid root <- run) whenResolved: [ :n | n printLine ].
-(slow root <- done) whenResolved: [ :n | n printLine ].
+(slow root <- times) whenResolved: [ :n | n printLine ].
 
 "The copy has the limits of the vat it came from, and they are its own
  to change. A turn that runs away in the copy is stopped there."

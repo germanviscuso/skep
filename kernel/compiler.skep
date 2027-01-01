@@ -28,7 +28,6 @@ traits addSlots: (| compiler = (| |) |).
 
 traits compiler addSlots: (|
     arrays = traits array.
-    mirrors = traits mirror.
     "The VM's primitives, { name. arguments } in the order of their numbers."
     prims = traits mirror primitives.
     "What kind of character each byte is: 1 space, 2 one that an operator
@@ -181,7 +180,7 @@ traits compiler addSlots: (|
          where in the compiler it was found is no use to them."
         parts := [ self methods: text ] onError: [ :e | ^ e pass ].
         scratch := (| |).
-        (mirrors on: scratch) install: (mirrors methodFrom: parts) as: #make.
+        (_Traits mirror on: scratch) install: (_Traits mirror methodFrom: parts) as: #make.
         ^ scratch make ).
 
     "The same, for a text that came from somewhere it may be wrong and
@@ -222,7 +221,7 @@ traits compiler addSlots: (|
      that names a primitive; it is kept in the lobby as `doIt`, where the
      debugger will find it if the statement fails."
     run: parts in: aLobby = (
-        (mirrors on: aLobby) install: (mirrors methodFrom: parts) as: #doIt.
+        (_Traits mirror on: aLobby) install: (_Traits mirror methodFrom: parts) as: #doIt.
         ^ aLobby doIt ).
 
     object: text runtime: flag = ( | top |
@@ -525,9 +524,13 @@ traits compiler addSlots: (|
         ^ tellNumber ).
 
     "A send of `name`, whose text starts at `start`: a primitive if that
-     starts with an underscore."
+     starts with an underscore and a capital. One that goes on otherwise
+     is a name like any other, which other vats cannot call."
+    isPrimitiveAt: start = (
+        ^ (src codeAt: start + 1) = 95 and: [
+            start + 2 <= src size and: [ (src codeAt: start + 2) between: 65 and: 90 ] ] ).
     send: name args: argc from: start = (
-        (src codeAt: start + 1) = 95
+        (self isPrimitiveAt: start)
             ifTrue: [ self emitPrim: name args: argc ]
             ifFalse: [ self emitSend: name args: argc ] ).
     emitPrim: name args: argc = ( | p |
@@ -1346,7 +1349,7 @@ traits compiler addSlots: (|
         name := self message.
         name isNil ifTrue: [ ^ self fail: 'expected a message after ''<-''' ].
         argc := argCount.
-        (src codeAt: start + 1) = 95 ifTrue: [
+        (self isPrimitiveAt: start) ifTrue: [
             ^ self fail: '''' , name asString , ''': a primitive cannot be sent with ''<-''' ].
         fn code at: at + 1 put: (self symLit: name).
         fn emit: 15 with: argc.
@@ -1522,6 +1525,3 @@ traits compiler marks
     c primNext at: i put: (c primFirst at: place).
     c primFirst at: place put: i ].
 
-"A mirror reads the text of examples with it (kernel/mirror.skep comes
- before this file)."
-traits mirror addSlots: (| compilers = traits compiler |).

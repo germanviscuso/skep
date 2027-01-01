@@ -18,3 +18,5 @@ traits resolver addSlots: (|
     printString = ( 'a resolver' ).
 |).
 
+
+traits resolver _Open: traits resolver _SlotNames.

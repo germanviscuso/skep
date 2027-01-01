@@ -322,6 +322,19 @@ Inside a method, a bare name is a temporary, an argument, or a message to
 the receiver. So `width` in `area` reads the receiver's slot. `self` is
 the receiver.
 
+An object may define a method for the message that sets one of its slots. The
+message then runs the method, and `:=` inside the object still assigns the
+slot:
+
+```
+skep> dial := (| turns := 0. turns: n = ( turns := n min: 10. ^ turns ) |).
+(| turns. turns: |)
+skep> dial turns: 25
+10
+skep> dial turns
+10
+```
+
 ## 6. Methods, and what they answer
 
 A method is a slot whose value is code. Its name can take any of the three
@@ -586,7 +599,7 @@ skep> (traits mirror on: (| twice: n = ( ^ n * 2 ) |)) partsOf: #twice:
 |---|---|
 | 1 | its name |
 | 2, 3 | how many arguments, how many temporaries |
-| 4 | flags: 1 for a block's code, 2 for a method declared with `?` and not written |
+| 4 | flags: 1 for a block's code, 2 for a method declared with `?` and not written, 8 for a built-in method that is closed to other vats |
 | 5 | the code, as bytes |
 | 6 | the literals. A number, string or symbol is itself. `{ #method. parts }` is the code of a block, or a method of an object the code makes. `{ #map. { {name. flags} ... } }` is the shape of such an object |
 | 7 | the names of the arguments and temporaries |
@@ -731,8 +744,9 @@ skep> helper makeWith: traits array
 
 This is deliberate. An object can do only what the references it holds
 let it do, so what a piece of code can affect is visible from what it was
-handed. (But for one way round it, which is still open: section 12, "Who may ask
-for them".) Inside a method, `{ }` and `#( )` make arrays without needing
+handed. Nor do the built-in objects lead anywhere: no slot of an agent, or of
+anything else a program inherits from, holds a mirror, a vat or the compiler.
+Inside a method, `{ }` and `#( )` make arrays without needing
 anything.
 
 ## 10. Errors
@@ -1071,12 +1085,71 @@ copied. Any other object stays where it is, and the other side gets a far
 reference to it. This is why a method's answer matters (section 6): to
 answer an object is to hand out a reference to it.
 
+### What another vat may call
+
+A message that arrives from another vat, on this machine or over a link, is
+checked before it is looked up as any other. It may name:
+
+| | `name` | `_name` |
+|---|---|---|
+| a method | runs | refused |
+| a slot that holds anything else, read or set | refused | refused |
+
+```
+skep> bank := traits vat spawn: (|
+  ...     _gold := 100.
+  ...     notes := { 'opened' }.
+  ...     gold = ( ^ _gold ).
+  ...     take: n = ( _gold := _gold - n. ^ self _audit ).
+  ...     _audit = ( ^ 'left: ' , _gold printString ).
+  ... |).
+a far reference
+skep> bank <- take: 30.
+a promise for 'left: 70'
+skep> bank <- gold.
+a promise for 70
+skep> bank <- _audit.
+a broken promise: '_audit' is private: a name that begins with _ is for its own vat
+skep> bank <- notes.
+a broken promise: 'notes' is a slot, which another vat neither reads nor sets: a method can do it for it
+skep> bank <- notes: {}.
+a broken promise: 'notes:' is a slot, which another vat neither reads nor sets: a method can do it for it
+skep> bank <- addSlots: (| gold = ( 0 ) |).
+a broken promise: 'addSlots:' is built in, and not for another vat
+```
+
+- State is never public. A slot is where an object keeps what it was given,
+  and an object that crosses arrives as a usable reference, so a slot
+  readable by default would be a capability leaked by default. To publish a
+  value, write a method. `_gold` with a method `gold` is the usual pair; on a
+  slot the `_` adds no protection, it frees the name.
+- A method whose name begins with `_` is private to its vat. Messages a vat sends
+  to its own objects are not checked, `self <- _step` included.
+- A built-in method is closed unless its object opens it. An agent inherits
+  `rewrite:because:`, which has a model rewrite a method; from outside only its
+  `ask:` and `ask:as:` can be called. Collections, streams and blocks are open,
+  since whoever has a reference to one was given it to use.
+- `perform:with:` is judged by the message it carries, and a message sent to a
+  promise by the sender, wherever the promise is resolved.
+- A refused message breaks its promise with an error of the kind `#refused`.
+- Whoever holds the vat itself (`start:` answers it, `spawn:` does not) has all
+  that is in it: `aVat traits <- mirror`.
+
+A mirror says beforehand how a message would be taken:
+
+```
+skep> m := traits mirror on: (| _gold := 1. gold = ( ^ _gold ) |).
+a mirror on object
+skep> { m reachOf: #gold. m reachOf: #_gold. m reachOf: #clone. m reachOf: #zork }.
+{#open. #private. #closed. #none}
+```
+
 ### What an object offers
 
 Whoever holds an object can ask it what it can be asked. `offers` answers
-an array with an entry for each message the object understands by a slot
-of its own or of a parent: its name, how it is called, why it is there
-if it says, and the kind of slot.
+an array with an entry for each method of the object or of a parent that
+another vat may call: its name, how it is called, why it is there
+if it says, and whether it is written.
 
 ```
 skep> shop := (|
@@ -1089,11 +1162,12 @@ skep> shop := (|
   ...     count = ? 'How many are left'
   ...         ( stock ).
   ...     price: n at: each = ( n * each ).
+  ...     _recount = ( stock := 5 ).
   ... |).
-(| stock. sell:. count. price:at: |)
+(| stock. sell:. count. price:at:. _recount |)
 skep> shop offers collect: [ :each | each at: 2 ]
-{'stock'. 'stock: value'. 'sell: n'. 'count'. 'price: n at: each'}
-skep> shop offers at: 3
+{'sell: n'. 'count'. 'price: n at: each'}
+skep> shop offers at: 1
 {#sell:. 'sell: n'. 'Take n from stock; with fewer than n, sell nothing and answer nil'. #method}
 ```
 
@@ -1104,25 +1178,24 @@ the name another agent uses instead of guessing one:
 ```
 skep> there := traits vat start: shop.
 vat 2 (idle)
-skep> (there root <- offers) whenResolved: [ :list | list at: 4 ]
+skep> (there root <- offers) whenResolved: [ :list | list at: 2 ]
 a promise for {#count. 'count'. 'How many are left'. #method}
 ```
 
 Things to know:
 
-- A slot that can be assigned to is two messages, `stock` and `stock:`.
-  The kind is `#method`, `#unwritten` (declared, and a model writes it
-  when it is first called), `#constant` or `#assignable`.
-- The source of a method is not offered, and neither is what a slot
-  holds.
+- The last of each entry is `#method`, or `#unwritten` for one that is
+  declared and that a model writes when it is first called.
+- Slots that hold something are not offered, nor are private and closed
+  methods, nor the source of any.
 - What every value understands (`printString`, `isNil` and the rest) is
   left out, and so is a name that a nearer slot hides. A value that is
   not made of slots offers what its kind understands: `3 offers`.
 - `offers` sent to a far reference itself answers a promise for what
   the object it leads to offers.
 - It is the object's own account of itself. An object that defines
-  `offers` says what it chooses to, and is still sent whatever its
-  holder likes:
+  `offers` says what it chooses to, and can still be sent whatever it has
+  open. What is not to be called is `_named`, and not merely left out:
 
 ```
 skep> desk := (|
@@ -1169,7 +1242,7 @@ skep> v := traits vat start: (| ping = ( 'pong' ) |).
 vat 2 (idle)
 skep> v state
 #idle
-skep> traits environment vats
+skep> environment vats
 {vat 0 (running). vat 1 (idle). vat 2 (idle)}
 skep> v end.
 skep> v
@@ -1182,15 +1255,15 @@ waits for a key otherwise. A program that runs a file has a vat 1 as
 well: the one that reads the file (section 15, "A file"). So the first
 vat your code starts is vat 2 either way.
 
-**Who may ask for them.** `traits environment vats` answers every vat there
-is, to whoever asks, and who has a vat can look into it and end it. An object
-that was not given `traits` finds a way to it through its parents. So vats keep
-apart what runs at the same time and what goes wrong, and not yet what means
-harm: do not load code you would not run, and know that a method a model wrote
-could do more than it was asked for.
+**Who may ask for them.** Whoever has a vat can look into it, limit it and end
+it, so the list of all of them is for who holds `environment`, which the host
+hands the top level. It asks with a port that no program can make, and `traits
+environment vats` is an error. `traits vat current` answers one's own vat, and
+`start:` the one it started.
 
 `v root` is the far reference to its first object. `v stop`, `v resume`,
-`v queue`, `v doing` and `v turns` do what they say.
+`v queue`, `v doing` and `v turns` do what they say. `v started` answers the vats it
+started, and `v endAll` ends it with all of them, and with what those started.
 
 **A long turn does not hold the others up.** The vats have their go one
 after another, round and round, and a go is a turn or, of a long turn, a
@@ -3793,10 +3866,10 @@ its brackets are closed.
 ```
 skep> prompter
 a prompt
-skep> traits environment vats
+skep> environment vats
 {vat 0 (running). vat 1 (idle)}
 skep> prompter history
-a promise for {'prompter'. 'traits environment vats'. 'prompter history'}
+a promise for {'prompter'. 'environment vats'. 'prompter history'}
 ```
 
 `prompter` is the prompt of this top level. Its history is in the
@@ -3860,7 +3933,7 @@ A program can see both, and its own text, which the reader asked the
 host for:
 
 ```
-traits environment vats printLine.
+environment vats printLine.
 traits vat current doing printLine.
 (environment text lines at: 1) printLine.
 ```
@@ -3868,7 +3941,7 @@ traits vat current doing printLine.
 ```
 {vat 0 (running). vat 1 (idle)}
 run
-traits environment vats printLine.
+environment vats printLine.
 ```
 
 `run` is the runner's method that runs a statement. The first vat's
@@ -5179,9 +5252,9 @@ that crosses. So the same works from another vat, for whoever has the vat:
 it.
 
 ```
-skep> v := traits vat start: (| n := 1 |).
+skep> v := traits vat start: (| n := 1. now = ( ^ n ) |).
 skep> m := (v traits <- mirror) whenResolved: [ :x | x <- on: v root ].
-skep> (m <- define: 'n := 5') whenResolved: [ :x | v root <- n ]
+skep> (m <- define: 'n := 5') whenResolved: [ :x | v root <- now ]
 a promise for 5
 ```
 
@@ -5240,8 +5313,42 @@ for and was given. It does not see yours. `package.skep` says all this:
 - `offers` are names the files make; without it, all of them.
 
 **What `asks` is not.** It says what a package is handed. It is no wall
-around one that means harm: a package runs in your vat and can change what is
-built in there, as all code in a vat can.
+around one that means harm: a package that is loaded runs in your vat and can
+change what is built in there, as all code in a vat can. One you would not
+trust with that is started, and not loaded:
+
+### Starting one in a vat of its own
+
+```
+skep> stock := packages start: 'stock' granting: #(clock)
+(| shelf. till |)
+skep> stock shelf <- sell: 3
+a promise for 4
+skep> packages at: 'stock'
+the package stock 1.0, in vat 2 (idle)
+skep> (packages at: 'stock') vat memoryLimit: 20000000.
+vat 2 (idle)
+skep> packages remove: 'stock'.
+```
+
+The package, and its own copies of what it needs, run in a vat that is
+started for them. It can use:
+
+- what it was granted, by the names it `asks` for;
+- a `traits` without what has power: no `mirror`, `vat`, `environment`,
+  `compiler` or `evaluator`. What it adds to a built-in object is added in its
+  own vat and nowhere else;
+- what you send it.
+
+What it offers arrives as a promise for a far reference under each name, which can
+be sent to at once, and is asked as any object of another vat is (section 12,
+"What another vat may call"). `(packages at: 'stock') ready` answers a promise
+that is broken with the reason if the package did not run to its end. `vat` is its
+vat, to limit, look into or end; a vat it starts itself is held to the same limits.
+`packages remove:` ends it, with all that it started.
+
+What happens in there is not seen from here, so `changes`, `save` and `reload` are
+for packages that were loaded.
 
 `traits array addSlots: ...` in a package is allowed, and remembered.
 `extensions` lists such slots, and whether something else was there before,

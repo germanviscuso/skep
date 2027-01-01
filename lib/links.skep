@@ -51,7 +51,6 @@ traits addSlots: (|
 
 traits links addSlots: (|
     proto = traits links.
-    vats = traits vat.
     doors = traits linkDoor.
     keepers = traits linkKeeper.
     ends = traits link.
@@ -115,7 +114,7 @@ traits links addSlots: (|
         known add: { (parts at: 1) , ' over a connection'. v }.
         ^ v <- open: (parts at: 2) ).
     start: aConnection key: aKey = ( | v |
-        v := vats spawn: ends new.
+        v := _Traits vat spawn: ends new.
         v <- take: aConnection port at: aConnection id key: aKey fresh: (random bytes: 32).
         ^ v ).
     broken: anError = ( | r |
@@ -160,7 +159,6 @@ traits links addSlots: (|
  socket."
 traits linkDoor addSlots: (|
     proto = traits linkDoor.
-    vats = traits vat.
     keepers = traits linkKeeper.
     maker = nil.
     opener = nil.
@@ -175,7 +173,7 @@ traits linkDoor addSlots: (|
             parent* = proto. maker = links. opener = { aBlock }. keeper := nil.
             key = aKey. listener := nil. number := aNumber. place := nil.
         |).
-        it keeper: (vats spawn: keepers new).
+        it keeper: (_Traits vat spawn: keepers new).
         ^ it reopen ).
     "Its public key, as an address has it."
     name = ( (maker noise publicOf: key) asBase64Url ).
@@ -213,7 +211,6 @@ traits linkDoor addSlots: (|
 
 traits linkKeeper addSlots: (|
     proto = traits linkKeeper.
-    vats = traits vat.
     porters = traits linkPorter.
     dictionaries = traits dictionary.
     lists = traits list.
@@ -225,7 +222,7 @@ traits linkKeeper addSlots: (|
         nobody := lists new.
         ^ (| parent* = proto. published := none. inside := nobody |) ).
     openAt: aPort id: aNumber key: aKey random: aRandomPort = (
-        (vats spawn: porters) <- run: aPort at: aNumber for: self key: aKey random: aRandomPort.
+        (_Traits vat spawn: porters) <- run: aPort at: aNumber for: self key: aKey random: aRandomPort.
         ^ nil ).
     keep: anObject as: aSecret = ( published at: aSecret put: { anObject }. ^ nil ).
     drop: aSecret = ( published removeKey: aSecret ifAbsent: [ nil ]. ^ nil ).
@@ -241,7 +238,6 @@ traits linkKeeper addSlots: (|
  it is open."
 traits linkPorter addSlots: (|
     isBackstage = ( true ).
-    vats = traits vat.
     ends = traits link.
     listeners = traits listener.
     randoms = traits random.
@@ -250,10 +246,10 @@ traits linkPorter addSlots: (|
         random := randoms on: aRandomPort.
         [ [ true ] whileTrue: [
             id := door acceptId.
-            v := vats start: ends new.
+            v := _Traits vat start: ends new.
             aKeeper <- came: v.
             v root <- take: aPort at: id door: aKeeper key: aKey fresh: (random bytes: 32) ] ] onError: [ :e | nil ].
-        vats current end ).
+        _Traits vat current end ).
 |).
 
 "One end of a link. The two ends are alike, but that the one that came in
@@ -275,9 +271,7 @@ traits linkPorter addSlots: (|
  sealed bytes, 16 more than there are inside."
 traits link addSlots: (|
     proto = traits link.
-    vats = traits vat.
     wires = traits wire.
-    mirrors = traits mirror.
     errors = traits error.
     resolvers = traits resolver.
     dictionaries = traits dictionary.
@@ -345,7 +339,7 @@ traits link addSlots: (|
         out := connections on: aPort id: aNumber.
         self weigh.
         [ out writeLine: version ] onError: [ :e | ^ self lose: 'the other end is gone' ].
-        v := vats start: readers supervisor: self.
+        v := _Traits vat start: readers supervisor: self.
         v memoryLimit: 200000000.
         v root <- run: aPort at: aNumber for: self.
         ^ nil ).
@@ -407,7 +401,7 @@ traits link addSlots: (|
             onError: [ :e | self lose: 'the other end is gone' ].
         ^ self ).
     refer: value = ( | entry |
-        ((mirrors typeOf: value) == #object and: [ value _Understands: #standInNumber ])
+        ((_Traits mirror typeOf: value) == #object and: [ value _Understands: #standInNumber ])
             ifTrue: [ ^ { false. value standInNumber } ].
         ours keysAndValuesDo: [ :n :each |
             ((each at: 1) _Eq: value) ifTrue: [ named add: each. ^ { true. n } ] ].
@@ -501,7 +495,7 @@ traits link addSlots: (|
         self finish: ([ to _EventualSend: selector With: arguments ] onError: [ :e | ^ self tell: e for: q ]) for: q ).
     "Answer q with what a value or a promise comes to."
     finish: value for: q = (
-        (mirrors typeOf: value) == #promise ifFalse: [ self say: { #answer. q. value } about: q. ^ nil ].
+        (_Traits mirror typeOf: value) == #promise ifFalse: [ self say: { #answer. q. value } about: q. ^ nil ].
         value whenResolved: [ :v | self say: { #answer. q. v } about: q. nil ]
               whenBroken: [ :e | self tell: e for: q. nil ].
         ^ nil ).
@@ -525,7 +519,7 @@ traits link addSlots: (|
         since := 0.
         over := lists new.
         others keysAndValuesDo: [ :n :each |
-            (each held = 0 and: [ (mirrors on: each it) outsideReferences = 0 ])
+            (each held = 0 and: [ (_Traits mirror on: each it) outsideReferences = 0 ])
                 ifTrue: [ over add: { n. each times } ] ].
         over do: [ :each |
             others removeKey: (each at: 1).
@@ -538,7 +532,7 @@ traits link addSlots: (|
     "Once what is queued before this has been seen to."
     leave: n = (
         n > 0 ifTrue: [ self <- leave: n - 1. ^ nil ].
-        (others isEmpty and: [ asked isEmpty ]) ifTrue: [ vats current end ] ).
+        (others isEmpty and: [ asked isEmpty ]) ifTrue: [ _Traits vat current end ] ).
     "How long a statement, at a prompt or in a file, waits for an answer
      from the other end before the next is run. The answer may still come."
     patience = 5000.
@@ -577,7 +571,6 @@ traits link addSlots: (|
 "Waits for what comes and hands it to the link, whole."
 traits linkReader addSlots: (|
     isBackstage = ( true ).
-    vats = traits vat.
     connections = traits connection.
     version = 'skep link 3'.
     run: aPort at: aNumber for: aLink = ( | from most line n text |
@@ -587,19 +580,19 @@ traits linkReader addSlots: (|
           line := from readLine.
           line = version ifFalse: [
               aLink <- ended: (line isNil ifTrue: [ 'the other end is gone' ] ifFalse: [ 'the other end is no link of this version' ]).
-              vats current end ].
+              _Traits vat current end ].
           [ true ] whileTrue: [
               line := from readLine.
-              line isNil ifTrue: [ aLink <- ended: 'the other end is gone'. vats current end ].
+              line isNil ifTrue: [ aLink <- ended: 'the other end is gone'. _Traits vat current end ].
               n := line asInteger.
               (n notNil and: [ n between: 1 and: most ]) ifFalse: [
-                  aLink <- ended: 'the other end sent more than it may'. vats current end ].
+                  aLink <- ended: 'the other end sent more than it may'. _Traits vat current end ].
               text := from read: n.
-              text size < n ifTrue: [ aLink <- ended: 'the other end is gone'. vats current end ].
+              text size < n ifTrue: [ aLink <- ended: 'the other end is gone'. _Traits vat current end ].
               most := 67108880.
               aLink <- heard: text ] ]
             onError: [ :e | aLink <- ended: e message ].
-        vats current end ).
+        _Traits vat current end ).
 |).
 
 "In the place of an object of another environment. It passes on whatever it is
@@ -626,3 +619,11 @@ traits standIn _AddSlots: ([ :names | | text |
             text nextPutAll: ' } ).\n' ] ].
     text nextPutAll: 'notUnderstood: selector with: arguments = ( ^ standInLink ask: standInNumber say: selector with: arguments )'.
     traits compiler parse: text contents ] value: (traits mirror on: traits object) names).
+
+"What the vats of a link say to each other. None of them is ever handed to a
+ program: it holds stand-ins, whose messages are open and say nothing of
+ what they are."
+traits linkKeeper _Open: #( openAt:id:key:random: keep:as: drop: links find: came: ).
+traits linkPorter _Open: #( run:at:for:key:random: ).
+traits linkReader _Open: #( run:at:for: ).
+traits link _Open: #( open: facts take:at:key:fresh: take:at:door:key:fresh: heard: ended: ).

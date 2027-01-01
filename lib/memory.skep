@@ -121,3 +121,5 @@ traits memory addSlots: (|
         notes isNil ifTrue: [ ^ 'the memory maker' ].
         ^ 'a memory of ' , notes size printString ).
 |).
+
+traits memory _Open: traits memory _SlotNames.

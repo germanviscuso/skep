@@ -4,17 +4,17 @@
  does not know."
 asker := (|
     port := nil.
-    port: aPort = ( port := aPort ).
+    hand: aPort = ( port := aPort ).
     try = ( ^ [ port ask: 'hello' ] onError: [ :e | e message size ] ).
 |).
 saver := (|
     port := nil.
-    port: aPort = ( port := aPort ).
+    hand: aPort = ( port := aPort ).
     snap = ( ^ port ask: 'save skep-test.image' ).
 |).
 a := traits vat start: asker.
 s := traits vat start: saver.
-a root <- port: environmentPort.
-s root <- port: environmentPort.
+a root <- hand: environmentPort.
+s root <- hand: environmentPort.
 results := { a root <- try. s root <- snap }.
 results printLine.

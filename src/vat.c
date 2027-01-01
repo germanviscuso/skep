@@ -106,6 +106,7 @@ static Vat *vat_register(Env *env, Vat *v, Vat *by)
         env->cap = cap;
     }
     v->id = env->nvats;
+    v->starter = by ? by->id : -1;
     v->ends_seen = env->ends;
     v->taken = env->threaded;
     env->vats[env->nvats++] = v;
@@ -126,7 +127,7 @@ static Vat *vat_register(Env *env, Vat *v, Vat *by)
  * are laid out. BOOT_FORMAT is raised by hand when the VM changes what a
  * compiled kernel means in a way none of those shows.
  */
-#define BOOT_FORMAT 5
+#define BOOT_FORMAT 6
 
 uint64_t boot_stamp(void)
 {
@@ -252,6 +253,11 @@ Vat *vat_create(Env *env, Vat *by, size_t heap_bytes, int owning, char *err,
     }
     if (ok)
         v->wk[WK_TURN] = lk.value;
+    /* (A kernel that was compiled before there was one refuses nothing.) */
+    if (ok && vat_lookup(v, v->wk[WK_VAT],
+                         sym_intern(v, "arrived:to:with:", 16), &lk) &&
+        is_type(lk.value, T_METHOD))
+        v->wk[WK_ARRIVED] = lk.value;
     /* What a halted turn goes on from when a context is to answer a
      * value: a method that answers its argument (debug.c). */
     if (ok && (!vat_lookup(v, v->wk[WK_HALT], sym_intern(v, "answer:", 7),

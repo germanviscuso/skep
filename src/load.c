@@ -25,7 +25,8 @@
  *   a3 ...         an array of three, and the three
  *   x2:0a11        an array of small numbers, two hexadecimal digits each
  *
- * It is trusted, and may name primitives: it comes with the program.
+ * It is trusted, and may name primitives: it comes with the program. Its
+ * methods are closed to other vats until `_Open:` opens them (parts.c).
  */
 #include "vm.h"
 

@@ -30,9 +30,6 @@ traits addSlots: (| runner = (| |). reader = (| |) |).
 traits runner addSlots: (|
     proto = traits runner.
     readers = traits reader.
-    mirrors = traits mirror.
-    vats = traits vat.
-    environments = traits environment.
 
     "Run the statements of the text the host has, at the top level
      `aLobby`, which is this vat's, one after another. With `shows`,
@@ -41,11 +38,11 @@ traits runner addSlots: (|
      vat that does the asking, and it asks the host for the text, which
      this vat never holds."
     runIn: aLobby echo: shows keepGoing: goesOn maker: aMaker = ( | host r far |
-        host := environments on: aLobby environmentPort.
+        host := _Traits environment on: aLobby environmentPort.
         r := (| parent* = proto. lobby = aLobby. maker = aMaker. environment = host. echoes = shows.
                 reader := nil. method := nil. held := nil. done := false. ok := true.
                 waited := false. seen := nil |).
-        far := vats spawn: (| parent* = readers. shows = shows. goesOn = goesOn.
+        far := _Traits vat spawn: (| parent* = readers. shows = shows. goesOn = goesOn.
                               text := nil. pos := 0. again := false. runner := nil. environment := nil |).
         r reader: far.
         far <- read: r environment: aLobby environmentPort.
@@ -71,7 +68,7 @@ traits runner addSlots: (|
         done := false.
         waited := false.
         held := nil.
-        seen := vats current halted.
+        seen := _Traits vat current halted.
         "Where the turn does not come to its end as the statement, how
          it did end comes back here: as another turn (`came`), or in an
          error that nothing could catch and that was not kept."
@@ -85,8 +82,8 @@ traits runner addSlots: (|
      a statement's it is told not to, since that is said here. In a vat
      that does not halt, what went wrong is said at once."
     run = (
-        (mirrors on: lobby) install: (method at: 1) as: #doIt.
-        vats current haltsOnError
+        (_Traits mirror on: lobby) install: (method at: 1) as: #doIt.
+        _Traits vat current haltsOnError
             ifTrue: [
                 environment statement: true.
                 held := { lobby doIt } ]
@@ -97,7 +94,7 @@ traits runner addSlots: (|
                     nil ] ].
         "A promise that a statement answers is about to be shown, broken
          or not: if it breaks, that is not an error nobody heard of."
-        (echoes and: [ held notNil and: [ (mirrors typeOf: (held at: 1)) == #promise ] ])
+        (echoes and: [ held notNil and: [ (_Traits mirror typeOf: (held at: 1)) == #promise ] ])
             ifTrue: [ (held at: 1) whenBroken: [ :e | nil ] ].
         done := true ).
     "The turn came to an end, as itself or as another: a statement that
@@ -113,7 +110,7 @@ traits runner addSlots: (|
         environment report: (self report: e) ).
     "The statement's turn is over, or was kept."
     ran = ( | turn |
-        vats current haltsOnError ifTrue: [ environment statement: false ].
+        _Traits vat current haltsOnError ifTrue: [ environment statement: false ].
         done ifTrue: [ ^ self finish ].
         turn := self kept.
         turn isNil ifTrue: [
@@ -143,7 +140,7 @@ traits runner addSlots: (|
     "The turn of this vat that was kept last, if it was kept since the
      statement began."
     kept = ( | turns turn |
-        turns := vats current halted.
+        turns := _Traits vat current halted.
         turns size = 0 ifTrue: [ ^ nil ].
         turn := turns at: turns size.
         seen do: [ :each | each == turn ifTrue: [ ^ nil ] ].
@@ -164,7 +161,7 @@ traits runner addSlots: (|
         held notNil ifTrue: [
             value := held at: 1.
             held := nil.
-            shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
+            shown := [ value printString ] onError: [ :e | (_Traits mirror on: value) plain ].
             shown isString ifTrue: [ (shown , '\n') print ] ].
         reader <- shown.
         ^ nil ).
@@ -195,23 +192,20 @@ traits runner addSlots: (|
 
 "What reads the text: a vat's first object, and all there is in it."
 traits reader addSlots: (|
-    compilers = traits compiler.
-    environments = traits environment.
-    vats = traits vat.
 
     "(What this vat does is run the compiler. In the mode that collects
      at every allocation a test of the compiler's own does that; done
      again here, for every statement of every program, it took most of
      the time that mode takes.)"
     read: aRunner environment: aPort = (
-        vats current spare: true.
+        _Traits vat current spare: true.
         runner := aRunner.
-        environment := environments on: aPort.
+        environment := _Traits environment on: aPort.
         text := environment text.
         ^ self next ).
     "Compile the next statement and have it run."
     next = ( | made |
-        made := [ compilers statement: text from: pos ] onError: [ :e |
+        made := [ _Traits compiler statement: text from: pos ] onError: [ :e |
             pos := text size.
             runner <- refuse: e message.
             ^ nil ].
@@ -234,7 +228,11 @@ traits reader addSlots: (|
         aBoolean ifTrue: [ ^ self next ].
         ^ self over ).
     over = (
-        vats current end.
+        _Traits vat current end.
         ^ nil ).
     printString = ( 'a reader' ).
 |).
+
+"What the reader and the runner say to each other."
+traits runner _Open: #( statement: refuse: echo ).
+traits reader _Open: #( read:environment: ran: shown ).

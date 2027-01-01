@@ -1,6 +1,6 @@
-"What an object offers whoever holds it: for each message it understands
- by a slot of its own or of a parent, its name, how it is called, why it
- is there and the kind of slot. It is data, so it crosses to another vat
+"What an object offers whoever holds it: for each method of its own or of a
+ parent that another vat may call, its name, how it is called, why it
+ is there, and whether it is written. It is data, so it crosses to another vat
  as a copy, and an object far away can be asked what it can be asked."
 goods := (|
     sell: n = ? 'Take n from stock; with fewer than n, sell nothing and answer nil'
@@ -12,6 +12,7 @@ goods := (|
         ( stock ).
     price: n at: each = ( n * each ).
     limit = 9.
+    _count: n = ( stock := n ).
 |).
 shop := (|
     parent* = goods.
@@ -21,9 +22,9 @@ shop := (|
     later: x = ? 'Not written yet'.
 |).
 
-"Its own slots first, then its parents'. A slot that can be assigned to
- is two messages. The limit of its parent is hidden by its own, and is
- not offered. What every value understands is left out."
+"Its own first, then its parents'. A slot that holds something is not for
+ others, and neither is a name that begins with _. What every value
+ understands is left out."
 shop offers do: [ :each | each printLine ].
 (| |) offers printLine.
 
@@ -40,7 +41,7 @@ there := traits vat start: shop.
 far := there root.
 (far <- offers) whenResolved: [ :told |
     (told = shop offers) printLine.
-    (told at: 6) printLine ].
+    (told at: 3) printLine ].
 far offers whenResolved: [ :told | told size printLine ].
 
 "It is the object's own account. One that defines `offers` says what it
@@ -64,10 +65,10 @@ desk offers printLine.
 
 "Parents are followed, nearest first, and one that comes round again is
  not followed for ever."
-a := (| one = 1 |).
-b := (| parent* = a. two = 2 |).
-c := (| parent* = b. other* = a. three = 3 |).
+a := (| one = ( 1 ) |).
+b := (| parent* = a. two = ( 2 ) |).
+c := (| parent* = b. other* = a. three = ( 3 ) |).
 (c offers collect: [ :each | each at: 1 ]) printLine.
-loop := (| around = 1 |).
+loop := (| around = ( 1 ) |).
 loop addSlots: (| parent* = loop |).
 (loop offers collect: [ :each | each at: 1 ]) printLine.

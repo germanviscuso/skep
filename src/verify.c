@@ -386,7 +386,7 @@ static int check_method(Check *c, Value method, int as_block)
                  bytes_ptr(OBJ(m->f[M_NAME])));
     if (!is_type(m->f[M_NAME], T_SYMBOL))
         return fail(c, name, -1, "a method without a name", 0, 0);
-    if (!small(m->f[M_FLAGS], 0, 7) ||
+    if (!small(m->f[M_FLAGS], 0, 15) ||
         ((INT_VAL(m->f[M_FLAGS]) & METHOD_BLOCK) != 0) != (as_block != 0))
         return fail(c, name, -1, as_block ? "a method where a block's code "
                                             "belongs"

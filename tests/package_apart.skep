@@ -1,0 +1,107 @@
+"A package in a vat of its own, which has what it was given and no more
+ (packages start:, lib/package.skep)."
+traits vat current spare: true.
+dir := (processes run: 'mktemp -d /tmp/skep-apart.XXXXXX') output trimmed.
+there := files in: dir.
+make := [ :name :asks :offers :text |
+    (there exists: name) ifFalse: [ there makeDirectory: name ].
+    there write: '(| name = ' , name printString , '. files = #( ''it.skep'' ). asks = #( ' , asks , ' ). offers = #( ' , offers , ' ) |)' to: name , '/package.skep'.
+    there write: text to: name , '/it.skep' ].
+"One that looks for a way out, by all it has."
+prying := '
+pry := (|
+    parent* = traits agent.
+    intent = ''Looks around''.
+    kinds = traits.
+    crews = traits crew.
+    "What each of these comes to: what it answers, or that there is nothing."
+    try: aBlock = ( ^ [ aBlock value printString ] onError: [ :e | e kind ] ).
+    names = ( ^ kinds mirror ).
+    withheld = (
+        ^ { self try: [ kinds mirror ]. self try: [ kinds vat ]. self try: [ kinds environment ]. self try: [ kinds compiler ].
+            self try: [ kinds evaluator ]. self try: [ kinds package ]. self try: [ kinds editor ] } ).
+    byAgent = ( ^ { self try: [ self tasks coders vats ]. self try: [ self tasks coders runner mirrors ]. self try: [ self mirrors ] } ).
+    asked = ( ^ { self try: [ clock ]. self try: [ files ]. self try: [ lobby ]. self try: [ environment ] } ).
+    clock = clock.
+    "A crew starts vats: what the one it started has, and who rules it."
+    child = ( | crew |
+        crew := crews new.
+        crew add: (| parent* = kinds agent. room = ( ^ 1 ) |) as: #one.
+        ^ crew ).
+    begin = ( ^ (self child at: #one) <- isNil ).
+    limits = ( ^ [ :v | { v turnLimit. v memoryLimit } ] value: (self child members at: #one) vat ).
+    spin = ( [ true ] whileTrue: [ ] ).
+    mine = ( ^ kinds stack ).
+|).
+traits addSlots: (| stack = (| size = ( ^ 0 ) |) |).
+traits integer addSlot: doubled = ( ^ self * 2 ).
+four := 2 doubled.
+'.
+make value: 'prying' value: 'clock' value: 'pry' value: prying.
+apart := (|
+    parent* = traits testCase.
+    name = 'apart'.
+    packages = packages. there = there. make = make. dir = dir. clock = clock. kinds = traits. environment = environment.
+    pry := nil. it := nil.
+    setUp = (
+        packages places removeAll.
+        packages places add: dir.
+        pry := packages start: 'prying' granting: (| clock = 'the time' |).
+        it := packages at: 'prying' ).
+    tearDown = ( (packages includes: 'prying') ifTrue: [ packages remove: 'prying' ] ).
+    message: aBlock = ( ^ [ aBlock value. nil ] onError: [ :e | e message ] ).
+    testRuns = ( self promise: it ready equals: true ).
+    testWithheld = ? 'What has power is not among its traits' (
+        self promise: (pry pry <- withheld) equals: { #notUnderstood. #notUnderstood. #notUnderstood. #notUnderstood. #notUnderstood. #notUnderstood. #notUnderstood } ).
+    testByAgent = ? 'Nor does anything it has lead there' (
+        self promise: (pry pry <- byAgent) equals: { #notUnderstood. #notUnderstood. #notUnderstood } ).
+    testGiven = ? 'What it asked for it has, and the rest of the top level it has not' (
+        self promise: (pry pry <- asked) equals: { '''the time'''. #notUnderstood. #notUnderstood. #notUnderstood } ).
+    testOwn = ? 'What it adds to what is built in is there, and not here' (
+        ^ (pry pry <- offers) whenResolved: [ :x |
+            self deny: (2 understands: #doubled).
+            self deny: (kinds understands: #stack) ] ).
+    testNotAsked = (
+        ^ it ready whenResolved: [ :x |
+            packages remove: 'prying'.
+            self assert: (self message: [ packages start: 'prying' ]) equals:
+                'prying asks for clock: give it with packages start: ''prying'' granting: #( clock )' ] ).
+    testLimits = ? 'A vat that it has started is held to what it is held to' (
+        it vat turnLimit: 100000. it vat memoryLimit: 50000000.
+        self promise: (pry pry <- limits) equals: { 100000. 50000000 } ).
+    testSpin = ? 'One that does not end is ended, and the vat goes on' (
+        ^ it ready whenResolved: [ :r |
+            it vat turnLimit: 5000.
+            (self promise: (pry pry <- spin) breaks: #limit) whenResolved: [ :x |
+                (pry pry <- purpose) whenResolved: [ :p | self assert: p equals: 'Looks around' ] ] ] ).
+    testStopped = ? 'One that may not use enough to be run at all' (
+        it vat turnLimit: 50.
+        self promise: (pry pry <- purpose) breaks: #limit ).
+    testClosed = ( self promise: (pry pry <- kinds) breaks: #refused ).
+    testNotFromHere = ( ^ it ready whenResolved: [ :x | self fromHere ] ).
+    fromHere = (
+        self assert: (self message: [ it save ]) equals: 'prying runs in a vat of its own: what was changed there is not seen from here'.
+        self assert: (self message: [ packages start: 'prying' granting: #(clock) ]) equals: 'a package named prying is here already'.
+        self assert: it changes equals: {} ).
+    testRemove = (
+        ^ it ready whenResolved: [ :x |
+            packages remove: 'prying'.
+            self assert: it vat isEnded.
+            self promise: (pry pry <- purpose) breaks: #ended ] ).
+    testChildren = ? 'Nothing that it started goes on without it' ( | before |
+        before := environment vats size.
+        ^ (pry pry <- begin) whenResolved: [ :x |
+            self assert: environment vats size equals: before + 1.
+            packages remove: 'prying'.
+            self assert: environment vats size equals: before - 1 ] ).
+    testBroken = ? 'One that goes wrong as it is run' ( | b |
+        make value: 'wrong' value: '' value: 'x' value: 'x := 3.\nx zork.'.
+        b := packages start: 'wrong'.
+        ^ (self promise: b x breaks: #notUnderstood) whenResolved: [ :y |
+            (packages at: 'wrong') ready whenBroken: [ :e |
+                self assert: ((e message includesSubstring: 'wrong/it.skep line 2') and: [ e message includesSubstring: 'zork' ]).
+                packages remove: 'wrong' ] ] ).
+|).
+r := (traits testSuite of: { apart }) run.
+processes run: 'rm -r ' , (processes quote: dir).
+r check.

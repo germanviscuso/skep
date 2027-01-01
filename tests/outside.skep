@@ -7,6 +7,7 @@ v := traits vat start: (|
     held := nil.
     mirrors = traits mirror.
     keep: x = ( held := x. ^ nil ).
+    kept = ( ^ held ).
     mine = ( ^ (mirrors on: self) outsideReferences ).
 |).
 v root <- keep: o.
@@ -15,7 +16,7 @@ count value printLine.
 v root <- keep: { o. o }.
 count value printLine.
 "What comes home is one fewer, and what is let go of tells of all its times."
-(v root <- held) whenResolved: [ :x | ((x at: 1) == o) printLine ].
+(v root <- kept) whenResolved: [ :x | ((x at: 1) == o) printLine ].
 v root <- keep: nil.
 v collectGarbage.
 count value printLine.

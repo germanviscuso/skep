@@ -28,3 +28,5 @@ traits random addSlots: (|
         ^ all \\ n ).
     printString = ( 'the machine''s random numbers' ).
 |).
+
+traits random _Open: traits random _SlotNames.

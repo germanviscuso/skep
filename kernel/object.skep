@@ -98,16 +98,19 @@ traits object _AddSlots: (|
     childMustImplement = ( ^ _Error: 'an object that inherits this method must define its own' ).
     shouldNotImplement = ( ^ _Error: 'this object does not take this message, though a parent of it does' ).
     understands: selector = ( _Understands: selector ).
-    "What this object offers whoever holds it: for each message it
-     understands by a slot of its own or of a parent, an array of
+    "What this object offers whoever holds it: what another vat may ask of
+     it, which is its methods and its parents', but for those whose name
+     begins with `_` and those that are built in and closed. For each an
+     array of
 
-         { its name. how it is called. why it is there, or nil. the kind of slot }
+         { its name. how it is called. why it is there, or nil. #method or #unwritten }
 
      all of them in one array, which is data and so crosses to another
      vat as a copy: `aFarReference <- offers` asks an object far away
-     what it can be asked. The source of a method is not in it, nor what
-     a slot holds. What every value understands (this object's own
-     messages) is left out, and so is a name that a nearer slot hides.
+     what it can be asked. The source of a method is not in it, nor is a
+     slot that holds something: that is not for others. What every value
+     understands (this object's own messages) is left out, and so is a
+     name that a nearer slot hides.
 
      It is the object's own account of itself, and an object may define
      `offers` to say less or to say it otherwise: whoever asks is told
@@ -136,19 +139,13 @@ traits object _AddSlots: (|
                                 last at: 3 put: { parent. (node at: 2) + 1. nil }.
                                 last := last at: 3 ] ]
                         ifFalse: [
-                            (self _HolderOf: name) == holder ifTrue: [
+                            ((kind == #method or: [ kind == #unwritten ]) and: [
+                                (self _HolderOf: name) == holder and: [ (self _Reach: name) == #open ] ]) ifTrue: [
                                 value := holder _SlotAt: name.
                                 list := {
-                                    value _Kind == #method
-                                        ifTrue: [ { name. name spelledWith: (value _MethodParts at: 7). value _MethodIntent. kind } ]
-                                        ifFalse: [ { name. name asString. nil. kind } ].
+                                    { name. name spelledWith: (value _MethodParts at: 7). value _MethodIntent. kind }.
                                     list }.
-                                count := count + 1.
-                                kind == #assignable ifTrue: [
-                                    list := {
-                                        { (name asString , ':') asSymbol. name asString , ': value'. nil. kind }.
-                                        list }.
-                                    count := count + 1 ] ] ] ] ].
+                                count := count + 1 ] ] ] ].
             node := node at: 3 ].
         out := {} new: count.
         [ list notNil ] whileTrue: [
@@ -156,6 +153,9 @@ traits object _AddSlots: (|
             count := count - 1.
             list := list at: 2 ].
         ^ out ).
+    "Why it is there: what its slot `intent` holds, or nil. An object of
+     another vat is asked this, since a slot is not read from outside."
+    purpose = ( (self understands: #intent) ifTrue: [ self intent ] ifFalse: [ nil ] ).
     yourself = ( self ).
     "Anything can be waited for as a promise is. A value that is already
      here is handed to the block in a later turn."
@@ -174,3 +174,12 @@ traits nil addSlots: (|
     printString = ( 'nil' ).
 |).
 
+
+"What another vat may call of what every value understands: what only asks.
+ Everything built in is closed to other vats until its object opens it, and
+ each does so at the end of its text. (arrived:to:with:, kernel/vat.skep)"
+traits object _Open: #(
+    offers purpose yourself printString asString = == ~=
+    isNil notNil hasSlots isNumber isInteger isFloat isString isSymbol
+    isArray isPromise isFar isPort
+).

@@ -55,9 +55,9 @@ traits mirror addSlots: (|
     met: aBoolean do: aBlock = ( | seen waiting found next all |
         seen := dictionaries new.
         waiting := lists new.
-        all := self on: kinds.
+        all := self on: _Traits.
         "These come first, so that they have the names they are known by."
-        self meet: kinds as: 'traits' in: seen into: waiting.
+        self meet: _Traits as: 'traits' in: seen into: waiting.
         all names do: [ :name | self meet: (all valueOf: name) as: 'traits ' , name asString in: seen into: waiting ].
         aBoolean ifFalse: [ waiting := lists new ].
         self meet: subject as: '' in: seen into: waiting.
@@ -108,3 +108,6 @@ traits mirror addSlots: (|
         ^ h ).
     plainHash: value = (
         ^ (#(#integer #string #symbol) includes: (self typeOf: value)) ifTrue: [ value hash ] ifFalse: [ 0 ] ) |).
+
+"(A mirror is open to other vats in all it can do: kernel/mirror.skep.)"
+traits mirror _Open: traits mirror _SlotNames.

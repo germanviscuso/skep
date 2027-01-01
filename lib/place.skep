@@ -117,9 +117,9 @@ traits placer addSlots: (|
         [ h isNil ] whileFalse: [
             (h selector == c selector and: [ h receiver == c receiver and: [ h source notNil ] ]) ifTrue: [ ^ { h source. h } ].
             h := h sender ].
-        holder := (mirrors on: c receiver) holderOf: c selector.
+        holder := (_Traits mirror on: c receiver) holderOf: c selector.
         holder isNil ifTrue: [ ^ nil ].
-        m := (mirrors on: holder) sourceOf: c selector.
+        m := (_Traits mirror on: holder) sourceOf: c selector.
         ^ m isNil ifTrue: [ nil ] ifFalse: [ { m. nil } ] ).
     functionOf: text isOpened: aBoolean = (
         aBoolean ifTrue: [ self statementIn: opening , text , closing from: 0 ] ifFalse: [ self object: text runtime: false ].

@@ -11,6 +11,8 @@
 tally := traits vat start: (|
     total := 0.
     heard := 0.
+    sum = ( ^ total ).
+    times = ( ^ heard ).
     add: n = (
         total := total + n.
         heard := heard + 1.
@@ -46,6 +48,6 @@ results := (|
 |).
 1 to: 4 do: [ :i |
     ((vats at: i) root <- work: tally root) whenResolved: [ :pair | results got: pair ] ].
-(tally root <- total) whenResolved: [ :n | n printLine ].
-(tally root <- heard) whenResolved: [ :n | n printLine ].
+(tally root <- sum) whenResolved: [ :n | n printLine ].
+(tally root <- times) whenResolved: [ :n | n printLine ].
 1 to: 4 do: [ :i | { (vats at: i) attempts. (vats at: i) state } printLine ].

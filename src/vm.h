@@ -142,8 +142,15 @@ enum {
 };
 /* METHOD_UNWRITTEN: declared with `?`; it has a description and no body.
  * METHOD_PROTECTS: an error raised beneath a context running this method
- * ends there, and the method's first argument handles it (catch_error). */
-enum { METHOD_BLOCK = 1, METHOD_UNWRITTEN = 2, METHOD_PROTECTS = 4 };
+ * ends there, and the method's first argument handles it (catch_error).
+ * METHOD_CLOSED: not for a message from another vat. What is built in is
+ * loaded so, and `_Open:` takes it away (outside_reach). */
+enum {
+    METHOD_BLOCK = 1,
+    METHOD_UNWRITTEN = 2,
+    METHOD_PROTECTS = 4,
+    METHOD_CLOSED = 8
+};
 
 /*
  * Ports: handles on services the host provides. Skep code cannot make one,
@@ -185,7 +192,8 @@ enum {
     W_REACT,   /* A block when resolved, B block when broken, C promise */
     W_MESSAGE, /* A selector, B arguments, C promise for the answer     */
     W_FORWARD, /* A vat, B the id that vat is waiting under             */
-    W_FOLLOW   /* A a promise here that takes the same outcome          */
+    W_FOLLOW,  /* A a promise here that takes the same outcome          */
+    W_ARRIVED  /* as W_MESSAGE, for a message from another vat          */
 };
 
 /*
@@ -206,7 +214,8 @@ enum {
 enum {
     Q_SEND,  /* A receiver, B selector, C arguments */
     Q_REACT, /* A block, B the value to give it     */
-    Q_SETTLE /* A promise, B state, C value         */
+    Q_SETTLE, /* A promise, B state, C value         */
+    Q_ARRIVED /* as Q_SEND, for a message from another vat */
 };
 
 /* Block closures. */
@@ -383,6 +392,7 @@ int vat_resume_prim(Vat *v, Value *res);
 int vat_end_prim(Vat *v, Value *res);
 int vat_supervisor_prim(Vat *v, Value *res);
 int vat_root_prim(Vat *v, Value *res);
+int vat_started_prim(Vat *v, Value *res);
 int vat_traits_prim(Vat *v, Value *res);
 int vat_halts_prim(Vat *v, Value *res);
 int vat_spare_prim(Vat *v, Value *res);
@@ -456,6 +466,9 @@ enum {
     WK_SYM_FAILED,         /* failed:in:          */
     WK_SYM_ENDED,          /* ended:              */
     WK_TURN, /* the kernel method every delivered message starts in */
+    WK_ARRIVED, /* the one that a message from another vat starts in when
+                 * its receiver is not open to it, or nil before there is
+                 * one */
     WK_ANSWER, /* the kernel method that answers its argument (debug.c) */
     WK_OUTPUT, /* where this vat's printing goes: an object that is sent
                   nextPutAll:, or nil for the host. Each vat's own, and
@@ -715,6 +728,7 @@ struct SkepVat {
      * ends takes no more turns, and its supervisor is told; a turn during
      * which it comes to hold twice that is stopped. */
     int64_t turn_limit, turn_used;
+    int starter; /* the vat that started or copied this one, or -1 */
     size_t memory_limit;
     uint64_t memory_checked; /* alloc_bytes when it was last measured */
     uint64_t memory_due;     /* alloc_bytes when it is to be measured next
@@ -843,6 +857,11 @@ typedef struct Lookup {
 } Lookup;
 enum { LK_NONE, LK_READ, LK_WRITE };
 int vat_lookup(Vat *v, Value recv, Value sel, Lookup *out);
+int vat_lookup_assign(Vat *v, Value self, Value sel, Lookup *out);
+/* Whether a message from another vat may name `sel` to `recv`: the order is
+ * that of the symbols `_Reach:` answers (prims.c). */
+enum { REACH_NONE, REACH_OPEN, REACH_PRIVATE, REACH_SLOT, REACH_CLOSED };
+int outside_reach(Vat *v, Value recv, Value sel);
 Value vat_behavior(Vat *v, Value x);
 void vat_describe(Vat *v, Value x, char *buf, size_t n);
 

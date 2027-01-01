@@ -4,7 +4,7 @@
 saver := (|
     port := nil.
     seen := 0.
-    port: aPort = ( port := aPort ).
+    hand: aPort = ( port := aPort ).
     snap = ( ^ port ask: 'save skep-test.image' ).
     note: k = ( seen := seen + k. ^ seen ).
 |).
@@ -18,7 +18,7 @@ a := traits vat start: adder.
 "(A vat that has been spared collecting at every allocation, where a
  program does that, is spared in the environment too.)"
 a spare: true.
-s root <- port: environmentPort.
+s root <- hand: environmentPort.
 results := { a root <- add: 1. s root <- snap. s root <- note: 7. a root <- poke: s root. a root <- add: 2 }.
 results printLine.
 a turns printLine.

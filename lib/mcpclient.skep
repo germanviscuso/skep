@@ -48,7 +48,6 @@ traits addSlots: (| mcpClient = (| |) |).
 traits mcpClient addSlots: (|
     proto = traits mcpClient.
     json = traits json.
-    vats = traits vat.
     lists = traits list.
     makers = traits tool.
     modern = traits mcpServer modern.
@@ -234,9 +233,9 @@ traits mcpClient addSlots: (|
      client it holds: two that read from one connection would take each
      other's answers, so a copy makes a connection of its own."
     ready = (
-        (link notNil and: [ home = vats current id ]) ifTrue: [ ^ false ].
+        (link notNil and: [ home = _Traits vat current id ]) ifTrue: [ ^ false ].
         link := self connect.
-        home := vats current id.
+        home := _Traits vat current id.
         [ self settle ] onError: [ :e | self close. ^ e pass ].
         ^ true ).
 
@@ -350,3 +349,5 @@ traits mcpClient addSlots: (|
                     'code'. -32601. 'message'. 'this client does not do that' }) ].
         self put: o ).
 |).
+
+traits mcpClient _Open: #( toolList callTool:with: close ).

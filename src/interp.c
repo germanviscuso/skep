@@ -74,7 +74,8 @@ static const char *sym_text(Value s)
  * pause, with room for another. A turn
  * the host started is kept only if the error happened beneath its first
  * context: a statement that fails on the spot has nothing in it to look at
- * and can be given again.
+ * and can be given again. A message from another vat that was refused is not
+ * kept: nothing here went wrong, and who sent it could fill this vat with them.
  */
 int vat_keeps_turn(Vat *v)
 {
@@ -87,6 +88,13 @@ int vat_keeps_turn(Vat *v)
         return 0;
     if (v->halted != V_NIL && obj_size(OBJ(v->halted)) >= MAX_HALTED)
         return 0;
+    if (v->turn_queued && !strcmp(v->err_kind, "refused")) {
+        Value c = v->ctx;
+        while (OBJ(c)->f[C_SENDER] != V_NIL)
+            c = OBJ(c)->f[C_SENDER];
+        if (OBJ(c)->f[C_METHOD] == v->wk[WK_ARRIVED])
+            return 0;
+    }
     return v->turn_queued || v->turn_extra != V_NIL ||
            OBJ(v->ctx)->f[C_SENDER] != V_NIL;
 }
@@ -1077,7 +1085,7 @@ run:
                 break;
             }
             Lookup lk;
-            vat_lookup(v, self, setter, &lk);
+            vat_lookup_assign(v, self, setter, &lk);
             if (lk.kind == LK_WRITE) {
                 if (known < 0 && lk.holder == self && !(lk.flags & SLOT_PARENT))
                     assigns_keep(v, map, setter, lk.index);

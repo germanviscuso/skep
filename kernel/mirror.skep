@@ -70,7 +70,7 @@ traits mirror addSlots: (|
     intentOf: name put: aString = ( (self method: name) _MethodIntent: aString. ^ self ).
     examplesOf: name put: texts = ( | made |
         made := texts collect: [ :text | | m parts |
-            m := compilers parse: 'example = ( ^ ' , text , ' )'.
+            m := _Traits compiler parse: 'example = ( ^ ' , text , ' )'.
             m isString ifTrue: [ ^ self error: 'an example is an expression: ' , m ].
             m := m _SlotAt: #example.
             parts := m _MethodParts.
@@ -162,6 +162,12 @@ traits mirror addSlots: (|
     "Why the subject is there: what its slot `intent` holds, if it has
      one. An object says why it exists the way it says anything else."
     intent = ( (subject understands: #intent) ifTrue: [ subject intent ] ifFalse: [ nil ] ).
+    "Whether another vat may send the subject this message."
+    isOpen: selector = ( (self reachOf: selector) == #open ).
+    "What a message from another vat would come to: #open; #private, for a
+     name that begins with `_`; #slot, which is neither read nor set from
+     outside; #closed, for what is built in and not opened; or #none."
+    reachOf: selector = ( subject _Reach: selector ).
     "How many references other vats have to the subject or are being sent:
      0 when nobody outside can reach it, nil when they are not counted and
      it is never given up (the first object of a vat, a supervisor). It
@@ -242,3 +248,6 @@ traits mirror addSlots: (|
     printString = ( 'a mirror on ' , self kind asString ).
 |).
 
+
+"Who was given a reference to a mirror was given all it can do."
+traits mirror _Open: traits mirror _SlotNames.

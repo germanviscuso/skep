@@ -35,10 +35,7 @@ traits addSlots: (| evaluator = (| |). server = (| |). serverDoor = (| |). serve
 "Runs texts at the top level of the vat it is in."
 traits evaluator addSlots: (|
     proto = traits evaluator.
-    compilers = traits compiler.
     streams = traits writeStream.
-    mirrors = traits mirror.
-    vats = traits vat.
     resolvers = traits resolver.
     lobby = nil.
     "How many kept turns a vat is left with: the oldest are given up, so
@@ -67,7 +64,7 @@ traits evaluator addSlots: (|
         capturing := false.
         settler := aSettler.
         keepsAll := false.
-        seen := vats current halted ).
+        seen := _Traits vat current halted ).
     "Nobody is at the other end any more: what was to be shown is not."
     forget = (
         held := nil.
@@ -79,23 +76,23 @@ traits evaluator addSlots: (|
      they run, what this vat prints is kept for the answer."
     evaluate: text = ( | out old pos ok next |
         out := streams new.
-        old := mirrors output.
-        mirrors output: out.
+        old := _Traits mirror output.
+        _Traits mirror output: out.
         pos := 0.
         ok := true.
         [ ok and: [ pos < text size ] ] whileTrue: [
             next := self statementOf: text from: pos onto: out.
             next isNil ifTrue: [ ok := false ] ifFalse: [ pos := next ] ].
-        mirrors output: old.
+        _Traits mirror output: old.
         ^ { ok. out contents } ).
     "Run the statement after the first `pos` characters and show what it
      answers. Answers how far has then been read, or nil if it failed,
      having shown why."
     statementOf: text from: pos onto: out = ( | made shown |
-        made := [ compilers statement: text from: pos ]
+        made := [ _Traits compiler statement: text from: pos ]
             onError: [ :e | out nextPutAll: 'error: ' , e message; nl. ^ nil ].
         made isNil ifTrue: [ ^ text size ].
-        shown := [ (compilers run: (made at: 1) in: lobby) printString ]
+        shown := [ (_Traits compiler run: (made at: 1) in: lobby) printString ]
             onError: [ :e | out nextPutAll: (self report: e). ^ nil ].
         out nextPutAll: shown; nl.
         ^ made at: 2 ).
@@ -128,8 +125,8 @@ traits evaluator addSlots: (|
         shows := asked shows.
         out := streams new.
         capturing ifTrue: [
-            old := mirrors output.
-            mirrors output: out ].
+            old := _Traits mirror output.
+            _Traits mirror output: out ].
         pos := 0.
         ok := true.
         ^ self step ).
@@ -137,7 +134,7 @@ traits evaluator addSlots: (|
      at what became of it."
     step = ( | made |
         (ok and: [ pos < text size ]) ifFalse: [ ^ self finish ].
-        made := [ compilers statement: text from: pos ]
+        made := [ _Traits compiler statement: text from: pos ]
             onError: [ :e |
                 ('error: ' , e message , '\n') print.
                 ok := false.
@@ -146,7 +143,7 @@ traits evaluator addSlots: (|
         pos := made at: 2.
         "A statement the VM will not make a method of never runs, and
          there is no turn of it to keep."
-        method := [ { mirrors methodFrom: (made at: 1) } ]
+        method := [ { _Traits mirror methodFrom: (made at: 1) } ]
             onError: [ :e |
                 ('error: ' , e message , '\n') print.
                 ok := false.
@@ -156,7 +153,7 @@ traits evaluator addSlots: (|
         self makeRoom.
         "(The turn's own outcome is nobody's business but `ran`'s: one
          that is given up is not an error nobody heard of.)"
-        vats current haltsOnError
+        _Traits vat current haltsOnError
             ifTrue: [ (self <- runKept) whenBroken: [ :e | nil ] ]
             ifFalse: [ self <- runCaught ].
         self <- ran.
@@ -166,20 +163,20 @@ traits evaluator addSlots: (|
      from here that it goes on, so what it answers is shown to whoever
      asked for that."
     runKept = (
-        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        (_Traits mirror on: lobby) install: (method at: 1) as: #doIt.
         held := { lobby doIt }.
         self heard: (held at: 1).
         done := true ).
     runCaught = (
         done := true.
-        (mirrors on: lobby) install: (method at: 1) as: #doIt.
+        (_Traits mirror on: lobby) install: (method at: 1) as: #doIt.
         held := [ { lobby doIt } ]
             onError: [ :e | (self report: e) print. ok := false. nil ].
         held notNil ifTrue: [ self heard: (held at: 1) ] ).
     "A promise that a statement answers is about to be shown, broken or
      not: if it breaks, that is not an error nobody heard of."
     heard: value = (
-        (mirrors typeOf: value) == #promise ifTrue: [ value whenBroken: [ :e | nil ] ] ).
+        (_Traits mirror typeOf: value) == #promise ifTrue: [ value whenBroken: [ :e | nil ] ] ).
     "The statement's turn is over, or was kept. Say what went wrong if
      something did; then, when all that followed from the statement has
      happened, show what it answered and go on to the next."
@@ -192,7 +189,7 @@ traits evaluator addSlots: (|
         ^ nil ).
     failed = ( | turns turn |
         ok := false.
-        turns := vats current halted.
+        turns := _Traits vat current halted.
         turns size = 0 ifTrue: [ ^ 'error: the statement did not come to its end\n' print ].
         turn := turns at: turns size.
         "A step that carried the statement past its end has stopped in
@@ -206,7 +203,7 @@ traits evaluator addSlots: (|
             ifTrue: [
                 (self kept: turn) print.
                 self makeRoom.
-                seen := vats current halted ]
+                seen := _Traits vat current halted ]
             ifFalse: [
                 ('error: ' , turn message , '\n' , turn trace) print.
                 turn terminate ] ).
@@ -225,10 +222,10 @@ traits evaluator addSlots: (|
      last it was looked at: one that reacted to a promise, say. The
      statement's own has been said."
     announce = ( | turns |
-        turns := vats current halted.
+        turns := _Traits vat current halted.
         turns do: [ :turn |
             (self is: turn among: seen) ifFalse: [
-                ('vat ' , vats current id printString , ' halted: ' , turn message , '\n' , turn trace) print ] ].
+                ('vat ' , _Traits vat current id printString , ' halted: ' , turn message , '\n' , turn trace) print ] ].
         seen := turns ).
     is: turn among: some = (
         some do: [ :each | each == turn ifTrue: [ ^ true ] ].
@@ -243,19 +240,19 @@ traits evaluator addSlots: (|
         answer := held.
         held := nil.
         shows ifFalse: [ ^ nil ].
-        shown := [ value printString ] onError: [ :e | (mirrors on: value) plain ].
+        shown := [ value printString ] onError: [ :e | (_Traits mirror on: value) plain ].
         shown isString ifTrue: [ (shown , '\n') print ] ).
     "A mirror on what the last statement answered, for who wants to look
      further than at what it prints as; nil if there is none."
-    answered = ( ^ answer isNil ifTrue: [ nil ] ifFalse: [ mirrors on: (answer at: 1) ] ).
+    answered = ( ^ answer isNil ifTrue: [ nil ] ifFalse: [ _Traits mirror on: (answer at: 1) ] ).
     makeRoom = ( | turns |
-        turns := vats current halted.
+        turns := _Traits vat current halted.
         1 to: turns size - most do: [ :i | (turns at: i) terminate ] ).
     finish = ( | r |
-        capturing ifTrue: [ mirrors output: old ].
+        capturing ifTrue: [ _Traits mirror output: old ].
         r := resolver.
         busy := false.
-        r resolve: { ok. out contents. vats current halted size }.
+        r resolve: { ok. out contents. _Traits vat current halted size }.
         first notNil ifTrue: [ self <- begin ].
         ^ nil ).
     "What is said of a turn that was kept. That is the top level's to
@@ -286,20 +283,18 @@ traits evaluator addSlots: (|
 
 traits server addSlots: (|
     proto = traits server.
-    evaluators = traits evaluator.
     doors = traits serverDoor.
-    vats = traits vat.
     "A server for the top level that `aLobby` is, made in its vat."
     on: aLobby sockets: someSockets environment: anEnvironment = ( | e |
-        e := evaluators on: aLobby.
+        e := _Traits evaluator on: aLobby.
         ^ (| parent* = proto. evaluator = e. sockets = someSockets.
              environment = anEnvironment. door := nil |) ).
     "Listen at a path of this machine's, and answer whoever connects."
     serveAt: aPath = ( | waiter |
         "As at a prompt, a statement's turn that fails is kept."
-        vats current haltOnError: true.
+        _Traits vat current haltOnError: true.
         door := sockets listenAt: aPath.
-        waiter := vats spawn: (| parent* = doors |).
+        waiter := _Traits vat spawn: (| parent* = doors |).
         waiter <- wait: door port door: door id evaluator: evaluator server: self.
         ^ self ).
     "An asker has said to stop: nobody else is let in, and the program
@@ -316,12 +311,11 @@ traits serverDoor addSlots: (|
     isBackstage = ( true ).
     listeners = traits listener.
     askers = traits serverAsker.
-    vats = traits vat.
     wait: aPort door: aNumber evaluator: anEvaluator server: aServer = ( | door |
         door := listeners on: aPort id: aNumber.
         "Until the door is closed, which is an error to whoever waits at it."
         ^ [ [ true ] whileTrue: [
-                (vats spawn: (| parent* = askers. c := nil. evaluator := nil. server := nil |))
+                (_Traits vat spawn: (| parent* = askers. c := nil. evaluator := nil. server := nil |))
                     <- serve: aPort id: door acceptId evaluator: anEvaluator server: aServer ] ]
             onError: [ :e | nil ] ).
 |).
@@ -332,7 +326,6 @@ traits serverDoor addSlots: (|
 traits serverAsker addSlots: (|
     isBackstage = ( true ).
     connections = traits connection.
-    vats = traits vat.
     most = 16777216.
     serve: aPort id: aNumber evaluator: anEvaluator server: aServer = (
         c := connections on: aPort id: aNumber.
@@ -372,7 +365,7 @@ traits serverAsker addSlots: (|
     "The asker has gone, and this vat was only for it."
     done = (
         [ c close ] onError: [ :e | nil ].
-        vats current end ).
+        _Traits vat current end ).
 |).
 
 "One who asks a served environment: the other end of what a server answers.
@@ -420,3 +413,8 @@ traits host addSlots: (|
         (servers on: aLobby sockets: aLobby sockets environment: aLobby environment) serveAt: aPath.
         ^ nil ).
 |).
+
+traits evaluator _Open: #( evaluateInTurns: evaluateInTurns:showing: answered ).
+traits server _Open: #( stop ).
+traits serverDoor _Open: #( wait:door:evaluator:server: ).
+traits serverAsker _Open: #( serve:id:evaluator:server: ).

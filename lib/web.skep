@@ -54,7 +54,6 @@ traits web addSlots: (|
 
 traits site addSlots: (|
     proto = traits site.
-    vats = traits vat.
     doors = traits siteDoor.
     requests = traits webRequest.
     answers = traits webAnswer.
@@ -135,7 +134,7 @@ traits site addSlots: (|
         self close.
         listener := sockets listenOn: aNumber host: aHost.
         place := { aHost. listener number }.
-        ((vats spawn: doors new) <- wait: listener port door: listener id site: self
+        ((_Traits vat spawn: doors new) <- wait: listener port door: listener id site: self
             within: { most. seats. patience. idle }) whenBroken: [ :e | nil ].
         ^ self ).
     "Again where it was, after a close or in an environment that was saved."
@@ -442,7 +441,6 @@ traits siteDoor addSlots: (|
     listeners = traits listener.
     connections = traits connection.
     porters = traits sitePorter.
-    vats = traits vat.
     new = ( ^ (| parent* = proto. door := nil. site := nil. limits := nil. sitting := 0 |) ).
     wait: aPort door: aNumber site: aSite within: some = (
         door := listeners on: aPort id: aNumber.
@@ -454,7 +452,7 @@ traits siteDoor addSlots: (|
          One who found no place among the machine's sockets has been sent
          away."
         id := [ door acceptId ] onError: [ :e |
-            (e message includesSubstring: 'too many') ifFalse: [ vats current end ].
+            (e message includesSubstring: 'too many') ifFalse: [ _Traits vat current end ].
             nil ].
         self <- seat: id.
         ^ nil ).
@@ -464,7 +462,7 @@ traits siteDoor addSlots: (|
             ifTrue: [
                 sitting := sitting + 1.
                 "(One that leaves at once has ended before it could answer.)"
-                ((vats spawn: porters new) <- serve: door port id: id site: site door: self within: limits)
+                ((_Traits vat spawn: porters new) <- serve: door port id: id site: site door: self within: limits)
                     whenBroken: [ :e | nil ] ]
             ifFalse: [
                 c := connections on: door port id: id.
@@ -481,7 +479,6 @@ traits sitePorter addSlots: (|
     proto = traits sitePorter.
     connections = traits connection.
     heads = traits webHead.
-    vats = traits vat.
     new = ( ^ (| parent* = proto. c := nil. site := nil. door := nil. limits := nil.
                  head := nil. begun := false. gone := false |) ).
     serve: aPort id: aNumber site: aSite door: aDoor within: some = (
@@ -529,7 +526,7 @@ traits sitePorter addSlots: (|
         gone := true.
         [ c close ] onError: [ :e | nil ].
         door <- left.
-        vats current end ).
+        _Traits vat current end ).
     say: status with: headers body: body = ( | text |
         text := self lineOf: status with: headers.
         (status = 204 or: [ status = 304 ]) ifFalse: [ text := text , 'Content-Length: ' , body asBytes size printString , '\r\n' ].
@@ -672,3 +669,7 @@ traits webHead addSlots: (|
         ^ text ).
     tooMuch = ( ^ self refuse: 413 saying: 'no more than ' , request web most printString , ' bytes' ).
 |).
+
+traits site _Open: #( asked:by: ).
+traits siteDoor _Open: #( wait:door:site:within: left ).
+traits sitePorter _Open: #( serve:id:site:door:within: begin:with: piece: over ).

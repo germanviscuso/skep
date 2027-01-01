@@ -14,6 +14,26 @@ traits vat addSlots: (|
     "Every message a vat receives starts here."
     deliver: selector to: target with: arguments = (
         target _Perform: selector With: arguments ).
+    "But one from another vat that its receiver is not open to starts here,
+     and is refused. What another vat may call is a method: not one whose
+     name begins with `_`, no slot, and of what is built in only what is
+     opened (`_Open:`). perform:with: is the message it carries."
+    arrived: selector to: target with: arguments = ( | how |
+        how := target _Reach: selector.
+        (how == #closed and: [ selector == #perform:with: ]) ifTrue: [
+            ^ self arrived: (arguments at: 1) to: target with: (arguments at: 2) ].
+        self judge: selector for: target.
+        ^ self deliver: selector to: target with: arguments ).
+    "An error, if another vat may not send this message to this object. For
+     what sends on a message it was told the name of by somebody outside."
+    judge: selector for: target = ( | how |
+        how := target _Reach: selector.
+        (how == #open or: [ how == #none ]) ifFalse: [
+            ^ self error: '''' , selector asString , ''' ' , (self whyNot: how) kind: #refused ] ).
+    whyNot: how = (
+        how == #private ifTrue: [ ^ 'is private: a name that begins with _ is for its own vat' ].
+        how == #slot ifTrue: [ ^ 'is a slot, which another vat neither reads nor sets: a method can do it for it' ].
+        ^ 'is built in, and not for another vat' ).
 
     "A vat is also an object. A far reference lets its holder send messages
      to one object in a vat; the vat itself lets its holder see what the
@@ -91,7 +111,8 @@ traits vat addSlots: (|
      holding more than memoryLimit bytes when a turn ends is stopped: it
      takes no more turns until it is resumed, and its supervisor is told
      as of an error. A turn during which it comes to hold twice that is
-     stopped as well."
+     stopped as well. A vat begins with the limits of the one that
+     started it, and a vat that has one gives no other vat more."
     turnLimit = ( self info: #turnLimit ).
     turnLimit: count = ( _VatLimit: #turn To: count ).
     memoryLimit = ( self info: #memoryLimit ).
@@ -101,6 +122,14 @@ traits vat addSlots: (|
     stop = ( _VatStop ).
     resume = ( _VatResume ).
     end = ( _VatEnd ).
+    "The vats it started or had copied that have not ended, which it may have
+     itself; and the end of it with all of them, and all that those started."
+    started = ( _VatStarted ).
+    endAll = (
+        (self == current or: [ self isEnded ]) ifFalse: [ self end ].
+        self started do: [ :each | each endAll ].
+        self == current ifTrue: [ self end ].
+        ^ self ).
 
     "Two vat objects are equal when they stand for the same vat."
     = other = (

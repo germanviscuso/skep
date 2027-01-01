@@ -56,6 +56,8 @@ traits budget addSlots: (|
         ^ self ).
     "After it: how many tokens it took, a number, or nil if nobody knows."
     spend: count = ( count isNumber ifTrue: [ used := used + count ]. ^ self ).
+    "{ how many times a model was asked. how many tokens that took }"
+    spent = ( ^ { called. used } ).
     isSpent = (
         ^ (calls notNil and: [ called >= calls ])
             or: [ tokens notNil and: [ used >= tokens ] ] ).
@@ -66,7 +68,6 @@ traits budget addSlots: (|
 
 traits crew addSlots: (|
     proto = traits crew.
-    vats = traits vat.
     promises = traits promise.
     dictionaries = traits dictionary.
     lists = traits list.
@@ -105,7 +106,7 @@ traits crew addSlots: (|
         members at: aName put: member.
         ^ member vat root ).
     start: member = ( | v |
-        v := vats start: member origin supervisor: self.
+        v := _Traits vat start: member origin supervisor: self.
         v turnLimit: member turnLimit.
         v memoryLimit: member memoryLimit.
         member vat: v.
@@ -176,3 +177,6 @@ traits crew addSlots: (|
         members isNil ifTrue: [ ^ 'the crew maker' ].
         ^ 'a crew of ' , members size printString ).
 |).
+
+traits budget _Open: traits budget _SlotNames.
+traits crew _Open: #( ask: ask:of: names describe ).

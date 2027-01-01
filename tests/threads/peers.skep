@@ -5,12 +5,15 @@ peer := (|
     resolvers = traits resolver.
     id := 0.
     peers := nil.
+    id: n = ( id := n ).
+    number = ( ^ id ).
+    peers: all = ( peers := all ).
     go = ( | r sum left |
         r := resolvers new.
         sum := 0.
         left := peers size.
         peers do: [ :p |
-            (p <- id) whenResolved: [ :k |
+            (p <- number) whenResolved: [ :k |
                 sum := sum + k.
                 left := left - 1.
                 left = 0 ifTrue: [ r resolve: sum ] ] ].

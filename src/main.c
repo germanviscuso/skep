@@ -2978,7 +2978,7 @@ int main(int argc, char **argv)
         const char *name;
         int *port;
     } given[] = {
-        {"clockPort", &clock_port},     {"environmentPort", &env_port},
+        {"clockPort", &clock_port},     {SKEP_ENVIRONMENT_PORT, &env_port},
         {"processPort", &process_port}, {"consolePort", &console_port},
         {"filePort", &file_port},       {"socketPort", &socket_port},
         {"randomPort", &random_port},

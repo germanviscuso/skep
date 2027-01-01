@@ -189,3 +189,5 @@ traits searchIndex addSlots: (|
     traits searchIndex inWord at: i put: true.
     traits searchIndex between at: i put: nil ].
 192 to: 255 do: [ :c | traits string set: traits searchIndex simple at: c put: nil ].
+
+traits searchIndex _Open: traits searchIndex _SlotNames.

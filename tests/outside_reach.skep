@@ -1,0 +1,110 @@
+"What a message from another vat may name: methods, and not one whose name
+ begins with _, no slot, and of what is built in only what is opened."
+bank := (|
+    parent* = traits agent.
+    intent = 'Keeps the gold'.
+    _gold := 100.
+    notes := { 1. 2 }.
+    vault = (| gold := 100. count = ( ^ gold ) |).
+    gold = ( ^ _gold ).
+    take: n = ( _gold := _gold - n. ^ _gold ).
+    _audit = ( ^ 'audited ' , _gold printString ).
+    audit = ( ^ self _audit ).
+    auditLater = ( ^ self <- _audit ).
+    later = ( ^ (self <- _audit) whenResolved: [ :x | x size ] ).
+    inner = ( ^ vault ).
+    list = ( ^ kinds1 list withAll: { 3. 4 } ).
+    kinds1 = (| list = traits list |).
+    block = ( ^ [ :n | _gold + n ] ).
+    unheard: n = ? 'Not written yet'.
+    + n = ( ^ _gold + n ).
+|).
+"Of any object of a vat of its own, what came of a message: the answer, or what
+ kind of error it was."
+case := (|
+    parent* = traits testCase.
+    vats = traits vat.
+    mirrors = traits mirror.
+    bank = bank.
+    vat := nil.
+    far := nil.
+    all = traits.
+    settling = traits resolver.
+    setUp = ( vat := vats start: bank. far := vat root ).
+    tearDown = ( vat end ).
+    says: aPromise about: aText = (
+        ^ self promise: (aPromise whenResolved: [ :x | 'done' ] whenBroken: [ :e | { e kind. e message includesSubstring: aText } ]) equals: { #refused. true } ).
+    testMethod = ( self promise: (far <- gold) equals: 100 ).
+    testArguments = ( self promise: (far <- take: 30) equals: 70 ).
+    testOperator = ( self promise: (far <- + 1) equals: 101 ).
+    testPrivate = ( self says: (far <- _audit) about: '''_audit'' is private' ).
+    testPrivateSlot = ( self says: (far <- _gold) about: '''_gold'' is private' ).
+    testPrivateSet = ( self says: (far <- _gold: 1) about: '''_gold:'' is private' ).
+    testPrivateNobody = ? 'One that is not there is refused in the same words' ( self says: (far <- _zork) about: '''_zork'' is private' ).
+    testFromWithin = ( self promise: (far <- audit) equals: 'audited 100' ).
+    testOwnSend = ? 'What a vat sends itself is its own' ( self promise: (far <- auditLater) equals: 'audited 100' ).
+    testOwnPromise = ( self promise: (far <- later) equals: 11 ).
+    testSlot = ( self says: (far <- notes) about: '''notes'' is a slot' ).
+    testConstant = ( self says: (far <- vault) about: '''vault'' is a slot' ).
+    testParent = ( self says: (far <- parent) about: '''parent'' is a slot' ).
+    testSet = ( self says: (far <- notes: 3) about: '''notes:'' is a slot' ).
+    testInherited = ? 'A slot of a parent, which led from an agent to a mirror' ( self says: (far <- tasks) about: '''tasks'' is a slot' ).
+    testNobody = ( self promise: (far <- zork) breaks: #notUnderstood ).
+    testInner = ? 'An object that is handed out is asked as any other' (
+        ^ (far <- inner) whenResolved: [ :it |
+            (it <- count) whenResolved: [ :n |
+                self assert: n equals: 100.
+                self says: (it <- gold) about: '''gold'' is a slot' ] ] ).
+    testRewrite = ( self says: (far <- rewrite: #gold because: 'answer 0') about: '''rewrite:because:'' is built in' ).
+    testAddSlots = ( self says: (far <- addSlots: (| x = 1 |)) about: 'is built in' ).
+    testSlotNames = ( self says: (far <- slotNames) about: 'is built in' ).
+    testClone = ( self says: (far <- clone) about: 'is built in' ).
+    testHalt = ( self says: (far <- halt) about: 'is built in' ).
+    testPerform = ( self promise: (far <- perform: #take: with: { 1 }) equals: 99 ).
+    testPerformSlot = ( self says: (far <- perform: #vault with: {}) about: '''vault'' is a slot' ).
+    testPerformPrivate = ( self says: (far <- perform: #_audit with: {}) about: 'is private' ).
+    testPerformTwice = ( self says: (far <- perform: #perform:with: with: { #vault. {} }) about: '''vault'' is a slot' ).
+    testPerformNoSymbol = ( self promise: (far <- perform: 3 with: {}) breaks: #argument ).
+    testPerformShort = ( self promise: (far <- perform: #perform:with: with: {}) breaks: #bounds ).
+    testOpen = ( self promise: (far <- isNil) equals: false ).
+    testPurpose = ( self promise: (far <- purpose) equals: 'Keeps the gold' ).
+    testOffers = ? 'What it says it can be asked is what it can be asked' (
+        ^ (far <- offers) whenResolved: [ :all | | names |
+            names := all collect: [ :each | each at: 1 ].
+            self assert: (names copyFrom: 1 to: 11) equals:
+                #(#gold #take: #audit #auditLater #later #inner #list #block #unheard: #+ #ask:) ] ).
+    testBlock = ( self promise: ((far <- block) <- value: 5) equals: 105 ).
+    testBlockClosed = ( self says: ((far <- block) <- repeat) about: 'is built in' ).
+    testList = ? 'A list that is handed out is there to be used' (
+        ^ (far <- list) whenResolved: [ :it |
+            self promise: ((it <- add: 5) whenResolved: [ :x | it <- size ]) equals: 3 ] ).
+    testVat = ? 'Who has the vat has what is in it' (
+        self promise: (((vat traits <- mirror) <- on: far) <- valueOf: #_gold) equals: 100 ).
+    testTraitsHandedOut = ? 'The same object, answered by a method, is an object as any other' ( | v |
+        v := vats spawn: (| all = self all. it = ( ^ all ) |).
+        self says: ((v <- it) <- mirror) about: '''mirror'' is a slot' ).
+    testPromise = ? 'A message that waited at a promise over there is still from outside' ( | v box |
+        v := vats spawn: (|
+            resolvers = self settling. gold := 1. mine := nil. r := nil.
+            hand: aBox = ( r := resolvers new. aBox <- take: { r promise }. ^ nil ).
+            settle = ( r resolve: self. ^ nil ). fine = ( ^ 7 ) |).
+        box := (| got := nil. take: all = ( got := all at: 1 ) |).
+        ^ (v <- hand: box) whenResolved: [ :x | | no yes |
+            self assert: box got isFar.
+            no := box got <- gold.
+            yes := box got <- fine.
+            v <- settle.
+            self says: no about: '''gold'' is a slot'.
+            self promise: yes equals: 7.
+            "And once it is known what the promise came to."
+            yes whenResolved: [ :y | self says: (box got <- gold: 2) about: '''gold:'' is a slot' ] ] ).
+    testMirror = ? 'How it would be taken, asked beforehand' ( | m |
+        m := mirrors on: bank.
+        self assert: (#(#gold #_audit #_gold #notes #rewrite:because: #zork) collect: [ :each | m reachOf: each ])
+            equals: #(#open #private #private #slot #closed #none).
+        self assert: (m isOpen: #take:) ).
+    testWithin = ? 'Within a vat nothing is refused' (
+        self assert: { bank _gold. bank notes. bank _audit } equals: { 100. { 1. 2 }. 'audited 100' } ).
+|).
+r := (traits testSuite of: { case }) run.
+r check.

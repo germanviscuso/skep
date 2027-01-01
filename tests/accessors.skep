@@ -1,0 +1,31 @@
+"A slot that can be assigned to is set by a message, `count: 3`. An object may
+ have a method written for that message, and then the message is for the method,
+ in whatever order the two are written; `count := 3` is for the slot."
+a := (| count := 0. count: n = ( count := n * 2. ^ #written ) |).
+(a count: 4) printLine.
+a count printLine.
+b := (| count: n = ( count := n * 2. ^ #written ). count := 0 |).
+(b count: 4) printLine.
+b count printLine.
+"A slot alone is set as ever, and answers the object."
+c := (| count := 0. twice = ( count := count + 1. count := count + 1. ^ count ) |).
+c count: 5.
+c twice printLine.
+"A child's own method is nearer than the slot of its parent, and what the
+ parent's methods assign goes by way of it."
+d := (| parent* = c. seen := 0. count: n = ( seen := seen * 10 + n ) |).
+d count: 1.
+d twice printLine.
+d seen printLine.
+"Given to one that has the slot already."
+c addSlots: (| count: n = ( count := 0 - n. ^ nil ) |).
+c count: 7.
+c count printLine.
+"From another vat the method is called, and the slot is not set."
+far := traits vat spawn: (|
+    count := 0.
+    now = ( ^ count ).
+    count: n = ( n < 0 ifTrue: [ ^ self error: 'less than none' ]. count := n. ^ n ).
+|).
+(far <- count: 3) whenResolved: [ :x | (far <- now) whenResolved: [ :n | n printLine ] ].
+(far <- count: -1) whenBroken: [ :e | e message printLine ].

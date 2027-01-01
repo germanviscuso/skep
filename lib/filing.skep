@@ -27,7 +27,7 @@ traits packages addSlots: (|
      slots, 'shop' or 'traits integer'."
     fileOut: aName of: aPath = ( | path m w text |
         path := aPath asString substrings.
-        m := mirrors on: lobby.
+        m := _Traits mirror on: lobby.
         path do: [ :each |
             (m kind == #object and: [ (m names includes: each asSymbol) and: [ (m kindOf: each asSymbol) ~~ #method ] ]) ifFalse: [
                 ^ self error: 'nothing is found by ' , aPath asString printString kind: #missing ].
@@ -42,7 +42,7 @@ traits packages addSlots: (|
     writer = ( | w |
         w := writers new.
         given do: [ :each |
-            ((lobby understands: each) and: [ (mirrors typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
+            ((lobby understands: each) and: [ (_Traits mirror typeOf: (lobby perform: each with: {})) == #object ]) ifTrue: [
                 w know: (lobby perform: each with: {}) as: each asString ] ].
         ^ w ).
     sourceOf: names = ( | w texts |
@@ -92,8 +92,8 @@ traits packages addSlots: (|
         text := self files read: aPath.
         at := 0.
         n := 0.
-        [ made := compilers statement: text from: at. made notNil ] whileTrue: [
-            compilers run: (made at: 1) in: lobby.
+        [ made := _Traits compiler statement: text from: at. made notNil ] whileTrue: [
+            _Traits compiler run: (made at: 1) in: lobby.
             at := made at: 2.
             n := n + 1 ].
         ^ n ).
@@ -107,3 +107,7 @@ traits packages addSlots: (|
             all select: [ :each | each endsWith: '.skep' ] } ).
     textOf: aPath = ( ^ self files read: aPath ).
 |).
+
+traits packages _Open: #(
+    cards have:do: folder: textOf: fileOut: fileOut:as: fileOut:of: keep:as:
+).

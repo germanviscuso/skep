@@ -94,18 +94,15 @@ traits tool addSlots: (|
                 (self isBoxOffering: told) ifTrue: [
                     (anObject <- toolList) whenResolved: [ :list |
                         self fromBox: anObject list: list named: prefix ] ] ifFalse: [
-                (told select: [ :each | (each at: 1) == #intent ]) isEmpty
-                    ifTrue: [ self from: anObject offering: told about: nil named: prefix ]
-                    ifFalse: [
-                        (anObject <- intent) whenResolved: [ :why |
-                            self from: anObject offering: told about: why named: prefix ] ] ] ] ].
+                    (anObject <- purpose) whenResolved: [ :why |
+                        self from: anObject offering: told about: why named: prefix ] ] ] ].
         (self isBox: anObject) ifTrue: [ | list |
             list := anObject toolList.
             list isPromise ifTrue: [
                 ^ list whenResolved: [ :it | self fromBox: anObject list: it named: prefix ] ].
             ^ self fromBox: anObject list: list named: prefix ].
         ^ self from: anObject offering: anObject offers
-               about: ((anObject understands: #intent) ifTrue: [ anObject intent ] ifFalse: [ nil ])
+               about: anObject purpose
                named: prefix ).
     "The same, for an object that is known to offer this much, and to be
      there for this reason. What is asked for in words (`ask:`, as an

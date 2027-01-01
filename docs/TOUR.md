@@ -294,7 +294,7 @@ A turn that never ends is ended, and the vat goes on (section 12).
 ```smalltalk
 v := traits vat start: (|
     spin = ( [ true ] whileTrue: [ ] ).
-    hello = 'still here'.
+    hello = ( 'still here' ).
 |).
 v turnLimit: 1000.
 (v root <- spin) whenBroken: [ :e | e message ].
