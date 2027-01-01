@@ -1,0 +1,81 @@
+"How questions.skep was made: one question of each of the 57 subjects of MMLU.
+
+     build/skep demos/benchmark/sample.skep FOLDER > demos/benchmark/questions.skep
+
+ FOLDER has the test questions as they were published, a file for each
+ subject, `anatomy_test.csv` and so on (data/test in the archive that
+ https://github.com/hendrycks/test leads to).
+
+ Nobody chose them. Of a subject with n questions it is the one whose number,
+ counted from 0, is what the first six bytes of the SHA-256 of the subject's
+ name leave when they are divided by n: as good as drawn by lot, and the same
+ for whoever does it again."
+folder := console arguments first.
+"The four kinds the authors sort the subjects into (their categories.py)."
+groups := {
+    #('STEM' 'stem') -> #('abstract_algebra' 'astronomy' 'college_biology' 'college_chemistry' 'college_computer_science'
+        'college_mathematics' 'college_physics' 'computer_security' 'conceptual_physics' 'electrical_engineering'
+        'elementary_mathematics' 'high_school_biology' 'high_school_chemistry' 'high_school_computer_science'
+        'high_school_mathematics' 'high_school_physics' 'high_school_statistics' 'machine_learning').
+    #('humanities' 'humanities') -> #('formal_logic' 'high_school_european_history' 'high_school_us_history'
+        'high_school_world_history' 'international_law' 'jurisprudence' 'logical_fallacies' 'moral_disputes'
+        'moral_scenarios' 'philosophy' 'prehistory' 'professional_law' 'world_religions').
+    #('social sciences' 'social') -> #('econometrics' 'high_school_geography' 'high_school_government_and_politics'
+        'high_school_macroeconomics' 'high_school_microeconomics' 'high_school_psychology' 'human_sexuality'
+        'professional_psychology' 'public_relations' 'security_studies' 'sociology' 'us_foreign_policy').
+    #('other' 'other') -> #('anatomy' 'business_ethics' 'clinical_knowledge' 'college_medicine' 'global_facts' 'human_aging'
+        'management' 'marketing' 'medical_genetics' 'miscellaneous' 'nutrition' 'professional_accounting'
+        'professional_medicine' 'virology') }.
+
+"The lines of a file of values with commas between, each an array of texts.
+ One in quotes may have commas and line ends in it, and a quote as two."
+table := [ :text | | all line field i c quoted |
+    all := traits list new.
+    line := {}.
+    field := ''.
+    quoted := false.
+    i := 1.
+    [ i <= text size ] whileTrue: [
+        c := text at: i.
+        quoted
+            ifTrue: [
+                c = '"'
+                    ifFalse: [ field := field , c ]
+                    ifTrue: [
+                        (i < text size and: [ (text at: i + 1) = '"' ])
+                            ifTrue: [ field := field , c. i := i + 1 ]
+                            ifFalse: [ quoted := false ] ] ]
+            ifFalse: [
+                c = '"' ifTrue: [ quoted := true ] ifFalse: [
+                    c = ',' ifTrue: [ line := line , { field }. field := '' ] ifFalse: [
+                        c = '\n' ifTrue: [ all add: line , { field }. line := {}. field := '' ] ifFalse: [
+                            c = '\r' ifFalse: [ field := field , c ] ] ] ] ].
+        i := i + 1 ].
+    line isEmpty ifFalse: [ all add: line , { field } ].
+    all ].
+
+numberOf := [ :name :n | | bytes sum |
+    bytes := name sha256.
+    sum := 0.
+    1 to: 6 do: [ :i | sum := sum * 256 + (bytes codeAt: i) ].
+    sum \\ n ].
+
+'"One question of each subject of MMLU (Measuring Massive Multitask Language
+ Understanding, Hendrycks and others, 2021), made by sample.skep, which says how
+ they were picked. MMLU is Copyright (c) 2020 Dan Hendrycks, under the MIT
+ License: see LICENSE-MMLU beside this.
+
+ Each is { the subject. the kind of subject. the question. the four answers.
+ the letter of the right one }, as it was published, mistakes and all."
+' show.
+groups do: [ :group |
+    ((group key at: 2) , ' := #(') printLine.
+    group value do: [ :name | | all it |
+        all := table value: (files read: folder , '/' , name , '_test.csv').
+        it := all at: (numberOf value: name value: all size) + 1.
+        ('    #(' , ((name copyReplaceAll: '_' with: ' ') printString) , ' ' , (group key at: 1) printString) printLine.
+        ('        ' , (it at: 1) printString) printLine.
+        ('        #(' , (it at: 2) printString , ' ' , (it at: 3) printString , ' ' , (it at: 4) printString , ' ' , (it at: 5) printString , ')') printLine.
+        ('        ' , (it at: 6) printString , ')') printLine ].
+    ').' printLine ].
+'questions := stem , humanities , social , other.' printLine.

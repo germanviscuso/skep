@@ -65,6 +65,10 @@ lib/kept.skep   what a tool answered and a model is given a name for
 lib/code.skep   code a model writes over its tools, and the vat it runs in
 lib/task.skep an agent asked to get something done (`ask:`): the
                 model, the conversation and the loop between them
+lib/chat.skep   models at a web address, in the words of chat completions: in
+                the place of the `model` port, or beneath tools/driver.skep.
+                What a model must know of the language to write a method
+                (`primer`) is there
 lib/search.skep texts found by the words in them, the closest first (BM25,
                 and words that are alike by their threes of letters)
 lib/memory.skep what an agent notes and is shown again: an object it holds
@@ -77,7 +81,8 @@ lib/random.skep what nobody can guess, from a port of the host's
 lib/wire.skep   values as text, for another environment: doubted when read
 lib/noise.skep  the handshake two environments begin with (Noise, NK)
 lib/view.skep   an object as data for whoever is to show it, and what is
-                changed in it as text: mirrors, also from another vat
+                changed in it as text: mirrors, also from another vat; and
+                front ends (`traits view`, `traits panel`)
 lib/find.skep   who has a message and who sends it, looked for in the objects
 lib/source.skep where things stand in a text of Skep, that text with some of it
                 changed, and the text that makes an object
@@ -111,6 +116,11 @@ lib/mcp.skep    MCP, the side that offers tools: a line of JSON answered
 lib/mcpclient.skep  MCP, the side that uses the tools other programs
                 offer, each a command that is started and spoken to
 docs/LANGUAGE.md  the tutorial: how to write Skep and how it behaves
+docs/TOUR.md    twenty short sessions to try. `make test` runs those that
+                show an answer, and the answer has to be that
+demos/          programs that use many things at once, for who comes new.
+                demos/benchmark is a package with a front end in the editor;
+                tests/benchmark.skep runs it with a server of its own
 editors/vscode/ colours for .skep files in VS Code: a grammar, nothing to
                 build. A change to the syntax is a change there too
 boot/seed.kernel  the kernel compiled before, as text: what a build begins

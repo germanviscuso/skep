@@ -61,7 +61,7 @@ What was taken, and where in this document it is.
 | Isolation | One vat per agent. A vat is a heap, a mailbox and one thread of control. | No data races, per-agent memory and CPU accounting, and an agent that can be saved or moved on its own. |
 | Sends | Synchronous inside a vat. Between vats, only eventual sends that return a promise. | A network call can never look like a local one. |
 | Shared behaviour | Frozen (deeply immutable) objects in a space all vats can read, organised into versioned lineages. A vat adopts a new version in a turn of its own. | Shared mutable parents would break isolation; copies would never update. |
-| Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is the sandbox for code written by a model. |
+| Authority | Object capabilities. No ambient authority: code can reach only what it holds a reference to. Reflection goes through mirrors. | It is to be the sandbox for code written by a model, and has a hole today (section 11). |
 | Answers | A method answers only what it says: its one expression, or `^`; otherwise `nil`. | What a method answers is handed to its caller, and between vats that is a grant. It should not happen by accident (section 3). |
 | A small VM | The VM holds what cannot be written in Skep or must be trusted: memory, the interpreter, lookup, moving values between vats, switching turns, and primitives that show state. Everything else is Skep code in the environment, the compiler, the prompt and the editor included, and what is still in C is on its way out (`ROADMAP.md`). | A system that is defined in itself can be read and changed from inside, which is the point of a live one. A small VM is also the part that has to be right. The Skep code that defines the built-in objects is the kernel (the files of `kernel/`), in Smalltalk's sense of the word; making an environment from it is the bootstrap. |
 | Time | What time it is comes through a port, as everything from outside does. A date or an instant is a value made of whole numbers, and the calendar is Skep code. No message answers the time from anywhere. | A clock read by a primitive would make a run impossible to repeat, and would be authority every method has without being given it. |
@@ -668,14 +668,16 @@ ask                 reply               error
 A body line starting with a dot is sent with one more dot in front.
 `tools/driver.skep` is a driver for any server with an OpenAI-compatible
 chat route. It is a Skep program run by a second `skep`: it reads the
-frames with `console`, makes and reads the endpoint's JSON with
-`lib/json.skep`, and has `curl` carry the request, run through
-`processes`. The address and the key are named in the command line and
+frames with `console`, has `traits chat` (`lib/chat.skep`) put what is asked
+into the endpoint's words and the answer into Skep's, and has `curl` carry the
+request, run through `processes`. A program that is handed `http` can use
+`traits chat` itself and needs no driver; then what was said is in its journal
+as what came from the process port, and not as a recording of a model. The address and the key are named in the command line and
 filled in by the shell, so the key is never in an environment or a journal. An
 endpoint that says it has too much to do (429, 503) is asked again after 5,
 10, 20, 40 and 60 seconds (`SKEP_MODEL_WAITS`), and a model that answers
-with nothing at all is asked again at once, twice at most. The VM itself contains no network code and no knowledge of
-models.
+with nothing at all is asked again at once, twice at most. The VM itself
+contains no network code and no knowledge of models.
 
 ## 7. Synthesised methods (implemented)
 
@@ -3950,6 +3952,29 @@ around them waits for; if both are, nobody can say, and nothing is marked.
 The page marks with the browser's highlights and not with the selection,
 which belongs to who is writing. It took no C.
 
+**Panels** (decided 1 January 2027). A program's own front end is an object that
+is asked what there is to see of it, as an outline asks: `viewOn:` is handed a
+view and puts things in it, and what comes of that is an array of arrays (`{
+#button. 'Sell'. #sell:. { 2 } }`), which crosses. It was to be an interface of
+the language and not of the page. So no HTML, no script and no style is taken
+from a program: what it cannot say with the ten things a view has, a view has to
+learn. In return a panel can be in any vat, a page cannot be made to do anything
+by what a program shows, and something else than a browser can show it.
+
+What a button does is a message to the object, by name, with what came with the
+button or what is written in the fields. It is sent to a mirror on the object, or
+for an object of another vat to the object itself, whose parent `traits panel`
+answers the two messages the desk needs (`said`, `press:with:fields:`) with a
+mirror of its own. `changed` tells who watches, and they ask; so however often it
+is said, a panel is asked once at a time. Because a panel may change many times
+in a second, what is pressed on an older version of that part is done, unlike
+elsewhere: what the button means is in the button. The last fifty versions are
+kept for that.
+
+*Shut down* is the host's `exit`, asked for once every page has been told. A page
+cannot end an environment by mistake: it is asked about, and the answer is
+another button.
+
 Not there: code run in a context (the VM has no such thing).
 
 **Who has a message and who sends it** (`lib/find.skep`) is found by going
@@ -4079,6 +4104,13 @@ sent on, what an address is. What carries the bytes is another matter.
   check whose certificate it is.
 - *Nothing secret is in a command line*: address, headers and body go to
   the shell's input, the configuration by a pipe from there to `curl`.
+- *A key can be named and not held.* `withKey: 'NAME'` has the shell put
+  `Authorization: Bearer` and what the environment variable holds into `curl`'s
+  configuration, by its `printf`, which is no command of its own and so is not
+  seen among the processes. What the environment has is the name. An image, a
+  journal, the editor and a model that looks around can then all be shown. The
+  name is checked to be one, which also catches a key that was put there by
+  mistake. Another server the request is sent on to is not told it.
 - *How `curl` fared* follows what the server said, after a zero byte. A body
   may hold just that, so the last one is it, and what might be is held back
   until more has come.
@@ -4237,6 +4269,15 @@ chat.
 
 ## 11. Known simplifications
 
+- **Vats are no wall against code that means harm.** `traits environment
+  vats` answers every vat to whoever has `traits`; who has a vat has `aVat
+  traits`, a mirror in it, and `end`. A package is given `traits`, and runs in the
+  vat that loads it. What is not given it finds it: the built-in objects hold
+  each other in slots, and from an agent it is `self tasks coders runner mirrors
+  kinds`. So section 8's "only what it was handed" is true of names and of ports
+  and not of this. To be changed (ROADMAP 1 and 2): the vats only for who holds
+  the environment's port, no way from an object's parents to a mirror or to
+  `traits`, and a package in a vat of its own.
 - A saved image is loaded only by the very program that saved it, and
   holds the copy of the built-in objects of each vat that took one. There
   is no way

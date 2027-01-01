@@ -67,3 +67,6 @@ source
 package
 filing
 idle
+panels
+chat
+benchmark

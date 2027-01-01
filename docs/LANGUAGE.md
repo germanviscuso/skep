@@ -1,6 +1,7 @@
 # Programming in Skep
 
-A tutorial: how to write Skep and how it behaves. Every example here was
+A tutorial: how to write Skep and how it behaves. For short sessions to try
+first, see [TOUR.md](TOUR.md). Every example here was
 run, and what it prints is shown as it came out. `SPEC.md` has the design
 and the reasons for it; this document is for writing programs.
 
@@ -729,7 +730,8 @@ skep> helper makeWith: traits array
 
 This is deliberate. An object can do only what the references it holds
 let it do, so what a piece of code can affect is visible from what it was
-handed. Inside a method, `{ }` and `#( )` make arrays without needing
+handed. (But for one way round it, which is still open: section 12, "Who may ask
+for them".) Inside a method, `{ }` and `#( )` make arrays without needing
 anything.
 
 ## 10. Errors
@@ -1178,6 +1180,13 @@ vat that has the terminal, which is idle while a statement is run and
 waits for a key otherwise. A program that runs a file has a vat 1 as
 well: the one that reads the file (section 15, "A file"). So the first
 vat your code starts is vat 2 either way.
+
+**Who may ask for them.** `traits environment vats` answers every vat there
+is, to whoever asks, and who has a vat can look into it and end it. An object
+that was not given `traits` finds a way to it through its parents. So vats keep
+apart what runs at the same time and what goes wrong, and not yet what means
+harm: do not load code you would not run, and know that a method a model wrote
+could do more than it was asked for.
 
 `v root` is the far reference to its first object. `v stop`, `v resume`,
 `v queue`, `v doing` and `v turns` do what they say.
@@ -2580,6 +2589,38 @@ the file, and a server is never sent another's. `settings` go into the
 request as they are, and null leaves out what would otherwise be sent.
 With such a file no other name can be asked for, so it is also the list
 of what an environment may use.
+
+### Models without a driver
+
+A program that may use the net can ask a server of models itself. `traits
+chat` speaks as `tools/driver.skep` does, and stands where the port would:
+
+```
+place := (http at: 'https://openrouter.ai/api/v1') withKey: 'OPENROUTER_API_KEY'.
+chat := traits chat over: place.
+small := traits model on: chat named: 'openai/gpt-5-mini'.
+keeper := (|
+    parent* = traits agent.
+    model = small.
+    synthesiser = traits synthesiser on: small.
+    intent = 'Keeps the stock of a small shop'.
+|).
+```
+
+`chat models` is what the server has, each a JSON object with an `id`. `traits
+chat over: place settings: { 'temperature'. nil. 'max_tokens'. 800 }` puts that
+into each request; `nil` takes out what would be there. A server that says it
+has too much to do is asked again, five times, with longer and longer waits.
+
+The key is the name of an environment variable, here `OPENROUTER_API_KEY`. What
+it holds is put into the request by the shell that runs `curl`, and is never in
+the environment: not in an image, not in a journal, and not where code or a
+model could read it. `withKey:` refuses what is not the name of a variable, so a
+key cannot be given there by mistake.
+
+The vat that asks waits for the answer, and the others run. So give each agent a
+vat of its own (`traits crew`, below). Where the server says what a request
+cost, `t cost` of a task is the sum, as `t tokens` is of tokens.
 
 ### Agents side by side
 
@@ -4401,6 +4442,10 @@ mcpServer`: `named:version:` `instructions:` `add:` `answer:` `serve:`
 understand `copyFrom:to:`. `traits mirror output` and `output:` say where
 the vat's printing goes. `environment exit` ends the program, and `environment
 exit: 1` with that status. The environment: `save:` `vats` `text` (section 15).
+The editor: `open` `openOn:` `address` `opensBrowser:` `changes` `show:as:` `hide:`
+`close` (section 19). `traits chat`: `over:` `over:settings:` `named:` `models`
+`names` (section 13). `http`: `at:` `only:` `with:` `withKey:` `promised`
+`patience:` (section 18).
 An error: `message` `trace` `wholeTrace` `summary` (section 10). A mirror, besides what section 8 shows: `partsOf:`
 `listingOf:` `listing:` `methodFrom:` `install:as:` `instructions`
 `primitives`; and of why a method is there (section 13): `intentOf:`
@@ -4694,8 +4739,10 @@ It holds wherever a server sends it on to. `http only: #('example.com'
 '*.example.org')` is for whole servers. `api with: { { 'Authorization'.
 'Bearer ' , key } }` says something with each request, so that who is
 handed it need not be told the key; another server it is sent on to is not
-told either. (An object in the same vat can be looked into. A key nobody is
-to see is held by an object in a vat of its own.)
+told either. But an object in the same vat can be looked into, and an image has
+all of them. So name the environment variable that has the key, and it is never
+here: `api withKey: 'SHOP_KEY'` says `Authorization: Bearer` and what the
+variable holds, which the shell puts there.
 
 `https:` is carried by `curl`, which has to be on the machine, and checks
 certificates as it always does. `http:` is Skep's own.
@@ -4992,6 +5039,10 @@ promise for the same as data: for each `{ when. where. the slot. before. after
 }`, when being microseconds since 1970. The environment is what holds your
 program. Save it (section 15), or the changes are gone when it ends.
 
+**Shut down**, at the top right, asks first. It saves the environment to a file,
+ends it, or does both; `build/skep --load FILE -e "editor open"` goes on with
+what was on the page.
+
 Tab puts four spaces into a text. In a field of one line, Enter presses the
 button beside it.
 
@@ -5028,8 +5079,62 @@ shop := (|
 ```
 
 `heading:` and `text:` take a string, `row:is:` a name and any value, which
-can be looked at, and `button:sends:` a message without arguments for the
-object.
+can be looked at, and `button:sends:` a message for the object.
+
+### Front ends
+
+The same makes a front end for a program, with a place of its own at the top of
+the page:
+
+```
+fruit := (|
+    parent* = traits panel.
+    all = { 'apple'. 'pear'. 'plum'. 'grape' }.
+    part := ''.
+    taken := 0.
+    viewOn: v = (
+        v form: [
+            v field: #part is: part hint: 'Part of a name'.
+            v button: 'Look' sends: #look: ].
+        v choose: #take: from: (all select: [ :each | each includesSubstring: part ]).
+        v progress: taken of: 10 ).
+    look: fields = ( part := fields at: #part. self changed ).
+    take: name = ( taken := taken + 1. self changed ).
+|).
+editor show: fruit as: 'Fruit'.
+editor open.
+```
+
+`editor show:as:` gives an object its place, and `editor hide: 'Fruit'` takes it
+away. *On its own* in its corner opens it without the rest of the editor, for who
+uses the program and does not look into it.
+
+What a view understands:
+
+| | |
+|---|---|
+| `v heading: s` `v text: s` `v trouble: s` | a heading, a paragraph, and what went wrong |
+| `v row: name is: value` | a value under a name; click it to look into it |
+| `v field: #part is: s hint: s` | a line to write in, with what is in it now and what it is for |
+| `v button: s sends: #look:` | a message. One that ends in a colon is given what is written in the fields: a dictionary with a text under each name |
+| `v button: s sends: #take: with: x` | the same, given `x` |
+| `v form: [ ... ]` | what belongs together: Enter in a field presses the first button there, and the buttons there are given the fields there |
+| `v choose: #take: from: all` `... chosen: x` | a list to take one from. Each is a value, or `{ a value. what is shown. and at the end of the line }` |
+| `v progress: n of: total` | how far something has come |
+| `v table: lines headed: names` | lines of texts under their names |
+
+An object whose parent is `traits panel` says `self changed` when there is
+something else to see, and the page shows it at once. Any other object can be
+shown as well, and is asked every two seconds while somebody looks. The object
+can be in a vat of its own, and then it has to be a panel: `editor show: v root
+as: 'Fruit'`. Do that with one that has much to do, and nothing waits for it.
+
+A button's message is to answer soon, since the vat is in it until it does. Start
+what takes long with `<-`, and say `changed` as it goes on.
+
+What a view has is data and not markup: the editor shows it in a browser, and
+another program could show it elsewhere. `demos/benchmark` is a whole program
+made like this.
 
 ### The same from a program
 

@@ -1,4 +1,4 @@
-30 December 2026. Skep at 18394ab with the compiler's look-ahead mended,
+30 December 2026. Skep at 25aaea0 with the compiler's look-ahead mended,
 against Python 3, luatex 1 (Lua 5.3), and Node 22 with its compiler and
 without (--jitless). Two cores of a cloud machine; the best of seven runs,
 in seconds, each of the whole program and its start.
@@ -18,7 +18,7 @@ ring          0.130    0.711    0.101    0.051    0.085
 sends         0.128    0.072    0.119    0.019    0.081
 spread        0.120    0.061    0.081    0.026    0.072
 
-The same on the M5 (15 cores), best of five runs, at c459971:
+The same on the M5 (15 cores), best of five runs, at a405c18:
 
 benchmark      skep   python      lua       js js-nojit
 (start)       0.018    0.034    0.018    0.036    0.038
@@ -36,6 +36,6 @@ sends         0.115    0.084    0.057    0.043    0.071
 spread        0.110    0.072    0.034    0.039    0.059
 
 make test took 46 s there (1 min 37 s before the suite used all cores),
-make san 1 min 57 s (7 min 26 s), make tsan 5 min 54 s. Against 3f5a232
+make san 1 min 57 s (7 min 26 s), make tsan 5 min 54 s. Against 2efa5ef
 nothing moved but arrays, +7.5% in the middle and +1.9% at best, which
 neither this machine (-0.9%) nor the code in between accounts for.

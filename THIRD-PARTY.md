@@ -6,6 +6,7 @@ which keep the licence they came with.
 | Part | From | Licence |
 |---|---|---|
 | `src/monocypher.c`, `src/monocypher.h` | [Monocypher](https://monocypher.org/) 4.0.2, Loup Vaillant, with what is not needed taken out | BSD-2-Clause or CC0-1.0, as you choose. The text is at the top of each file |
+| `demos/benchmark/questions.skep` | 57 questions of [MMLU](https://github.com/hendrycks/test), Dan Hendrycks and others, picked by `demos/benchmark/sample.skep` and otherwise as they were published | MIT. The text is in `demos/benchmark/LICENSE-MMLU` |
 
 Nothing else was copied or translated. The libraries that are written after
 others' ideas (tests after SUnit, parsers after PetitParser, and so on) are

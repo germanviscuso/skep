@@ -4,3 +4,5 @@ build-san/
 .env.*
 tests/live/out/
 build-tsan/
+*.image
+*.journal

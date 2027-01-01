@@ -1,0 +1,117 @@
+"Amounts of dollars, as they are read."
+money := (|
+    "With as many places as it takes to see something of a small one."
+    say: amount = ( | places text |
+        amount = 0 ifTrue: [ ^ '$0' ].
+        places := amount >= 1 ifTrue: [ 2 ] ifFalse: [ amount >= 0.01 ifTrue: [ 4 ] ifFalse: [ 6 ] ].
+        text := self write: amount places: places.
+        [ places > 2 and: [ text endsWith: '0' ] ] whileTrue: [
+            places := places - 1.
+            text := text copyFrom: 1 to: text size - 1 ].
+        ^ '$' , text ).
+    write: x places: n = ( | scale whole part |
+        scale := 1.
+        n timesRepeat: [ scale := scale * 10 ].
+        whole := (x * scale + 0.5) asFloat truncated.
+        part := (whole \\ scale) printString.
+        [ part size < n ] whileTrue: [ part := '0' , part ].
+        ^ (whole // scale) printString , (n = 0 ifTrue: [ '' ] ifFalse: [ '.' , part ]) ).
+|).
+
+"A model there is."
+modelKind := (|
+    money = money.
+    jsons = traits json.
+    takes = nil.
+    thinking = nil.
+    reading = nil.
+    writing = nil.
+    "For a million tokens, which is how prices are given."
+    price = (
+        (reading isNil or: [ writing isNil ]) ifTrue: [ ^ 'price not said' ].
+        (reading = 0 and: [ writing = 0 ]) ifTrue: [ ^ 'free' ].
+        ^ (money say: reading * 1000000) , ' in, ' , (money say: writing * 1000000) , ' out' ).
+    "To put them in order by: those without a price last."
+    weight = ( ^ (reading isNil or: [ writing isNil ]) ifTrue: [ 1000000 ] ifFalse: [ reading * 10 + writing ] ).
+    "What a server does not say a model takes is not sent to it."
+    mayTake: aName = ( ^ takes isArray and: [ takes includes: aName ] ).
+    "One letter is wanted, and no thinking aloud is paid for that can be left
+     out. Some models cannot leave it out: those are asked for the least. And
+     of some nothing is said: those get room to think."
+    settings = ( | all |
+        all := { 'max_tokens'. self mostTokens }.
+        (self mayTake: 'temperature') ifFalse: [ all := all , { 'temperature'. nil } ].
+        thinking isNil ifFalse: [ all := all , { 'reasoning'. jsons object: { 'effort'. self effort } } ].
+        ^ all ).
+    mustThink = ( ^ thinking notNil and: [ (thinking at: 'mandatory') == true ] ).
+    effort = ( | there |
+        self mustThink ifFalse: [ ^ 'none' ].
+        there := thinking at: 'supported_efforts'.
+        there isArray ifFalse: [ ^ 'low' ].
+        ^ #('minimal' 'low' 'medium' 'high') detect: [ :each | there includes: each ] ifNone: [ 'low' ] ).
+    mostTokens = ( ^ (self mustThink or: [ takes isArray not ]) ifTrue: [ 2000 ] ifFalse: [ 100 ] ).
+    "What it writes for one question, about."
+    usualTokens = ( ^ self mustThink ifTrue: [ 300 ] ifFalse: [ 5 ] ).
+    printString = ( name ).
+|).
+
+"Who has the models: OpenRouter, or any other server that speaks as it does.
+ What is asked here answers a promise, so that who asks can go on and show that
+ it is waiting."
+provider := (|
+    modelKind = modelKind.
+    money = money.
+    "The address of the server, and the name of the environment variable with
+     the key for it. (The key itself is never here: see `http withKey:`.)"
+    at: anAddress key: aName by: http = ( | place |
+        place := http at: anAddress.
+        aName isEmpty ifFalse: [ place := place withKey: aName ].
+        ^ (| parent* = self. web = place. address = anAddress |) ).
+    web = nil.
+    asking = ( ^ web promised ).
+    unlike: r = ( ^ self error: 'the server answered ' , r status printString , ': ' ,
+        ((r body copyFrom: 1 to: (r body size min: 300)) copyReplaceAll: '\n' with: ' ') kind: #port ).
+
+    "A promise for the models there are."
+    models = (
+        ^ (self asking get: 'models') whenResolved: [ :r | | all |
+            r ok ifFalse: [ self unlike: r ].
+            all := [ r json at: 'data' ] onError: [ :e | nil ].
+            all isArray ifFalse: [ self error: 'what the server answered is no list of models' kind: #port ].
+            (all select: [ :each | each isJsonObject and: [ (each at: 'id') isString ] ])
+                collect: [ :each | self modelFrom: each ] ] ).
+    modelFrom: it = ( | price thinks called |
+        price := it at: 'pricing'.
+        thinks := it at: 'reasoning'.
+        called := (it at: 'name') isString ifTrue: [ it at: 'name' ] ifFalse: [ it at: 'id' ].
+        ^ (| parent* = modelKind.
+             id = it at: 'id'.
+             name = called.
+             "In dollars for a token read and a token written; nil if that is not
+              said, or differs from one time to the next."
+             reading = self priceIn: price at: 'prompt'.
+             writing = self priceIn: price at: 'completion'.
+             takes = it at: 'supported_parameters'.
+             thinking = thinks isJsonObject ifTrue: [ thinks ] |) ).
+    priceIn: price at: aName = ( | n |
+        price isJsonObject ifFalse: [ ^ nil ].
+        n := price at: aName.
+        n isString ifTrue: [ n := n asFloat ].
+        ^ (n isNumber and: [ n >= 0 ]) ifTrue: [ n ] ).
+
+    "A promise for what may still be spent with the key, as { a name. a text }
+     for each thing the server says of it; nothing, if it says nothing."
+    account = (
+        ^ (self asking get: 'key') whenResolved: [ :r | | it |
+            r ok ifFalse: [ self unlike: r ].
+            it := [ r json at: 'data' ] onError: [ :e | nil ].
+            it isJsonObject ifTrue: [ self said: it ] ifFalse: [ {} ] ] ).
+    said: it = ( | out |
+        out := {}.
+        (it includesKey: 'limit_remaining') ifTrue: [
+            out := out , { { 'Left to spend'. (it at: 'limit_remaining') isNumber
+                ifTrue: [ money say: (it at: 'limit_remaining') ] ifFalse: [ 'no limit set on this key' ] } } ].
+        (it at: 'usage') isNumber ifTrue: [ out := out , { { 'Spent so far'. money say: (it at: 'usage') } } ].
+        (it at: 'usage_daily') isNumber ifTrue: [ out := out , { { 'Spent today'. money say: (it at: 'usage_daily') } } ].
+        ^ out ).
+|).

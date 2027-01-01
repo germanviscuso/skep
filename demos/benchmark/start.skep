@@ -1,0 +1,68 @@
+"Starts the benchmark.
+
+     OPENROUTER_API_KEY=... build/skep demos/benchmark/start.skep
+
+ opens the editor with the benchmark in it, to connect, choose a model, start
+ it and watch. With the name of a model it is run at once, without an editor,
+ and the program ends with its result:
+
+     OPENROUTER_API_KEY=... build/skep demos/benchmark/start.skep openai/gpt-5-mini
+     ... start.skep openai/gpt-5-mini 57                  57 questions and not 10
+
+ `--at ADDRESS` and `--key VARIABLE`, before the model, are for another server
+ that speaks as OpenRouter does, and for the name of the variable that has the
+ key; `--key ''` is for one that wants none."
+told := console arguments.
+address := 'https://openrouter.ai/api/v1'.
+key := 'OPENROUTER_API_KEY'.
+[ told size > 1 and: [ #('--at' '--key') includes: told first ] ] whileTrue: [
+    told first = '--at' ifTrue: [ address := told at: 2 ] ifFalse: [ key := told at: 2 ].
+    told := told copyFrom: 3 to: told size ].
+benchmark := packages load: console folder granting: #(clock http).
+"It runs in a vat of its own, so that this one and the editor stay free."
+room := traits vat start: benchmark bench.
+told isEmpty ifTrue: [
+    room root <- address: address.
+    room root <- key: key.
+    editor show: room root as: 'MMLU benchmark'.
+    editor open ].
+
+"Without the editor: somebody who is told of each change, and says what there is
+ to say."
+teller := (|
+    bench = room root.
+    program = environment.
+    out = console.
+    model = told isEmpty ifFalse: [ told first ].
+    many = told size > 1 ifTrue: [ (told at: 2) asInteger ] ifFalse: [ 10 ].
+    shown := 0.
+    isOver := false.
+    begin: address key: key = (
+        (((bench <- connectTo: address key: key)
+            whenResolved: [ :n |
+                (n printString , ' models at ' , address) printLine.
+                bench <- choose: model ])
+            whenResolved: [ :x |
+                bench <- count: many.
+                bench <- forecast ])
+            whenResolved: [ :text |
+                text printLine.
+                bench <- watch: self at: 1.
+                bench <- start ]
+            whenBroken: [ :e |
+                out complain: e message , '\n'.
+                program exit: 1 ].
+        ^ nil ).
+    panelChanged: n = (
+        (bench <- standing) whenResolved: [ :it |
+            (it at: 2) > shown ifTrue: [
+                shown := it at: 2.
+                (shown \\ 10 = 0 or: [ shown = (it at: 3) ]) ifTrue: [ (shown printString , ' of ' , (it at: 3) printString) printLine ] ].
+            (isOver not and: [ (it at: 1) == #ready and: [ shown > 0 ] ]) ifTrue: [
+                isOver := true.
+                (it at: 4) isNil ifFalse: [ out complain: (it at: 4) , '\n' ].
+                (bench <- report) whenResolved: [ :text |
+                    text printLine.
+                    program exit: ((it at: 4) isNil ifTrue: [ 0 ] ifFalse: [ 1 ]) ] ] ] ).
+|).
+told isEmpty ifFalse: [ teller begin: address key: key ].

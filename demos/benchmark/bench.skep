@@ -1,0 +1,336 @@
+"What becomes of one run."
+runKind := (|
+    money = money.
+    dictionaries = traits dictionary.
+    of: aModel questions: all at: micros = ( | d |
+        d := dictionaries new.
+        ^ (| parent* = self. model = aModel. questions = all. begun = micros. ended := nil. doing = d.
+             asked := 0. answers := {}. right := 0. lost := 0. tokens := 0. cost := 0. costKnown := false. inARow := 0. isStopping := false |) ).
+    count = ( questions size ).
+    done = ( answers size ).
+    "Those that a model answered, right or wrong. What it was not reached for
+     says nothing about it."
+    answered = ( answers size - lost ).
+    isAllAsked = ( asked = questions size ).
+    take = ( asked := asked + 1. ^ questions at: asked ).
+    stop = ( isStopping := true ).
+    answer: q with: aText isRight: aBoolean tokens: n cost: c = (
+        answers := answers , { { q. aText. aBoolean } }.
+        aBoolean ifTrue: [ right := right + 1 ].
+        n isNumber ifTrue: [ tokens := tokens + n ].
+        (c isNumber and: [ c > 0 ]) ifTrue: [ cost := cost + c. costKnown := true ].
+        inARow := 0 ).
+    missed: q why: aText = (
+        answers := answers , { { q. 'no answer: ' , aText. nil } }.
+        lost := lost + 1.
+        inARow := inARow + 1 ).
+    endAt: micros = ( ended := micros ).
+    seconds = ( ^ (((ended ifNil: [ begun ]) - begun) / 1000000.0 + 0.5) truncated ).
+    "What the server said it charged. One that says nothing is not free."
+    costSaid = (
+        costKnown ifTrue: [ ^ money say: cost ].
+        ^ (model reading = 0 and: [ model writing = 0 ]) ifTrue: [ '$0' ] ifFalse: [ 'not said' ] ).
+    percent = ( ^ self answered = 0 ifTrue: [ '-' ] ifFalse: [ (money write: right * 100.0 / self answered places: 0) , '%' ] ).
+    "Where the share of all questions it would answer right is, 19 times out of
+     20, if these were drawn from them by lot (Wilson's interval)."
+    interval = ( | n p z square middle half |
+        n := self answered.
+        p := right / (n asFloat).
+        z := 1.96.
+        square := z * z.
+        middle := (p + (square / (2 * n))) / (1 + (square / n)).
+        half := (((p * (1 - p)) / n) + (square / (4 * n * n))) sqrt * z / (1 + (square / n)).
+        ^ { middle - half max: 0. middle + half min: 1 } ).
+    summary = ( | i |
+        self answered = 0 ifTrue: [ ^ 'No question was answered.' ].
+        i := self interval.
+        ^ right printString , ' of ' , self answered printString , ' right, which is ' , self percent ,
+            '. With so few questions that says between ' , (money write: (i at: 1) * 100 places: 0) , '% and ' , (money write: (i at: 2) * 100 places: 0) , '%.' ,
+            (lost = 0 ifTrue: [ '' ] ifFalse: [ ' For ' , lost printString , ' there was no answer.' ]) ,
+            (self done < self count ifTrue: [ ' It was stopped before all ' , self count printString , ' were asked.' ] ifFalse: [ '' ]) ).
+    byGroup = ( | groups |
+        groups := {}.
+        answers do: [ :each | (groups includes: ((each at: 1) at: 2)) ifFalse: [ groups := groups , { (each at: 1) at: 2 } ] ].
+        ^ groups sorted collect: [ :g | | mine |
+            mine := answers select: [ :each | ((each at: 1) at: 2) = g ].
+            { g. (mine select: [ :each | (each at: 3) == true ]) size. (mine reject: [ :each | (each at: 3) isNil ]) size } ] ).
+    printString = ( ^ 'a run of ' , model name ).
+|).
+
+"The benchmark: an object that is its own front end.
+
+ It lives in a vat of its own. What is to be seen of it is in `viewOn:`, which
+ the editor shows as a panel; it says `changed` whenever there is something
+ else to see. The questions are answered by a crew: agents, each in another
+ vat, that are handed one question after another, so that as many models are
+ asked at once as there are agents."
+bench := (|
+    parent* = traits panel.
+    questions = questions.
+    provider = provider.
+    money = money.
+    http = http.
+    clock = clock.
+    runKind = runKind.
+    crews = traits crew.
+    agents = traits agent.
+    models = traits model.
+    chats = traits chat.
+    lists = traits list.
+    "#away, #connecting, #ready or #running."
+    state := #away.
+    address := 'https://openrouter.ai/api/v1'.
+    key := 'OPENROUTER_API_KEY'.
+    trouble := nil.
+    server := nil.
+    account := {}.
+    there := {}.
+    filter := ''.
+    byPrice := false.
+    chosen := nil.
+    "How many questions, how many at a time, and how much it may cost. Few and
+     little, since this is a demo: there are 57 for who wants to know more."
+    count := 10.
+    atOnce := 5.
+    most := 0.05.
+    crew := nil.
+    run := nil.
+    runs := {}.
+
+    "------------------------------------------------------------ what is seen"
+
+    viewOn: v = (
+        trouble isNil ifFalse: [ v trouble: trouble ].
+        state == #away ifTrue: [ ^ self viewAway: v ].
+        state == #connecting ifTrue: [ ^ v text: 'Asking ' , address , ' what it has.' ].
+        v row: 'Connected to' is: address.
+        account do: [ :each | v row: (each at: 1) is: (each at: 2) ].
+        state == #running ifTrue: [ self viewRun: v ] ifFalse: [ self viewChoice: v ].
+        run isNil ifFalse: [ self viewResult: v ].
+        runs size > 1 ifTrue: [ self viewRuns: v ] ).
+    viewAway: v = (
+        v text: 'Puts a few questions of MMLU to a model of your choice, and counts the right answers.'.
+        v text: 'The key for the server is read from an environment variable by the shell, each time something is asked. It is never in this environment. Write the name of the variable here, not the key.'.
+        v form: [
+            v field: #address is: address hint: 'Address of the server'.
+            v field: #key is: key hint: 'Name of the variable'.
+            v button: 'Connect' sends: #connect: ] ).
+    "How many models are listed."
+    mostShown = 60.
+    viewChoice: v = ( | found |
+        v heading: 'Model'.
+        v form: [
+            v field: #filter is: filter hint: 'Part of a name'.
+            v button: 'Find' sends: #find:.
+            v button: (byPrice ifTrue: [ 'Newest first' ] ifFalse: [ 'Cheapest first' ]) sends: #turnOrder ].
+        found := self found.
+        found isEmpty
+            ifTrue: [ v text: 'No model here has that in its name.' ]
+            ifFalse: [
+                v choose: #choose: from: ((found copyFrom: 1 to: (found size min: mostShown)) collect: [ :each | { each id. each name. each price } ])
+                    chosen: (chosen isNil ifFalse: [ chosen id ]).
+                found size > mostShown ifTrue: [
+                    v text: 'These are ' , mostShown printString , ' of ' , found size printString , '. Write part of a name to see others.' ] ].
+        chosen isNil ifTrue: [ ^ self ].
+        v heading: chosen name.
+        v text: self forecast.
+        v form: [
+            v field: #count is: count printString hint: 'How many questions (57 at most)'.
+            v field: #atOnce is: atOnce printString hint: 'How many at a time'.
+            v field: #most is: most printString hint: 'Stop at so many dollars'.
+            v button: 'Start' sends: #start: ] ).
+    viewRun: v = (
+        v heading: run model name.
+        v progress: run done of: run count.
+        v row: 'Right so far' is: run right printString , ' of ' , run answered printString.
+        v row: 'Tokens' is: run tokens.
+        v row: 'Cost' is: run costSaid.
+        v table: (run doing keys collect: [ :each | { each. run doing at: each } ]) headed: #('Agent' 'Is asked about').
+        run isStopping
+            ifTrue: [ v text: 'Stopping, once those that were asked have answered.' ]
+            ifFalse: [ v button: 'Stop' sends: #stop ] ).
+    viewResult: v = ( | wrong |
+        state == #running ifTrue: [ ^ self ].
+        v heading: 'Result: ' , run model name.
+        v text: run summary.
+        v table: run byGroup headed: #('Subjects' 'Right' 'Answered').
+        v row: 'Tokens' is: run tokens.
+        v row: 'Cost' is: run costSaid.
+        v row: 'Seconds' is: run seconds.
+        wrong := run answers select: [ :each | (each at: 3) ~~ true ].
+        wrong isEmpty ifFalse: [
+            v heading: 'Not right'.
+            v table: (wrong collect: [ :each | { (each at: 1) at: 1. self brief: ((each at: 1) at: 3). each at: 2. (each at: 1) at: 5 } ])
+                headed: #('Subject' 'Question' 'Answered' 'Right is') ].
+        v text: 'These are ' , run done printString , ' of the 14,042 questions of MMLU, asked without the five examples its authors put first. So compare models with each other here, and not with the numbers they publish. Some questions of MMLU have a wrong answer marked as right.' ).
+    brief: aString = ( | text |
+        text := aString trimmed copyReplaceAll: '\n' with: ' '.
+        ^ text size > 90 ifTrue: [ (text copyFrom: 1 to: 90) , '...' ] ifFalse: [ text ] ).
+    viewRuns: v = (
+        v heading: 'All that were run'.
+        v table: (runs collect: [ :each | { each model name. each right printString , ' of ' , each answered printString. each percent. each costSaid. each seconds } ])
+            headed: #('Model' 'Right' '' 'Cost' 'Seconds') ).
+
+    "------------------------------------------------------------ connecting"
+
+    connect: fields = ( ^ self connectTo: (fields at: #address) trimmed key: (fields at: #key) trimmed ).
+    "Answers a promise for how many models there are. What goes wrong is shown,
+     and is the promise's as well."
+    connectTo: anAddress key: aName = (
+        address := anAddress.
+        key := aName.
+        server := [ provider at: address key: key by: http ] onError: [ :e | ^ self failed: e ].
+        state := #connecting.
+        trouble := nil.
+        self changed.
+        ^ server models
+            whenResolved: [ :all |
+                there := all.
+                state := #ready.
+                self readAccount.
+                self changed.
+                all size ]
+            whenBroken: [ :e | self failed: e ] ).
+    failed: e = (
+        state := #away.
+        trouble := e message.
+        self changed.
+        ^ self error: e message kind: e kind ).
+    "A server that has no such thing is none the worse for it."
+    readAccount = (
+        server account whenResolved: [ :all | account := all. self changed ] whenBroken: [ :e | account := {} ].
+        ^ self ).
+
+    "------------------------------------------------------------ choosing"
+
+    found = ( | words all |
+        words := filter asLowercase substrings.
+        all := there select: [ :each | | name |
+            name := (each id , ' ' , each name) asLowercase.
+            words allSatisfy: [ :word | name includesSubstring: word ] ].
+        ^ byPrice ifTrue: [ all sorted: [ :a :b | a weight <= b weight ] ] ifFalse: [ all ] ).
+    find: fields = ( filter := (fields at: #filter) trimmed. ^ self changed ).
+    turnOrder = ( byPrice := byPrice not. ^ self changed ).
+    choose: anId = (
+        chosen := there detect: [ :each | each id = anId ] ifNone: [ self error: 'there is no model ' , anId , ' at ' , address kind: #missing ].
+        ^ self changed ).
+    "What it is going to come to. About four characters are a token."
+    forecast = ( | read written cost |
+        read := (self sample: count) inject: 0 into: [ :sum :each | sum + ((self textOf: each) size // 4) + 40 ].
+        written := count * chosen usualTokens.
+        cost := (chosen reading isNil or: [ chosen writing isNil ])
+            ifTrue: [ 'what that costs is not said here' ]
+            ifFalse: [ 'about ' , (money say: read * chosen reading + (written * chosen writing)) ].
+        ^ count printString , ' questions: some ' , read printString , ' tokens to read and ' , written printString , ' to write, ' , cost , '.' ,
+            (chosen mustThink ifTrue: [ ' This model thinks before it answers, and is paid for that too.' ] ifFalse: [ '' ]) ).
+
+    "------------------------------------------------------------ running"
+
+    start: fields = ( | n at limit |
+        n := self number: (fields at: #count) named: 'how many questions'.
+        at := self number: (fields at: #atOnce) named: 'how many at a time'.
+        limit := (fields at: #most) trimmed asFloat.
+        limit isNil ifTrue: [ ^ self error: 'the most it may cost is a number of dollars' kind: #argument ].
+        count := (n max: 1) min: questions size.
+        atOnce := (at max: 1) min: 20.
+        most := limit.
+        ^ self start ).
+    number: aString named: what = ( | n |
+        n := [ aString trimmed asInteger ] onError: [ :e | nil ].
+        ^ n isNil ifTrue: [ self error: what , ' is a number' kind: #argument ] ifFalse: [ n ] ).
+    "So many of the questions, taken from all through them."
+    sample: n = ( | all |
+        all := {} new: n.
+        1 to: n do: [ :i | all at: i put: (questions at: (i - 1) * questions size // n + 1) ].
+        ^ all ).
+    start = (
+        state == #running ifTrue: [ ^ self error: 'it is running' kind: #refused ].
+        chosen isNil ifTrue: [ ^ self error: 'no model was chosen' kind: #missing ].
+        run := runKind of: chosen questions: (self sample: count) at: clock now micros.
+        state := #running.
+        trouble := nil.
+        crew := crews new.
+        1 to: (atOnce min: count) do: [ :i |
+            crew add: (self solver: 'agent ' , i printString) as: 'agent ' , i printString ].
+        crew names asArray do: [ :name | self next: name ].
+        ^ self changed ).
+    "One that answers questions: an agent with nothing but a model. It is copied
+     into the vat the crew starts for it, and the chat it asks by with it."
+    solver: aName = ( | chat m |
+        chat := chats over: server web settings: chosen settings.
+        m := models on: chat named: chosen id.
+        ^ (|
+            parent* = agents.
+            model = m.
+            intent = 'Answers questions that have four answers to choose from. Say the letter of the right one, A, B, C or D, and nothing else.'.
+            solve: aText = ( | t |
+                t := self task: aText.
+                ^ { t run. t tokens. t cost } ).
+            printString = ( aName ).
+        |) ).
+    textOf: q = ( ^ 'A question about ' , (q at: 1) , '.\n\n' , (q at: 3) trimmed ,
+        '\nA. ' , ((q at: 4) at: 1) , '\nB. ' , ((q at: 4) at: 2) , '\nC. ' , ((q at: 4) at: 3) , '\nD. ' , ((q at: 4) at: 4) ).
+    "Hand an agent the next question, or see whether that was all."
+    next: name = ( | q |
+        (run isStopping or: [ run isAllAsked ]) ifTrue: [
+            run doing removeKey: name ifAbsent: [ nil ].
+            run doing isEmpty ifTrue: [ self end ].
+            ^ self changed ].
+        q := run take.
+        run doing at: name put: (q at: 1).
+        ((crew at: name) <- solve: (self textOf: q))
+            whenResolved: [ :it | self heard: it of: q by: name ]
+            whenBroken: [ :e | self missed: e of: q by: name ].
+        ^ self changed ).
+    heard: it of: q by: name = ( | letter |
+        letter := self letterIn: (it at: 1).
+        run answer: q with: (letter ifNil: [ self brief: (it at: 1) ]) isRight: letter = (q at: 5) tokens: (it at: 2) cost: (it at: 3).
+        run cost >= most ifTrue: [ self stopFor: 'It has cost ' , (money say: run cost) , ', which is as much as it may.' ].
+        ^ self next: name ).
+    "No answer is none that is right. Three in a row are a server that will not
+     have it, and the rest need not be asked."
+    missed: e of: q by: name = (
+        run missed: q why: e message.
+        run inARow >= 3 ifTrue: [ self stopFor: 'Three times in a row there was no answer: ' , e message ].
+        ^ self next: name ).
+    stop = ( run stop. ^ self changed ).
+    stopFor: why = ( run isStopping ifFalse: [ trouble := why. run stop ]. ^ self ).
+    end = (
+        crew end.
+        crew := nil.
+        run endAt: clock now micros.
+        runs := runs , { run }.
+        state := #ready.
+        self readAccount.
+        ^ self changed ).
+    "The letter a model answered with: what begins its answer, as in `B) Light`
+     and not as in `A hard one`; or else the last that stands alone in it, as in
+     `The answer is B.`; nil if there is none."
+    letterIn: aText = ( | words found at |
+        words := self wordsIn: aText.
+        words isEmpty ifTrue: [ ^ nil ].
+        at := (aText indexOf: words first) + 1.
+        ((self isLetter: words first) and: [ at > aText size or: [ (aText codeAt: at) ~= 32 ] ]) ifTrue: [ ^ words first ].
+        found := nil.
+        words do: [ :each | (self isLetter: each) ifTrue: [ found := each ] ].
+        ^ found ).
+    isLetter: word = ( ^ #('A' 'B' 'C' 'D') includes: word ).
+    wordsIn: aText = ( | out word c |
+        out := {}.
+        word := ''.
+        1 to: aText size + 1 do: [ :i |
+            c := i > aText size ifTrue: [ 32 ] ifFalse: [ aText codeAt: i ].
+            ((c between: 65 and: 90) or: [ (c between: 97 and: 122) or: [ c = 39 or: [ c > 127 ] ] ])
+                ifTrue: [ word := word , (aText at: i) ]
+                ifFalse: [ word isEmpty ifFalse: [ out := out , { word }. word := '' ] ] ].
+        ^ out ).
+
+    "------------------------------------------------------------ from a program"
+
+    "How it stands, for who shows it without the editor: { the state. how many
+     were answered. of how many. what went wrong, or nil }."
+    standing = ( ^ { state. run isNil ifTrue: [ 0 ] ifFalse: [ run done ]. run isNil ifTrue: [ 0 ] ifFalse: [ run count ]. trouble } ).
+    "The result as a text, and nil while there is none."
+    report = ( ^ (run isNil or: [ state == #running ]) ifTrue: [ nil ] ifFalse: [ run model name , ': ' , run summary , ' Tokens: ' , run tokens printString , '. Cost: ' , run costSaid , '.' ] ).
+    printString = ( 'the benchmark' ).
+|).

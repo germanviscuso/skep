@@ -1,0 +1,10 @@
+"A benchmark for language models, run by agents and watched in the editor."
+(|
+    name = 'benchmark'.
+    version = '1.0'.
+    intent = 'Puts a few questions of MMLU to a model, and shows how it does'.
+    files = #( 'questions.skep' 'provider.skep' 'bench.skep' ).
+    needs = #( ).
+    asks = #( clock http ).
+    offers = #( bench ).
+|)

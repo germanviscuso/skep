@@ -1,0 +1,85 @@
+# Demos
+
+Programs that use many parts of Skep at once. For one thing at a time there is
+[docs/TOUR.md](../docs/TOUR.md).
+
+## A benchmark, run by agents and watched in the editor
+
+It puts ten questions of MMLU, a published benchmark for language models, to a
+model of your choice, and counts the right answers. You need a key for
+[OpenRouter](https://openrouter.ai) in an environment variable, and `curl`:
+
+```sh
+make
+OPENROUTER_API_KEY=sk-or-... build/skep demos/benchmark/start.skep
+```
+
+Your browser opens the editor, with the benchmark at the top of the page:
+
+1. **Connect.** The address of the server and the *name* of the variable are
+   written there already. What is left to spend with the key is shown, if the
+   server says.
+2. **Choose a model.** Write part of a name and press Enter, or list the cheapest
+   first. What a run is going to cost, about, is said before you start.
+3. **Start.** Five agents answer side by side. Each has a vat of its own, listed on
+   the left: what it is asked about is in the table, and *Stop* ends the run. So
+   does the sum you allow it, five cents unless you write another.
+4. **The result**: how many were right, and what that says and does not say with so
+   few questions; the same for each kind of subject; and each question that was
+   answered wrong. Run another model and the two are side by side.
+5. **Shut down**, at the top right, ends the environment, or saves it first:
+   the results are in it when it is loaded again.
+
+*On its own*, in the corner of the benchmark, opens it without the rest of the
+editor. With the rest of it you can look into the thing while it runs: click
+`the benchmark` on the left. It is a package, so a method you change there can be
+saved into its file.
+
+Without a browser, with the name of a model, and how many questions if not ten:
+
+```sh
+OPENROUTER_API_KEY=sk-or-... build/skep demos/benchmark/start.skep openai/gpt-5-mini 57
+```
+
+Any other server that speaks as OpenRouter does will do, a local one too:
+
+```sh
+build/skep demos/benchmark/start.skep --at http://localhost:11434/v1 --key ''
+```
+
+**What it costs.** Ten questions are about 1,300 tokens to read, and a letter each
+to answer: with most small models a small part of a cent. All 57 are about 8,000.
+A model that cannot leave out thinking writes more, a few hundred tokens for a
+question, and what it writes is paid for: the page says so before you start.
+
+**The key** is never in the environment. What is in it is the name of the
+variable; the shell that runs `curl` puts the value into each request. So it is
+not in an image that is saved, in a journal, on the page, nor anywhere that code
+or a model can read.
+
+**What the number means.** Ten questions show that it works, and say little of a
+model: seven right means anything from four to nine. There are 57 here, of the
+14,042 of MMLU, one of each subject, picked by a rule and not by anybody
+([sample.skep](benchmark/sample.skep)). They are asked without the five examples
+its authors put before each. So compare models with each other here, and not with
+the numbers that are published. Some questions of MMLU are marked with a wrong
+answer, and a few cannot be answered at all: they are left as they are.
+
+### How it is made
+
+| | |
+|---|---|
+| [`start.skep`](benchmark/start.skep) | loads the package, starts the benchmark in a vat, and shows it in the editor or at the terminal |
+| [`bench.skep`](benchmark/bench.skep) | the benchmark, an object that says what there is to see of it (`viewOn:`), and its run |
+| [`provider.skep`](benchmark/provider.skep) | the server: which models there are, what they cost, what is left to spend |
+| [`questions.skep`](benchmark/questions.skep) | the questions |
+| [`package.skep`](benchmark/package.skep) | what it is called and what it asks for: a clock and the web, and nothing else |
+
+The agents are a few lines: `solver:` in `bench.skep` makes an object with a model
+and a sentence that says what it is for, and a crew (`traits crew`) copies it into a
+vat for each. There is no HTML in it, and no JavaScript: a view is data, and the
+editor is one that can show it (docs/LANGUAGE.md, section 19, "Front ends").
+
+The questions are from MMLU (Hendrycks and others, *Measuring Massive Multitask
+Language Understanding*, ICLR 2021), under the MIT License:
+[LICENSE-MMLU](benchmark/LICENSE-MMLU).

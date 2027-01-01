@@ -1,0 +1,101 @@
+"The demo of demos/benchmark, without its editor and with a server of models
+ that is a site of this program: one model says B to everything, one talks
+ round it, and one is refused. The key is a variable that is surely there."
+traits vat current spare: true.
+json := traits json.
+place := web site.
+value := (processes run: 'printf %s "$HOME"') output.
+asked := traits list new.
+place get: '/v1/models' do: [ :r |
+    (r header: 'authorization') = ('Bearer ' , value) ifFalse: [ r status: 401 text: 'no key' ] ifTrue: [
+        r json: (json object: { 'data'. {
+            json object: { 'id'. 'a/b'. 'name'. 'Always B'. 'supported_parameters'. { 'temperature' }.
+                'pricing'. json object: { 'prompt'. '0.000001'. 'completion'. '0.00001' } }.
+            json object: { 'id'. 'a/thinker'. 'name'. 'Thinker'. 'supported_parameters'. { 'max_tokens' }.
+                'pricing'. json object: { 'prompt'. '-1'. 'completion'. '-1' }.
+                'reasoning'. json object: { 'mandatory'. true. 'supported_efforts'. { 'high'. 'low' } } }.
+            json object: { 'id'. 'a/poor' } } }) ] ].
+place get: '/v1/key' do: [ :r | r json: (json object: { 'data'. json object: { 'limit_remaining'. 7.5. 'usage'. 0.002 } }) ].
+place post: '/v1/chat/completions' do: [ :r | | it |
+    it := r json.
+    asked add: it.
+    (it at: 'model') = 'a/poor'
+        ifTrue: [ r status: 402 text: 'Insufficient credits' ]
+        ifFalse: [
+            r json: (json object: {
+                'model'. it at: 'model'.
+                'choices'. { json object: { 'finish_reason'. 'stop'. 'message'. json object: {
+                    'role'. 'assistant'. 'content'. ((it at: 'model') = 'a/b' ifTrue: [ 'B' ] ifFalse: [ 'A hard one. The answer is **C**.' ]) } } }.
+                'usage'. json object: { 'total_tokens'. 100. 'cost'. 0.001 } }) ] ].
+benchmark := packages load: console folder , '/../demos/benchmark' granting: #(clock http).
+benching := (|
+    parent* = traits testCase.
+    name = 'benchmark'.
+    vats = traits vat.
+    maker = benchmark bench.
+    place = place.
+    asked = asked.
+    at := nil.
+    room := nil.
+    bench = ( room root ).
+    setUp = ( place listenOn: 0. at := 'http://127.0.0.1:' , place number printString , '/v1'. room := vats start: maker. limit := 1.0 ).
+    tearDown = ( place close. room end ).
+    limit := 1.0.
+    "A promise for how it stands once a run is over."
+    over = ( ^ (self bench <- standing) whenResolved: [ :it | (it at: 1) == #running ifTrue: [ self over ] ifFalse: [ it ] ] ).
+    run: aModel questions: n = (
+        ^ ((self bench <- connectTo: at key: 'HOME') whenResolved: [ :x |
+            self bench <- choose: aModel.
+            self bench <- count: n.
+            self bench <- most: limit.
+            self bench <- start ]) whenResolved: [ :x | self over ] ).
+    "How many of the first n it asks have a letter for their answer."
+    with: aLetter in: n = ( ^ (maker sample: n) inject: 0 into: [ :sum :q | (q at: 5) = aLetter ifTrue: [ sum + 1 ] ifFalse: [ sum ] ] ).
+    testQuestions = ? 'One of each of 57 subjects, each with four answers and the letter of one' ( | all |
+        all := maker questions.
+        self assert: all size equals: 57.
+        self assert: (all allSatisfy: [ :q | q size = 5 and: [ (q at: 4) size = 4 and: [ #('A' 'B' 'C' 'D') includes: (q at: 5) ] ] ]).
+        self assert: ((maker sample: 57) collect: [ :q | q at: 1 ]) equals: (all collect: [ :q | q at: 1 ]).
+        self assert: ((maker sample: 3) collect: [ :q | q at: 1 ]) equals: #('abstract algebra' 'high school european history' 'professional psychology') ).
+    testLetters = ? 'What counts as an answer' (
+        { { 'B'. 'B' }. { ' C. '. 'C' }. { '**D**'. 'D' }. { 'The answer is B.'. 'B' }. { 'A good question: D'. 'D' }. { 'I think a) is wrong, so (C)'. 'C' }.
+          { 'None'. nil }. { ''. nil }. { 'B) The speed of light'. 'B' }. { 'Because of Bayes'. nil } } do: [ :each |
+            self assert: (maker letterIn: (each at: 1)) equals: (each at: 2) ] ).
+    testMoney = (
+        { { 0. '$0' }. { 12.345. '$12.35' }. { 0.25. '$0.25' }. { 0.0363. '$0.0363' }. { 0.00008. '$0.00008' }. { 1. '$1.00' }. { 0.999. '$0.999' } } do: [ :each |
+            self assert: (maker money say: (each at: 1)) equals: (each at: 2) ] ).
+    testRun = ? 'All are asked, and what was right is counted' ( | right |
+        right := self with: 'B' in: 57.
+        ^ (self run: 'a/b' questions: 57) whenResolved: [ :it |
+            self assert: it equals: { #ready. 57. 57. nil }.
+            self assert: (asked last at: 'temperature') equals: 0.
+            self assert: (asked last at: 'max_tokens') equals: 100.
+            (self bench <- report) whenResolved: [ :text |
+                self assert: (text startsWith: 'Always B: ' , right printString , ' of 57 right').
+                self assert: (text endsWith: ' Tokens: 5700. Cost: $0.057.') ] ] ).
+    testThinker = ? 'One that must think is asked for the least of it, and is understood' ( | right |
+        right := self with: 'C' in: 10.
+        ^ (self run: 'a/thinker' questions: 10) whenResolved: [ :it |
+            self assert: ((asked last at: 'reasoning') at: 'effort') equals: 'low'.
+            self deny: (asked last includesKey: 'temperature').
+            (self bench <- report) whenResolved: [ :text | self assert: (text startsWith: 'Thinker: ' , right printString , ' of 10 right') ] ] ).
+    testPoor = ? 'A server that will not have it is not asked all of them' (
+        ^ (self run: 'a/poor' questions: 57) whenResolved: [ :it |
+            self assert: (it at: 2) < 10.
+            self assert: ((it at: 4) endsWith: 'HTTP 402 for model a/poor: Insufficient credits').
+            (self bench <- report) whenResolved: [ :text | self assert: (text startsWith: 'a/poor: No question was answered.') ] ] ).
+    testLimit = ? 'It stops when it has cost as much as it may' (
+        limit := 0.005.
+        ^ (self run: 'a/b' questions: 57) whenResolved: [ :it |
+            self assert: ((it at: 2) between: 5 and: 11).
+            self assert: (it at: 4) equals: 'It has cost $0.005, which is as much as it may.' ] ).
+    testNoKey = ? 'What is wrong is shown, and it can be tried again' (
+        ^ ((self bench <- connectTo: at key: 'SKEP_NO_SUCH_KEY') whenBroken: [ :e | 'so' ]) whenResolved: [ :x |
+            (self bench <- standing) whenResolved: [ :it |
+                self assert: ((it at: 4) endsWith: 'the environment variable SKEP_NO_SUCH_KEY is not set').
+                (self bench <- connectTo: at key: 'HOME') whenResolved: [ :n |
+                    self assert: n equals: 3.
+                    (self bench <- standing) whenResolved: [ :now | self assert: now equals: { #ready. 0. 0. nil } ] ] ] ] ).
+|).
+r := (traits testSuite of: { benching }) run.
+r check.

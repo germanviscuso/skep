@@ -2,10 +2,10 @@
 
 A programming language and virtual machine for agents: a live, persistent
 world of objects, in the tradition of Smalltalk and Self, where each agent
-runs in an isolated heap of its own, can do only what it was handed, and can
-ask a model for a method it is missing.
+runs in a heap of its own, is given what it may use instead of finding it, and
+can ask a model for a method it is missing.
 
-A program in Skep is not a script that calls models. It is an environment:
+A program in Skep is not a script that calls models. It is an *environment*:
 objects that are there while you look at them, change them and repair them,
 that are saved as they stand and go on tomorrow, and whose runs can be played
 again exactly. The compiler, the debugger, the prompt and the editor are
@@ -14,8 +14,10 @@ objects in it, written in Skep.
 A skep is a woven straw beehive: one container, holding a colony.
 
 - [Where it comes from](#where-it-comes-from)
-- [What works, and what does not yet](#what-works-and-what-does-not-yet)
 - [Build](#build)
+- [A demo: a benchmark run by agents](#a-demo-a-benchmark-run-by-agents)
+- [What works](#what-works)
+- [What is not supported](#what-is-not-supported)
 - [A tour](#a-tour)
 - [How it is made](#how-it-is-made)
 - [Documents](#documents)
@@ -49,41 +51,6 @@ SUnit, parsers after PetitParser, encrypted links after the Noise protocol
 for models are spoken of in MCP. [`SPEC.md`](SPEC.md) has the reasons, and
 what was looked at and left.
 
-## What works, and what does not yet
-
-This is an experiment, built since December 2026 and changing. It is tested
-(some 1,100 runs: plainly, with a collector that runs at every allocation, in
-slices, and on several threads), and it is not used in production by
-anyone.
-
-Works today:
-
-- the language, its debugger, and a compiler that compiles itself
-- vats, promises and supervisors, on one thread or several
-- saving and loading the whole running environment; a journal that makes a run
-  repeatable and lets it survive a crash
-- methods a model writes, checks by example, and agents with tools, memory,
-  budgets and crews; MCP as a server and as a client
-- environments that talk to each other, encrypted
-- an editor in the browser, and packages
-- libraries for collections, dates, JSON, HTTP (both sides), sockets, files,
-  processes, parsing, searching and testing
-
-Not yet, and worth knowing before you start:
-
-- **The syntax may change.** So may names. There is no promise of
-  compatibility.
-- **A saved image belongs to the build that saved it.** Another build
-  refuses it. Source, in files or packages, is what lasts.
-- It is an interpreter. On small benchmarks it takes from as long as Python to
-  two and a half times as long, and a seventh of it in the two that are about
-  messages and promises between actors (`ring` and `asks`; `make bench`).
-- No `super`, no types, no breakpoints, no timers, no time zones by name.
-- A package is trusted: it runs in the vat that loads it.
-- It runs on 64-bit Linux and macOS.
-
-[`ROADMAP.md`](ROADMAP.md) has what is next.
-
 ## Build
 
 A C99 compiler and `make` are all it needs.
@@ -97,7 +64,98 @@ build/skep
 `build/skep file.skep` runs a file and `build/skep -e '3 + 4'` a piece of
 code. `curl` is used for https and for asking models.
 
+## A demo: a benchmark run by agents
+
+It puts ten questions of MMLU to a language model of your choice, by agents that
+work side by side, and shows in the editor how it does: connect, choose among the
+models there are, see what it is going to cost, start, and watch. You need a key
+for [OpenRouter](https://openrouter.ai). A run is some 1,300 tokens, a small
+part of a cent with most small models.
+
+```
+OPENROUTER_API_KEY=sk-or-... build/skep demos/benchmark/start.skep
+```
+
+The key is never in the environment. [`demos/`](demos/README.md) has the rest:
+another server, no browser, and how it is made, which is some 500 lines of Skep
+and no HTML.
+
+## What works
+
+- the language, its debugger, and a compiler that compiles itself
+- vats, promises and supervisors, on one thread or several
+- saving and loading the whole running environment; a journal that makes a run
+  repeatable and lets it survive a crash
+- methods a model writes, checked by example; agents with tools, memory, budgets
+  and crews; MCP as a server and as a client
+- environments that talk to each other, encrypted
+- an editor in the browser, which a program can put a front end of its own into,
+  and packages
+- libraries for collections, dates, JSON, HTTP (both sides), sockets, files,
+  processes, parsing, searching and testing
+
+It is tested (some 1,100 runs: plainly, with a collector that runs at every
+allocation, in slices, and on several threads).
+
+## What is not supported
+
+Skep is an experiment, built since December 2026. Nobody uses it in production,
+and you should not either. Know this before you start:
+
+**Safety**
+
+- **All code in an environment is trusted.** Vats keep apart what runs at the same
+  time, and an error in one is not an error in another. They are no wall yet
+  against code that means harm. Any code can get to the list of vats, look into
+  each, use what it holds, and end it. That goes for a package, which also runs in
+  the vat that loads it, and for a method or a piece of code that a model writes:
+  what an agent was handed is what it is told about and has at hand, and not yet
+  the most it could reach.
+- Whoever reaches the editor or an environment that is served has all it can do,
+  the files and commands of the machine among it. Both are for your own machine.
+- Nobody from outside has looked at the encryption of links.
+
+**Staying the same**
+
+- The syntax and the names may change, and no version promises to run what was
+  written for another.
+- A saved image is loaded only by the build that saved it. Source, in files and
+  packages, is what lasts.
+
+**The language**
+
+- `super` or resend; types, and what a method takes and answers being checked
+- radix literals as `16rFF`, and names with letters beyond ASCII
+- objects that cross to another vat as copies: arrays, texts and numbers do
+
+**The libraries**
+
+- timers, and with them whatever waits for a while and then goes on
+- time zones by name, regular expressions, databases, a file read in pieces
+- web servers with https (put a proxy before it), HTTP/2, compressed answers.
+  Asking by https needs `curl`
+
+**The tools**
+
+- breakpoints, code run in a context of the debugger, completing names
+- an editor for an environment on another machine
+
+**Where it runs**
+
+- 64-bit Linux and macOS. Not Windows, not 32-bit machines, not yet measured on
+  an edge board
+- It is an interpreter and there is no JIT. On small benchmarks it takes from as
+  long as Python to two and a half times as long, and a seventh of it in the two
+  that are about messages and promises between actors (`ring` and `asks`; `make
+  bench`).
+
+[`ROADMAP.md`](ROADMAP.md) has what is next; the wall around what is loaded is
+first.
+
 ## A tour
+
+What follows is a look at each thing. [`docs/TOUR.md`](docs/TOUR.md) has twenty
+short sessions to paste at the prompt, with what each answers.
 
 ### Objects and messages
 
@@ -150,6 +208,13 @@ environment it shows, and needs no prompt:
 
 ```
 build/skep --load work.image -e 'editor open'
+```
+
+A program can have a front end there: an object says what there is to see of it
+and what can be written and pressed, as data, and has a place on the page:
+
+```
+editor show: shop as: 'The shop'.
 ```
 
 ### Vats
@@ -212,7 +277,13 @@ SKEP_MODEL_URL=https://host/v1 SKEP_MODEL_NAME=a-model SKEP_MODEL_KEY=... \
 build/skep --replay run.replies hello.skep
 ```
 
-The second line runs it again from what was recorded, with no model there.
+The second line runs it again from what was recorded, with no model there. A
+program that may use the net can do without the driver:
+
+```
+place := (http at: 'https://openrouter.ai/api/v1') withKey: 'OPENROUTER_API_KEY'.
+model := traits model on: (traits chat over: place) named: 'openai/gpt-5-mini'.
+```
 
 ### Agents
 
@@ -293,6 +364,8 @@ runner among them.
 
 ## Documents
 
+- [`docs/TOUR.md`](docs/TOUR.md): things to try, one for each feature
+- [`demos/`](demos/README.md): programs that use many of them
 - [`docs/LANGUAGE.md`](docs/LANGUAGE.md): the tutorial. Every example in it was
   run. Section 16 is for who knows Smalltalk
 - [`SPEC.md`](SPEC.md): the design, each decision with its reason, and what was
@@ -307,6 +380,7 @@ runner among them.
 ## Licence
 
 MIT (`LICENSE`), with parts from elsewhere under their own: today that is
-Monocypher, under BSD-2-Clause or CC0. What may come in, and how it is marked,
-is in [`THIRD-PARTY.md`](THIRD-PARTY.md): as in Pharo, that includes parts
-under the Apache License 2.0.
+Monocypher, under BSD-2-Clause or CC0, and the questions of MMLU in the demo,
+under MIT. What may come in, and how it is marked, is in
+[`THIRD-PARTY.md`](THIRD-PARTY.md): as in Pharo, that includes parts under the
+Apache License 2.0.

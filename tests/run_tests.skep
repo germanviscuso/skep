@@ -628,6 +628,59 @@ there value: '--save skep-test.other -e "y := 1"'.
         count := count + 1.
         out := there value: (bad at: 2).
         out = (bad at: 3) ifFalse: [ fail value: 'journal refused (' , (bad at: 1) , '): ' , out ] ].
+
+"The sessions of docs/TOUR.md: each is put to a prompt, in a folder with the
+ examples in it, and what it answers is to be what is shown there."
+tour := files read: dir , '/../docs/TOUR.md'.
+"The blocks of a section: { what is typed. what is shown }, for those that show
+ something."
+blocks := [ :text | | all at end opens |
+    all := {}.
+    opens := '```smalltalk\n'.
+    at := find value: opens value: text value: 1.
+    [ at > 0 ] whileTrue: [ | typed shows |
+        at := at + opens size.
+        end := find value: '```\n' value: text value: at.
+        typed := text copyFrom: at to: end - 1.
+        at := end + 4.
+        ((text copyFrom: at to: (at + 4 min: text size)) = '\n```\n') ifTrue: [
+            end := find value: '\n```\n' value: text value: at + 5.
+            shows := text copyFrom: at + 5 to: end - 1.
+            all := all , { { typed. shows } } ].
+        at := find value: opens value: text value: at ].
+    all ].
+"A line without the prompts before it, and with no number for a port."
+answerIn := [ :line | | text at again |
+    text := line.
+    again := true.
+    [ again ] whileTrue: [
+        again := false.
+        (text startsWith: '  ... ') ifTrue: [ text := text copyFrom: 7 to: text size. again := true ].
+        (text startsWith: 'skep') ifTrue: [
+            at := find value: '> ' value: text value: 1.
+            (at > 0 and: [ at < 9 ]) ifTrue: [ text := text copyFrom: at + 2 to: text size. again := true ] ] ].
+    at := find value: '127.0.0.1:' value: text value: 1.
+    at = 0 ifTrue: [ text ] ifFalse: [ | end |
+        end := at + 10.
+        [ end <= text size and: [ (text codeAt: end) between: 48 and: 57 ] ] whileTrue: [ end := end + 1 ].
+        (text copyFrom: 1 to: at + 9) , 'PORT' , (text copyFrom: end to: text size) ] ].
+answersIn := [ :text | (text lines collect: answerIn) inject: '' into: [ :all :each | all , each , '\n' ] ].
+sections := (tour copyReplaceAll: '\n## ' with: '\n' , 1 asCharacter) substrings: 1 asCharacter.
+sections do: [ :section | | all typing wanted got place |
+    all := blocks value: section.
+    all isEmpty ifFalse: [
+        count := count + 1.
+        place := quoted value: tmp , '/tour'.
+        processes run: 'rm -rf ' , place , ' && mkdir ' , place , ' && cp -R ' , (quoted value: dir , '/../examples') , ' ' , place.
+        typing := all inject: '' into: [ :text :each | text , (each at: 1) ].
+        wanted := answersIn value: (all inject: '' into: [ :text :each | text , (each at: 2) , '\n' ]).
+        got := (processes run: 'cd ' , place , ' && ' , (quoted value: abin) , ' 2>&1' input: typing) output.
+        "(What is there before the first answer, and after the last.)"
+        got := answersIn value: (got copyFrom: banner size + 1 to: got size).
+        got = (wanted , '\n') ifFalse: [
+            fail value: 'docs/TOUR.md, ' , section lines first.
+            files write: wanted , '\n' to: tmp , '/skep-test.wanted'.
+            (processes run: 'diff ' , (quoted value: tmp , '/skep-test.wanted') , ' - | head -20' input: got) output show ] ] ].
 processes run: 'rm -rf ' , (quoted value: tmp).
 
 failed

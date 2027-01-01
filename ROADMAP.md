@@ -12,9 +12,11 @@ committed and measured. What is done is ticked in the sections below.
 
 **The wall around what is loaded**
 
-1. `traits environment vats` only for who holds the environment's port. Small,
-   and first: today any code can reach every vat and end it. To be decided,
-   since programs may use it without, and the editor does.
+1. `traits environment vats` only for who holds the environment's port, and no
+   way from an object's parents to a mirror or to `traits` (from an agent there is
+   one: `self tasks coders runner mirrors kinds`). Medium, and first: today any
+   code can reach every vat, use what it holds and end it, a model's methods
+   too. To be decided, since programs may use it without, and the editor does.
 2. A package in a vat of its own (`packages start:`), with nothing but what it
    was handed. Medium. What makes it safe to run somebody else's.
 3. Packages from an address, or from another environment over a link, by name,
@@ -45,8 +47,8 @@ HTTP and searching:
 12. Code run in a context of the debugger, and breakpoints. Medium: the VM has
     neither.
 13. Names completed as they are typed. Medium.
-14. Saving the environment and leaving, as buttons; the tests of a library run
-    from the page. Small.
+14. The tests of a library run from the page; more for a panel to show
+    (charts, a text over several lines, a tick). Small.
 15. An outline of an environment over a link; the same outlines at the terminal
     and in a chat (MCP Apps). Medium.
 
@@ -487,12 +489,12 @@ primitives that are only conveniences.
         that comes to be often, the repository will feel it
 - [x] Promises: decided 30 December 2026 that they stay in C. They were
       built in Skep and measured first, and that build is kept as a
-      proof of concept on the branch `promises-in-skep` (09e539f):
+      proof of concept on the branch `promises-in-skep` (7ede6f2):
       `settle:with:` and `when:broken:` in `kernel/promise.skep`, run
       by the VM in a turn of its own for each promise that is to be
       settled, with the queue, the mailbox, the ids other vats wait
       under and the wire left in C behind twelve primitives. It passes
-      `make test`, `make san` and `make tsan`. Against eea976e, fifteen
+      `make test`, `make san` and `make tsan`. Against 3610db5, fifteen
       runs: `asks` 0.070 s to 0.116 s in the middle, +64.6% (on the M5,
       0.060 s to 0.088 s, +47.3%), and no other benchmark outside the
       noise on either machine, none of them waiting on a promise; 143 bytecodes and 656 bytes more to a round trip. The C
@@ -680,6 +682,13 @@ other kind. The steps, each of which leaves something that can be used:
       of changes (`lib/filing.skep`)
 - [x] The message a turn is at, marked in the text of each context
 - [x] `editor open` has the machine's browser open it
+- [x] Front ends of programs on the page (`editor show:as:`, `traits panel`),
+      made of data: fields, lists, buttons, progress, tables
+- [x] Saving the environment and shutting it down, from the page
+- [x] A demo that is one: a benchmark of models, run by a crew
+      (`demos/benchmark`), and a page of sessions to try (`docs/TOUR.md`)
+- [ ] The demo run against more servers than it was written with; a picture of it
+      in the README
 - [ ] And after: an outline of an environment over a link; the same outlines at
       the terminal, and in a chat (MCP Apps); names completed as they are
       typed; more than one person
@@ -808,8 +817,9 @@ new to write in a program.
 ### L4: libraries
 
 A library is Skep code that can name no primitive, so it can do only
-what the objects it is handed let it do. That is what makes it safe to
-take one from somebody else.
+what the objects it is handed let it do. That is to make it safe to take one
+from somebody else, and does not yet, since `traits` leads to every vat (1 and 2
+at the top of this page).
 
 - [ ] Agents first, on what `lib/agent.skep` has. Five steps, in this
       order (decided 30 December 2026), each with its tests, and a
