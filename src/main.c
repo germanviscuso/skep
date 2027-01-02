@@ -2474,6 +2474,52 @@ static int serve(SkepVat *vat)
 }
 
 /*
+ * The vats that were left waiting for a socket when they were last looked
+ * at. To look again asks the machine, once for each, and it has hardly
+ * anything new to say after a few instructions. So while other vats compute it is
+ * done once in a millisecond at most, and if it takes long, because many wait
+ * or the machine is slow to say, as much less often that it takes a tenth of the
+ * time, however often the environment comes back. (With `--fuel 7` it was nearly
+ * all the time there was, and where asking is slow nobody was served any more.)
+ * What a vat asked is noted with it, as far as it takes to tell one request
+ * from the next: one that asks anew is answered at once.
+ */
+typedef struct {
+    int vat;
+    const char *text;
+    size_t len;
+    unsigned long sum;
+} Left;
+static Left left_waiting[PARKED_MOST];
+static int left_count;
+static long long left_due; /* when all of them are looked at again, in
+                              microseconds */
+
+static long long now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long long)t.tv_sec * 1000000 + t.tv_nsec / 1000;
+}
+
+static Left left_as(SkepVat *v, const char *text, size_t len)
+{
+    Left l = {skep_vat_id(v), text, len, 5381};
+    for (size_t i = 0; i < len && i < 32; i++)
+        l.sum = l.sum * 33 + (unsigned char)text[i];
+    return l;
+}
+
+static int was_left(const Left *l)
+{
+    for (int i = 0; i < left_count; i++)
+        if (left_waiting[i].vat == l->vat && left_waiting[i].text == l->text &&
+            left_waiting[i].len == l->len && left_waiting[i].sum == l->sum)
+            return 1;
+    return 0;
+}
+
+/*
  * Run the environment until nothing is left to do: the turn just prepared in
  * the main vat, and every turn in any vat that follows from it. Requests are
  * answered as they come up. Returns SKEP_ERROR if the prepared turn failed,
@@ -2499,21 +2545,43 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
          * A vat that asks is answered as soon as it has asked: the environment
          * says SKEP_WAIT there and then. One that asked for what a
          * socket does not have yet is left waiting, and is looked at
-         * again whenever the environment comes back, which it does at least
-         * every call's worth of fuel: so what arrives from outside gets
-         * in while other vats compute.
+         * again when the environment comes back, which it does at least
+         * every call's worth of fuel, and it is time to (`left_due`): so
+         * what arrives from outside gets in while other vats compute.
+         * When nothing else can go on, all of them are looked at.
          */
         if (st == SKEP_WAIT || st == SKEP_YIELD) {
             SkepVat *asking = NULL;
             int answered = 0, main_waits = 0;
+            long long began = now_us();
+            int all = began >= left_due ||
+                      (st == SKEP_WAIT && skep_env_idle(env));
+            if (all)
+                left_count = 0;
             parked_count = parked_kept = parked_owed = 0;
             settlers = 0;
             model_attend();
             while ((asking = skep_env_waiting_after(env, asking)) != NULL) {
-                if (serve(asking))
+                int port = 0;
+                const char *text = "";
+                size_t len = 0;
+                skep_request(asking, &port, &text, &len);
+                int outside = port != 0 && port == socket_port;
+                Left l = left_as(asking, text, outside ? len : 0);
+                if (!all && outside && was_left(&l))
+                    continue;
+                if (serve(asking)) {
                     answered++;
-                else if (asking == vat)
+                    continue;
+                }
+                if (asking == vat)
                     main_waits = 1;
+                if (outside && left_count < PARKED_MOST)
+                    left_waiting[left_count++] = l;
+            }
+            if (all) {
+                long long ended = now_us(), rest = 9 * (ended - began);
+                left_due = ended + (rest < 1000 ? 1000 : rest > 100000 ? 100000 : rest);
             }
             if (st == SKEP_WAIT && !answered && skep_env_idle(env)) {
                 /* At a prompt, leaving is not put off by what might come. */
