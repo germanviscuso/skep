@@ -23,7 +23,7 @@ error: the turn used all the fuel a turn may use in this vat (2000)
 nil
 nil
 150000
-vat 3: the vat holds more than its limit and has been stopped (#stopped)
+vat 3: the vat holds more than its limit and has been stopped (#stopped, #limit)
 {a promise for 'grabbed'. a promise for 'grabbed'. a promise}
 2
 true

@@ -555,8 +555,8 @@ names do: [ :name | | port |
             'mkdir ' , (quoted value: tmp , '/of_' , name) , ' && cd ' , (quoted value: tmp , '/of_' , name) , '; ' ,
                 (quoted value: abin) , ' --keep-going ' , port , '--journal journal --save one ' ,
                 (quoted value: adir , '/' , name , '.skep') , ' > /dev/null 2>&1; ' ,
-                (quoted value: abin) , ' --fuel 7 --rerun journal --save two -e "" > /dev/null 2>&1; ' ,
-                'cmp one two'.
+                (quoted value: abin) , ' --fuel 7 --rerun journal --save two -e "" > /dev/null 2> said; ' ,
+                'cmp one two || { echo "status $?"; grep "^skep: " said; }'.
             tmp , '/nothing' } ] ].
 together value: asked contents.
 

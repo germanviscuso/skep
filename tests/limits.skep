@@ -38,7 +38,7 @@ me turnLimit printLine.
 "A vat may hold only so much. It is measured when a turn ends. What it
  shares with other vats is not counted: only what is its own."
 boss := (| failed: anError in: aVat = (
-    ('vat ' , aVat id printString , ': ' , anError summary , ' (' , aVat state printString , ')') printLine ) |).
+    ('vat ' , aVat id printString , ': ' , anError summary , ' (' , aVat state printString , ', ' , anError kind printString , ')') printLine ) |).
 hoarder := (| kept := nil. grab = ( kept := { kept. { } new: 5000 }. ^ 'grabbed' ) |).
 h := traits vat start: hoarder supervisor: boss.
 h memoryLimit printLine.

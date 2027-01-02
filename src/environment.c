@@ -1725,6 +1725,7 @@ static void check_memory(Vat *v)
     t.trace[0] = 0;
     snprintf(t.summary, sizeof t.summary,
              "the vat holds more than its limit and has been stopped");
+    snprintf(t.kind, sizeof t.kind, "limit");
     v->stopped = 1;
     unhandled(v, &t, 0, 0);
 }
