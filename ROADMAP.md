@@ -80,7 +80,7 @@ HTTP and searching:
     the first thing anybody who keeps one will ask for.
 21. Speed: objects that grow without a collection, caches with more than one entry,
     quick instructions for arithmetic, and then an optimiser in Skep or a compiled tier
-    (`RESEARCH.md`, "Two Smalltalk VMs"). Medium, medium, medium, large.
+    ("Ideas from other virtual machines", below). Medium, medium, medium, large.
 22. Edge boards: a build and its measurements on one, and the NPU as an object
     that is handed over. Medium. It is what the C99 core is for.
 23. The core as WebAssembly, in a browser. Medium ("On other virtual
@@ -101,6 +101,43 @@ HTTP and searching:
 28. Skep makes its own substrate: an environment that builds the VM it needs on a
     system that has none, and moves there. An avenue to explore, in six steps of
     which the first is small to medium ("Skep makes its own substrate", below).
+
+## Ideas from other virtual machines (looked at 2 January 2027)
+
+OpenSmalltalk (Cog, Spur, Sista) and DNG were read for what would make sense here, and
+Skep was measured beside them: `RESEARCH.md`, "Two Smalltalk VMs", has the evidence for
+each. All of these are taken, in order of what they bring for what they cost:
+
+- [ ] 1. **An object grows without a collection.** One that has no room for a new slot is
+      replaced, and every reference to it is changed by collecting the whole vat
+      (`vat_become`): 4.5 ms with 400,000 objects. Instead the old object forwards to the
+      new one, and who finds it puts his reference right. From Spur's lazy `become:`. A
+      send finds out by itself, since its cache is keyed by the map; to be gone through is
+      what reads an object without one: primitives, slots of `self`, `==`. Medium.
+- [ ] 2. **`freeze` is decided before beta** (18). DNG could make no single object immutable,
+      and its author had to offer ways around. A bit in the header and a check where
+      slots are set are cheap now and hard to add later. Medium.
+- [ ] 3. **Packages compiled before.** Parts instead of source, with what they were made from,
+      checked by the verifier when they are loaded. From DNG's link libraries; the rest
+      of those, a scope of their own and one object to speak to, is there
+      (`packages start:`). Medium. Goes with packages from an address (3, above).
+- [ ] 4. **An optimiser in Skep.** It takes the parts of methods that are sent often, puts what
+      they call in its place, and answers parts. The verifier checks them, the image
+      keeps them, and a program that is started from it is fast at once. No machine code,
+      so it also works on a board that allows none. From Sista. To be decided first: what
+      fuel such a method uses, or a journal kept before does not rerun. Large.
+- [ ] 5. **A generation for new objects**, for a vat that holds much: what is made and dropped in
+      a turn is then collected without copying the rest. From Spur. Medium to large.
+- [ ] 6. **The VM simulated in Skep before it is translated.** The first thing to build of "low
+      Skep" ("Skep makes its own substrate", step 3): the interpreter and the heap as
+      objects, run and debugged in the environment, and compared with the C by
+      journals. From Cog. Large.
+- [ ] 7. **A JIT, if there is ever one, has a cap**: machine code in a place of fixed size, a method
+      compiled at its second use, and the least used thrown out where a turn can be
+      suspended. From Cog. Noted, not planned.
+- [ ] 8. **Contexts on a stack**, made into objects when somebody looks. Cog's first and largest
+      step; here at most 1.15 times. Only if a profile asks for it.
+- [ ] 9. **Builds of every commit** to download, beside the releases. Small (27).
 
 ## Ideas from other languages (looked at 30 December 2026)
 
@@ -1095,14 +1132,7 @@ Looked at and not planned:
 - Quickened bytecodes for integer arithmetic and comparisons
 - Constant slots in maps
 - A compiled tier. `RESEARCH.md` sets out the candidates
-- Contexts on a stack, made into heap objects only when captured. Measured 2 January
-  2027: at most 1.15 times in the program that calls most, so last of these
-- An object that grows forwards to its replacement (Spur's lazy `become:`), in place of
-  a collection of the whole vat for each: 4.5 ms in a vat of 400,000 objects
-  (`vat_become`). Medium, and first of these
-- An optimiser in Skep: inlined methods as parts, checked by the verifier and saved with
-  the image, as Sista does it. Large
-- A generation for new objects, for vats that hold much
+- What other virtual machines suggest: "Ideas from other virtual machines", above
 - The C core as WebAssembly, with a host in JavaScript (see "On other
   virtual machines")
 - Optional type checking
