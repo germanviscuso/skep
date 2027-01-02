@@ -95,6 +95,12 @@ HTTP and searching:
     is full has to be decided.
 27. The suite and the sanitizers run by GitHub on every push, and releases built there
     from a tag. Written (`.github/workflows`, `tools/dist.skep`); done when both have run.
+    The first run found a kind of error that was never set, read from the C stack: a
+    check for memory that is read before it is written (Valgrind, or clang's sanitizer
+    for it) belongs beside the other two, which do not see that.
+28. Skep makes its own substrate: an environment that builds the VM it needs on a
+    system that has none, and moves there. An avenue to explore, in six steps of
+    which the first is small to medium ("Skep makes its own substrate", below).
 
 ## Ideas from other languages (looked at 30 December 2026)
 
@@ -1125,10 +1131,9 @@ host's compiler for nothing. Weighed against what Skep is:
   are far references, and what it answers enters through a port and is
   in the journal. Slower per call than S8's direct use, which does not
   matter for calls that run a model. This belongs with L4
-- **The VM written in Skep and translated.** If the interpreter is one
-  day written in a restricted Skep, as Squeak's is in Slang, it can be
-  translated to C, to JavaScript or to Lua, and S8's reach comes
-  without giving up the design. It goes with "Skep defined in itself"
+- **The VM written in Skep and translated.** S8's reach without giving up
+  the design. It is an avenue of its own now: "Skep makes its own substrate",
+  below
 - **Translation as a compiled tier.** A method the verifier has passed
   could be translated to host code (or to C) where it cannot be
   suspended half way: no send to a far reference, no port, no loop
@@ -1137,6 +1142,92 @@ host's compiler for nothing. Weighed against what Skep is:
 - **Worth taking from S8 now**: an environment that starts with only what it
   needs and loads the rest when asked (the kernel-only build is a first
   step), and development from a browser against a served environment
+
+## Skep makes its own substrate (an avenue to explore)
+
+The aim: an environment that is handed a system on which Skep does not run
+makes there what it needs to run, and moves in. Skep carries the means to make its
+own VM, as it carries its compiler. What it finds on the other side, a C compiler,
+a browser, a Lua, or nothing but a processor, decides which form the VM takes.
+
+**Where the idea is from.** S8 calls it jumping
+(<https://swiki.smalltalking.net/U8/537>). To reach a new host language, a running
+S8 is given an encoder for it, compiles the whole system with that, and writes an
+image that no longer needs the system it came from. By hand there is a short boot
+section, the encoder, and wrappers for the host's libraries. Squeak's VM is
+written in a part of Smalltalk that is translated to C; Klein (Self) and Bee
+(Smalltalk) have the whole VM as objects of the running system.
+
+**What is different here.** S8 has no VM: its methods become functions of the host,
+and live by the host's rules. Skep cannot do that and stay what it is ("On other virtual
+machines", above). So it is not the methods that are translated but the VM, once for
+each kind of host. The image then runs there unchanged, with fuel, isolation,
+suspended turns and replay. The price is speed where the host is itself interpreted.
+
+**Why Skep is well placed for it**
+
+- The VM is small, and gets everything from outside through one interface
+  (`src/skep.h`): what has to be made anew for a host is the VM and its ports.
+- The compiler, the prompt, the editor and the libraries are in the image. They come
+  along, and nobody ports them.
+- **There is an oracle.** Execution is deterministic to the byte. A VM on a new substrate is
+  right when it reruns the journals of the suite and ends in the same images as the one
+  in C. Other systems have tests for this; here equality can be demanded, and the first
+  entry of a journal after which the two differ is found by halving
+  (`--rerun FILE --until N`).
+- **A model can write the part that is missing.** An unknown system is a method without a
+  body: there is a description (what a port has to do, what an instruction has to do), there
+  are examples that decide (the journals), and a loop that hands back what was wrong. Skep
+  has that loop (`SPEC.md`, section 7). This is what S8 and Squeak did not have.
+
+**Steps**, each of use by itself:
+
+1. **Move, where there is a C compiler.** The sources of the VM inside the environment, and
+   a library that is handed a way to run commands somewhere (a `processes`, one over ssh):
+   it looks at what is there, sends the sources, builds, runs the suite, sends the image, and
+   starts it. Small to medium, and no new VM. It settles what "move" means.
+2. **WebAssembly.** The C core compiled once, and a host for it in JavaScript (23). One
+   file that runs in every browser, in Node, and wherever there is a WebAssembly runtime.
+   Medium.
+3. **Low Skep.** A part of Skep that has a direct meaning in terms of words and bytes: no
+   allocation but by the heap it describes, no blocks that outlive their caller, integers of
+   64 bits. It is ordinary Skep, so it can be run, slowly, and debugged in the
+   environment. In it first one piece of the VM that is small and has sharp tests (the verifier,
+   or the reader of images), translated to C and put in the place of the C that is
+   there, with the same speed. Large, and the step that decides whether the rest is worth
+   doing.
+4. **The VM in low Skep**, piece by piece, until the C of the core is output and not source.
+   About 12,000 lines of C are to be replaced, without the host and the functions of
+   Monocypher. Large. It is also the end of "Out of C".
+5. **More encoders.** JavaScript or Lua for a host that has only an interpreter;
+   WebAssembly as bytes, which needs no C compiler anywhere; then machine code in a file
+   the system can start. From here Skep can make its VM for another machine with nothing but
+   itself. Each medium once 4 is there.
+6. **An unknown system.** An agent is handed a shell, or a wire, to a system nobody prepared
+   for. It finds out what is there, chooses an encoder or has a model write one and the
+   ports, and is judged by the journals. Research.
+
+**What has to hold**
+
+- **Nothing moves by itself.** A target is a capability that somebody hands over, and a move
+  is asked for by who holds the environment. A program that finds systems and settles on
+  them is a worm, whatever it is written in. What arrives has the ports that the
+  new host gives it, and not those it had.
+- **To move is not to copy.** References that others hold lead to one place. Either the old
+  environment ends, or the new one is another and has no claim to them.
+- An image holds its state in the clear, secrets too: it goes only over a link that is
+  encrypted, and only to a host that is trusted as much as the old one.
+
+**Open**
+
+- An image opens only in the build that saved it. A move between VMs of one version needs them
+  to count as the same build. This is the near side of environments that survive an upgrade
+  (20), which comes first.
+- Hosts without 64-bit integers (JavaScript) or with other floating point: what equality to
+  the byte costs there.
+- Machines of 32 bits, and those whose bytes are in the other order: the image is written for
+  64 bits, little-endian.
+- How slow an interpreter on an interpreter is. To be measured at 3, not guessed.
 
 ## Known gaps
 

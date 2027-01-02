@@ -4411,6 +4411,10 @@ content-addressed frozen objects.
 **Environment.** The editor's outlines over a link, at a terminal and in a
 chat.
 
+**Substrates.** The VM described in a part of Skep and translated for a host that
+has none, so that an environment can make what it runs on and move there. To be
+explored: `ROADMAP.md`, "Skep makes its own substrate".
+
 ## 10. Open decisions
 
 1. The final syntax and message names.

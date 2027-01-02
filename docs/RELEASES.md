@@ -75,7 +75,8 @@ to an upgrade. In order of weight:
 Then a release candidate. If nothing that has to be corrected turns up in four weeks, it is
 1.0.0.
 
-Not conditions, and welcome at any stage: a compiled tier, types, Windows, WebAssembly.
+Not conditions, and welcome at any stage: a compiled tier, types, Windows, WebAssembly, and
+Skep making its own substrate on systems that have none.
 [`ROADMAP.md`](../ROADMAP.md) has all that is planned.
 
 ## Making a release
