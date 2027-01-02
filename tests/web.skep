@@ -3,7 +3,7 @@
  of its own (`promised`), or one that says bytes as they are given."
 things := traits dictionary new.
 heard := (| last := nil. errors := {}. note: e with: r = ( errors := errors , { { r printString. e message } } ) |).
-reader := (| stream := nil |).
+reader := (| stream := nil. asked = traits resolver new. came: aStream = ( stream := aStream. asked resolve: nil ) |).
 helper := traits vat spawn: (|
     half: n = ( ^ n / 2 ).
     fail = ( ^ self error: 'not today' ).
@@ -30,7 +30,7 @@ s get: '/away' do: [ :r | r goTo: '/' ].
 s get: '/split' do: [ :r | (r text: '') header: 'X-A' is: (r query: 'a') ].
 s get: '/cookies' do: [ :r | ((r text: 'two') add: 'Set-Cookie' is: 'a=1') add: 'Set-Cookie' is: 'b=2' ].
 s get: '/events' do: [ :r | | e | e := r events. e event: 'one'; event: { 1. 2 } named: 'pair'; event: 'two\nlines'; close ].
-s get: '/later' do: [ :r | reader stream: r events. reader stream ].
+s get: '/later' do: [ :r | reader came: r events. reader stream ].
 s onTrouble: [ :e :r | heard note: e with: r ].
 s most: 1000.
 s patience: 400.
@@ -289,11 +289,10 @@ byClient := (|
         1 to: 20 do: [ :i | self promise: ((web get: '/half/' , (i * 2) printString) whenResolved: [ :a | a json ]) equals: i ] ).
     testLater = ? 'Pieces that are written when there is something to say' ( | p |
         p := web get: '/later'.
-        self waitForStream: 1.
+        holder asked promise whenResolved: [ :x | self speak ].
         ^ p whenResolved: [ :a | self assert: a body equals: 'data: first\n\ndata: {"a":1}\n\n' ] ).
     json = traits json.
-    waitForStream: n = (
-        holder stream isNil ifTrue: [ ^ (self <- yourself) whenResolved: [ :x | self waitForStream: n + 1 ] ].
+    speak = (
         (holder stream event: 'first') whenResolved: [ :went |
             self assert: went equals: true.
             holder stream event: (json object: { 'a'. 1 }).

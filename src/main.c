@@ -1234,6 +1234,7 @@ static struct {
     int dialer;     /* while it is being connected: 1 more than the number
                      * of the vat that asked */
     unsigned long dialed; /* and what the vat asked, as a sum */
+    short quiet;   /* what has not come, as all were asked at once (look_begin) */
 } sockets[SOCKETS_MOST];
 static long long socket_last; /* the number given last */
 
@@ -1346,6 +1347,7 @@ static long long socket_new(int fd, int listening)
             sockets[i].owed = 0;
             sockets[i].sent = 0;
             sockets[i].dialer = 0;
+            sockets[i].quiet = 0;
             sockets[i].id = ++socket_last;
             return sockets[i].id;
         }
@@ -1465,13 +1467,10 @@ static int socket_address(const char *spec, struct sockaddr_storage *a,
     return 0;
 }
 
-static int socket_ready(int fd)
+static int socket_ready(int s)
 {
-    struct pollfd p;
-    p.fd = fd;
-    p.events = POLLIN;
-    p.revents = 0;
-    return poll(&p, 1, 0) > 0;
+    struct pollfd p = {sockets[s].fd, POLLIN, 0};
+    return !(sockets[s].quiet & POLLIN) && poll(&p, 1, 0) > 0;
 }
 
 /* Commands whose connection was closed and that had not ended yet: they
@@ -1728,7 +1727,7 @@ static long long socket_dial(const char *where, const char **problem,
         sockets[at].dialed = sum;
     }
     struct pollfd p = {sockets[at].fd, POLLOUT, 0};
-    if (poll(&p, 1, 0) <= 0) {
+    if ((sockets[at].quiet & POLLOUT) || poll(&p, 1, 0) <= 0) {
         park_fd(sockets[at].fd, POLLOUT, 2);
         *later = 1;
         return 0;
@@ -1806,7 +1805,7 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
         int s = socket_named(spec, len, 7, &rest, problem);
         if (s >= 0 && !sockets[s].listening) {
             *problem = "that socket does not listen";
-        } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
+        } else if (s >= 0 && !socket_ready(s)) {
             park_fd(sockets[s].fd, POLLIN, sockets[s].wants);
             *later = 1;
         } else if (s >= 0) {
@@ -1826,12 +1825,12 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
         if (s >= 0 && (sockets[s].listening || most < 1)) {
             *problem = "read is asked of a connection, with how many "
                        "bytes at most";
-        } else if (s >= 0 && !socket_ready(sockets[s].fd) && wait > 0 &&
+        } else if (s >= 0 && !socket_ready(s) && wait > 0 &&
                    sockets[s].until && now_ms() >= sockets[s].until) {
             sockets[s].until = 0;
             body[0] = '2';
             *blen = 1;
-        } else if (s >= 0 && !socket_ready(sockets[s].fd)) {
+        } else if (s >= 0 && !socket_ready(s)) {
             if (wait > 0 && !sockets[s].until)
                 sockets[s].until = now_ms() + wait;
             if (sockets[s].owed && now_ms() >= sockets[s].owed) {
@@ -2474,15 +2473,37 @@ static int serve(SkepVat *vat)
 }
 
 /*
- * The vats that were left waiting for a socket when they were last looked
- * at. To look again asks the machine, once for each, and it has hardly
- * anything new to say after a few instructions. So while other vats compute it is
- * done once in a millisecond at most, and if it takes long, because many wait
- * or the machine is slow to say, as much less often that it takes a tenth of the
- * time, however often the environment comes back. (With `--fuel 7` it was nearly
- * all the time there was, and where asking is slow nobody was served any more.)
- * What a vat asked is noted with it, as far as it takes to tell one request
- * from the next: one that asks anew is answered at once.
+ * A look at the vats that wait begins with one question to the machine, for all
+ * that was `parked` at the last: what has not come is noted, and is not asked
+ * of each socket again until the look is over.
+ */
+static void look_begin(void)
+{
+    if (!parked_count || poll(parked, (nfds_t)parked_count, 0) < 0)
+        return;
+    for (int k = 0; k < parked_count; k++)
+        for (int i = 0; !parked[k].revents && i < SOCKETS_MOST; i++)
+            if (sockets[i].fd && sockets[i].fd == parked[k].fd)
+                sockets[i].quiet |= parked[k].events;
+}
+
+static void look_end(void)
+{
+    for (int i = 0; i < SOCKETS_MOST; i++)
+        sockets[i].quiet = 0;
+}
+
+/*
+ * The vats that were left waiting for a socket, or a model, when they were last
+ * looked at. To look again is to ask the machine, and when the environment only came
+ * back because its fuel ran out there is hardly anything new: so then it is
+ * done once in a millisecond at most, and if the machine is slow to say, so
+ * much less often that it takes a tenth of the time. (With `--fuel 7` it was
+ * nearly all the time there was, and where asking is slow nobody was served
+ * any more.) When a vat has asked for something all are looked at, since the
+ * next chance may be a whole slice away. What a vat asked is noted with it, as
+ * far as it takes to tell one request from the next: one that asks anew is
+ * answered at once.
  */
 typedef struct {
     int vat;
@@ -2545,28 +2566,31 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
          * A vat that asks is answered as soon as it has asked: the environment
          * says SKEP_WAIT there and then. One that asked for what a
          * socket does not have yet is left waiting, and is looked at
-         * again when the environment comes back, which it does at least
-         * every call's worth of fuel, and it is time to (`left_due`): so
-         * what arrives from outside gets in while other vats compute.
-         * When nothing else can go on, all of them are looked at.
+         * again when another asks, and when a call's worth of fuel is
+         * spent and it is time to (`left_due`): so what arrives from
+         * outside gets in while other vats compute.
          */
         if (st == SKEP_WAIT || st == SKEP_YIELD) {
             SkepVat *asking = NULL;
             int answered = 0, main_waits = 0;
             long long began = now_us();
-            int all = began >= left_due ||
-                      (st == SKEP_WAIT && skep_env_idle(env));
-            if (all)
+            int all = st == SKEP_WAIT || began >= left_due;
+            if (all) {
+                look_begin();
                 left_count = 0;
-            parked_count = parked_kept = parked_owed = 0;
+                parked_count = parked_kept = parked_owed = 0;
+            }
             settlers = 0;
-            model_attend();
+            if (all)
+                model_attend();
             while ((asking = skep_env_waiting_after(env, asking)) != NULL) {
                 int port = 0;
                 const char *text = "";
                 size_t len = 0;
                 skep_request(asking, &port, &text, &len);
-                int outside = port != 0 && port == socket_port;
+                int outside = port != 0 &&
+                              (port == socket_port ||
+                               (port == model.port && model_apart()));
                 Left l = left_as(asking, text, outside ? len : 0);
                 if (!all && outside && was_left(&l))
                     continue;
@@ -2580,6 +2604,7 @@ static SkepStatus run_to_end(SkepVat *vat, int64_t fuel, int quiet)
                     left_waiting[left_count++] = l;
             }
             if (all) {
+                look_end();
                 long long ended = now_us(), rest = 9 * (ended - began);
                 left_due = ended + (rest < 1000 ? 1000 : rest > 100000 ? 100000 : rest);
             }

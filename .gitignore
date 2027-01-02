@@ -6,3 +6,5 @@ tests/live/out/
 build-tsan/
 *.image
 *.journal
+.DS_Store
+build-*/
