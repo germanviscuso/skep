@@ -78,9 +78,9 @@ HTTP and searching:
 
 20. An environment that outlives a change of the kernel or the VM. Large, and
     the first thing anybody who keeps one will ask for.
-21. Speed: caches with more than one entry, quick instructions for
-    arithmetic, and then a compiled tier (`RESEARCH.md`). Medium, medium,
-    large.
+21. Speed: objects that grow without a collection, caches with more than one entry,
+    quick instructions for arithmetic, and then an optimiser in Skep or a compiled tier
+    (`RESEARCH.md`, "Two Smalltalk VMs"). Medium, medium, medium, large.
 22. Edge boards: a build and its measurements on one, and the NPU as an object
     that is handed over. Medium. It is what the C99 core is for.
 23. The core as WebAssembly, in a browser. Medium ("On other virtual
@@ -1095,7 +1095,14 @@ Looked at and not planned:
 - Quickened bytecodes for integer arithmetic and comparisons
 - Constant slots in maps
 - A compiled tier. `RESEARCH.md` sets out the candidates
-- Contexts on a stack, made into heap objects only when captured
+- Contexts on a stack, made into heap objects only when captured. Measured 2 January
+  2027: at most 1.15 times in the program that calls most, so last of these
+- An object that grows forwards to its replacement (Spur's lazy `become:`), in place of
+  a collection of the whole vat for each: 4.5 ms in a vat of 400,000 objects
+  (`vat_become`). Medium, and first of these
+- An optimiser in Skep: inlined methods as parts, checked by the verifier and saved with
+  the image, as Sista does it. Large
+- A generation for new objects, for vats that hold much
 - The C core as WebAssembly, with a host in JavaScript (see "On other
   virtual machines")
 - Optional type checking
