@@ -1,0 +1,25 @@
+"A server that may open no more files sends away who comes, and is there for
+ who comes after. It is a process of its own (tests/net/small.skep) that may
+ have few open, and is asked by more at once than it has room for."
+skep := (processes run: 'printf %s "$SKEP"') output.
+tests := (processes run: 'printf %s "$SKEP_TESTS"') output.
+server := processes start: 'ulimit -n 24; exec ' , skep , ' ' , tests , '/net/small.skep 2>&1'.
+number := server readLine asInteger.
+address := 'http://127.0.0.1:' , number printString , '/'.
+ask := [ [ (http get: address) body ] onError: [ :e | e message ] ].
+ask value printLine.
+
+"Forty who say nothing. Those there is no room for are sent away: their
+ connection ends, where the others' waits."
+many := {} new: 40.
+1 to: 40 do: [ :i | many at: i put: (sockets connectTo: '127.0.0.1' port: number) ].
+last := many at: 40.
+last patience: 10000.
+last atEnd printLine.
+
+"They go, and there is room again."
+many do: [ :each | each close ].
+tries := 0.
+[ ask value = 'Hello' or: [ tries = 100 ] ] whileFalse: [ tries := tries + 1. processes run: 'sleep 0.05' ].
+ask value printLine.
+server close.

@@ -1,0 +1,5 @@
+"A site in another process, which tests/web_full.skep lets have few files open."
+s := web site.
+s get: '/' do: [ :r | 'Hello' ].
+s listenOn: 0.
+s number printLine.

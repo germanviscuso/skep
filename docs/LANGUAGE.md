@@ -3379,6 +3379,10 @@ same time (`tests/net/shout.skep` is one, in thirty lines). A loop that
 waits keeps its vat's turn, though: that vat hears no messages until the
 loop is over, which is why the loop gets a vat of its own.
 
+`accept` ends in an error only when the door is closed. Whoever left again before being let in
+is passed over, and when this program can have no more files or sockets open, who comes is
+sent away and the vat waits for the next.
+
 An object does not cross between vats (section 12), but a port and a
 number do. The greeter was sent `door port` and `door id` and made the
 listener again with `listeners on:id:`; a connection is handed over the

@@ -448,12 +448,9 @@ traits siteDoor addSlots: (|
         limits := some.
         ^ self next ).
     next = ( | id |
-        "Until the door is closed, which is an error to whoever waits at it.
-         One who found no place among the machine's sockets has been sent
-         away."
-        id := [ door acceptId ] onError: [ :e |
-            (e message includesSubstring: 'too many') ifFalse: [ _Traits vat current end ].
-            nil ].
+        "Until the door is closed, which is an error to whoever waits at it,
+         and the only one: who cannot be let in is sent away by the host."
+        id := [ door acceptId ] onError: [ :e | _Traits vat current end. nil ].
         self <- seat: id.
         ^ nil ).
     seat: id = ( | c |

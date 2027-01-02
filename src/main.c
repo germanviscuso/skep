@@ -1353,6 +1353,49 @@ static long long socket_new(int fd, int listening)
     return 0;
 }
 
+/*
+ * Let in the next who knocks at a listening socket: the number of the
+ * connection, or 0 if there is none after all, and the vat waits on. Nothing
+ * that is wrong with one visitor ends the waiting, since a door that nobody
+ * waits at is worse than one that is shut: the machine goes on taking
+ * connections for it, and who comes waits for ever. So one that left
+ * again is nobody, and one there is no room for is sent away. For when that is
+ * because this program may open no more files, one is kept open to be given
+ * up for a moment: to send somebody away he has to be let in.
+ */
+static int spare_file = -1;
+
+static void spare_keep(void)
+{
+    if (spare_file < 0 && (spare_file = open("/dev/null", O_RDONLY)) >= 0)
+        fcntl(spare_file, F_SETFD, FD_CLOEXEC);
+}
+
+static long long socket_accept(int door, const char **problem)
+{
+    int fd;
+    do
+        fd = accept(door, NULL, NULL);
+    while (fd < 0 && errno == EINTR);
+    if (fd >= 0) {
+        spare_keep();
+        return socket_new(fd, 0); /* 0, and closed, if there is no place */
+    }
+    if (errno == EMFILE || errno == ENFILE) {
+        if (spare_file >= 0) {
+            close(spare_file);
+            spare_file = -1;
+        }
+        fd = accept(door, NULL, NULL);
+        if (fd >= 0)
+            close(fd);
+        spare_keep();
+    } else if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK) {
+        *problem = "nobody can be accepted there any more";
+    }
+    return 0;
+}
+
 /* The socket a request names after its first word, or -1 with the
  * problem set. `rest` is left after the number. */
 static int socket_named(const char *text, size_t len, size_t word,
@@ -1742,6 +1785,7 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             int ok = fd >= 0 && bind(fd, (struct sockaddr *)&a, alen) == 0 &&
                      listen(fd, SOMAXCONN) == 0;
             umask(mask);
+            spare_keep();
             if (!ok) {
                 *problem = "cannot listen there";
                 if (fd >= 0)
@@ -1766,18 +1810,13 @@ static char *socket_ask(const char *text, size_t len, size_t *blen,
             park_fd(sockets[s].fd, POLLIN, sockets[s].wants);
             *later = 1;
         } else if (s >= 0) {
-            int fd = accept(sockets[s].fd, NULL, NULL);
-            int gone = fd < 0 && (errno == EAGAIN || errno == EWOULDBLOCK ||
-                                  errno == ECONNABORTED);
-            long long id = fd >= 0 ? socket_new(fd, 0) : 0;
-            if (gone) { /* who knocked did not wait */
+            long long id = socket_accept(sockets[s].fd, problem);
+            if (id) {
+                *blen = (size_t)sprintf(body, "%lld", id);
+            } else if (!*problem) {
                 park_fd(sockets[s].fd, POLLIN, sockets[s].wants);
                 *later = 1;
-            } else if (!id)
-                *problem = fd >= 0 ? "too many sockets are open"
-                                   : "nobody could be accepted";
-            else
-                *blen = (size_t)sprintf(body, "%lld", id);
+            }
         }
     } else if (!strncmp(spec, "read ", 5)) {
         int s = socket_named(spec, len, 5, &rest, problem);

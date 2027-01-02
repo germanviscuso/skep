@@ -73,3 +73,4 @@ idle
 panels
 chat
 benchmark
+web_full
